@@ -1,0 +1,5 @@
+comment = 'row-level git-style branches'
+default_version = '0.1'
+module_pathname = '$libdir/pg_rowbranch'
+relocatable = false
+schema = rowbranch
