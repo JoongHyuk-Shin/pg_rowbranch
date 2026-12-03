@@ -96,6 +96,8 @@ The reference model in `test/checks/lib/model.py` is the executable form of thes
 
 `python3 -I test/checks/lib/rb.py <check>` starts a throwaway server from a copy of the install in `BURN_PG`, installs the extension, runs one check and prints `PASS <check>` or `FAIL <check>: <reason>`. Port: `PGPORT` if set, else 54321. Each `test/checks/<name>.sh` runs one check this way. `test/run.sh <name>...` runs the named checks, `test/run.sh` alone runs the ones listed in `test/suite`, and `test/run.sh --list` names them all.
 
+`test/checks/shell/` holds longer scenario scripts in shell. `python3 -I test/checks/lib/shell.py <name>` runs `test/checks/shell/<name>.sh` against its own throwaway server (a script that runs `initdb` itself gets only the copy of the install and the port) and prints `PASS shell_<name>` or `FAIL shell_<name>: <reason>`. They are not in `test/suite`.
+
 | Check | What it holds the implementation to |
 |---|---|
 | `isolation` | Writes on a branch are invisible to `main` and the other way round, under the same table name. Two sessions on different branches at the same time. Unknown branch raises `RB404`. |
