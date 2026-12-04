@@ -352,6 +352,8 @@ CREATE FUNCTION rowbranch.key_moved(view oid, was record) RETURNS boolean
   LANGUAGE c VOLATILE STRICT AS 'MODULE_PATHNAME', 'rowbranch_key_moved';
 CREATE FUNCTION rowbranch.keyed_row(r anyelement, k "any", layer int) RETURNS SETOF anyelement
   LANGUAGE c STABLE ROWS 1 AS 'MODULE_PATHNAME', 'rowbranch_keyed_row';
+CREATE FUNCTION rowbranch.seen_by_statement(v_xmin xid) RETURNS boolean
+  LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_seen_by_statement';
 CREATE FUNCTION rowbranch.stand_in(v anyelement, data oid, col name) RETURNS anyelement
   LANGUAGE c STABLE AS 'MODULE_PATHNAME', 'rowbranch_stand_in';
 CREATE FUNCTION rowbranch.value_text(v anyelement) RETURNS text

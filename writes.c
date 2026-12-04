@@ -2,6 +2,7 @@
 
 #include "access/genam.h"
 #include "access/relation.h"
+#include "access/sysattr.h"
 #include "access/table.h"
 #include "access/xact.h"
 #include "catalog/indexing.h"
@@ -9,6 +10,7 @@
 #include "catalog/pg_class.h"
 #include "catalog/pg_index.h"
 #include "catalog/pg_namespace.h"
+#include "catalog/pg_proc.h"
 #include "catalog/pg_trigger.h"
 #include "catalog/pg_type.h"
 #include "executor/spi.h"
@@ -144,6 +146,14 @@ static planner_hook_type prev_planner_hook = NULL;
 static PlannedStmt *plan_write(Query *parse, const char *query_string, int cursorOptions, ParamListInfo boundParams);
 static bool is_write_target_scan(PlannedStmt *stmt, Index rti);
 static bool is_write_target_call(Plan *plan);
+static void evaluate_set_once(Query *rewritten, WriteTarget *target);
+static int	multiexpr_of(Node *expr);
+static bool find_multiexpr(Node *node, void *context);
+static bool all_take_excluded(List *set, int sublink, WriteTarget *target);
+static bool can_take_excluded(List *set, TargetEntry *entry, WriteTarget *target);
+static bool is_assigned(WriteTarget *target, const char *name);
+static Expr *excluded_when_seen(Query *rewritten, TargetEntry *entry, WriteTarget *target);
+static Expr *seen_by_statement(Index result, int levels_up);
 static Node *raw_write_of(ParseState *pstate, ParseLoc location, CmdType command);
 static bool holds_qualified_ref(Node *node, void *context);
 static bool find_target_refs(Node *node, void *context);
@@ -565,10 +575,135 @@ rowbranch_rewrite_write(ParseState *pstate, Query *query, Oid data, ParseLoc loc
 	if (write != NULL)
 	{
 		rewritten = analyze_rewritten(pstate, NULL, write, query, RelationGetRelid(target.view), data, &target);
+		evaluate_set_once(rewritten, &target);
 		*original = *rewritten;
 	}
 	relation_close(target.data, AccessShareLock);
 	relation_close(target.view, NoLock);
+}
+
+static void
+evaluate_set_once(Query *rewritten, WriteTarget *target)
+{
+	OnConflictExpr *conflict = rewritten->onConflict;
+
+	if (conflict == NULL || conflict->action != ONCONFLICT_UPDATE || target->assignments == NIL)
+		return;
+	foreach_node(TargetEntry, entry, conflict->onConflictSet)
+		if (!entry->resjunk && is_assigned(target, entry->resname) && multiexpr_of((Node *) entry->expr) == 0 &&
+			contain_volatile_functions((Node *) entry->expr) && can_take_excluded(conflict->onConflictSet, entry, target))
+			entry->expr = excluded_when_seen(rewritten, entry, target);
+	foreach_node(TargetEntry, entry, conflict->onConflictSet)
+	{
+		SubLink    *multi = (SubLink *) entry->expr;
+		Query	   *values;
+
+		if (!entry->resjunk || !IsA(multi, SubLink) || multi->subLinkType != MULTIEXPR_SUBLINK ||
+			!contain_volatile_functions((Node *) multi))
+			continue;
+		values = castNode(Query, multi->subselect);
+		if (values->setOperations != NULL || values->hasAggs || values->hasWindowFuncs || values->hasTargetSRFs ||
+			values->groupClause != NIL || values->groupingSets != NIL || values->havingQual != NULL ||
+			!all_take_excluded(conflict->onConflictSet, multi->subLinkId, target))
+			continue;
+		foreach_node(TargetEntry, column, conflict->onConflictSet)
+			if (!column->resjunk && multiexpr_of((Node *) column->expr) == multi->subLinkId)
+				column->expr = excluded_when_seen(rewritten, column, target);
+		values->jointree->quals = make_and_qual(values->jointree->quals,
+												(Node *) make_notclause(seen_by_statement(rewritten->resultRelation, 1)));
+	}
+}
+
+static int
+multiexpr_of(Node *expr)
+{
+	int			sublink = 0;
+
+	find_multiexpr(expr, &sublink);
+	return sublink;
+}
+
+static bool
+find_multiexpr(Node *node, void *context)
+{
+	if (node == NULL || IsA(node, Query))
+		return false;
+	if (IsA(node, Param) && ((Param *) node)->paramkind == PARAM_MULTIEXPR)
+	{
+		*(int *) context = ((Param *) node)->paramid >> 16;
+		return true;
+	}
+	return expression_tree_walker(node, find_multiexpr, context);
+}
+
+static bool
+all_take_excluded(List *set, int sublink, WriteTarget *target)
+{
+	bool		has_column = false;
+
+	foreach_node(TargetEntry, entry, set)
+	{
+		if (entry->resjunk || multiexpr_of((Node *) entry->expr) != sublink)
+			continue;
+		if (!can_take_excluded(set, entry, target))
+			return false;
+		has_column = true;
+	}
+	return has_column;
+}
+
+static bool
+can_take_excluded(List *set, TargetEntry *entry, WriteTarget *target)
+{
+	if (!is_assigned(target, entry->resname))
+		return false;
+	foreach_node(TargetEntry, other, set)
+		if (other != entry && !other->resjunk && other->resno == entry->resno)
+			return false;
+	return exprType((Node *) entry->expr) == TupleDescAttr(RelationGetDescr(target->data), entry->resno - 1)->atttypid;
+}
+
+static bool
+is_assigned(WriteTarget *target, const char *name)
+{
+	foreach_node(ResTarget, assignment, target->assignments)
+		if (name != NULL && strcmp(assignment->name, name) == 0)
+			return true;
+	return false;
+}
+
+static Expr *
+excluded_when_seen(Query *rewritten, TargetEntry *entry, WriteTarget *target)
+{
+	Form_pg_attribute attr = TupleDescAttr(RelationGetDescr(target->data), entry->resno - 1);
+	CaseWhen   *when = makeNode(CaseWhen);
+	CaseExpr   *choice = makeNode(CaseExpr);
+
+	when->expr = seen_by_statement(rewritten->resultRelation, 0);
+	when->result = (Expr *) makeVar(rewritten->onConflict->exclRelIndex, entry->resno, attr->atttypid, attr->atttypmod,
+									attr->attcollation, 0);
+	when->location = -1;
+	choice->casetype = attr->atttypid;
+	choice->casecollid = attr->attcollation;
+	choice->args = list_make1(when);
+	choice->defresult = entry->expr;
+	choice->location = -1;
+	return (Expr *) choice;
+}
+
+static Expr *
+seen_by_statement(Index result, int levels_up)
+{
+	Oid			argtype = XIDOID;
+	Oid			function = GetSysCacheOid3(PROCNAMEARGSNSP, Anum_pg_proc_oid, CStringGetDatum("seen_by_statement"),
+										   PointerGetDatum(buildoidvector(&argtype, 1)),
+										   ObjectIdGetDatum(get_namespace_oid("rowbranch", false)));
+
+	if (!OidIsValid(function))
+		elog(ERROR, "rowbranch: function rowbranch.seen_by_statement(xid) is missing");
+	return (Expr *) makeFuncExpr(function, BOOLOID,
+								 list_make1(makeVar(result, MinTransactionIdAttributeNumber, XIDOID, -1, InvalidOid, levels_up)),
+								 InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
 }
 
 bool

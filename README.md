@@ -658,6 +658,32 @@ ERROR:  42501
 2|b|d
 ```
 
+### Volatile functions in some `UPDATE` statements
+
+An `UPDATE` evaluates each `SET` expression once for each row it writes, as a plain table does, except in three cases on a row that the session's branch already holds. `SET (a, b) = (SELECT ...)` runs the subquery once for each column it assigns, which a plain table runs once; the values written are the same. Two or more assignments to elements of one column, as `SET arr[1] = ..., arr[2] = ...`, are evaluated twice, and the second values are written. In an `UPDATE ... RETURNING`, a `WHERE` that calls a volatile function runs twice on `main` and three times on a branch, where a plain table runs it once. Below, `nextval()` and a function that inserts a row show the three: a plain table answers `1|1|7`, `3|{2,3}`, `8` and `1`.
+
+```sql
+CREATE TABLE t (id int PRIMARY KEY, a int, b int, arr int[]);
+INSERT INTO t VALUES (1, 0, 0, '{0,0}');
+CREATE SEQUENCE s;
+CREATE TABLE calls (n int);
+CREATE FUNCTION note_call() RETURNS int LANGUAGE sql VOLATILE AS 'INSERT INTO calls VALUES (1) RETURNING 0';
+SELECT rowbranch.enable('t');
+UPDATE t SET (a, b) = (SELECT nextval('s'), 7) WHERE id = 1;
+SELECT last_value, a, b FROM s, t;
+UPDATE t SET arr[1] = nextval('s'), arr[2] = nextval('s') WHERE id = 1;
+SELECT last_value, arr FROM s, t;
+UPDATE t SET b = b + 1 WHERE id = 1 AND note_call() = 0 RETURNING b;
+SELECT count(*) FROM calls;
+```
+
+```text
+2|1|7
+6|{5,6}
+8
+2
+```
+
 ### Two sessions
 
 These need two sessions at once, so they have no script.

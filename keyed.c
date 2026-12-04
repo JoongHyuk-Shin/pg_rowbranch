@@ -5,6 +5,8 @@
 #include "access/stratnum.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "access/transam.h"
+#include "access/xact.h"
 #include "catalog/namespace.h"
 #include "executor/tuptable.h"
 #include "fmgr.h"
@@ -50,6 +52,7 @@ typedef struct Probe
 static Tables tables;
 
 PG_FUNCTION_INFO_V1(rowbranch_keyed_row);
+PG_FUNCTION_INFO_V1(rowbranch_seen_by_statement);
 
 static void forget_tables(Datum arg, Oid relid);
 static const Tables *tables_of(Oid rowtype);
@@ -111,6 +114,16 @@ rowbranch_keyed_row(PG_FUNCTION_ARGS)
 		close_storage(&storage[1]);
 	close_storage(&storage[0]);
 	return (Datum) 0;
+}
+
+Datum
+rowbranch_seen_by_statement(PG_FUNCTION_ARGS)
+{
+	TransactionId xmin = DatumGetTransactionId(PG_GETARG_DATUM(0));
+
+	if (!TransactionIdIsNormal(xmin) || TransactionIdIsCurrentTransactionId(xmin))
+		PG_RETURN_BOOL(true);
+	PG_RETURN_BOOL(!XidInMVCCSnapshot(xmin, GetActiveSnapshot()));
 }
 
 static void
