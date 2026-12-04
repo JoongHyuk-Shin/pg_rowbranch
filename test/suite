@@ -280,3 +280,5 @@ enable_old_snapshot
 alter_beside_disable
 alter_beside_enable
 unique_move_branch
+alter_by_database_name_beside_enable
+alter_by_database_name_beside_disable

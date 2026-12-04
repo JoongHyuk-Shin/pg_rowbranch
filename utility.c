@@ -7,6 +7,7 @@
 #include "catalog/pg_database.h"
 #include "catalog/pg_type_d.h"
 #include "commands/copy.h"
+#include "commands/dbcommands.h"
 #include "commands/defrem.h"
 #include "executor/spi.h"
 #include "miscadmin.h"
@@ -582,7 +583,9 @@ wait_for_table(RangeVar *relation)
 {
 	Oid			relid;
 
-	if (relation == NULL || relation->catalogname != NULL)
+	if (relation == NULL)
+		return;
+	if (relation->catalogname != NULL && strcmp(relation->catalogname, get_database_name(MyDatabaseId)) != 0)
 		return;
 	relid = RangeVarGetRelid(relation, NoLock, true);
 	if (!OidIsValid(relid) || !has_any_right(relid))
