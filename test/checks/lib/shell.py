@@ -34,12 +34,13 @@ def main() -> int:
 
 
 def prepare(cluster: Cluster, own_server: bool) -> None:
-    if not own_server:
-        cluster.open()
-        return
     source = os.environ.get("BURN_PG")
     expect(bool(source) and Path(source, "bin", "postgres").exists(), "BURN_PG must point at a PostgreSQL 18 install")
+    cluster.pg = cluster.root / "pg"
     shutil.copytree(source, cluster.pg, symlinks=True)
+    cluster.env.update({"PATH": f"{cluster.pg / 'bin'}:/usr/bin:/bin", "LD_LIBRARY_PATH": str(cluster.pg / "lib")})
+    if not own_server:
+        cluster.open()
 
 
 def run_script(cluster: Cluster, script: Path) -> int:

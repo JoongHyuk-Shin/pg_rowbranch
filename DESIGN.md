@@ -88,13 +88,22 @@ The reference model in `test/checks/lib/model.py` is the executable form of thes
 
 ## Build contract
 
-- A `Makefile` at the repository root that builds and installs the extension with PGXS and honours `PG_CONFIG` (`make PG_CONFIG=... install`). The checks call exactly that.
+- A `Makefile` at the repository root that builds and installs the extension with PGXS and honours `PG_CONFIG` and `DESTDIR` (`make install DESTDIR=... PG_CONFIG=...`). The checks call exactly that, into a scratch folder, and point the server at it with `extension_control_path` and `dynamic_library_path`, so `module_pathname` in the control file is `'pg_rowbranch'` without a directory.
 - If the extension needs server settings (for example `shared_preload_libraries`), put them in `rowbranch.conf` at the repository root. The checks append it to `postgresql.conf` before starting the server.
 - PostgreSQL 18 (REL_18_STABLE). The checks run against a build without SSL, with assertions on.
 
 ## Checks
 
-`python3 -I test/checks/lib/rb.py <check>` starts a throwaway server from a copy of the install in `BURN_PG`, installs the extension, runs one check and prints `PASS <check>` or `FAIL <check>: <reason>`. Port: `PGPORT` if set, else 54321. Each `test/checks/<name>.sh` runs one check this way. `test/run.sh <name>...` runs the named checks, `test/run.sh` alone runs the ones listed in `test/suite`, and `test/run.sh --list` names them all.
+A test is one name in one of four places under `test/`:
+
+- `test/sql/<name>.sql` with `test/expected/<name>.out`: a `pg_regress` test. psql echoes every line it reads, and the output is compared with the expected file.
+- `test/specs/<name>.spec` with `test/expected/<name>.out`: a `pg_isolation_regress` test, for the order in which two or more sessions interleave.
+- `test/t/<name>.pl`: a TAP test with `PostgreSQL::Test::Cluster`, for restarts, server settings, command-line programs and files read at run time.
+- `test/checks/<name>.sh`: a Python check under `test/checks/lib/`, for random operations compared with the reference model and for timings against a plain table.
+
+`test/run.sh <name>...` runs the named tests and exits 0 when all pass, 1 when one fails, 2 when one is malformed and 3 when a tool broke, printing `FAIL <name>` or `MALFORMED <name>: <reason>` for each. `test/run.sh` alone runs the names in `test/suite` and stops at the first failure, and `test/run.sh --list` names every test. The runner uses the tools of `BURN_PG`, a PostgreSQL 18 install it only reads, and builds the extension into a scratch folder (Build contract). Each sql or spec name gets a fresh server (`initdb -E UTF8 --no-locale`, `rowbranch.conf` appended, a Unix socket only), so the test runs `CREATE EXTENSION pg_rowbranch` itself, never depends on another test, and drops everything it made; the runner reports objects, settings, prepared transactions and replication slots left behind as malformed, and so it does for files under `test/` outside these forms. `test/run.sh --show <name>` prints the output of a sql or spec name without comparing it, as the start of its expected file. `test/run.sh --outside` runs `make install` into a copy of `BURN_PG`, starts one server from that copy and runs `make installcheck`, the path of the README, and passes when every sql, spec and TAP name of `test/suite` passes there. The runner's own tests are `test/runner/test_run.py`.
+
+`python3 -I test/checks/lib/rb.py <check>` starts a throwaway server with the tools of `BURN_PG`, installs the extension into a scratch folder, runs one check and prints `PASS <check>` or `FAIL <check>: <reason>`. Port: `PGPORT` if set, else 54321. Each `test/checks/<name>.sh` runs one check this way.
 
 `test/checks/shell/` holds longer scenario scripts in shell. `python3 -I test/checks/lib/shell.py <name>` runs `test/checks/shell/<name>.sh` against its own throwaway server (a script that runs `initdb` itself gets only the copy of the install and the port) and prints `PASS shell_<name>` or `FAIL shell_<name>: <reason>`. They are not in `test/suite`.
 
@@ -120,5 +129,5 @@ The two cost targets are set by the project owner (2026-11-12) and are what sepa
 ## Work rules
 
 - A change lands on `main` only when the checks written for it pass and `test/run.sh` still passes on the merged result.
-- A change does not edit the existing files under `test/checks/`, `test/run.sh` or `test/suite`; new checks are only added.
+- A change does not edit or remove files under `test/`; new tests are only added.
 - Test clusters and scratch data go under `.burn/` in the working tree, which git ignores.

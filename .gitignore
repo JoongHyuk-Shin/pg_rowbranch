@@ -4,6 +4,7 @@
 results/
 regression.diffs
 regression.out
+output_iso/
 tmp_check/
 log/
 .burn/

@@ -283,3 +283,5 @@ unique_move_branch
 alter_by_database_name_beside_enable
 alter_by_database_name_beside_disable
 volatile_set_once
+alter_by_database_name
+volatile_set_once_shapes

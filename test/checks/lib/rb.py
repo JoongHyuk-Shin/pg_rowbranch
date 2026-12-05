@@ -76,7 +76,8 @@ class Cluster:
     def __init__(self, with_extension: bool) -> None:
         self.with_extension = with_extension
         self.root = Path(tempfile.mkdtemp(prefix="rb-judge-"))
-        self.pg = self.root / "pg"
+        self.pg = Path(os.environ.get("BURN_PG") or "/nonexistent")
+        self.ext = self.root / "ext"
         self.data_dir = self.root / "data"
         self.port = int(os.environ.get("PGPORT") or 54321)
         self.env = {
@@ -92,30 +93,35 @@ class Cluster:
         }
 
     def open(self) -> None:
-        source = os.environ.get("BURN_PG")
-        expect(bool(source) and Path(source, "bin", "postgres").exists(), "BURN_PG must point at a PostgreSQL 18 install")
-        shutil.copytree(source, self.pg, symlinks=True)
+        expect((self.pg / "bin" / "postgres").exists(), "BURN_PG must point at a PostgreSQL 18 install")
         if self.with_extension:
             self.install()
         self.init()
         self.start()
 
     def install(self) -> None:
+        share = self.tool("pg_config", "--sharedir").strip()
         impl = os.environ.get("RB_IMPL", "repo")
         if impl.startswith("toy:"):
-            extension_dir = Path(self.tool("pg_config", "--sharedir").strip()) / "extension"
+            extension_dir = Path(f"{self.ext}{share}") / "extension"
+            extension_dir.mkdir(parents=True, exist_ok=True)
             for path in Path(impl[4:]).iterdir():
                 shutil.copy(path, extension_dir / path.name)
             return
         expect(Path("Makefile").exists(), "no Makefile at the repository root, so there is no extension to install")
-        built = subprocess.run(["make", "-s", f"PG_CONFIG={self.pg / 'bin' / 'pg_config'}", "install"],
+        built = subprocess.run(["make", "-s", "install", f"DESTDIR={self.ext}", f"PG_CONFIG={self.pg / 'bin' / 'pg_config'}"],
                                env=self.env, capture_output=True, text=True)
         expect(built.returncode == 0, f"make install failed:\n{built.stdout[-2000:]}{built.stderr[-2000:]}")
+
+    def where(self) -> list[str]:
+        share = self.tool("pg_config", "--sharedir").strip()
+        lib = self.tool("pg_config", "--pkglibdir").strip()
+        return [f"extension_control_path = '$system:{self.ext}{share}'", f"dynamic_library_path = '$libdir:{self.ext}{lib}'"]
 
     def init(self) -> None:
         self.tool("initdb", "-D", str(self.data_dir),"-A", "trust", "-U", "postgres", "-E", "UTF8", "--locale=C", "--no-sync")
         settings = ["listen_addresses = '127.0.0.1'", "unix_socket_directories = ''", f"port = {self.port}",
-                    "fsync = off", "max_connections = 20"]
+                    "fsync = off", "max_connections = 20", *(self.where() if self.with_extension else [])]
         extra = Path("rowbranch.conf")
         if self.with_extension and os.environ.get("RB_IMPL", "repo") == "repo" and extra.exists():
             settings.append(extra.read_text())
