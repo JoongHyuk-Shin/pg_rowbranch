@@ -1,0 +1,159 @@
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE items (id int PRIMARY KEY, val text NOT NULL);
+INSERT INTO items VALUES (1, 'a');
+SELECT rowbranch.enable('items');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('f');
+ERROR:  RB400
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('g', 'nope');
+ERROR:  RB404
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('child', 'f');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.drop_branch('f');
+ERROR:  RB400
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.drop_branch('nope');
+ERROR:  RB404
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.merge('main');
+ERROR:  RB400
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.merge('nope');
+ERROR:  RB404
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE later (id int PRIMARY KEY, v text);
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.enable('later');
+ERROR:  RB400
+\o
+\c
+SET client_min_messages = warning;
+SELECT name, coalesce(parent, '-') FROM rowbranch.branches() ORDER BY name;
+ name  | coalesce 
+-------+----------
+ child | f
+ f     | main
+ main  | -
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.drop_branch('child'); SELECT rowbranch.drop_branch('f');
+\o
+\c
+SET client_min_messages = warning;
+SELECT name FROM rowbranch.branches();
+ name 
+------
+ main
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.drop_branch('main');
+ERROR:  RB400
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+SELECT * FROM items;
+ERROR:  RB404
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE nokey (v text);
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.enable('nokey');
+ERROR:  RB400
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.enable('later'); INSERT INTO later VALUES (1, 'x');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+UPDATE later SET v = 'y' WHERE id = 1; INSERT INTO items VALUES (2, 'b');
+\o
+\c
+SET client_min_messages = warning;
+SELECT rowbranch.merge('f');
+ merge 
+-------
+     2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT id, v FROM later;
+ id | v 
+----+---
+  1 | y
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT id, val FROM items ORDER BY id;
+ id | val 
+----+-----
+  1 | a
+  2 | b
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+DROP TABLE items, nokey, later;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;
