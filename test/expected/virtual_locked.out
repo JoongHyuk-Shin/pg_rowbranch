@@ -1,0 +1,155 @@
+Parsed test spec with 4 sessions
+
+starting permutation: m_update m_share m_no_key m_key_share m_skip m_nowait m_written m_plain f_update f_share f_no_key f_key_share f_skip f_nowait f_written f_plain
+step m_update: SELECT id, qty, twice FROM shop WHERE id = 3 FOR UPDATE;
+id|qty|twice
+--+---+-----
+ 3|  5|   10
+(1 row)
+
+step m_share: SELECT twice FROM shop WHERE id IN (4, 5) ORDER BY id FOR SHARE;
+twice
+-----
+   12
+   14
+(2 rows)
+
+step m_no_key: SELECT id, twice + 1 FROM shop WHERE twice = 16 FOR NO KEY UPDATE;
+id|?column?
+--+--------
+ 6|      17
+(1 row)
+
+step m_key_share: SELECT t.twice, t.note FROM shop t WHERE t.id = 7 FOR KEY SHARE OF t;
+twice|note
+-----+----
+   18|n   
+(1 row)
+
+step m_skip: SELECT id, qty, twice FROM shop WHERE id = 8 FOR UPDATE SKIP LOCKED;
+id|qty|twice
+--+---+-----
+ 8| 10|   20
+(1 row)
+
+step m_nowait: SELECT id, qty, twice FROM shop WHERE id = 9 FOR UPDATE NOWAIT;
+id|qty|twice
+--+---+-----
+ 9| 11|   22
+(1 row)
+
+step m_written: SELECT id, qty, twice FROM shop WHERE id = 45 FOR UPDATE;
+id|qty|twice
+--+---+-----
+45| 47|   94
+(1 row)
+
+step m_plain: SELECT id, qty, twice FROM shop WHERE id = 10;
+id|qty|twice
+--+---+-----
+10| 12|   24
+(1 row)
+
+step f_update: SELECT id, qty, twice FROM shop WHERE id = 3 FOR UPDATE;
+id|qty|twice
+--+---+-----
+ 3|  5|   10
+(1 row)
+
+step f_share: SELECT twice FROM shop WHERE id IN (4, 5) ORDER BY id FOR SHARE;
+twice
+-----
+   12
+   14
+(2 rows)
+
+step f_no_key: SELECT id, twice + 1 FROM shop WHERE twice = 16 FOR NO KEY UPDATE;
+id|?column?
+--+--------
+ 6|      17
+(1 row)
+
+step f_key_share: SELECT t.twice, t.note FROM shop t WHERE t.id = 7 FOR KEY SHARE OF t;
+twice|note
+-----+----
+   18|n   
+(1 row)
+
+step f_skip: SELECT id, qty, twice FROM shop WHERE id = 8 FOR UPDATE SKIP LOCKED;
+id|qty|twice
+--+---+-----
+ 8| 10|   20
+(1 row)
+
+step f_nowait: SELECT id, qty, twice FROM shop WHERE id = 9 FOR UPDATE NOWAIT;
+id|qty|twice
+--+---+-----
+ 9| 11|   22
+(1 row)
+
+step f_written: SELECT id, qty, twice FROM shop WHERE id = 45 FOR UPDATE;
+id|qty|twice
+--+---+-----
+45| 47|   94
+(1 row)
+
+step f_plain: SELECT id, qty, twice FROM shop WHERE id = 10;
+id|qty|twice
+--+---+-----
+10| 12|   24
+(1 row)
+
+
+starting permutation: hm_begin hm_update lm_lock hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 5 WHERE id = 11;
+step lm_lock: SELECT id, qty, twice FROM shop WHERE id = 11 FOR UPDATE; <waiting ...>
+step hm_commit: COMMIT;
+step lm_lock: <... completed>
+id|qty|twice
+--+---+-----
+11| 18|   36
+(1 row)
+
+step lm_read: SELECT id, qty, twice FROM shop WHERE id = 11;
+id|qty|twice
+--+---+-----
+11| 18|   36
+(1 row)
+
+
+starting permutation: hf_begin hfi_update lfi_lock hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 5 WHERE id = 31;
+step lfi_lock: SELECT id, qty, twice FROM shop WHERE id = 31 FOR UPDATE; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_lock: <... completed>
+id|qty|twice
+--+---+-----
+31| 38|   76
+(1 row)
+
+step lfi_read: SELECT id, qty, twice FROM shop WHERE id = 31;
+id|qty|twice
+--+---+-----
+31| 38|   76
+(1 row)
+
+
+starting permutation: hf_begin hfo_update lfo_lock hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 5 WHERE id = 51;
+step lfo_lock: SELECT id, qty, twice FROM shop WHERE id = 51 FOR UPDATE; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_lock: <... completed>
+id|qty|twice
+--+---+-----
+51| 58|  116
+(1 row)
+
+step lfo_read: SELECT id, qty, twice FROM shop WHERE id = 51;
+id|qty|twice
+--+---+-----
+51| 58|  116
+(1 row)
+

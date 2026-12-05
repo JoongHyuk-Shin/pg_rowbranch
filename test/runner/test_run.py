@@ -316,6 +316,15 @@ def leftovers(tree: Path) -> None:
 
 
 @case
+def server_ended_by_the_test_is_a_failure(tree: Path) -> None:
+    ends = ("DO $$ BEGIN EXECUTE format('COPY (SELECT 1) TO PROGRAM %L', "
+            "'kill -QUIT ' || split_part(pg_read_file('postmaster.pid'), E'\\n', 1)); END $$;\nSELECT 1;\n")
+    write(tree, "test/sql/ends.sql", ends)
+    write(tree, "test/expected/ends.out", ends)
+    expect(*sandbox(tree, ["ends"]), 1, "FAIL ends")
+
+
+@case
 def extension_needs_its_schema_dropped(tree: Path) -> None:
     add_sql(tree, "plain", PLAIN_SQL)
     expect(*sandbox(tree, ["plain"]), 0)

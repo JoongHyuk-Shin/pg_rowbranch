@@ -1,0 +1,169 @@
+Parsed test spec with 4 sessions
+
+starting permutation: m_add m_update4 m_share78 m_no_key12 m_key_share16 m_skip20 m_nowait44 m_per5 m_per24 m_read52 f_update4 f_share78 f_no_key12 f_key_share16 f_skip20 f_nowait44 f_per5 f_per24 f_read52 hm_begin hm_lock lm_lock hm_commit lm_read hf_begin hfi_lock lfi_lock hf_commit lfi_read hf_begin hfo_lock lfo_lock hf_commit lfo_read
+step m_add: ALTER TABLE shop ADD COLUMN per int GENERATED ALWAYS AS (100 / qty) VIRTUAL;
+step m_update4: SELECT id, qty FROM shop WHERE id = 4 FOR UPDATE;
+id|qty
+--+---
+ 4|  0
+(1 row)
+
+step m_share78: SELECT id FROM shop WHERE id IN (7, 8) ORDER BY id FOR SHARE;
+id
+--
+ 7
+ 8
+(2 rows)
+
+step m_no_key12: SELECT note FROM shop WHERE id = 12 FOR NO KEY UPDATE;
+note
+----
+n   
+(1 row)
+
+step m_key_share16: SELECT id, qty FROM shop WHERE id = 16 FOR KEY SHARE;
+id|qty
+--+---
+16|  0
+(1 row)
+
+step m_skip20: SELECT id FROM shop WHERE id = 20 FOR UPDATE SKIP LOCKED;
+id
+--
+20
+(1 row)
+
+step m_nowait44: SELECT id, qty FROM shop WHERE id = 44 FOR UPDATE NOWAIT;
+id|qty
+--+---
+44|  0
+(1 row)
+
+step m_per5: SELECT id, per FROM shop WHERE id = 5 FOR UPDATE;
+id|per
+--+---
+ 5|100
+(1 row)
+
+step m_per24: SELECT id, per FROM shop WHERE id = 24 FOR UPDATE;
+ERROR:  division by zero
+step m_read52: SELECT id, qty FROM shop WHERE id = 52;
+id|qty
+--+---
+52|  0
+(1 row)
+
+step f_update4: SELECT id, qty FROM shop WHERE id = 4 FOR UPDATE;
+id|qty
+--+---
+ 4|  0
+(1 row)
+
+step f_share78: SELECT id FROM shop WHERE id IN (7, 8) ORDER BY id FOR SHARE;
+id
+--
+ 7
+ 8
+(2 rows)
+
+step f_no_key12: SELECT note FROM shop WHERE id = 12 FOR NO KEY UPDATE;
+note
+----
+n   
+(1 row)
+
+step f_key_share16: SELECT id, qty FROM shop WHERE id = 16 FOR KEY SHARE;
+id|qty
+--+---
+16|  0
+(1 row)
+
+step f_skip20: SELECT id FROM shop WHERE id = 20 FOR UPDATE SKIP LOCKED;
+id
+--
+20
+(1 row)
+
+step f_nowait44: SELECT id, qty FROM shop WHERE id = 44 FOR UPDATE NOWAIT;
+id|qty
+--+---
+44|  0
+(1 row)
+
+step f_per5: SELECT id, per FROM shop WHERE id = 5 FOR UPDATE;
+id|per
+--+---
+ 5|100
+(1 row)
+
+step f_per24: SELECT id, per FROM shop WHERE id = 24 FOR UPDATE;
+ERROR:  division by zero
+step f_read52: SELECT id, qty FROM shop WHERE id = 52;
+id|qty
+--+---
+52|  0
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_lock: SELECT id FROM shop WHERE id = 36 FOR UPDATE;
+id
+--
+36
+(1 row)
+
+step lm_lock: SELECT id, qty, note FROM shop WHERE id = 36 FOR UPDATE; <waiting ...>
+step hm_commit: COMMIT;
+step lm_lock: <... completed>
+id|qty|note
+--+---+----
+36|  0|n   
+(1 row)
+
+step lm_read: SELECT id, qty, note FROM shop WHERE id = 36;
+id|qty|note
+--+---+----
+36|  0|n   
+(1 row)
+
+step hf_begin: BEGIN;
+step hfi_lock: SELECT id FROM shop WHERE id = 40 FOR UPDATE;
+id
+--
+40
+(1 row)
+
+step lfi_lock: SELECT id, qty, note FROM shop WHERE id = 40 FOR UPDATE; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_lock: <... completed>
+id|qty|note
+--+---+----
+40|  0|n   
+(1 row)
+
+step lfi_read: SELECT id, qty, note FROM shop WHERE id = 40;
+id|qty|note
+--+---+----
+40|  0|n   
+(1 row)
+
+step hf_begin: BEGIN;
+step hfo_lock: SELECT id FROM shop WHERE id = 48 FOR UPDATE;
+id
+--
+48
+(1 row)
+
+step lfo_lock: SELECT id, qty, note FROM shop WHERE id = 48 FOR UPDATE; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_lock: <... completed>
+id|qty|note
+--+---+----
+48|  0|n   
+(1 row)
+
+step lfo_read: SELECT id, qty, note FROM shop WHERE id = 48;
+id|qty|note
+--+---+----
+48|  0|n   
+(1 row)
+

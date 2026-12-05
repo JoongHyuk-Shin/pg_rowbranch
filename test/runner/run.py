@@ -192,7 +192,7 @@ class Runner:
             return FAILED
         results = Path(tempfile.mkdtemp(prefix="out", dir=self.run_dir))
         code = self.regress(name, form, results, TEST)
-        left = self.leftovers(name, data)
+        left = self.leftovers(name, data) if code == 0 else []
         self.stop_server(data)
         if code == 2:
             raise Broken(f"{'pg_regress' if form == 'sql' else 'pg_isolation_regress'} bailed out on {name}: {self.tail(results / 'regression.out')}")

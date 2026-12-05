@@ -1,0 +1,1255 @@
+\set VERBOSITY sqlstate
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+CREATE DOMAIN small AS int CHECK (VALUE < 1000);
+CREATE TABLE typed (id int PRIMARY KEY, during int4range, d date, n int, j jsonb, a int[], ok boolean, num numeric(6,2), u uuid, b bytea, e mood, c char(3), v varchar(5), s small, t text);
+INSERT INTO typed SELECT g, int4range(g, g + 3), DATE '2026-01-01' + g, g, jsonb_build_object('k', g), ARRAY[g, g + 1], g % 2 = 0, g + 0.25, NULL, decode('00ff', 'hex'), 'ok', 'abc', 'v' || g, g, 'row ' || g FROM generate_series(1, 24) g;
+CREATE TABLE typed_m (id int PRIMARY KEY, during int4range, d date, n int, j jsonb, a int[], ok boolean, num numeric(6,2), u uuid, b bytea, e mood, c char(3), v varchar(5), s small, t text);
+INSERT INTO typed_m SELECT g, int4range(g, g + 3), DATE '2026-01-01' + g, g, jsonb_build_object('k', g), ARRAY[g, g + 1], g % 2 = 0, g + 0.25, NULL, decode('00ff', 'hex'), 'ok', 'abc', 'v' || g, g, 'row ' || g FROM generate_series(1, 24) g;
+CREATE TABLE plain_f (id int PRIMARY KEY, during int4range, d date, n int, j jsonb, a int[], ok boolean, num numeric(6,2), u uuid, b bytea, e mood, c char(3), v varchar(5), s small, t text);
+INSERT INTO plain_f SELECT g, int4range(g, g + 3), DATE '2026-01-01' + g, g, jsonb_build_object('k', g), ARRAY[g, g + 1], g % 2 = 0, g + 0.25, NULL, decode('00ff', 'hex'), 'ok', 'abc', 'v' || g, g, 'row ' || g FROM generate_series(1, 24) g;
+CREATE TABLE plain_m (id int PRIMARY KEY, during int4range, d date, n int, j jsonb, a int[], ok boolean, num numeric(6,2), u uuid, b bytea, e mood, c char(3), v varchar(5), s small, t text);
+INSERT INTO plain_m SELECT g, int4range(g, g + 3), DATE '2026-01-01' + g, g, jsonb_build_object('k', g), ARRAY[g, g + 1], g % 2 = 0, g + 0.25, NULL, decode('00ff', 'hex'), 'ok', 'abc', 'v' || g, g, 'row ' || g FROM generate_series(1, 24) g;
+CREATE TABLE plain_start (id int PRIMARY KEY, during int4range, d date, n int, j jsonb, a int[], ok boolean, num numeric(6,2), u uuid, b bytea, e mood, c char(3), v varchar(5), s small, t text);
+INSERT INTO plain_start SELECT g, int4range(g, g + 3), DATE '2026-01-01' + g, g, jsonb_build_object('k', g), ARRAY[g, g + 1], g % 2 = 0, g + 0.25, NULL, decode('00ff', 'hex'), 'ok', 'abc', 'v' || g, g, 'row ' || g FROM generate_series(1, 24) g;
+SELECT rowbranch.enable('typed');
+SELECT rowbranch.enable('typed_m');
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SELECT count(*) FROM rowbranch.enabled;
+ count 
+-------
+     2
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET during = '[5,12)', d = '2027-02-03', num = '1.005' WHERE id = 1 RETURNING id, during, d, num;
+ id | during |     d      | num  
+----+--------+------------+------
+  1 | [5,12) | 2027-02-03 | 1.01
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET during = '[5,12)', d = '2027-02-03', num = '1.005' WHERE id = 1 RETURNING id, during, d, num;
+ id | during |     d      | num  
+----+--------+------------+------
+  1 | [5,12) | 2027-02-03 | 1.01
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 101, during = '[5,12)' WHERE id = 2 RETURNING id, during;
+ id  | during 
+-----+--------
+ 101 | [5,12)
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 101, during = '[5,12)' WHERE id = 2 RETURNING id, during;
+ id  | during 
+-----+--------
+ 101 | [5,12)
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 102, d = '2027-02-03' WHERE id = 3 RETURNING id, d;
+ id  |     d      
+-----+------------
+ 102 | 2027-02-03
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 102, d = '2027-02-03' WHERE id = 3 RETURNING id, d;
+ id  |     d      
+-----+------------
+ 102 | 2027-02-03
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 103, n = '7' WHERE id = 4 RETURNING id, n;
+ id  | n 
+-----+---
+ 103 | 7
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 103, n = '7' WHERE id = 4 RETURNING id, n;
+ id  | n 
+-----+---
+ 103 | 7
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 104, j = '{"a": [1, 2]}' WHERE id = 5 RETURNING id, j;
+ id  |       j       
+-----+---------------
+ 104 | {"a": [1, 2]}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 104, j = '{"a": [1, 2]}' WHERE id = 5 RETURNING id, j;
+ id  |       j       
+-----+---------------
+ 104 | {"a": [1, 2]}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 105, a = '{7,8,9}' WHERE id = 6 RETURNING id, a;
+ id  |    a    
+-----+---------
+ 105 | {7,8,9}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 105, a = '{7,8,9}' WHERE id = 6 RETURNING id, a;
+ id  |    a    
+-----+---------
+ 105 | {7,8,9}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 106, ok = 'yes' WHERE id = 7 RETURNING id, ok;
+ id  | ok 
+-----+----
+ 106 | t
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 106, ok = 'yes' WHERE id = 7 RETURNING id, ok;
+ id  | ok 
+-----+----
+ 106 | t
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 107, num = '1.005' WHERE id = 8 RETURNING id, num;
+ id  | num  
+-----+------
+ 107 | 1.01
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 107, num = '1.005' WHERE id = 8 RETURNING id, num;
+ id  | num  
+-----+------
+ 107 | 1.01
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 108, u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' WHERE id = 9 RETURNING id, u;
+ id  |                  u                   
+-----+--------------------------------------
+ 108 | a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 108, u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' WHERE id = 9 RETURNING id, u;
+ id  |                  u                   
+-----+--------------------------------------
+ 108 | a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 109, b = '\x0102' WHERE id = 10 RETURNING id, b;
+ id  |   b    
+-----+--------
+ 109 | \x0102
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 109, b = '\x0102' WHERE id = 10 RETURNING id, b;
+ id  |   b    
+-----+--------
+ 109 | \x0102
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 110, e = 'happy' WHERE id = 11 RETURNING id, e;
+ id  |   e   
+-----+-------
+ 110 | happy
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 110, e = 'happy' WHERE id = 11 RETURNING id, e;
+ id  |   e   
+-----+-------
+ 110 | happy
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 111, c = 'x', v = 'vw' WHERE id = 12 RETURNING id, c, v, length(c);
+ id  |  c  | v  | length 
+-----+-----+----+--------
+ 111 | x   | vw |      1
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 111, c = 'x', v = 'vw' WHERE id = 12 RETURNING id, c, v, length(c);
+ id  |  c  | v  | length 
+-----+-----+----+--------
+ 111 | x   | vw |      1
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 112, s = '5' WHERE id = 13 RETURNING id, s;
+ id  | s 
+-----+---
+ 112 | 5
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 112, s = '5' WHERE id = 13 RETURNING id, s;
+ id  | s 
+-----+---
+ 112 | 5
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 113, s = '5000' WHERE id = 14 RETURNING id, s;
+ERROR:  23514
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 113, s = '5000' WHERE id = 14 RETURNING id, s;
+ERROR:  23514
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 114, v = 'too long' WHERE id = 14 RETURNING id, v;
+ERROR:  22001
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 114, v = 'too long' WHERE id = 14 RETURNING id, v;
+ERROR:  22001
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 115, e = 'angry' WHERE id = 14 RETURNING id, e;
+ERROR:  22P02
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 115, e = 'angry' WHERE id = 14 RETURNING id, e;
+ERROR:  22P02
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 116, d = NULL, n = DEFAULT, t = 'plain text' WHERE id = 15 RETURNING id, d, n, t;
+ id  | d | n |     t      
+-----+---+---+------------
+ 116 |   |   | plain text
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 116, d = NULL, n = DEFAULT, t = 'plain text' WHERE id = 15 RETURNING id, d, n, t;
+ id  | d | n |     t      
+-----+---+---+------------
+ 116 |   |   | plain text
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET (id, during, d) = (117, '[1,2)', '2027-03-04') WHERE id = 16 RETURNING id, during, d;
+ id  | during |     d      
+-----+--------+------------
+ 117 | [1,2)  | 2027-03-04
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET (id, during, d) = (117, '[1,2)', '2027-03-04') WHERE id = 16 RETURNING id, during, d;
+ id  | during |     d      
+-----+--------+------------
+ 117 | [1,2)  | 2027-03-04
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num;
+ id  |     d      | num  
+-----+------------+------
+ 217 | 2027-05-05 | 2.50
+ 218 | 2027-05-05 | 2.50
+(2 rows)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num;
+ id  |     d      | num  
+-----+------------+------
+ 217 | 2027-05-05 | 2.50
+ 218 | 2027-05-05 | 2.50
+(2 rows)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f x SET id = w.new, during = '[8,9)', ok = 'f' FROM (VALUES (19, 119)) w(old, new) WHERE x.id = w.old RETURNING x.id, during, ok;
+ id  | during | ok 
+-----+--------+----
+ 119 | [8,9)  | f
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed x SET id = w.new, during = '[8,9)', ok = 'f' FROM (VALUES (19, 119)) w(old, new) WHERE x.id = w.old RETURNING x.id, during, ok;
+ id  | during | ok 
+-----+--------+----
+ 119 | [8,9)  | f
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+PREPARE move AS UPDATE plain_f SET id = $1, during = $2, d = $3 WHERE id = $4 RETURNING id, during, d;
+EXECUTE move(120, '[3,4)', '2027-06-07', 20);
+ id  | during |     d      
+-----+--------+------------
+ 120 | [3,4)  | 2027-06-07
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+PREPARE move AS UPDATE typed SET id = $1, during = $2, d = $3 WHERE id = $4 RETURNING id, during, d;
+EXECUTE move(120, '[3,4)', '2027-06-07', 20);
+ id  | during |     d      
+-----+--------+------------
+ 120 | [3,4)  | 2027-06-07
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 121, a[2] = '42' WHERE id = 21 RETURNING id, a;
+ id  |    a    
+-----+---------
+ 121 | {21,42}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 121, a[2] = '42' WHERE id = 21 RETURNING id, a;
+ id  |    a    
+-----+---------
+ 121 | {21,42}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 122, num = '12345.678' WHERE id = 22 RETURNING id, num;
+ERROR:  22003
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 122, num = '12345.678' WHERE id = 22 RETURNING id, num;
+ERROR:  22003
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_f SET id = 123, d = '2027-13-45' WHERE id = 22 RETURNING id, d;
+ERROR:  22008
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE typed SET id = 123, d = '2027-13-45' WHERE id = 22 RETURNING id, d;
+ERROR:  22008
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+INSERT INTO plain_f (id, during, d, num, c) VALUES (300, '[1,5)', '2027-08-09', '3.14159', 'q') RETURNING id, during, d, num, c;
+ id  | during |     d      | num  |  c  
+-----+--------+------------+------+-----
+ 300 | [1,5)  | 2027-08-09 | 3.14 | q  
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+INSERT INTO typed (id, during, d, num, c) VALUES (300, '[1,5)', '2027-08-09', '3.14159', 'q') RETURNING id, during, d, num, c;
+ id  | during |     d      | num  |  c  
+-----+--------+------------+------+-----
+ 300 | [1,5)  | 2027-08-09 | 3.14 | q  
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+INSERT INTO plain_f (id, during, d) VALUES (300, '[2,6)', '2027-09-10') ON CONFLICT (id) DO UPDATE SET during = '[7,8)', d = '2027-10-11' RETURNING id, during, d;
+ id  | during |     d      
+-----+--------+------------
+ 300 | [7,8)  | 2027-10-11
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+INSERT INTO typed (id, during, d) VALUES (300, '[2,6)', '2027-09-10') ON CONFLICT (id) DO UPDATE SET during = '[7,8)', d = '2027-10-11' RETURNING id, during, d;
+ id  | during |     d      
+-----+--------+------------
+ 300 | [7,8)  | 2027-10-11
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+DELETE FROM plain_f WHERE during = '[23,26)' RETURNING id;
+ id 
+----
+ 23
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+DELETE FROM typed WHERE during = '[23,26)' RETURNING id;
+ id 
+----
+ 23
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM plain_f r ORDER BY id;
+                                                                                                                to_jsonb                                                                                                                
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"a": [1, 2], "b": "\\x00ff", "c": "abc", "d": "2027-02-03", "e": "ok", "j": {"k": 1}, "n": 1, "s": 1, "t": "row 1", "u": null, "v": "v1", "id": 1, "ok": false, "num": 1.01, "during": "[5,12)"}
+ {"a": [14, 15], "b": "\\x00ff", "c": "abc", "d": "2026-01-15", "e": "ok", "j": {"k": 14}, "n": 14, "s": 14, "t": "row 14", "u": null, "v": "v14", "id": 14, "ok": true, "num": 14.25, "during": "[14,17)"}
+ {"a": [22, 23], "b": "\\x00ff", "c": "abc", "d": "2026-01-23", "e": "ok", "j": {"k": 22}, "n": 22, "s": 22, "t": "row 22", "u": null, "v": "v22", "id": 22, "ok": true, "num": 22.25, "during": "[22,25)"}
+ {"a": [24, 25], "b": "\\x00ff", "c": "abc", "d": "2026-01-25", "e": "ok", "j": {"k": 24}, "n": 24, "s": 24, "t": "row 24", "u": null, "v": "v24", "id": 24, "ok": true, "num": 24.25, "during": "[24,27)"}
+ {"a": [2, 3], "b": "\\x00ff", "c": "abc", "d": "2026-01-03", "e": "ok", "j": {"k": 2}, "n": 2, "s": 2, "t": "row 2", "u": null, "v": "v2", "id": 101, "ok": true, "num": 2.25, "during": "[5,12)"}
+ {"a": [3, 4], "b": "\\x00ff", "c": "abc", "d": "2027-02-03", "e": "ok", "j": {"k": 3}, "n": 3, "s": 3, "t": "row 3", "u": null, "v": "v3", "id": 102, "ok": false, "num": 3.25, "during": "[3,6)"}
+ {"a": [4, 5], "b": "\\x00ff", "c": "abc", "d": "2026-01-05", "e": "ok", "j": {"k": 4}, "n": 7, "s": 4, "t": "row 4", "u": null, "v": "v4", "id": 103, "ok": true, "num": 4.25, "during": "[4,7)"}
+ {"a": [5, 6], "b": "\\x00ff", "c": "abc", "d": "2026-01-06", "e": "ok", "j": {"a": [1, 2]}, "n": 5, "s": 5, "t": "row 5", "u": null, "v": "v5", "id": 104, "ok": false, "num": 5.25, "during": "[5,8)"}
+ {"a": [7, 8, 9], "b": "\\x00ff", "c": "abc", "d": "2026-01-07", "e": "ok", "j": {"k": 6}, "n": 6, "s": 6, "t": "row 6", "u": null, "v": "v6", "id": 105, "ok": true, "num": 6.25, "during": "[6,9)"}
+ {"a": [7, 8], "b": "\\x00ff", "c": "abc", "d": "2026-01-08", "e": "ok", "j": {"k": 7}, "n": 7, "s": 7, "t": "row 7", "u": null, "v": "v7", "id": 106, "ok": true, "num": 7.25, "during": "[7,10)"}
+ {"a": [8, 9], "b": "\\x00ff", "c": "abc", "d": "2026-01-09", "e": "ok", "j": {"k": 8}, "n": 8, "s": 8, "t": "row 8", "u": null, "v": "v8", "id": 107, "ok": true, "num": 1.01, "during": "[8,11)"}
+ {"a": [9, 10], "b": "\\x00ff", "c": "abc", "d": "2026-01-10", "e": "ok", "j": {"k": 9}, "n": 9, "s": 9, "t": "row 9", "u": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", "v": "v9", "id": 108, "ok": false, "num": 9.25, "during": "[9,12)"}
+ {"a": [10, 11], "b": "\\x0102", "c": "abc", "d": "2026-01-11", "e": "ok", "j": {"k": 10}, "n": 10, "s": 10, "t": "row 10", "u": null, "v": "v10", "id": 109, "ok": true, "num": 10.25, "during": "[10,13)"}
+ {"a": [11, 12], "b": "\\x00ff", "c": "abc", "d": "2026-01-12", "e": "happy", "j": {"k": 11}, "n": 11, "s": 11, "t": "row 11", "u": null, "v": "v11", "id": 110, "ok": false, "num": 11.25, "during": "[11,14)"}
+ {"a": [12, 13], "b": "\\x00ff", "c": "x  ", "d": "2026-01-13", "e": "ok", "j": {"k": 12}, "n": 12, "s": 12, "t": "row 12", "u": null, "v": "vw", "id": 111, "ok": true, "num": 12.25, "during": "[12,15)"}
+ {"a": [13, 14], "b": "\\x00ff", "c": "abc", "d": "2026-01-14", "e": "ok", "j": {"k": 13}, "n": 13, "s": 5, "t": "row 13", "u": null, "v": "v13", "id": 112, "ok": false, "num": 13.25, "during": "[13,16)"}
+ {"a": [15, 16], "b": "\\x00ff", "c": "abc", "d": null, "e": "ok", "j": {"k": 15}, "n": null, "s": 15, "t": "plain text", "u": null, "v": "v15", "id": 116, "ok": false, "num": 15.25, "during": "[15,18)"}
+ {"a": [16, 17], "b": "\\x00ff", "c": "abc", "d": "2027-03-04", "e": "ok", "j": {"k": 16}, "n": 16, "s": 16, "t": "row 16", "u": null, "v": "v16", "id": 117, "ok": true, "num": 16.25, "during": "[1,2)"}
+ {"a": [19, 20], "b": "\\x00ff", "c": "abc", "d": "2026-01-20", "e": "ok", "j": {"k": 19}, "n": 19, "s": 19, "t": "row 19", "u": null, "v": "v19", "id": 119, "ok": false, "num": 19.25, "during": "[8,9)"}
+ {"a": [20, 21], "b": "\\x00ff", "c": "abc", "d": "2027-06-07", "e": "ok", "j": {"k": 20}, "n": 20, "s": 20, "t": "row 20", "u": null, "v": "v20", "id": 120, "ok": true, "num": 20.25, "during": "[3,4)"}
+ {"a": [21, 42], "b": "\\x00ff", "c": "abc", "d": "2026-01-22", "e": "ok", "j": {"k": 21}, "n": 21, "s": 21, "t": "row 21", "u": null, "v": "v21", "id": 121, "ok": false, "num": 21.25, "during": "[21,24)"}
+ {"a": [17, 18], "b": "\\x00ff", "c": "abc", "d": "2027-05-05", "e": "ok", "j": {"k": 17}, "n": 17, "s": 17, "t": "row 17", "u": null, "v": "v17", "id": 217, "ok": false, "num": 2.50, "during": "[17,20)"}
+ {"a": [18, 19], "b": "\\x00ff", "c": "abc", "d": "2027-05-05", "e": "ok", "j": {"k": 18}, "n": 18, "s": 18, "t": "row 18", "u": null, "v": "v18", "id": 218, "ok": true, "num": 2.50, "during": "[18,21)"}
+ {"a": null, "b": null, "c": "q  ", "d": "2027-10-11", "e": null, "j": null, "n": null, "s": null, "t": null, "u": null, "v": null, "id": 300, "ok": null, "num": 3.14, "during": "[7,8)"}
+(24 rows)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+SELECT to_jsonb(r) FROM typed r ORDER BY id;
+                                                                                                                to_jsonb                                                                                                                
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"a": [1, 2], "b": "\\x00ff", "c": "abc", "d": "2027-02-03", "e": "ok", "j": {"k": 1}, "n": 1, "s": 1, "t": "row 1", "u": null, "v": "v1", "id": 1, "ok": false, "num": 1.01, "during": "[5,12)"}
+ {"a": [14, 15], "b": "\\x00ff", "c": "abc", "d": "2026-01-15", "e": "ok", "j": {"k": 14}, "n": 14, "s": 14, "t": "row 14", "u": null, "v": "v14", "id": 14, "ok": true, "num": 14.25, "during": "[14,17)"}
+ {"a": [22, 23], "b": "\\x00ff", "c": "abc", "d": "2026-01-23", "e": "ok", "j": {"k": 22}, "n": 22, "s": 22, "t": "row 22", "u": null, "v": "v22", "id": 22, "ok": true, "num": 22.25, "during": "[22,25)"}
+ {"a": [24, 25], "b": "\\x00ff", "c": "abc", "d": "2026-01-25", "e": "ok", "j": {"k": 24}, "n": 24, "s": 24, "t": "row 24", "u": null, "v": "v24", "id": 24, "ok": true, "num": 24.25, "during": "[24,27)"}
+ {"a": [2, 3], "b": "\\x00ff", "c": "abc", "d": "2026-01-03", "e": "ok", "j": {"k": 2}, "n": 2, "s": 2, "t": "row 2", "u": null, "v": "v2", "id": 101, "ok": true, "num": 2.25, "during": "[5,12)"}
+ {"a": [3, 4], "b": "\\x00ff", "c": "abc", "d": "2027-02-03", "e": "ok", "j": {"k": 3}, "n": 3, "s": 3, "t": "row 3", "u": null, "v": "v3", "id": 102, "ok": false, "num": 3.25, "during": "[3,6)"}
+ {"a": [4, 5], "b": "\\x00ff", "c": "abc", "d": "2026-01-05", "e": "ok", "j": {"k": 4}, "n": 7, "s": 4, "t": "row 4", "u": null, "v": "v4", "id": 103, "ok": true, "num": 4.25, "during": "[4,7)"}
+ {"a": [5, 6], "b": "\\x00ff", "c": "abc", "d": "2026-01-06", "e": "ok", "j": {"a": [1, 2]}, "n": 5, "s": 5, "t": "row 5", "u": null, "v": "v5", "id": 104, "ok": false, "num": 5.25, "during": "[5,8)"}
+ {"a": [7, 8, 9], "b": "\\x00ff", "c": "abc", "d": "2026-01-07", "e": "ok", "j": {"k": 6}, "n": 6, "s": 6, "t": "row 6", "u": null, "v": "v6", "id": 105, "ok": true, "num": 6.25, "during": "[6,9)"}
+ {"a": [7, 8], "b": "\\x00ff", "c": "abc", "d": "2026-01-08", "e": "ok", "j": {"k": 7}, "n": 7, "s": 7, "t": "row 7", "u": null, "v": "v7", "id": 106, "ok": true, "num": 7.25, "during": "[7,10)"}
+ {"a": [8, 9], "b": "\\x00ff", "c": "abc", "d": "2026-01-09", "e": "ok", "j": {"k": 8}, "n": 8, "s": 8, "t": "row 8", "u": null, "v": "v8", "id": 107, "ok": true, "num": 1.01, "during": "[8,11)"}
+ {"a": [9, 10], "b": "\\x00ff", "c": "abc", "d": "2026-01-10", "e": "ok", "j": {"k": 9}, "n": 9, "s": 9, "t": "row 9", "u": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", "v": "v9", "id": 108, "ok": false, "num": 9.25, "during": "[9,12)"}
+ {"a": [10, 11], "b": "\\x0102", "c": "abc", "d": "2026-01-11", "e": "ok", "j": {"k": 10}, "n": 10, "s": 10, "t": "row 10", "u": null, "v": "v10", "id": 109, "ok": true, "num": 10.25, "during": "[10,13)"}
+ {"a": [11, 12], "b": "\\x00ff", "c": "abc", "d": "2026-01-12", "e": "happy", "j": {"k": 11}, "n": 11, "s": 11, "t": "row 11", "u": null, "v": "v11", "id": 110, "ok": false, "num": 11.25, "during": "[11,14)"}
+ {"a": [12, 13], "b": "\\x00ff", "c": "x  ", "d": "2026-01-13", "e": "ok", "j": {"k": 12}, "n": 12, "s": 12, "t": "row 12", "u": null, "v": "vw", "id": 111, "ok": true, "num": 12.25, "during": "[12,15)"}
+ {"a": [13, 14], "b": "\\x00ff", "c": "abc", "d": "2026-01-14", "e": "ok", "j": {"k": 13}, "n": 13, "s": 5, "t": "row 13", "u": null, "v": "v13", "id": 112, "ok": false, "num": 13.25, "during": "[13,16)"}
+ {"a": [15, 16], "b": "\\x00ff", "c": "abc", "d": null, "e": "ok", "j": {"k": 15}, "n": null, "s": 15, "t": "plain text", "u": null, "v": "v15", "id": 116, "ok": false, "num": 15.25, "during": "[15,18)"}
+ {"a": [16, 17], "b": "\\x00ff", "c": "abc", "d": "2027-03-04", "e": "ok", "j": {"k": 16}, "n": 16, "s": 16, "t": "row 16", "u": null, "v": "v16", "id": 117, "ok": true, "num": 16.25, "during": "[1,2)"}
+ {"a": [19, 20], "b": "\\x00ff", "c": "abc", "d": "2026-01-20", "e": "ok", "j": {"k": 19}, "n": 19, "s": 19, "t": "row 19", "u": null, "v": "v19", "id": 119, "ok": false, "num": 19.25, "during": "[8,9)"}
+ {"a": [20, 21], "b": "\\x00ff", "c": "abc", "d": "2027-06-07", "e": "ok", "j": {"k": 20}, "n": 20, "s": 20, "t": "row 20", "u": null, "v": "v20", "id": 120, "ok": true, "num": 20.25, "during": "[3,4)"}
+ {"a": [21, 42], "b": "\\x00ff", "c": "abc", "d": "2026-01-22", "e": "ok", "j": {"k": 21}, "n": 21, "s": 21, "t": "row 21", "u": null, "v": "v21", "id": 121, "ok": false, "num": 21.25, "during": "[21,24)"}
+ {"a": [17, 18], "b": "\\x00ff", "c": "abc", "d": "2027-05-05", "e": "ok", "j": {"k": 17}, "n": 17, "s": 17, "t": "row 17", "u": null, "v": "v17", "id": 217, "ok": false, "num": 2.50, "during": "[17,20)"}
+ {"a": [18, 19], "b": "\\x00ff", "c": "abc", "d": "2027-05-05", "e": "ok", "j": {"k": 18}, "n": 18, "s": 18, "t": "row 18", "u": null, "v": "v18", "id": 218, "ok": true, "num": 2.50, "during": "[18,21)"}
+ {"a": null, "b": null, "c": "q  ", "d": "2027-10-11", "e": null, "j": null, "n": null, "s": null, "t": null, "u": null, "v": null, "id": 300, "ok": null, "num": 3.14, "during": "[7,8)"}
+(24 rows)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET during = '[5,12)', d = '2027-02-03', num = '1.005' WHERE id = 1 RETURNING id, during, d, num;
+ id | during |     d      | num  
+----+--------+------------+------
+  1 | [5,12) | 2027-02-03 | 1.01
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET during = '[5,12)', d = '2027-02-03', num = '1.005' WHERE id = 1 RETURNING id, during, d, num;
+ id | during |     d      | num  
+----+--------+------------+------
+  1 | [5,12) | 2027-02-03 | 1.01
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 101, during = '[5,12)' WHERE id = 2 RETURNING id, during;
+ id  | during 
+-----+--------
+ 101 | [5,12)
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 101, during = '[5,12)' WHERE id = 2 RETURNING id, during;
+ id  | during 
+-----+--------
+ 101 | [5,12)
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 102, d = '2027-02-03' WHERE id = 3 RETURNING id, d;
+ id  |     d      
+-----+------------
+ 102 | 2027-02-03
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 102, d = '2027-02-03' WHERE id = 3 RETURNING id, d;
+ id  |     d      
+-----+------------
+ 102 | 2027-02-03
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 103, n = '7' WHERE id = 4 RETURNING id, n;
+ id  | n 
+-----+---
+ 103 | 7
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 103, n = '7' WHERE id = 4 RETURNING id, n;
+ id  | n 
+-----+---
+ 103 | 7
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 104, j = '{"a": [1, 2]}' WHERE id = 5 RETURNING id, j;
+ id  |       j       
+-----+---------------
+ 104 | {"a": [1, 2]}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 104, j = '{"a": [1, 2]}' WHERE id = 5 RETURNING id, j;
+ id  |       j       
+-----+---------------
+ 104 | {"a": [1, 2]}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 105, a = '{7,8,9}' WHERE id = 6 RETURNING id, a;
+ id  |    a    
+-----+---------
+ 105 | {7,8,9}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 105, a = '{7,8,9}' WHERE id = 6 RETURNING id, a;
+ id  |    a    
+-----+---------
+ 105 | {7,8,9}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 106, ok = 'yes' WHERE id = 7 RETURNING id, ok;
+ id  | ok 
+-----+----
+ 106 | t
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 106, ok = 'yes' WHERE id = 7 RETURNING id, ok;
+ id  | ok 
+-----+----
+ 106 | t
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 107, num = '1.005' WHERE id = 8 RETURNING id, num;
+ id  | num  
+-----+------
+ 107 | 1.01
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 107, num = '1.005' WHERE id = 8 RETURNING id, num;
+ id  | num  
+-----+------
+ 107 | 1.01
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 108, u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' WHERE id = 9 RETURNING id, u;
+ id  |                  u                   
+-----+--------------------------------------
+ 108 | a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 108, u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' WHERE id = 9 RETURNING id, u;
+ id  |                  u                   
+-----+--------------------------------------
+ 108 | a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 109, b = '\x0102' WHERE id = 10 RETURNING id, b;
+ id  |   b    
+-----+--------
+ 109 | \x0102
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 109, b = '\x0102' WHERE id = 10 RETURNING id, b;
+ id  |   b    
+-----+--------
+ 109 | \x0102
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 110, e = 'happy' WHERE id = 11 RETURNING id, e;
+ id  |   e   
+-----+-------
+ 110 | happy
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 110, e = 'happy' WHERE id = 11 RETURNING id, e;
+ id  |   e   
+-----+-------
+ 110 | happy
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 111, c = 'x', v = 'vw' WHERE id = 12 RETURNING id, c, v, length(c);
+ id  |  c  | v  | length 
+-----+-----+----+--------
+ 111 | x   | vw |      1
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 111, c = 'x', v = 'vw' WHERE id = 12 RETURNING id, c, v, length(c);
+ id  |  c  | v  | length 
+-----+-----+----+--------
+ 111 | x   | vw |      1
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 112, s = '5' WHERE id = 13 RETURNING id, s;
+ id  | s 
+-----+---
+ 112 | 5
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 112, s = '5' WHERE id = 13 RETURNING id, s;
+ id  | s 
+-----+---
+ 112 | 5
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 113, s = '5000' WHERE id = 14 RETURNING id, s;
+ERROR:  23514
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 113, s = '5000' WHERE id = 14 RETURNING id, s;
+ERROR:  23514
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 114, v = 'too long' WHERE id = 14 RETURNING id, v;
+ERROR:  22001
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 114, v = 'too long' WHERE id = 14 RETURNING id, v;
+ERROR:  22001
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 115, e = 'angry' WHERE id = 14 RETURNING id, e;
+ERROR:  22P02
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 115, e = 'angry' WHERE id = 14 RETURNING id, e;
+ERROR:  22P02
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 116, d = NULL, n = DEFAULT, t = 'plain text' WHERE id = 15 RETURNING id, d, n, t;
+ id  | d | n |     t      
+-----+---+---+------------
+ 116 |   |   | plain text
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 116, d = NULL, n = DEFAULT, t = 'plain text' WHERE id = 15 RETURNING id, d, n, t;
+ id  | d | n |     t      
+-----+---+---+------------
+ 116 |   |   | plain text
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET (id, during, d) = (117, '[1,2)', '2027-03-04') WHERE id = 16 RETURNING id, during, d;
+ id  | during |     d      
+-----+--------+------------
+ 117 | [1,2)  | 2027-03-04
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET (id, during, d) = (117, '[1,2)', '2027-03-04') WHERE id = 16 RETURNING id, during, d;
+ id  | during |     d      
+-----+--------+------------
+ 117 | [1,2)  | 2027-03-04
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num;
+ id  |     d      | num  
+-----+------------+------
+ 217 | 2027-05-05 | 2.50
+ 218 | 2027-05-05 | 2.50
+(2 rows)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num;
+ id  |     d      | num  
+-----+------------+------
+ 217 | 2027-05-05 | 2.50
+ 218 | 2027-05-05 | 2.50
+(2 rows)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m x SET id = w.new, during = '[8,9)', ok = 'f' FROM (VALUES (19, 119)) w(old, new) WHERE x.id = w.old RETURNING x.id, during, ok;
+ id  | during | ok 
+-----+--------+----
+ 119 | [8,9)  | f
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m x SET id = w.new, during = '[8,9)', ok = 'f' FROM (VALUES (19, 119)) w(old, new) WHERE x.id = w.old RETURNING x.id, during, ok;
+ id  | during | ok 
+-----+--------+----
+ 119 | [8,9)  | f
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+PREPARE move AS UPDATE plain_m SET id = $1, during = $2, d = $3 WHERE id = $4 RETURNING id, during, d;
+EXECUTE move(120, '[3,4)', '2027-06-07', 20);
+ id  | during |     d      
+-----+--------+------------
+ 120 | [3,4)  | 2027-06-07
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+PREPARE move AS UPDATE typed_m SET id = $1, during = $2, d = $3 WHERE id = $4 RETURNING id, during, d;
+EXECUTE move(120, '[3,4)', '2027-06-07', 20);
+ id  | during |     d      
+-----+--------+------------
+ 120 | [3,4)  | 2027-06-07
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 121, a[2] = '42' WHERE id = 21 RETURNING id, a;
+ id  |    a    
+-----+---------
+ 121 | {21,42}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 121, a[2] = '42' WHERE id = 21 RETURNING id, a;
+ id  |    a    
+-----+---------
+ 121 | {21,42}
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 122, num = '12345.678' WHERE id = 22 RETURNING id, num;
+ERROR:  22003
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 122, num = '12345.678' WHERE id = 22 RETURNING id, num;
+ERROR:  22003
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE plain_m SET id = 123, d = '2027-13-45' WHERE id = 22 RETURNING id, d;
+ERROR:  22008
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+UPDATE typed_m SET id = 123, d = '2027-13-45' WHERE id = 22 RETURNING id, d;
+ERROR:  22008
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+INSERT INTO plain_m (id, during, d, num, c) VALUES (300, '[1,5)', '2027-08-09', '3.14159', 'q') RETURNING id, during, d, num, c;
+ id  | during |     d      | num  |  c  
+-----+--------+------------+------+-----
+ 300 | [1,5)  | 2027-08-09 | 3.14 | q  
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+INSERT INTO typed_m (id, during, d, num, c) VALUES (300, '[1,5)', '2027-08-09', '3.14159', 'q') RETURNING id, during, d, num, c;
+ id  | during |     d      | num  |  c  
+-----+--------+------------+------+-----
+ 300 | [1,5)  | 2027-08-09 | 3.14 | q  
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+INSERT INTO plain_m (id, during, d) VALUES (300, '[2,6)', '2027-09-10') ON CONFLICT (id) DO UPDATE SET during = '[7,8)', d = '2027-10-11' RETURNING id, during, d;
+ id  | during |     d      
+-----+--------+------------
+ 300 | [7,8)  | 2027-10-11
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+INSERT INTO typed_m (id, during, d) VALUES (300, '[2,6)', '2027-09-10') ON CONFLICT (id) DO UPDATE SET during = '[7,8)', d = '2027-10-11' RETURNING id, during, d;
+ id  | during |     d      
+-----+--------+------------
+ 300 | [7,8)  | 2027-10-11
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+DELETE FROM plain_m WHERE during = '[23,26)' RETURNING id;
+ id 
+----
+ 23
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+DELETE FROM typed_m WHERE during = '[23,26)' RETURNING id;
+ id 
+----
+ 23
+(1 row)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM plain_m r ORDER BY id;
+                                                                                                                to_jsonb                                                                                                                
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"a": [1, 2], "b": "\\x00ff", "c": "abc", "d": "2027-02-03", "e": "ok", "j": {"k": 1}, "n": 1, "s": 1, "t": "row 1", "u": null, "v": "v1", "id": 1, "ok": false, "num": 1.01, "during": "[5,12)"}
+ {"a": [14, 15], "b": "\\x00ff", "c": "abc", "d": "2026-01-15", "e": "ok", "j": {"k": 14}, "n": 14, "s": 14, "t": "row 14", "u": null, "v": "v14", "id": 14, "ok": true, "num": 14.25, "during": "[14,17)"}
+ {"a": [22, 23], "b": "\\x00ff", "c": "abc", "d": "2026-01-23", "e": "ok", "j": {"k": 22}, "n": 22, "s": 22, "t": "row 22", "u": null, "v": "v22", "id": 22, "ok": true, "num": 22.25, "during": "[22,25)"}
+ {"a": [24, 25], "b": "\\x00ff", "c": "abc", "d": "2026-01-25", "e": "ok", "j": {"k": 24}, "n": 24, "s": 24, "t": "row 24", "u": null, "v": "v24", "id": 24, "ok": true, "num": 24.25, "during": "[24,27)"}
+ {"a": [2, 3], "b": "\\x00ff", "c": "abc", "d": "2026-01-03", "e": "ok", "j": {"k": 2}, "n": 2, "s": 2, "t": "row 2", "u": null, "v": "v2", "id": 101, "ok": true, "num": 2.25, "during": "[5,12)"}
+ {"a": [3, 4], "b": "\\x00ff", "c": "abc", "d": "2027-02-03", "e": "ok", "j": {"k": 3}, "n": 3, "s": 3, "t": "row 3", "u": null, "v": "v3", "id": 102, "ok": false, "num": 3.25, "during": "[3,6)"}
+ {"a": [4, 5], "b": "\\x00ff", "c": "abc", "d": "2026-01-05", "e": "ok", "j": {"k": 4}, "n": 7, "s": 4, "t": "row 4", "u": null, "v": "v4", "id": 103, "ok": true, "num": 4.25, "during": "[4,7)"}
+ {"a": [5, 6], "b": "\\x00ff", "c": "abc", "d": "2026-01-06", "e": "ok", "j": {"a": [1, 2]}, "n": 5, "s": 5, "t": "row 5", "u": null, "v": "v5", "id": 104, "ok": false, "num": 5.25, "during": "[5,8)"}
+ {"a": [7, 8, 9], "b": "\\x00ff", "c": "abc", "d": "2026-01-07", "e": "ok", "j": {"k": 6}, "n": 6, "s": 6, "t": "row 6", "u": null, "v": "v6", "id": 105, "ok": true, "num": 6.25, "during": "[6,9)"}
+ {"a": [7, 8], "b": "\\x00ff", "c": "abc", "d": "2026-01-08", "e": "ok", "j": {"k": 7}, "n": 7, "s": 7, "t": "row 7", "u": null, "v": "v7", "id": 106, "ok": true, "num": 7.25, "during": "[7,10)"}
+ {"a": [8, 9], "b": "\\x00ff", "c": "abc", "d": "2026-01-09", "e": "ok", "j": {"k": 8}, "n": 8, "s": 8, "t": "row 8", "u": null, "v": "v8", "id": 107, "ok": true, "num": 1.01, "during": "[8,11)"}
+ {"a": [9, 10], "b": "\\x00ff", "c": "abc", "d": "2026-01-10", "e": "ok", "j": {"k": 9}, "n": 9, "s": 9, "t": "row 9", "u": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", "v": "v9", "id": 108, "ok": false, "num": 9.25, "during": "[9,12)"}
+ {"a": [10, 11], "b": "\\x0102", "c": "abc", "d": "2026-01-11", "e": "ok", "j": {"k": 10}, "n": 10, "s": 10, "t": "row 10", "u": null, "v": "v10", "id": 109, "ok": true, "num": 10.25, "during": "[10,13)"}
+ {"a": [11, 12], "b": "\\x00ff", "c": "abc", "d": "2026-01-12", "e": "happy", "j": {"k": 11}, "n": 11, "s": 11, "t": "row 11", "u": null, "v": "v11", "id": 110, "ok": false, "num": 11.25, "during": "[11,14)"}
+ {"a": [12, 13], "b": "\\x00ff", "c": "x  ", "d": "2026-01-13", "e": "ok", "j": {"k": 12}, "n": 12, "s": 12, "t": "row 12", "u": null, "v": "vw", "id": 111, "ok": true, "num": 12.25, "during": "[12,15)"}
+ {"a": [13, 14], "b": "\\x00ff", "c": "abc", "d": "2026-01-14", "e": "ok", "j": {"k": 13}, "n": 13, "s": 5, "t": "row 13", "u": null, "v": "v13", "id": 112, "ok": false, "num": 13.25, "during": "[13,16)"}
+ {"a": [15, 16], "b": "\\x00ff", "c": "abc", "d": null, "e": "ok", "j": {"k": 15}, "n": null, "s": 15, "t": "plain text", "u": null, "v": "v15", "id": 116, "ok": false, "num": 15.25, "during": "[15,18)"}
+ {"a": [16, 17], "b": "\\x00ff", "c": "abc", "d": "2027-03-04", "e": "ok", "j": {"k": 16}, "n": 16, "s": 16, "t": "row 16", "u": null, "v": "v16", "id": 117, "ok": true, "num": 16.25, "during": "[1,2)"}
+ {"a": [19, 20], "b": "\\x00ff", "c": "abc", "d": "2026-01-20", "e": "ok", "j": {"k": 19}, "n": 19, "s": 19, "t": "row 19", "u": null, "v": "v19", "id": 119, "ok": false, "num": 19.25, "during": "[8,9)"}
+ {"a": [20, 21], "b": "\\x00ff", "c": "abc", "d": "2027-06-07", "e": "ok", "j": {"k": 20}, "n": 20, "s": 20, "t": "row 20", "u": null, "v": "v20", "id": 120, "ok": true, "num": 20.25, "during": "[3,4)"}
+ {"a": [21, 42], "b": "\\x00ff", "c": "abc", "d": "2026-01-22", "e": "ok", "j": {"k": 21}, "n": 21, "s": 21, "t": "row 21", "u": null, "v": "v21", "id": 121, "ok": false, "num": 21.25, "during": "[21,24)"}
+ {"a": [17, 18], "b": "\\x00ff", "c": "abc", "d": "2027-05-05", "e": "ok", "j": {"k": 17}, "n": 17, "s": 17, "t": "row 17", "u": null, "v": "v17", "id": 217, "ok": false, "num": 2.50, "during": "[17,20)"}
+ {"a": [18, 19], "b": "\\x00ff", "c": "abc", "d": "2027-05-05", "e": "ok", "j": {"k": 18}, "n": 18, "s": 18, "t": "row 18", "u": null, "v": "v18", "id": 218, "ok": true, "num": 2.50, "during": "[18,21)"}
+ {"a": null, "b": null, "c": "q  ", "d": "2027-10-11", "e": null, "j": null, "n": null, "s": null, "t": null, "u": null, "v": null, "id": 300, "ok": null, "num": 3.14, "during": "[7,8)"}
+(24 rows)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM typed_m r ORDER BY id;
+                                                                                                                to_jsonb                                                                                                                
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"a": [1, 2], "b": "\\x00ff", "c": "abc", "d": "2027-02-03", "e": "ok", "j": {"k": 1}, "n": 1, "s": 1, "t": "row 1", "u": null, "v": "v1", "id": 1, "ok": false, "num": 1.01, "during": "[5,12)"}
+ {"a": [14, 15], "b": "\\x00ff", "c": "abc", "d": "2026-01-15", "e": "ok", "j": {"k": 14}, "n": 14, "s": 14, "t": "row 14", "u": null, "v": "v14", "id": 14, "ok": true, "num": 14.25, "during": "[14,17)"}
+ {"a": [22, 23], "b": "\\x00ff", "c": "abc", "d": "2026-01-23", "e": "ok", "j": {"k": 22}, "n": 22, "s": 22, "t": "row 22", "u": null, "v": "v22", "id": 22, "ok": true, "num": 22.25, "during": "[22,25)"}
+ {"a": [24, 25], "b": "\\x00ff", "c": "abc", "d": "2026-01-25", "e": "ok", "j": {"k": 24}, "n": 24, "s": 24, "t": "row 24", "u": null, "v": "v24", "id": 24, "ok": true, "num": 24.25, "during": "[24,27)"}
+ {"a": [2, 3], "b": "\\x00ff", "c": "abc", "d": "2026-01-03", "e": "ok", "j": {"k": 2}, "n": 2, "s": 2, "t": "row 2", "u": null, "v": "v2", "id": 101, "ok": true, "num": 2.25, "during": "[5,12)"}
+ {"a": [3, 4], "b": "\\x00ff", "c": "abc", "d": "2027-02-03", "e": "ok", "j": {"k": 3}, "n": 3, "s": 3, "t": "row 3", "u": null, "v": "v3", "id": 102, "ok": false, "num": 3.25, "during": "[3,6)"}
+ {"a": [4, 5], "b": "\\x00ff", "c": "abc", "d": "2026-01-05", "e": "ok", "j": {"k": 4}, "n": 7, "s": 4, "t": "row 4", "u": null, "v": "v4", "id": 103, "ok": true, "num": 4.25, "during": "[4,7)"}
+ {"a": [5, 6], "b": "\\x00ff", "c": "abc", "d": "2026-01-06", "e": "ok", "j": {"a": [1, 2]}, "n": 5, "s": 5, "t": "row 5", "u": null, "v": "v5", "id": 104, "ok": false, "num": 5.25, "during": "[5,8)"}
+ {"a": [7, 8, 9], "b": "\\x00ff", "c": "abc", "d": "2026-01-07", "e": "ok", "j": {"k": 6}, "n": 6, "s": 6, "t": "row 6", "u": null, "v": "v6", "id": 105, "ok": true, "num": 6.25, "during": "[6,9)"}
+ {"a": [7, 8], "b": "\\x00ff", "c": "abc", "d": "2026-01-08", "e": "ok", "j": {"k": 7}, "n": 7, "s": 7, "t": "row 7", "u": null, "v": "v7", "id": 106, "ok": true, "num": 7.25, "during": "[7,10)"}
+ {"a": [8, 9], "b": "\\x00ff", "c": "abc", "d": "2026-01-09", "e": "ok", "j": {"k": 8}, "n": 8, "s": 8, "t": "row 8", "u": null, "v": "v8", "id": 107, "ok": true, "num": 1.01, "during": "[8,11)"}
+ {"a": [9, 10], "b": "\\x00ff", "c": "abc", "d": "2026-01-10", "e": "ok", "j": {"k": 9}, "n": 9, "s": 9, "t": "row 9", "u": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", "v": "v9", "id": 108, "ok": false, "num": 9.25, "during": "[9,12)"}
+ {"a": [10, 11], "b": "\\x0102", "c": "abc", "d": "2026-01-11", "e": "ok", "j": {"k": 10}, "n": 10, "s": 10, "t": "row 10", "u": null, "v": "v10", "id": 109, "ok": true, "num": 10.25, "during": "[10,13)"}
+ {"a": [11, 12], "b": "\\x00ff", "c": "abc", "d": "2026-01-12", "e": "happy", "j": {"k": 11}, "n": 11, "s": 11, "t": "row 11", "u": null, "v": "v11", "id": 110, "ok": false, "num": 11.25, "during": "[11,14)"}
+ {"a": [12, 13], "b": "\\x00ff", "c": "x  ", "d": "2026-01-13", "e": "ok", "j": {"k": 12}, "n": 12, "s": 12, "t": "row 12", "u": null, "v": "vw", "id": 111, "ok": true, "num": 12.25, "during": "[12,15)"}
+ {"a": [13, 14], "b": "\\x00ff", "c": "abc", "d": "2026-01-14", "e": "ok", "j": {"k": 13}, "n": 13, "s": 5, "t": "row 13", "u": null, "v": "v13", "id": 112, "ok": false, "num": 13.25, "during": "[13,16)"}
+ {"a": [15, 16], "b": "\\x00ff", "c": "abc", "d": null, "e": "ok", "j": {"k": 15}, "n": null, "s": 15, "t": "plain text", "u": null, "v": "v15", "id": 116, "ok": false, "num": 15.25, "during": "[15,18)"}
+ {"a": [16, 17], "b": "\\x00ff", "c": "abc", "d": "2027-03-04", "e": "ok", "j": {"k": 16}, "n": 16, "s": 16, "t": "row 16", "u": null, "v": "v16", "id": 117, "ok": true, "num": 16.25, "during": "[1,2)"}
+ {"a": [19, 20], "b": "\\x00ff", "c": "abc", "d": "2026-01-20", "e": "ok", "j": {"k": 19}, "n": 19, "s": 19, "t": "row 19", "u": null, "v": "v19", "id": 119, "ok": false, "num": 19.25, "during": "[8,9)"}
+ {"a": [20, 21], "b": "\\x00ff", "c": "abc", "d": "2027-06-07", "e": "ok", "j": {"k": 20}, "n": 20, "s": 20, "t": "row 20", "u": null, "v": "v20", "id": 120, "ok": true, "num": 20.25, "during": "[3,4)"}
+ {"a": [21, 42], "b": "\\x00ff", "c": "abc", "d": "2026-01-22", "e": "ok", "j": {"k": 21}, "n": 21, "s": 21, "t": "row 21", "u": null, "v": "v21", "id": 121, "ok": false, "num": 21.25, "during": "[21,24)"}
+ {"a": [17, 18], "b": "\\x00ff", "c": "abc", "d": "2027-05-05", "e": "ok", "j": {"k": 17}, "n": 17, "s": 17, "t": "row 17", "u": null, "v": "v17", "id": 217, "ok": false, "num": 2.50, "during": "[17,20)"}
+ {"a": [18, 19], "b": "\\x00ff", "c": "abc", "d": "2027-05-05", "e": "ok", "j": {"k": 18}, "n": 18, "s": 18, "t": "row 18", "u": null, "v": "v18", "id": 218, "ok": true, "num": 2.50, "during": "[18,21)"}
+ {"a": null, "b": null, "c": "q  ", "d": "2027-10-11", "e": null, "j": null, "n": null, "s": null, "t": null, "u": null, "v": null, "id": 300, "ok": null, "num": 3.14, "during": "[7,8)"}
+(24 rows)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM typed r ORDER BY id;
+                                                                                                  to_jsonb                                                                                                   
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"a": [1, 2], "b": "\\x00ff", "c": "abc", "d": "2026-01-02", "e": "ok", "j": {"k": 1}, "n": 1, "s": 1, "t": "row 1", "u": null, "v": "v1", "id": 1, "ok": false, "num": 1.25, "during": "[1,4)"}
+ {"a": [2, 3], "b": "\\x00ff", "c": "abc", "d": "2026-01-03", "e": "ok", "j": {"k": 2}, "n": 2, "s": 2, "t": "row 2", "u": null, "v": "v2", "id": 2, "ok": true, "num": 2.25, "during": "[2,5)"}
+ {"a": [3, 4], "b": "\\x00ff", "c": "abc", "d": "2026-01-04", "e": "ok", "j": {"k": 3}, "n": 3, "s": 3, "t": "row 3", "u": null, "v": "v3", "id": 3, "ok": false, "num": 3.25, "during": "[3,6)"}
+ {"a": [4, 5], "b": "\\x00ff", "c": "abc", "d": "2026-01-05", "e": "ok", "j": {"k": 4}, "n": 4, "s": 4, "t": "row 4", "u": null, "v": "v4", "id": 4, "ok": true, "num": 4.25, "during": "[4,7)"}
+ {"a": [5, 6], "b": "\\x00ff", "c": "abc", "d": "2026-01-06", "e": "ok", "j": {"k": 5}, "n": 5, "s": 5, "t": "row 5", "u": null, "v": "v5", "id": 5, "ok": false, "num": 5.25, "during": "[5,8)"}
+ {"a": [6, 7], "b": "\\x00ff", "c": "abc", "d": "2026-01-07", "e": "ok", "j": {"k": 6}, "n": 6, "s": 6, "t": "row 6", "u": null, "v": "v6", "id": 6, "ok": true, "num": 6.25, "during": "[6,9)"}
+ {"a": [7, 8], "b": "\\x00ff", "c": "abc", "d": "2026-01-08", "e": "ok", "j": {"k": 7}, "n": 7, "s": 7, "t": "row 7", "u": null, "v": "v7", "id": 7, "ok": false, "num": 7.25, "during": "[7,10)"}
+ {"a": [8, 9], "b": "\\x00ff", "c": "abc", "d": "2026-01-09", "e": "ok", "j": {"k": 8}, "n": 8, "s": 8, "t": "row 8", "u": null, "v": "v8", "id": 8, "ok": true, "num": 8.25, "during": "[8,11)"}
+ {"a": [9, 10], "b": "\\x00ff", "c": "abc", "d": "2026-01-10", "e": "ok", "j": {"k": 9}, "n": 9, "s": 9, "t": "row 9", "u": null, "v": "v9", "id": 9, "ok": false, "num": 9.25, "during": "[9,12)"}
+ {"a": [10, 11], "b": "\\x00ff", "c": "abc", "d": "2026-01-11", "e": "ok", "j": {"k": 10}, "n": 10, "s": 10, "t": "row 10", "u": null, "v": "v10", "id": 10, "ok": true, "num": 10.25, "during": "[10,13)"}
+ {"a": [11, 12], "b": "\\x00ff", "c": "abc", "d": "2026-01-12", "e": "ok", "j": {"k": 11}, "n": 11, "s": 11, "t": "row 11", "u": null, "v": "v11", "id": 11, "ok": false, "num": 11.25, "during": "[11,14)"}
+ {"a": [12, 13], "b": "\\x00ff", "c": "abc", "d": "2026-01-13", "e": "ok", "j": {"k": 12}, "n": 12, "s": 12, "t": "row 12", "u": null, "v": "v12", "id": 12, "ok": true, "num": 12.25, "during": "[12,15)"}
+ {"a": [13, 14], "b": "\\x00ff", "c": "abc", "d": "2026-01-14", "e": "ok", "j": {"k": 13}, "n": 13, "s": 13, "t": "row 13", "u": null, "v": "v13", "id": 13, "ok": false, "num": 13.25, "during": "[13,16)"}
+ {"a": [14, 15], "b": "\\x00ff", "c": "abc", "d": "2026-01-15", "e": "ok", "j": {"k": 14}, "n": 14, "s": 14, "t": "row 14", "u": null, "v": "v14", "id": 14, "ok": true, "num": 14.25, "during": "[14,17)"}
+ {"a": [15, 16], "b": "\\x00ff", "c": "abc", "d": "2026-01-16", "e": "ok", "j": {"k": 15}, "n": 15, "s": 15, "t": "row 15", "u": null, "v": "v15", "id": 15, "ok": false, "num": 15.25, "during": "[15,18)"}
+ {"a": [16, 17], "b": "\\x00ff", "c": "abc", "d": "2026-01-17", "e": "ok", "j": {"k": 16}, "n": 16, "s": 16, "t": "row 16", "u": null, "v": "v16", "id": 16, "ok": true, "num": 16.25, "during": "[16,19)"}
+ {"a": [17, 18], "b": "\\x00ff", "c": "abc", "d": "2026-01-18", "e": "ok", "j": {"k": 17}, "n": 17, "s": 17, "t": "row 17", "u": null, "v": "v17", "id": 17, "ok": false, "num": 17.25, "during": "[17,20)"}
+ {"a": [18, 19], "b": "\\x00ff", "c": "abc", "d": "2026-01-19", "e": "ok", "j": {"k": 18}, "n": 18, "s": 18, "t": "row 18", "u": null, "v": "v18", "id": 18, "ok": true, "num": 18.25, "during": "[18,21)"}
+ {"a": [19, 20], "b": "\\x00ff", "c": "abc", "d": "2026-01-20", "e": "ok", "j": {"k": 19}, "n": 19, "s": 19, "t": "row 19", "u": null, "v": "v19", "id": 19, "ok": false, "num": 19.25, "during": "[19,22)"}
+ {"a": [20, 21], "b": "\\x00ff", "c": "abc", "d": "2026-01-21", "e": "ok", "j": {"k": 20}, "n": 20, "s": 20, "t": "row 20", "u": null, "v": "v20", "id": 20, "ok": true, "num": 20.25, "during": "[20,23)"}
+ {"a": [21, 22], "b": "\\x00ff", "c": "abc", "d": "2026-01-22", "e": "ok", "j": {"k": 21}, "n": 21, "s": 21, "t": "row 21", "u": null, "v": "v21", "id": 21, "ok": false, "num": 21.25, "during": "[21,24)"}
+ {"a": [22, 23], "b": "\\x00ff", "c": "abc", "d": "2026-01-23", "e": "ok", "j": {"k": 22}, "n": 22, "s": 22, "t": "row 22", "u": null, "v": "v22", "id": 22, "ok": true, "num": 22.25, "during": "[22,25)"}
+ {"a": [23, 24], "b": "\\x00ff", "c": "abc", "d": "2026-01-24", "e": "ok", "j": {"k": 23}, "n": 23, "s": 23, "t": "row 23", "u": null, "v": "v23", "id": 23, "ok": false, "num": 23.25, "during": "[23,26)"}
+ {"a": [24, 25], "b": "\\x00ff", "c": "abc", "d": "2026-01-25", "e": "ok", "j": {"k": 24}, "n": 24, "s": 24, "t": "row 24", "u": null, "v": "v24", "id": 24, "ok": true, "num": 24.25, "during": "[24,27)"}
+(24 rows)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM plain_start r ORDER BY id;
+                                                                                                  to_jsonb                                                                                                   
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"a": [1, 2], "b": "\\x00ff", "c": "abc", "d": "2026-01-02", "e": "ok", "j": {"k": 1}, "n": 1, "s": 1, "t": "row 1", "u": null, "v": "v1", "id": 1, "ok": false, "num": 1.25, "during": "[1,4)"}
+ {"a": [2, 3], "b": "\\x00ff", "c": "abc", "d": "2026-01-03", "e": "ok", "j": {"k": 2}, "n": 2, "s": 2, "t": "row 2", "u": null, "v": "v2", "id": 2, "ok": true, "num": 2.25, "during": "[2,5)"}
+ {"a": [3, 4], "b": "\\x00ff", "c": "abc", "d": "2026-01-04", "e": "ok", "j": {"k": 3}, "n": 3, "s": 3, "t": "row 3", "u": null, "v": "v3", "id": 3, "ok": false, "num": 3.25, "during": "[3,6)"}
+ {"a": [4, 5], "b": "\\x00ff", "c": "abc", "d": "2026-01-05", "e": "ok", "j": {"k": 4}, "n": 4, "s": 4, "t": "row 4", "u": null, "v": "v4", "id": 4, "ok": true, "num": 4.25, "during": "[4,7)"}
+ {"a": [5, 6], "b": "\\x00ff", "c": "abc", "d": "2026-01-06", "e": "ok", "j": {"k": 5}, "n": 5, "s": 5, "t": "row 5", "u": null, "v": "v5", "id": 5, "ok": false, "num": 5.25, "during": "[5,8)"}
+ {"a": [6, 7], "b": "\\x00ff", "c": "abc", "d": "2026-01-07", "e": "ok", "j": {"k": 6}, "n": 6, "s": 6, "t": "row 6", "u": null, "v": "v6", "id": 6, "ok": true, "num": 6.25, "during": "[6,9)"}
+ {"a": [7, 8], "b": "\\x00ff", "c": "abc", "d": "2026-01-08", "e": "ok", "j": {"k": 7}, "n": 7, "s": 7, "t": "row 7", "u": null, "v": "v7", "id": 7, "ok": false, "num": 7.25, "during": "[7,10)"}
+ {"a": [8, 9], "b": "\\x00ff", "c": "abc", "d": "2026-01-09", "e": "ok", "j": {"k": 8}, "n": 8, "s": 8, "t": "row 8", "u": null, "v": "v8", "id": 8, "ok": true, "num": 8.25, "during": "[8,11)"}
+ {"a": [9, 10], "b": "\\x00ff", "c": "abc", "d": "2026-01-10", "e": "ok", "j": {"k": 9}, "n": 9, "s": 9, "t": "row 9", "u": null, "v": "v9", "id": 9, "ok": false, "num": 9.25, "during": "[9,12)"}
+ {"a": [10, 11], "b": "\\x00ff", "c": "abc", "d": "2026-01-11", "e": "ok", "j": {"k": 10}, "n": 10, "s": 10, "t": "row 10", "u": null, "v": "v10", "id": 10, "ok": true, "num": 10.25, "during": "[10,13)"}
+ {"a": [11, 12], "b": "\\x00ff", "c": "abc", "d": "2026-01-12", "e": "ok", "j": {"k": 11}, "n": 11, "s": 11, "t": "row 11", "u": null, "v": "v11", "id": 11, "ok": false, "num": 11.25, "during": "[11,14)"}
+ {"a": [12, 13], "b": "\\x00ff", "c": "abc", "d": "2026-01-13", "e": "ok", "j": {"k": 12}, "n": 12, "s": 12, "t": "row 12", "u": null, "v": "v12", "id": 12, "ok": true, "num": 12.25, "during": "[12,15)"}
+ {"a": [13, 14], "b": "\\x00ff", "c": "abc", "d": "2026-01-14", "e": "ok", "j": {"k": 13}, "n": 13, "s": 13, "t": "row 13", "u": null, "v": "v13", "id": 13, "ok": false, "num": 13.25, "during": "[13,16)"}
+ {"a": [14, 15], "b": "\\x00ff", "c": "abc", "d": "2026-01-15", "e": "ok", "j": {"k": 14}, "n": 14, "s": 14, "t": "row 14", "u": null, "v": "v14", "id": 14, "ok": true, "num": 14.25, "during": "[14,17)"}
+ {"a": [15, 16], "b": "\\x00ff", "c": "abc", "d": "2026-01-16", "e": "ok", "j": {"k": 15}, "n": 15, "s": 15, "t": "row 15", "u": null, "v": "v15", "id": 15, "ok": false, "num": 15.25, "during": "[15,18)"}
+ {"a": [16, 17], "b": "\\x00ff", "c": "abc", "d": "2026-01-17", "e": "ok", "j": {"k": 16}, "n": 16, "s": 16, "t": "row 16", "u": null, "v": "v16", "id": 16, "ok": true, "num": 16.25, "during": "[16,19)"}
+ {"a": [17, 18], "b": "\\x00ff", "c": "abc", "d": "2026-01-18", "e": "ok", "j": {"k": 17}, "n": 17, "s": 17, "t": "row 17", "u": null, "v": "v17", "id": 17, "ok": false, "num": 17.25, "during": "[17,20)"}
+ {"a": [18, 19], "b": "\\x00ff", "c": "abc", "d": "2026-01-19", "e": "ok", "j": {"k": 18}, "n": 18, "s": 18, "t": "row 18", "u": null, "v": "v18", "id": 18, "ok": true, "num": 18.25, "during": "[18,21)"}
+ {"a": [19, 20], "b": "\\x00ff", "c": "abc", "d": "2026-01-20", "e": "ok", "j": {"k": 19}, "n": 19, "s": 19, "t": "row 19", "u": null, "v": "v19", "id": 19, "ok": false, "num": 19.25, "during": "[19,22)"}
+ {"a": [20, 21], "b": "\\x00ff", "c": "abc", "d": "2026-01-21", "e": "ok", "j": {"k": 20}, "n": 20, "s": 20, "t": "row 20", "u": null, "v": "v20", "id": 20, "ok": true, "num": 20.25, "during": "[20,23)"}
+ {"a": [21, 22], "b": "\\x00ff", "c": "abc", "d": "2026-01-22", "e": "ok", "j": {"k": 21}, "n": 21, "s": 21, "t": "row 21", "u": null, "v": "v21", "id": 21, "ok": false, "num": 21.25, "during": "[21,24)"}
+ {"a": [22, 23], "b": "\\x00ff", "c": "abc", "d": "2026-01-23", "e": "ok", "j": {"k": 22}, "n": 22, "s": 22, "t": "row 22", "u": null, "v": "v22", "id": 22, "ok": true, "num": 22.25, "during": "[22,25)"}
+ {"a": [23, 24], "b": "\\x00ff", "c": "abc", "d": "2026-01-24", "e": "ok", "j": {"k": 23}, "n": 23, "s": 23, "t": "row 23", "u": null, "v": "v23", "id": 23, "ok": false, "num": 23.25, "during": "[23,26)"}
+ {"a": [24, 25], "b": "\\x00ff", "c": "abc", "d": "2026-01-25", "e": "ok", "j": {"k": 24}, "n": 24, "s": 24, "t": "row 24", "u": null, "v": "v24", "id": 24, "ok": true, "num": 24.25, "during": "[24,27)"}
+(24 rows)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('f') WHERE tbl = 'typed'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 1        | update
+ 2        | delete
+ 3        | delete
+ 4        | delete
+ 5        | delete
+ 6        | delete
+ 7        | delete
+ 8        | delete
+ 9        | delete
+ 10       | delete
+ 11       | delete
+ 12       | delete
+ 13       | delete
+ 15       | delete
+ 16       | delete
+ 17       | delete
+ 18       | delete
+ 19       | delete
+ 20       | delete
+ 21       | delete
+ 23       | delete
+ 101      | insert
+ 102      | insert
+ 103      | insert
+ 104      | insert
+ 105      | insert
+ 106      | insert
+ 107      | insert
+ 108      | insert
+ 109      | insert
+ 110      | insert
+ 111      | insert
+ 112      | insert
+ 116      | insert
+ 117      | insert
+ 119      | insert
+ 120      | insert
+ 121      | insert
+ 217      | insert
+ 218      | insert
+ 300      | insert
+(41 rows)
+
+\c
+SET datestyle = 'ISO, MDY';
+SET client_min_messages = warning;
+SELECT coalesce(cur.id, was.id), CASE WHEN was.id IS NULL THEN 'insert' WHEN cur.id IS NULL THEN 'delete' ELSE 'update' END FROM plain_f cur FULL JOIN plain_start was ON cur.id = was.id WHERE cur.id IS NULL OR was.id IS NULL OR to_jsonb(cur) IS DISTINCT FROM to_jsonb(was) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        1 | update
+        2 | delete
+        3 | delete
+        4 | delete
+        5 | delete
+        6 | delete
+        7 | delete
+        8 | delete
+        9 | delete
+       10 | delete
+       11 | delete
+       12 | delete
+       13 | delete
+       15 | delete
+       16 | delete
+       17 | delete
+       18 | delete
+       19 | delete
+       20 | delete
+       21 | delete
+       23 | delete
+      101 | insert
+      102 | insert
+      103 | insert
+      104 | insert
+      105 | insert
+      106 | insert
+      107 | insert
+      108 | insert
+      109 | insert
+      110 | insert
+      111 | insert
+      112 | insert
+      116 | insert
+      117 | insert
+      119 | insert
+      120 | insert
+      121 | insert
+      217 | insert
+      218 | insert
+      300 | insert
+(41 rows)
+
+\c
+SET client_min_messages = warning;
+DROP TABLE plain_f, plain_m, plain_start, typed, typed_m;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;
+DROP TYPE mood, small;

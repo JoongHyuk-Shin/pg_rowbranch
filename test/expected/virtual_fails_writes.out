@@ -1,0 +1,196 @@
+Parsed test spec with 4 sessions
+
+starting permutation: m_add m_note28 m_note44 m_zero9 m_five60 m_delete32 m_insert104 m_upsert56 m_per24 m_zeros m_pers f_note28 f_note44 f_zero9 f_five60 f_delete32 f_insert104 f_upsert56 f_per24 f_zeros f_pers hm_begin hm_update lm_update hm_commit lm_read hf_begin hfi_update lfi_update hf_commit lfi_read hf_begin hfo_update lfo_update hf_commit lfo_read
+step m_add: ALTER TABLE shop ADD COLUMN per int GENERATED ALWAYS AS (100 / qty) VIRTUAL;
+step m_note28: UPDATE shop SET note = 'u' WHERE id = 28 RETURNING id, qty;
+id|qty
+--+---
+28|  0
+(1 row)
+
+step m_note44: UPDATE shop SET note = 'w' WHERE id = 44;
+step m_zero9: UPDATE shop SET qty = 0 WHERE id = 9 RETURNING id;
+id
+--
+ 9
+(1 row)
+
+step m_five60: UPDATE shop SET qty = 5 WHERE id = 60 RETURNING id, per;
+id|per
+--+---
+60| 20
+(1 row)
+
+step m_delete32: DELETE FROM shop WHERE id = 32 RETURNING id;
+id
+--
+32
+(1 row)
+
+step m_insert104: INSERT INTO shop (id, qty, note) VALUES (104, 0, 'i') RETURNING id;
+ id
+---
+104
+(1 row)
+
+step m_upsert56: INSERT INTO shop (id, qty, note) VALUES (56, 0, 'dup') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, note;
+id|note
+--+----
+56|dup 
+(1 row)
+
+step m_per24: UPDATE shop SET note = 'x' WHERE id = 24 RETURNING per;
+ERROR:  division by zero
+step m_zeros: SELECT id, qty, note FROM shop WHERE qty = 0 ORDER BY id;
+ id|qty|note
+---+---+----
+  4|  0|n   
+  8|  0|n   
+  9|  0|n   
+ 12|  0|n   
+ 16|  0|n   
+ 20|  0|n   
+ 24|  0|n   
+ 28|  0|u   
+ 36|  0|n   
+ 40|  0|n   
+ 44|  0|w   
+ 48|  0|n   
+ 52|  0|n   
+ 56|  0|dup 
+104|  0|i   
+(15 rows)
+
+step m_pers: SELECT id, per FROM shop WHERE qty <> 0 AND id > 50 ORDER BY id;
+id|per
+--+---
+51| 33
+53|100
+54| 50
+55| 33
+57|100
+58| 50
+59| 33
+60| 20
+(8 rows)
+
+step f_note28: UPDATE shop SET note = 'u' WHERE id = 28 RETURNING id, qty;
+id|qty
+--+---
+28|  0
+(1 row)
+
+step f_note44: UPDATE shop SET note = 'w' WHERE id = 44;
+step f_zero9: UPDATE shop SET qty = 0 WHERE id = 9 RETURNING id;
+id
+--
+ 9
+(1 row)
+
+step f_five60: UPDATE shop SET qty = 5 WHERE id = 60 RETURNING id, per;
+id|per
+--+---
+60| 20
+(1 row)
+
+step f_delete32: DELETE FROM shop WHERE id = 32 RETURNING id;
+id
+--
+32
+(1 row)
+
+step f_insert104: INSERT INTO shop (id, qty, note) VALUES (104, 0, 'i') RETURNING id;
+ id
+---
+104
+(1 row)
+
+step f_upsert56: INSERT INTO shop (id, qty, note) VALUES (56, 0, 'dup') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, note;
+id|note
+--+----
+56|dup 
+(1 row)
+
+step f_per24: UPDATE shop SET note = 'x' WHERE id = 24 RETURNING per;
+ERROR:  division by zero
+step f_zeros: SELECT id, qty, note FROM shop WHERE qty = 0 ORDER BY id;
+ id|qty|note
+---+---+----
+  4|  0|n   
+  8|  0|n   
+  9|  0|n   
+ 12|  0|n   
+ 16|  0|n   
+ 20|  0|n   
+ 24|  0|n   
+ 28|  0|u   
+ 36|  0|n   
+ 40|  0|n   
+ 44|  0|w   
+ 48|  0|n   
+ 52|  0|n   
+ 56|  0|dup 
+104|  0|i   
+(15 rows)
+
+step f_pers: SELECT id, per FROM shop WHERE qty <> 0 AND id > 50 ORDER BY id;
+id|per
+--+---
+51| 33
+53|100
+54| 50
+55| 33
+57|100
+58| 50
+59| 33
+60| 20
+(8 rows)
+
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET note = note || 'A' WHERE id = 36;
+step lm_update: UPDATE shop SET note = note || 'B' WHERE id = 36 RETURNING id, note; <waiting ...>
+step hm_commit: COMMIT;
+step lm_update: <... completed>
+id|note
+--+----
+36|nAB 
+(1 row)
+
+step lm_read: SELECT id, qty, note FROM shop WHERE id = 36;
+id|qty|note
+--+---+----
+36|  0|nAB 
+(1 row)
+
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET note = note || 'A' WHERE id = 40;
+step lfi_update: UPDATE shop SET note = note || 'B' WHERE id = 40 RETURNING id, note; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_update: <... completed>
+id|note
+--+----
+40|nAB 
+(1 row)
+
+step lfi_read: SELECT id, qty, note FROM shop WHERE id = 40;
+id|qty|note
+--+---+----
+40|  0|nAB 
+(1 row)
+
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET note = note || 'A' WHERE id = 48;
+step lfo_update: UPDATE shop SET note = note || 'B' WHERE id = 48 RETURNING id, note; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_update: <... completed>
+id|note
+--+----
+48|nAB 
+(1 row)
+
+step lfo_read: SELECT id, qty, note FROM shop WHERE id = 48;
+id|qty|note
+--+---+----
+48|  0|nAB 
+(1 row)
+

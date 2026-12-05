@@ -1,0 +1,1917 @@
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE FUNCTION bump() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.rev := OLD.rev + 1; RETURN NEW; END $$;
+CREATE FUNCTION stamp() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.body := NEW.body || TG_ARGV[0]; RETURN NEW; END $$;
+CREATE FUNCTION log_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN EXECUTE format('INSERT INTO %I VALUES ($1, $2, $3)', TG_ARGV[0]) USING TG_NAME || ' ' || TG_OP, coalesce(NEW.id, OLD.id), coalesce(NEW.body, OLD.body); RETURN NULL; END $$;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE items_on_main (id int PRIMARY KEY, body text NOT NULL, rev int NOT NULL DEFAULT 0, note text);
+CREATE TABLE items_log_on_main (op text, id int, body text);
+CREATE TRIGGER bump_changed BEFORE UPDATE ON items_on_main FOR EACH ROW WHEN (OLD.body IS DISTINCT FROM NEW.body) EXECUTE FUNCTION bump();
+CREATE TRIGGER log_body AFTER UPDATE OF body ON items_on_main FOR EACH ROW EXECUTE FUNCTION log_row('items_log_on_main');
+CREATE TRIGGER log_big AFTER INSERT ON items_on_main FOR EACH ROW WHEN (NEW.id >= 100) EXECUTE FUNCTION log_row('items_log_on_main');
+CREATE TRIGGER log_gone AFTER DELETE ON items_on_main FOR EACH ROW WHEN (OLD.rev > 0) EXECUTE FUNCTION log_row('items_log_on_main');
+INSERT INTO items_on_main (id, body) SELECT k, 'b' || k FROM generate_series(1, 8) k;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE items (id int PRIMARY KEY, body text NOT NULL, rev int NOT NULL DEFAULT 0, note text);
+CREATE TABLE items_log (op text, id int, body text);
+CREATE TRIGGER bump_changed BEFORE UPDATE ON items FOR EACH ROW WHEN (OLD.body IS DISTINCT FROM NEW.body) EXECUTE FUNCTION bump();
+CREATE TRIGGER log_body AFTER UPDATE OF body ON items FOR EACH ROW EXECUTE FUNCTION log_row('items_log');
+CREATE TRIGGER log_big AFTER INSERT ON items FOR EACH ROW WHEN (NEW.id >= 100) EXECUTE FUNCTION log_row('items_log');
+CREATE TRIGGER log_gone AFTER DELETE ON items FOR EACH ROW WHEN (OLD.rev > 0) EXECUTE FUNCTION log_row('items_log');
+INSERT INTO items (id, body) SELECT k, 'b' || k FROM generate_series(1, 8) k;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.enable('items');
+\o
+\c
+SET client_min_messages = warning;
+SELECT count(*) FROM rowbranch.enabled;
+ count 
+-------
+     1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE items_on_f (id int PRIMARY KEY, body text NOT NULL, rev int NOT NULL DEFAULT 0, note text);
+CREATE TABLE items_log_on_f (op text, id int, body text);
+CREATE TRIGGER bump_changed BEFORE UPDATE ON items_on_f FOR EACH ROW WHEN (OLD.body IS DISTINCT FROM NEW.body) EXECUTE FUNCTION bump();
+CREATE TRIGGER log_body AFTER UPDATE OF body ON items_on_f FOR EACH ROW EXECUTE FUNCTION log_row('items_log_on_f');
+CREATE TRIGGER log_big AFTER INSERT ON items_on_f FOR EACH ROW WHEN (NEW.id >= 100) EXECUTE FUNCTION log_row('items_log_on_f');
+CREATE TRIGGER log_gone AFTER DELETE ON items_on_f FOR EACH ROW WHEN (OLD.rev > 0) EXECUTE FUNCTION log_row('items_log_on_f');
+SET session_replication_role = replica;
+INSERT INTO items_on_f SELECT * FROM items_on_main;
+CREATE TABLE items_on_base_of_f AS SELECT * FROM items_on_main;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('f', 'main');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE items_on_g (id int PRIMARY KEY, body text NOT NULL, rev int NOT NULL DEFAULT 0, note text);
+CREATE TABLE items_log_on_g (op text, id int, body text);
+CREATE TRIGGER bump_changed BEFORE UPDATE ON items_on_g FOR EACH ROW WHEN (OLD.body IS DISTINCT FROM NEW.body) EXECUTE FUNCTION bump();
+CREATE TRIGGER log_body AFTER UPDATE OF body ON items_on_g FOR EACH ROW EXECUTE FUNCTION log_row('items_log_on_g');
+CREATE TRIGGER log_big AFTER INSERT ON items_on_g FOR EACH ROW WHEN (NEW.id >= 100) EXECUTE FUNCTION log_row('items_log_on_g');
+CREATE TRIGGER log_gone AFTER DELETE ON items_on_g FOR EACH ROW WHEN (OLD.rev > 0) EXECUTE FUNCTION log_row('items_log_on_g');
+SET session_replication_role = replica;
+INSERT INTO items_on_g SELECT * FROM items_on_main;
+CREATE TABLE items_on_base_of_g AS SELECT * FROM items_on_main;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('g', 'main');
+\o
+\c
+SET client_min_messages = warning;
+UPDATE items_on_main SET body = body WHERE id = 1 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items SET body = body WHERE id = 1 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_main SET body = body || '-main' WHERE id = 2 RETURNING body, rev;
+  body   | rev 
+---------+-----
+ b2-main |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items SET body = body || '-main' WHERE id = 2 RETURNING body, rev;
+  body   | rev 
+---------+-----
+ b2-main |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_main SET note = 'n' WHERE id = 3 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items SET note = 'n' WHERE id = 3 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO items_on_main (id, body) VALUES (50, 'small main'), (150, 'big main') RETURNING id;
+ id  
+-----
+  50
+ 150
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO items (id, body) VALUES (50, 'small main'), (150, 'big main') RETURNING id;
+ id  
+-----
+  50
+ 150
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_f SET body = body WHERE id = 1 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE items SET body = body WHERE id = 1 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_f SET body = body || '-f' WHERE id = 2 RETURNING body, rev;
+ body | rev 
+------+-----
+ b2-f |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE items SET body = body || '-f' WHERE id = 2 RETURNING body, rev;
+ body | rev 
+------+-----
+ b2-f |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_f SET note = 'n' WHERE id = 3 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE items SET note = 'n' WHERE id = 3 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO items_on_f (id, body) VALUES (50, 'small f'), (150, 'big f') RETURNING id;
+ id  
+-----
+  50
+ 150
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+INSERT INTO items (id, body) VALUES (50, 'small f'), (150, 'big f') RETURNING id;
+ id  
+-----
+  50
+ 150
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_g SET body = body WHERE id = 1 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'g';
+UPDATE items SET body = body WHERE id = 1 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_g SET body = body || '-g' WHERE id = 2 RETURNING body, rev;
+ body | rev 
+------+-----
+ b2-g |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'g';
+UPDATE items SET body = body || '-g' WHERE id = 2 RETURNING body, rev;
+ body | rev 
+------+-----
+ b2-g |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_g SET note = 'n' WHERE id = 3 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'g';
+UPDATE items SET note = 'n' WHERE id = 3 RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO items_on_g (id, body) VALUES (50, 'small g'), (150, 'big g') RETURNING id;
+ id  
+-----
+  50
+ 150
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'g';
+INSERT INTO items (id, body) VALUES (50, 'small g'), (150, 'big g') RETURNING id;
+ id  
+-----
+  50
+ 150
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_f SET body = CASE WHEN id % 2 = 0 THEN body || '+' ELSE body END, note = 'both' WHERE id <= 6 RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
+1|0
+2|2
+3|0
+4|1
+5|0
+6|1
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE items SET body = CASE WHEN id % 2 = 0 THEN body || '+' ELSE body END, note = 'both' WHERE id <= 6 RETURNING id, rev;
+ id | rev 
+----+-----
+  1 |   0
+  2 |   2
+  3 |   0
+  4 |   1
+  5 |   0
+  6 |   1
+(6 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM items_on_f WHERE id IN (1, 2, 4) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+1
+2
+4
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+DELETE FROM items WHERE id IN (1, 2, 4) RETURNING id;
+ id 
+----
+  1
+  2
+  4
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM items_on_g WHERE id IN (2, 5, 150) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+150
+2
+5
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'g';
+DELETE FROM items WHERE id IN (2, 5, 150) RETURNING id;
+ id  
+-----
+   2
+ 150
+   5
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO items_on_g (id, body) VALUES (2, 'again') RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'g';
+INSERT INTO items (id, body) VALUES (2, 'again') RETURNING rev;
+ rev 
+-----
+   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_main r ORDER BY id;
+                         to_jsonb                         
+----------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 1, "body": "b2-main", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 5, "rev": 0, "body": "b5", "note": null}
+ {"id": 6, "rev": 0, "body": "b6", "note": null}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small main", "note": null}
+ {"id": 150, "rev": 0, "body": "big main", "note": null}
+(10 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                         to_jsonb                         
+----------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 1, "body": "b2-main", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 5, "rev": 0, "body": "b5", "note": null}
+ {"id": 6, "rev": 0, "body": "b6", "note": null}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small main", "note": null}
+ {"id": 150, "rev": 0, "body": "big main", "note": null}
+(10 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_f r ORDER BY id;
+                       to_jsonb                        
+-------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 1, "body": "b6+", "note": "both"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+(7 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                       to_jsonb                        
+-------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 1, "body": "b6+", "note": "both"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+(7 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_g r ORDER BY id;
+                       to_jsonb                        
+-------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 0, "body": "again", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 6, "rev": 0, "body": "b6", "note": null}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small g", "note": null}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'g';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                       to_jsonb                        
+-------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 0, "body": "again", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 6, "rev": 0, "body": "b6", "note": null}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small g", "note": null}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_f b FULL JOIN items_on_base_of_f o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        1 | delete
+        2 | delete
+        3 | update
+        4 | delete
+        5 | update
+        6 | update
+       50 | insert
+      150 | insert
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('f') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 1        | delete
+ 2        | delete
+ 3        | update
+ 4        | delete
+ 5        | update
+ 6        | update
+ 50       | insert
+ 150      | insert
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_g b FULL JOIN items_on_base_of_g o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        2 | update
+        3 | update
+        5 | delete
+       50 | insert
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('g') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 2        | update
+ 3        | update
+ 5        | delete
+ 50       | insert
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT * FROM (SELECT op, id, body FROM items_log_on_main UNION ALL SELECT op, id, body FROM items_log_on_f UNION ALL SELECT op, id, body FROM items_log_on_g) l ORDER BY 1, 2, 3;
+       op        | id  |   body   
+-----------------+-----+----------
+ log_big INSERT  | 150 | big f
+ log_big INSERT  | 150 | big g
+ log_big INSERT  | 150 | big main
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   2 | b2-f
+ log_body UPDATE |   2 | b2-f+
+ log_body UPDATE |   2 | b2-g
+ log_body UPDATE |   2 | b2-main
+ log_body UPDATE |   3 | b3
+ log_body UPDATE |   4 | b4+
+ log_body UPDATE |   5 | b5
+ log_body UPDATE |   6 | b6+
+ log_gone DELETE |   2 | b2-f+
+ log_gone DELETE |   2 | b2-g
+ log_gone DELETE |   4 | b4+
+(18 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT op, id, body FROM items_log ORDER BY 1, 2, 3;
+       op        | id  |   body   
+-----------------+-----+----------
+ log_big INSERT  | 150 | big f
+ log_big INSERT  | 150 | big g
+ log_big INSERT  | 150 | big main
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   2 | b2-f
+ log_body UPDATE |   2 | b2-f+
+ log_body UPDATE |   2 | b2-g
+ log_body UPDATE |   2 | b2-main
+ log_body UPDATE |   3 | b3
+ log_body UPDATE |   4 | b4+
+ log_body UPDATE |   5 | b5
+ log_body UPDATE |   6 | b6+
+ log_gone DELETE |   2 | b2-f+
+ log_gone DELETE |   2 | b2-g
+ log_gone DELETE |   4 | b4+
+(18 rows)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+CREATE TRIGGER late_when BEFORE INSERT OR UPDATE ON items_on_main FOR EACH ROW WHEN (NEW.note = 'stamp') EXECUTE FUNCTION stamp('!');
+CREATE TRIGGER late_when BEFORE INSERT OR UPDATE ON items_on_f FOR EACH ROW WHEN (NEW.note = 'stamp') EXECUTE FUNCTION stamp('!');
+CREATE TRIGGER late_when BEFORE INSERT OR UPDATE ON items_on_g FOR EACH ROW WHEN (NEW.note = 'stamp') EXECUTE FUNCTION stamp('!');
+COMMIT;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TRIGGER late_when BEFORE INSERT OR UPDATE ON items FOR EACH ROW WHEN (NEW.note = 'stamp') EXECUTE FUNCTION stamp('!');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+CREATE TRIGGER late_of AFTER UPDATE OF note, rev ON items_on_main FOR EACH ROW EXECUTE FUNCTION log_row('items_log_on_main');
+CREATE TRIGGER late_of AFTER UPDATE OF note, rev ON items_on_f FOR EACH ROW EXECUTE FUNCTION log_row('items_log_on_f');
+CREATE TRIGGER late_of AFTER UPDATE OF note, rev ON items_on_g FOR EACH ROW EXECUTE FUNCTION log_row('items_log_on_g');
+COMMIT;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TRIGGER late_of AFTER UPDATE OF note, rev ON items FOR EACH ROW EXECUTE FUNCTION log_row('items_log');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+CREATE TRIGGER late_when BEFORE UPDATE ON items_on_main FOR EACH ROW WHEN (NEW.note = 'x') EXECUTE FUNCTION stamp('?');
+ERROR:  42710
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TRIGGER late_when BEFORE UPDATE ON items FOR EACH ROW WHEN (NEW.note = 'x') EXECUTE FUNCTION stamp('?');
+ERROR:  42710
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE items_on_k (id int PRIMARY KEY, body text NOT NULL, rev int NOT NULL DEFAULT 0, note text);
+CREATE TABLE items_log_on_k (op text, id int, body text);
+CREATE TRIGGER bump_changed BEFORE UPDATE ON items_on_k FOR EACH ROW WHEN (OLD.body IS DISTINCT FROM NEW.body) EXECUTE FUNCTION bump();
+CREATE TRIGGER log_body AFTER UPDATE OF body ON items_on_k FOR EACH ROW EXECUTE FUNCTION log_row('items_log_on_k');
+CREATE TRIGGER log_big AFTER INSERT ON items_on_k FOR EACH ROW WHEN (NEW.id >= 100) EXECUTE FUNCTION log_row('items_log_on_k');
+CREATE TRIGGER log_gone AFTER DELETE ON items_on_k FOR EACH ROW WHEN (OLD.rev > 0) EXECUTE FUNCTION log_row('items_log_on_k');
+CREATE TRIGGER late_when BEFORE INSERT OR UPDATE ON items_on_k FOR EACH ROW WHEN (NEW.note = 'stamp') EXECUTE FUNCTION stamp('!');
+CREATE TRIGGER late_of AFTER UPDATE OF note, rev ON items_on_k FOR EACH ROW EXECUTE FUNCTION log_row('items_log_on_k');
+SET session_replication_role = replica;
+INSERT INTO items_on_k SELECT * FROM items_on_f;
+CREATE TABLE items_on_base_of_k AS SELECT * FROM items_on_f;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('k', 'f');
+\o
+\c
+SET client_min_messages = warning;
+UPDATE items_on_main SET note = 'stamp' WHERE id = 6 RETURNING body, rev;
+ body | rev 
+------+-----
+ b6!  |   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items SET note = 'stamp' WHERE id = 6 RETURNING body, rev;
+ body | rev 
+------+-----
+ b6!  |   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_main SET body = body || '.' WHERE id = 6 RETURNING body, rev;
+ body  | rev 
+-------+-----
+ b6!.! |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items SET body = body || '.' WHERE id = 6 RETURNING body, rev;
+ body  | rev 
+-------+-----
+ b6!.! |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_main SET note = NULL WHERE id = 7 RETURNING body;
+ body 
+------
+ b7
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items SET note = NULL WHERE id = 7 RETURNING body;
+ body 
+------
+ b7
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO items_on_main (id, body, note) VALUES (200, 'late main', 'stamp') RETURNING body;
+    body    
+------------
+ late main!
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO items (id, body, note) VALUES (200, 'late main', 'stamp') RETURNING body;
+    body    
+------------
+ late main!
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_f SET note = 'stamp' WHERE id = 6 RETURNING body, rev;
+ body | rev 
+------+-----
+ b6+! |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE items SET note = 'stamp' WHERE id = 6 RETURNING body, rev;
+ body | rev 
+------+-----
+ b6+! |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_f SET body = body || '.' WHERE id = 6 RETURNING body, rev;
+  body  | rev 
+--------+-----
+ b6+!.! |   2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE items SET body = body || '.' WHERE id = 6 RETURNING body, rev;
+  body  | rev 
+--------+-----
+ b6+!.! |   2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_f SET note = NULL WHERE id = 7 RETURNING body;
+ body 
+------
+ b7
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE items SET note = NULL WHERE id = 7 RETURNING body;
+ body 
+------
+ b7
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO items_on_f (id, body, note) VALUES (200, 'late f', 'stamp') RETURNING body;
+  body   
+---------
+ late f!
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+INSERT INTO items (id, body, note) VALUES (200, 'late f', 'stamp') RETURNING body;
+  body   
+---------
+ late f!
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_k SET note = 'stamp' WHERE id = 6 RETURNING body, rev;
+ body | rev 
+------+-----
+ b6+! |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'k';
+UPDATE items SET note = 'stamp' WHERE id = 6 RETURNING body, rev;
+ body | rev 
+------+-----
+ b6+! |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_k SET body = body || '.' WHERE id = 6 RETURNING body, rev;
+  body  | rev 
+--------+-----
+ b6+!.! |   2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'k';
+UPDATE items SET body = body || '.' WHERE id = 6 RETURNING body, rev;
+  body  | rev 
+--------+-----
+ b6+!.! |   2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE items_on_k SET note = NULL WHERE id = 7 RETURNING body;
+ body 
+------
+ b7
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'k';
+UPDATE items SET note = NULL WHERE id = 7 RETURNING body;
+ body 
+------
+ b7
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO items_on_k (id, body, note) VALUES (200, 'late k', 'stamp') RETURNING body;
+  body   
+---------
+ late k!
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'k';
+INSERT INTO items (id, body, note) VALUES (200, 'late k', 'stamp') RETURNING body;
+  body   
+---------
+ late k!
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_main r ORDER BY id;
+                           to_jsonb                           
+--------------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 1, "body": "b2-main", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 5, "rev": 0, "body": "b5", "note": null}
+ {"id": 6, "rev": 1, "body": "b6!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small main", "note": null}
+ {"id": 150, "rev": 0, "body": "big main", "note": null}
+ {"id": 200, "rev": 0, "body": "late main!", "note": "stamp"}
+(11 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                           to_jsonb                           
+--------------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 1, "body": "b2-main", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 5, "rev": 0, "body": "b5", "note": null}
+ {"id": 6, "rev": 1, "body": "b6!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small main", "note": null}
+ {"id": 150, "rev": 0, "body": "big main", "note": null}
+ {"id": 200, "rev": 0, "body": "late main!", "note": "stamp"}
+(11 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_f r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late f!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late f!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_g r ORDER BY id;
+                       to_jsonb                        
+-------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 0, "body": "again", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 6, "rev": 0, "body": "b6", "note": null}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small g", "note": null}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'g';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                       to_jsonb                        
+-------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 0, "body": "again", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 6, "rev": 0, "body": "b6", "note": null}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small g", "note": null}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_k r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late k!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'k';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late k!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_f b FULL JOIN items_on_base_of_f o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        1 | delete
+        2 | delete
+        3 | update
+        4 | delete
+        5 | update
+        6 | update
+       50 | insert
+      150 | insert
+      200 | insert
+(9 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('f') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 1        | delete
+ 2        | delete
+ 3        | update
+ 4        | delete
+ 5        | update
+ 6        | update
+ 50       | insert
+ 150      | insert
+ 200      | insert
+(9 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_g b FULL JOIN items_on_base_of_g o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        2 | update
+        3 | update
+        5 | delete
+       50 | insert
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('g') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 2        | update
+ 3        | update
+ 5        | delete
+ 50       | insert
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_k b FULL JOIN items_on_base_of_k o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        6 | update
+      200 | insert
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('k') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 6        | update
+ 200      | insert
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT * FROM (SELECT op, id, body FROM items_log_on_main UNION ALL SELECT op, id, body FROM items_log_on_f UNION ALL SELECT op, id, body FROM items_log_on_g UNION ALL SELECT op, id, body FROM items_log_on_k) l ORDER BY 1, 2, 3;
+       op        | id  |    body    
+-----------------+-----+------------
+ late_of UPDATE  |   6 | b6!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ log_big INSERT  | 150 | big f
+ log_big INSERT  | 150 | big g
+ log_big INSERT  | 150 | big main
+ log_big INSERT  | 200 | late f!
+ log_big INSERT  | 200 | late k!
+ log_big INSERT  | 200 | late main!
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   2 | b2-f
+ log_body UPDATE |   2 | b2-f+
+ log_body UPDATE |   2 | b2-g
+ log_body UPDATE |   2 | b2-main
+ log_body UPDATE |   3 | b3
+ log_body UPDATE |   4 | b4+
+ log_body UPDATE |   5 | b5
+ log_body UPDATE |   6 | b6!.!
+ log_body UPDATE |   6 | b6+
+ log_body UPDATE |   6 | b6+!.!
+ log_body UPDATE |   6 | b6+!.!
+ log_gone DELETE |   2 | b2-f+
+ log_gone DELETE |   2 | b2-g
+ log_gone DELETE |   4 | b4+
+(30 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT op, id, body FROM items_log ORDER BY 1, 2, 3;
+       op        | id  |    body    
+-----------------+-----+------------
+ late_of UPDATE  |   6 | b6!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ log_big INSERT  | 150 | big f
+ log_big INSERT  | 150 | big g
+ log_big INSERT  | 150 | big main
+ log_big INSERT  | 200 | late f!
+ log_big INSERT  | 200 | late k!
+ log_big INSERT  | 200 | late main!
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   2 | b2-f
+ log_body UPDATE |   2 | b2-f+
+ log_body UPDATE |   2 | b2-g
+ log_body UPDATE |   2 | b2-main
+ log_body UPDATE |   3 | b3
+ log_body UPDATE |   4 | b4+
+ log_body UPDATE |   5 | b5
+ log_body UPDATE |   6 | b6!.!
+ log_body UPDATE |   6 | b6+
+ log_body UPDATE |   6 | b6+!.!
+ log_body UPDATE |   6 | b6+!.!
+ log_gone DELETE |   2 | b2-f+
+ log_gone DELETE |   2 | b2-g
+ log_gone DELETE |   4 | b4+
+(30 rows)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+DROP TRIGGER log_body ON items_on_main;
+DROP TRIGGER log_body ON items_on_f;
+DROP TRIGGER log_body ON items_on_g;
+DROP TRIGGER log_body ON items_on_k;
+COMMIT;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+DROP TRIGGER log_body ON items;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+DROP TRIGGER late_when ON items_on_main;
+DROP TRIGGER late_when ON items_on_f;
+DROP TRIGGER late_when ON items_on_g;
+DROP TRIGGER late_when ON items_on_k;
+COMMIT;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+DROP TRIGGER late_when ON items;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+ALTER TABLE items_on_main DISABLE TRIGGER bump_changed;
+ALTER TABLE items_on_f DISABLE TRIGGER bump_changed;
+ALTER TABLE items_on_g DISABLE TRIGGER bump_changed;
+ALTER TABLE items_on_k DISABLE TRIGGER bump_changed;
+COMMIT;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+ALTER TABLE items DISABLE TRIGGER bump_changed;
+\o
+\c
+SET client_min_messages = warning;
+UPDATE items_on_f SET body = 'quiet', note = 'stamp' WHERE id = 8 RETURNING body, rev;
+ body  | rev 
+-------+-----
+ quiet |   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE items SET body = 'quiet', note = 'stamp' WHERE id = 8 RETURNING body, rev;
+ body  | rev 
+-------+-----
+ quiet |   0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+ALTER TABLE items_on_main ENABLE TRIGGER bump_changed;
+ALTER TABLE items_on_f ENABLE TRIGGER bump_changed;
+ALTER TABLE items_on_g ENABLE TRIGGER bump_changed;
+ALTER TABLE items_on_k ENABLE TRIGGER bump_changed;
+COMMIT;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+ALTER TABLE items ENABLE TRIGGER bump_changed;
+\o
+\c
+SET client_min_messages = warning;
+UPDATE items_on_f SET body = 'loud' WHERE id = 8 RETURNING body, rev;
+ body | rev 
+------+-----
+ loud |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE items SET body = 'loud' WHERE id = 8 RETURNING body, rev;
+ body | rev 
+------+-----
+ loud |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_main r ORDER BY id;
+                           to_jsonb                           
+--------------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 1, "body": "b2-main", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 5, "rev": 0, "body": "b5", "note": null}
+ {"id": 6, "rev": 1, "body": "b6!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small main", "note": null}
+ {"id": 150, "rev": 0, "body": "big main", "note": null}
+ {"id": 200, "rev": 0, "body": "late main!", "note": "stamp"}
+(11 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                           to_jsonb                           
+--------------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 1, "body": "b2-main", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 5, "rev": 0, "body": "b5", "note": null}
+ {"id": 6, "rev": 1, "body": "b6!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small main", "note": null}
+ {"id": 150, "rev": 0, "body": "big main", "note": null}
+ {"id": 200, "rev": 0, "body": "late main!", "note": "stamp"}
+(11 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_f r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 1, "body": "loud", "note": "stamp"}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late f!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 1, "body": "loud", "note": "stamp"}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late f!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_g r ORDER BY id;
+                       to_jsonb                        
+-------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 0, "body": "again", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 6, "rev": 0, "body": "b6", "note": null}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small g", "note": null}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'g';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                       to_jsonb                        
+-------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 0, "body": "again", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 6, "rev": 0, "body": "b6", "note": null}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small g", "note": null}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_k r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late k!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'k';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late k!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_f b FULL JOIN items_on_base_of_f o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        1 | delete
+        2 | delete
+        3 | update
+        4 | delete
+        5 | update
+        6 | update
+        8 | update
+       50 | insert
+      150 | insert
+      200 | insert
+(10 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('f') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 1        | delete
+ 2        | delete
+ 3        | update
+ 4        | delete
+ 5        | update
+ 6        | update
+ 8        | update
+ 50       | insert
+ 150      | insert
+ 200      | insert
+(10 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_g b FULL JOIN items_on_base_of_g o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        2 | update
+        3 | update
+        5 | delete
+       50 | insert
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('g') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 2        | update
+ 3        | update
+ 5        | delete
+ 50       | insert
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_k b FULL JOIN items_on_base_of_k o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        6 | update
+      200 | insert
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('k') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 6        | update
+ 200      | insert
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT * FROM (SELECT op, id, body FROM items_log_on_main UNION ALL SELECT op, id, body FROM items_log_on_f UNION ALL SELECT op, id, body FROM items_log_on_g UNION ALL SELECT op, id, body FROM items_log_on_k) l ORDER BY 1, 2, 3;
+       op        | id  |    body    
+-----------------+-----+------------
+ late_of UPDATE  |   6 | b6!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   8 | quiet
+ log_big INSERT  | 150 | big f
+ log_big INSERT  | 150 | big g
+ log_big INSERT  | 150 | big main
+ log_big INSERT  | 200 | late f!
+ log_big INSERT  | 200 | late k!
+ log_big INSERT  | 200 | late main!
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   2 | b2-f
+ log_body UPDATE |   2 | b2-f+
+ log_body UPDATE |   2 | b2-g
+ log_body UPDATE |   2 | b2-main
+ log_body UPDATE |   3 | b3
+ log_body UPDATE |   4 | b4+
+ log_body UPDATE |   5 | b5
+ log_body UPDATE |   6 | b6!.!
+ log_body UPDATE |   6 | b6+
+ log_body UPDATE |   6 | b6+!.!
+ log_body UPDATE |   6 | b6+!.!
+ log_gone DELETE |   2 | b2-f+
+ log_gone DELETE |   2 | b2-g
+ log_gone DELETE |   4 | b4+
+(31 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT op, id, body FROM items_log ORDER BY 1, 2, 3;
+       op        | id  |    body    
+-----------------+-----+------------
+ late_of UPDATE  |   6 | b6!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   8 | quiet
+ log_big INSERT  | 150 | big f
+ log_big INSERT  | 150 | big g
+ log_big INSERT  | 150 | big main
+ log_big INSERT  | 200 | late f!
+ log_big INSERT  | 200 | late k!
+ log_big INSERT  | 200 | late main!
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   2 | b2-f
+ log_body UPDATE |   2 | b2-f+
+ log_body UPDATE |   2 | b2-g
+ log_body UPDATE |   2 | b2-main
+ log_body UPDATE |   3 | b3
+ log_body UPDATE |   4 | b4+
+ log_body UPDATE |   5 | b5
+ log_body UPDATE |   6 | b6!.!
+ log_body UPDATE |   6 | b6+
+ log_body UPDATE |   6 | b6+!.!
+ log_body UPDATE |   6 | b6+!.!
+ log_gone DELETE |   2 | b2-f+
+ log_gone DELETE |   2 | b2-g
+ log_gone DELETE |   4 | b4+
+(31 rows)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE items_on_m (id int PRIMARY KEY, body text NOT NULL, rev int NOT NULL DEFAULT 0, note text);
+CREATE TABLE items_log_on_m (op text, id int, body text);
+CREATE TRIGGER bump_changed BEFORE UPDATE ON items_on_m FOR EACH ROW WHEN (OLD.body IS DISTINCT FROM NEW.body) EXECUTE FUNCTION bump();
+CREATE TRIGGER log_body AFTER UPDATE OF body ON items_on_m FOR EACH ROW EXECUTE FUNCTION log_row('items_log_on_m');
+CREATE TRIGGER log_big AFTER INSERT ON items_on_m FOR EACH ROW WHEN (NEW.id >= 100) EXECUTE FUNCTION log_row('items_log_on_m');
+CREATE TRIGGER log_gone AFTER DELETE ON items_on_m FOR EACH ROW WHEN (OLD.rev > 0) EXECUTE FUNCTION log_row('items_log_on_m');
+CREATE TRIGGER late_when BEFORE INSERT OR UPDATE ON items_on_m FOR EACH ROW WHEN (NEW.note = 'stamp') EXECUTE FUNCTION stamp('!');
+CREATE TRIGGER late_of AFTER UPDATE OF note, rev ON items_on_m FOR EACH ROW EXECUTE FUNCTION log_row('items_log_on_m');
+DROP TRIGGER log_body ON items_on_m;
+DROP TRIGGER late_when ON items_on_m;
+ALTER TABLE items_on_m DISABLE TRIGGER bump_changed;
+ALTER TABLE items_on_m ENABLE TRIGGER bump_changed;
+SET session_replication_role = replica;
+INSERT INTO items_on_m SELECT * FROM items_on_main;
+CREATE TABLE items_on_base_of_m AS SELECT * FROM items_on_main;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('m', 'main');
+\o
+\c
+SET client_min_messages = warning;
+UPDATE items_on_m SET body = body || '-m', note = 'm' WHERE id IN (5, 7) RETURNING id, rev;
+ id | rev 
+----+-----
+  5 |   1
+  7 |   1
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'm';
+UPDATE items SET body = body || '-m', note = 'm' WHERE id IN (5, 7) RETURNING id, rev;
+ id | rev 
+----+-----
+  5 |   1
+  7 |   1
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM items_on_m WHERE id = 2 RETURNING id;
+ id 
+----
+  2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'm';
+DELETE FROM items WHERE id = 2 RETURNING id;
+ id 
+----
+  2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO items_on_m (id, body) VALUES (300, 'big m') RETURNING id;
+ id  
+-----
+ 300
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'm';
+INSERT INTO items (id, body) VALUES (300, 'big m') RETURNING id;
+ id  
+-----
+ 300
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_m b FULL JOIN items_on_base_of_m o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        2 | delete
+        5 | update
+        7 | update
+      300 | insert
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET session_replication_role = replica;
+CREATE TEMP TABLE moved_items AS SELECT coalesce(b.id, o.id) AS id FROM items_on_m b FULL JOIN items_on_base_of_m o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o);
+DELETE FROM items_on_main WHERE id IN (SELECT id FROM moved_items);
+INSERT INTO items_on_main SELECT * FROM items_on_m WHERE id IN (SELECT id FROM moved_items);
+DELETE FROM items_on_m;
+DELETE FROM items_on_base_of_m;
+INSERT INTO items_on_m SELECT * FROM items_on_main;
+INSERT INTO items_on_base_of_m SELECT * FROM items_on_main;
+\o
+\c
+SET client_min_messages = warning;
+SELECT rowbranch.merge('m');
+ merge 
+-------
+     4
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_main r ORDER BY id;
+                           to_jsonb                           
+--------------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 5, "rev": 1, "body": "b5-m", "note": "m"}
+ {"id": 6, "rev": 1, "body": "b6!.!", "note": "stamp"}
+ {"id": 7, "rev": 1, "body": "b7-m", "note": "m"}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small main", "note": null}
+ {"id": 150, "rev": 0, "body": "big main", "note": null}
+ {"id": 200, "rev": 0, "body": "late main!", "note": "stamp"}
+ {"id": 300, "rev": 0, "body": "big m", "note": null}
+(11 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                           to_jsonb                           
+--------------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 5, "rev": 1, "body": "b5-m", "note": "m"}
+ {"id": 6, "rev": 1, "body": "b6!.!", "note": "stamp"}
+ {"id": 7, "rev": 1, "body": "b7-m", "note": "m"}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small main", "note": null}
+ {"id": 150, "rev": 0, "body": "big main", "note": null}
+ {"id": 200, "rev": 0, "body": "late main!", "note": "stamp"}
+ {"id": 300, "rev": 0, "body": "big m", "note": null}
+(11 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_f r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 1, "body": "loud", "note": "stamp"}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late f!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 1, "body": "loud", "note": "stamp"}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late f!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_g r ORDER BY id;
+                       to_jsonb                        
+-------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 0, "body": "again", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 6, "rev": 0, "body": "b6", "note": null}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small g", "note": null}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'g';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                       to_jsonb                        
+-------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 2, "rev": 0, "body": "again", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 6, "rev": 0, "body": "b6", "note": null}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small g", "note": null}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_k r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late k!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'k';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                         to_jsonb                          
+-----------------------------------------------------------
+ {"id": 3, "rev": 0, "body": "b3", "note": "both"}
+ {"id": 5, "rev": 0, "body": "b5", "note": "both"}
+ {"id": 6, "rev": 2, "body": "b6+!.!", "note": "stamp"}
+ {"id": 7, "rev": 0, "body": "b7", "note": null}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small f", "note": null}
+ {"id": 150, "rev": 0, "body": "big f", "note": null}
+ {"id": 200, "rev": 0, "body": "late k!", "note": "stamp"}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM items_on_m r ORDER BY id;
+                           to_jsonb                           
+--------------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 5, "rev": 1, "body": "b5-m", "note": "m"}
+ {"id": 6, "rev": 1, "body": "b6!.!", "note": "stamp"}
+ {"id": 7, "rev": 1, "body": "b7-m", "note": "m"}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small main", "note": null}
+ {"id": 150, "rev": 0, "body": "big main", "note": null}
+ {"id": 200, "rev": 0, "body": "late main!", "note": "stamp"}
+ {"id": 300, "rev": 0, "body": "big m", "note": null}
+(11 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'm';
+SELECT to_jsonb(r) FROM items r ORDER BY id;
+                           to_jsonb                           
+--------------------------------------------------------------
+ {"id": 1, "rev": 0, "body": "b1", "note": null}
+ {"id": 3, "rev": 0, "body": "b3", "note": "n"}
+ {"id": 4, "rev": 0, "body": "b4", "note": null}
+ {"id": 5, "rev": 1, "body": "b5-m", "note": "m"}
+ {"id": 6, "rev": 1, "body": "b6!.!", "note": "stamp"}
+ {"id": 7, "rev": 1, "body": "b7-m", "note": "m"}
+ {"id": 8, "rev": 0, "body": "b8", "note": null}
+ {"id": 50, "rev": 0, "body": "small main", "note": null}
+ {"id": 150, "rev": 0, "body": "big main", "note": null}
+ {"id": 200, "rev": 0, "body": "late main!", "note": "stamp"}
+ {"id": 300, "rev": 0, "body": "big m", "note": null}
+(11 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_f b FULL JOIN items_on_base_of_f o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        1 | delete
+        2 | delete
+        3 | update
+        4 | delete
+        5 | update
+        6 | update
+        8 | update
+       50 | insert
+      150 | insert
+      200 | insert
+(10 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('f') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 1        | delete
+ 2        | delete
+ 3        | update
+ 4        | delete
+ 5        | update
+ 6        | update
+ 8        | update
+ 50       | insert
+ 150      | insert
+ 200      | insert
+(10 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_g b FULL JOIN items_on_base_of_g o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        2 | update
+        3 | update
+        5 | delete
+       50 | insert
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('g') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 2        | update
+ 3        | update
+ 5        | delete
+ 50       | insert
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_k b FULL JOIN items_on_base_of_k o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce |  case  
+----------+--------
+        6 | update
+      200 | insert
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('k') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? |   op   
+----------+--------
+ 6        | update
+ 200      | insert
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_m b FULL JOIN items_on_base_of_m o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;
+ coalesce | case 
+----------+------
+(0 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT pk ->> 'id', op FROM rowbranch.diff('m') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
+ ?column? | op 
+----------+----
+(0 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT * FROM (SELECT op, id, body FROM items_log_on_main UNION ALL SELECT op, id, body FROM items_log_on_f UNION ALL SELECT op, id, body FROM items_log_on_g UNION ALL SELECT op, id, body FROM items_log_on_k UNION ALL SELECT op, id, body FROM items_log_on_m) l ORDER BY 1, 2, 3;
+       op        | id  |    body    
+-----------------+-----+------------
+ late_of UPDATE  |   5 | b5-m
+ late_of UPDATE  |   6 | b6!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7-m
+ late_of UPDATE  |   8 | quiet
+ log_big INSERT  | 150 | big f
+ log_big INSERT  | 150 | big g
+ log_big INSERT  | 150 | big main
+ log_big INSERT  | 200 | late f!
+ log_big INSERT  | 200 | late k!
+ log_big INSERT  | 200 | late main!
+ log_big INSERT  | 300 | big m
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   2 | b2-f
+ log_body UPDATE |   2 | b2-f+
+ log_body UPDATE |   2 | b2-g
+ log_body UPDATE |   2 | b2-main
+ log_body UPDATE |   3 | b3
+ log_body UPDATE |   4 | b4+
+ log_body UPDATE |   5 | b5
+ log_body UPDATE |   6 | b6!.!
+ log_body UPDATE |   6 | b6+
+ log_body UPDATE |   6 | b6+!.!
+ log_body UPDATE |   6 | b6+!.!
+ log_gone DELETE |   2 | b2-f+
+ log_gone DELETE |   2 | b2-g
+ log_gone DELETE |   2 | b2-main
+ log_gone DELETE |   4 | b4+
+(35 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT op, id, body FROM items_log ORDER BY 1, 2, 3;
+       op        | id  |    body    
+-----------------+-----+------------
+ late_of UPDATE  |   5 | b5-m
+ late_of UPDATE  |   6 | b6!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   6 | b6+!
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7
+ late_of UPDATE  |   7 | b7-m
+ late_of UPDATE  |   8 | quiet
+ log_big INSERT  | 150 | big f
+ log_big INSERT  | 150 | big g
+ log_big INSERT  | 150 | big main
+ log_big INSERT  | 200 | late f!
+ log_big INSERT  | 200 | late k!
+ log_big INSERT  | 200 | late main!
+ log_big INSERT  | 300 | big m
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   1 | b1
+ log_body UPDATE |   2 | b2-f
+ log_body UPDATE |   2 | b2-f+
+ log_body UPDATE |   2 | b2-g
+ log_body UPDATE |   2 | b2-main
+ log_body UPDATE |   3 | b3
+ log_body UPDATE |   4 | b4+
+ log_body UPDATE |   5 | b5
+ log_body UPDATE |   6 | b6!.!
+ log_body UPDATE |   6 | b6+
+ log_body UPDATE |   6 | b6+!.!
+ log_body UPDATE |   6 | b6+!.!
+ log_gone DELETE |   2 | b2-f+
+ log_gone DELETE |   2 | b2-g
+ log_gone DELETE |   2 | b2-main
+ log_gone DELETE |   4 | b4+
+(35 rows)
+
+\c
+SET client_min_messages = warning;
+DROP TABLE items_on_main, items_log_on_main, items_log, items, items_on_f, items_log_on_f, items_on_base_of_f, items_on_g, items_log_on_g, items_on_base_of_g, items_on_k, items_log_on_k, items_on_base_of_k, items_on_m, items_log_on_m, items_on_base_of_m;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;
+DROP FUNCTION bump(), stamp(), log_row();

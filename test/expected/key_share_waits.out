@@ -1,0 +1,319 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_update lm_key_share hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2 WHERE id = 1;
+step lm_key_share: SELECT id, qty FROM shop WHERE id = 1 FOR KEY SHARE;
+id|qty
+--+---
+ 1|  5
+(1 row)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, qty FROM shop WHERE id = 1;
+id|qty
+--+---
+ 1|  7
+(1 row)
+
+
+starting permutation: hm_begin hm_update lm_skip hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2 WHERE id = 1;
+step lm_skip: SELECT id, qty FROM shop WHERE id = 1 FOR KEY SHARE SKIP LOCKED;
+id|qty
+--+---
+ 1|  5
+(1 row)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, qty FROM shop WHERE id = 1;
+id|qty
+--+---
+ 1|  7
+(1 row)
+
+
+starting permutation: hm_begin hm_update lm_nowait hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2 WHERE id = 1;
+step lm_nowait: SELECT id, qty FROM shop WHERE id = 1 FOR KEY SHARE NOWAIT;
+id|qty
+--+---
+ 1|  5
+(1 row)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, qty FROM shop WHERE id = 1;
+id|qty
+--+---
+ 1|  7
+(1 row)
+
+
+starting permutation: hm_begin hm_no_key lm_nowait hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_no_key: SELECT id FROM shop WHERE id = 1 FOR NO KEY UPDATE;
+id
+--
+ 1
+(1 row)
+
+step lm_nowait: SELECT id, qty FROM shop WHERE id = 1 FOR KEY SHARE NOWAIT;
+id|qty
+--+---
+ 1|  5
+(1 row)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, qty FROM shop WHERE id = 1;
+id|qty
+--+---
+ 1|  5
+(1 row)
+
+
+starting permutation: hm_begin hm_update lm_share_nowait hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2 WHERE id = 1;
+step lm_share_nowait: SELECT sqlstate_of('SELECT id, qty FROM shop WHERE id = 1 FOR SHARE NOWAIT');
+sqlstate_of
+-----------
+55P03      
+(1 row)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, qty FROM shop WHERE id = 1;
+id|qty
+--+---
+ 1|  7
+(1 row)
+
+
+starting permutation: hm_begin hm_delete lm_key_share hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_delete: DELETE FROM shop WHERE id = 1;
+step lm_key_share: SELECT id, qty FROM shop WHERE id = 1 FOR KEY SHARE; <waiting ...>
+step hm_commit: COMMIT;
+step lm_key_share: <... completed>
+id|qty
+--+---
+(0 rows)
+
+step lm_read: SELECT id, qty FROM shop WHERE id = 1;
+id|qty
+--+---
+(0 rows)
+
+
+starting permutation: hf_begin hfi_update lfi_key_share hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 2 WHERE id = 21;
+step lfi_key_share: SELECT id, qty FROM shop WHERE id = 21 FOR KEY SHARE;
+id|qty
+--+---
+21|  5
+(1 row)
+
+step hf_commit: COMMIT;
+step lfi_read: SELECT id, qty FROM shop WHERE id = 21;
+id|qty
+--+---
+21|  7
+(1 row)
+
+
+starting permutation: hf_begin hfi_update lfi_skip hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 2 WHERE id = 21;
+step lfi_skip: SELECT id, qty FROM shop WHERE id = 21 FOR KEY SHARE SKIP LOCKED;
+id|qty
+--+---
+21|  5
+(1 row)
+
+step hf_commit: COMMIT;
+step lfi_read: SELECT id, qty FROM shop WHERE id = 21;
+id|qty
+--+---
+21|  7
+(1 row)
+
+
+starting permutation: hf_begin hfi_update lfi_nowait hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 2 WHERE id = 21;
+step lfi_nowait: SELECT id, qty FROM shop WHERE id = 21 FOR KEY SHARE NOWAIT;
+id|qty
+--+---
+21|  5
+(1 row)
+
+step hf_commit: COMMIT;
+step lfi_read: SELECT id, qty FROM shop WHERE id = 21;
+id|qty
+--+---
+21|  7
+(1 row)
+
+
+starting permutation: hf_begin hfi_no_key lfi_nowait hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_no_key: SELECT id FROM shop WHERE id = 21 FOR NO KEY UPDATE;
+id
+--
+21
+(1 row)
+
+step lfi_nowait: SELECT id, qty FROM shop WHERE id = 21 FOR KEY SHARE NOWAIT;
+id|qty
+--+---
+21|  5
+(1 row)
+
+step hf_commit: COMMIT;
+step lfi_read: SELECT id, qty FROM shop WHERE id = 21;
+id|qty
+--+---
+21|  5
+(1 row)
+
+
+starting permutation: hf_begin hfi_update lfi_share_nowait hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 2 WHERE id = 21;
+step lfi_share_nowait: SELECT sqlstate_of('SELECT id, qty FROM shop WHERE id = 21 FOR SHARE NOWAIT');
+sqlstate_of
+-----------
+55P03      
+(1 row)
+
+step hf_commit: COMMIT;
+step lfi_read: SELECT id, qty FROM shop WHERE id = 21;
+id|qty
+--+---
+21|  7
+(1 row)
+
+
+starting permutation: hf_begin hfi_delete lfi_key_share hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_delete: DELETE FROM shop WHERE id = 21;
+step lfi_key_share: SELECT id, qty FROM shop WHERE id = 21 FOR KEY SHARE; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_key_share: <... completed>
+id|qty
+--+---
+(0 rows)
+
+step lfi_read: SELECT id, qty FROM shop WHERE id = 21;
+id|qty
+--+---
+(0 rows)
+
+
+starting permutation: hf_begin hfo_update lfo_key_share hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 2 WHERE id = 41;
+step lfo_key_share: SELECT id, qty FROM shop WHERE id = 41 FOR KEY SHARE;
+id|qty
+--+---
+41|  5
+(1 row)
+
+step hf_commit: COMMIT;
+step lfo_read: SELECT id, qty FROM shop WHERE id = 41;
+id|qty
+--+---
+41|  7
+(1 row)
+
+
+starting permutation: hf_begin hfo_update lfo_skip hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 2 WHERE id = 41;
+step lfo_skip: SELECT id, qty FROM shop WHERE id = 41 FOR KEY SHARE SKIP LOCKED;
+id|qty
+--+---
+41|  5
+(1 row)
+
+step hf_commit: COMMIT;
+step lfo_read: SELECT id, qty FROM shop WHERE id = 41;
+id|qty
+--+---
+41|  7
+(1 row)
+
+
+starting permutation: hf_begin hfo_update lfo_nowait hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 2 WHERE id = 41;
+step lfo_nowait: SELECT id, qty FROM shop WHERE id = 41 FOR KEY SHARE NOWAIT;
+id|qty
+--+---
+41|  5
+(1 row)
+
+step hf_commit: COMMIT;
+step lfo_read: SELECT id, qty FROM shop WHERE id = 41;
+id|qty
+--+---
+41|  7
+(1 row)
+
+
+starting permutation: hf_begin hfo_no_key lfo_nowait hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_no_key: SELECT id FROM shop WHERE id = 41 FOR NO KEY UPDATE;
+id
+--
+41
+(1 row)
+
+step lfo_nowait: SELECT id, qty FROM shop WHERE id = 41 FOR KEY SHARE NOWAIT;
+id|qty
+--+---
+41|  5
+(1 row)
+
+step hf_commit: COMMIT;
+step lfo_read: SELECT id, qty FROM shop WHERE id = 41;
+id|qty
+--+---
+41|  5
+(1 row)
+
+
+starting permutation: hf_begin hfo_update lfo_share_nowait hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 2 WHERE id = 41;
+step lfo_share_nowait: SELECT sqlstate_of('SELECT id, qty FROM shop WHERE id = 41 FOR SHARE NOWAIT');
+sqlstate_of
+-----------
+55P03      
+(1 row)
+
+step hf_commit: COMMIT;
+step lfo_read: SELECT id, qty FROM shop WHERE id = 41;
+id|qty
+--+---
+41|  7
+(1 row)
+
+
+starting permutation: hf_begin hfo_delete lfo_key_share hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_delete: DELETE FROM shop WHERE id = 41;
+step lfo_key_share: SELECT id, qty FROM shop WHERE id = 41 FOR KEY SHARE; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_key_share: <... completed>
+id|qty
+--+---
+(0 rows)
+
+step lfo_read: SELECT id, qty FROM shop WHERE id = 41;
+id|qty
+--+---
+(0 rows)
+

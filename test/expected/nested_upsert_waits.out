@@ -1,0 +1,116 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_up1 lm_up1 hm_commit lm_read1
+step hm_begin: BEGIN;
+step hm_up1: WITH up AS (INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up;
+count
+-----
+    1
+(1 row)
+
+step lm_up1: WITH up AS (INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up; <waiting ...>
+step hm_commit: COMMIT;
+step lm_up1: <... completed>
+count
+-----
+    1
+(1 row)
+
+step lm_read1: SELECT id, note FROM shop WHERE id = 1;
+id|note  
+--+------
+ 1|upupn1
+(1 row)
+
+
+starting permutation: hm_begin hm_up101 lm_up101 hm_commit lm_read101
+step hm_begin: BEGIN;
+step hm_up101: WITH up AS (INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up;
+count
+-----
+    1
+(1 row)
+
+step lm_up101: WITH up AS (INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up; <waiting ...>
+step hm_commit: COMMIT;
+step lm_up101: <... completed>
+count
+-----
+    1
+(1 row)
+
+step lm_read101: SELECT id, note FROM shop WHERE id = 101;
+ id|note
+---+----
+101|upup
+(1 row)
+
+
+starting permutation: hf_begin hf_up2 lf_up2 hf_commit lf_read2
+step hf_begin: BEGIN;
+step hf_up2: WITH up AS (INSERT INTO shop AS u VALUES (2, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up;
+count
+-----
+    1
+(1 row)
+
+step lf_up2: WITH up AS (INSERT INTO shop AS u VALUES (2, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_up2: <... completed>
+count
+-----
+    1
+(1 row)
+
+step lf_read2: SELECT id, note FROM shop WHERE id = 2;
+id|note  
+--+------
+ 2|upupn2
+(1 row)
+
+
+starting permutation: hf_begin hf_up3 lf_up3 hf_commit lf_read3
+step hf_begin: BEGIN;
+step hf_up3: WITH up AS (INSERT INTO shop AS u VALUES (3, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up;
+count
+-----
+    1
+(1 row)
+
+step lf_up3: WITH up AS (INSERT INTO shop AS u VALUES (3, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_up3: <... completed>
+count
+-----
+    1
+(1 row)
+
+step lf_read3: SELECT id, note FROM shop WHERE id = 3;
+id|note  
+--+------
+ 3|upupn3
+(1 row)
+
+
+starting permutation: hf_begin hf_up102 lf_up102 hf_commit lf_read102
+step hf_begin: BEGIN;
+step hf_up102: WITH up AS (INSERT INTO shop AS u VALUES (102, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up;
+count
+-----
+    1
+(1 row)
+
+step lf_up102: WITH up AS (INSERT INTO shop AS u VALUES (102, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_up102: <... completed>
+count
+-----
+    1
+(1 row)
+
+step lf_read102: SELECT id, note FROM shop WHERE id = 102;
+ id|note
+---+----
+102|upup
+(1 row)
+

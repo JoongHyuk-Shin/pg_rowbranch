@@ -1,0 +1,396 @@
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE shop (id int PRIMARY KEY, qty int);
+INSERT INTO shop VALUES (1, 1), (2, 3), (3, 9);
+CREATE TABLE shop_log (seq serial PRIMARY KEY, line text);
+CREATE FUNCTION shop_grow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO shop_log (line) VALUES (TG_OP || ' ' || NEW.id::text || ' ' || NEW.qty::text); IF NEW.qty < 5 THEN UPDATE shop SET qty = qty + 1 WHERE id = NEW.id; END IF; RETURN NULL; END $$;
+CREATE TRIGGER shop_g AFTER INSERT OR UPDATE ON shop FOR EACH ROW EXECUTE FUNCTION shop_grow();
+CREATE TABLE twin (id int PRIMARY KEY, qty int);
+INSERT INTO twin VALUES (1, 1), (2, 3), (3, 9);
+CREATE TABLE twin_log (seq serial PRIMARY KEY, line text);
+CREATE FUNCTION twin_grow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO twin_log (line) VALUES (TG_OP || ' ' || NEW.id::text || ' ' || NEW.qty::text); IF NEW.qty < 5 THEN UPDATE twin SET qty = qty + 1 WHERE id = NEW.id; END IF; RETURN NULL; END $$;
+CREATE TRIGGER twin_g AFTER INSERT OR UPDATE ON twin FOR EACH ROW EXECUTE FUNCTION twin_grow();
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+SELECT rowbranch.enable('shop');
+\o
+\c
+SET client_min_messages = warning;
+SELECT count(*) FROM rowbranch.enabled;
+ count 
+-------
+     1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SET client_min_messages = warning;
+DELETE FROM twin_log; INSERT INTO twin (id, qty) VALUES (63, 3) RETURNING id; SELECT line FROM twin_log ORDER BY seq;
+ id 
+----
+ 63
+(1 row)
+
+    line     
+-------------
+ INSERT 63 3
+ UPDATE 63 4
+ UPDATE 63 5
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM shop_log; INSERT INTO shop (id, qty) VALUES (63, 3) RETURNING id; SELECT line FROM shop_log ORDER BY seq;
+ id 
+----
+ 63
+(1 row)
+
+    line     
+-------------
+ INSERT 63 3
+ UPDATE 63 4
+ UPDATE 63 5
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM twin_log; INSERT INTO twin (id, qty) VALUES (1064, 2) RETURNING id; SELECT line FROM twin_log ORDER BY seq;
+  id  
+------
+ 1064
+(1 row)
+
+     line      
+---------------
+ INSERT 1064 2
+ UPDATE 1064 3
+ UPDATE 1064 4
+ UPDATE 1064 5
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+DELETE FROM shop_log; INSERT INTO shop (id, qty) VALUES (1064, 2) RETURNING id; SELECT line FROM shop_log ORDER BY seq;
+  id  
+------
+ 1064
+(1 row)
+
+     line      
+---------------
+ INSERT 1064 2
+ UPDATE 1064 3
+ UPDATE 1064 4
+ UPDATE 1064 5
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM twin_log; UPDATE twin SET qty = 2 WHERE id = 3 RETURNING id; SELECT line FROM twin_log ORDER BY seq;
+ id 
+----
+  3
+(1 row)
+
+    line    
+------------
+ UPDATE 3 2
+ UPDATE 3 3
+ UPDATE 3 4
+ UPDATE 3 5
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM shop_log; UPDATE shop SET qty = 2 WHERE id = 3 RETURNING id; SELECT line FROM shop_log ORDER BY seq;
+ id 
+----
+  3
+(1 row)
+
+    line    
+------------
+ UPDATE 3 2
+ UPDATE 3 3
+ UPDATE 3 4
+ UPDATE 3 5
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM twin_log; UPDATE twin SET qty = 2 WHERE id = 2 RETURNING id; SELECT line FROM twin_log ORDER BY seq;
+ id 
+----
+  2
+(1 row)
+
+    line    
+------------
+ UPDATE 2 2
+ UPDATE 2 3
+ UPDATE 2 4
+ UPDATE 2 5
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+DELETE FROM shop_log; UPDATE shop SET qty = 2 WHERE id = 2 RETURNING id; SELECT line FROM shop_log ORDER BY seq;
+ id 
+----
+  2
+(1 row)
+
+    line    
+------------
+ UPDATE 2 2
+ UPDATE 2 3
+ UPDATE 2 4
+ UPDATE 2 5
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM twin_log; INSERT INTO twin (id, qty) VALUES (65, 1), (66, 4), (67, 8) RETURNING id; SELECT line FROM twin_log ORDER BY line;
+ id 
+----
+ 65
+ 66
+ 67
+(3 rows)
+
+    line     
+-------------
+ INSERT 65 1
+ INSERT 66 4
+ INSERT 67 8
+ UPDATE 65 2
+ UPDATE 65 3
+ UPDATE 65 4
+ UPDATE 65 5
+ UPDATE 66 5
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM shop_log; INSERT INTO shop (id, qty) VALUES (65, 1), (66, 4), (67, 8) RETURNING id; SELECT line FROM shop_log ORDER BY line;
+ id 
+----
+ 65
+ 66
+ 67
+(3 rows)
+
+    line     
+-------------
+ INSERT 65 1
+ INSERT 66 4
+ INSERT 67 8
+ UPDATE 65 2
+ UPDATE 65 3
+ UPDATE 65 4
+ UPDATE 65 5
+ UPDATE 66 5
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM twin_log; INSERT INTO twin VALUES (1, 0) ON CONFLICT (id) DO UPDATE SET qty = 0 RETURNING id; SELECT line FROM twin_log ORDER BY seq;
+ id 
+----
+  1
+(1 row)
+
+    line    
+------------
+ UPDATE 1 0
+ UPDATE 1 1
+ UPDATE 1 2
+ UPDATE 1 3
+ UPDATE 1 4
+ UPDATE 1 5
+(6 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM shop_log; INSERT INTO shop VALUES (1, 0) ON CONFLICT (id) DO UPDATE SET qty = 0 RETURNING id; SELECT line FROM shop_log ORDER BY seq;
+ id 
+----
+  1
+(1 row)
+
+    line    
+------------
+ UPDATE 1 0
+ UPDATE 1 1
+ UPDATE 1 2
+ UPDATE 1 3
+ UPDATE 1 4
+ UPDATE 1 5
+(6 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM twin_log; INSERT INTO twin VALUES (1068, 4) ON CONFLICT (id) DO NOTHING RETURNING id; SELECT line FROM twin_log ORDER BY seq;
+  id  
+------
+ 1068
+(1 row)
+
+     line      
+---------------
+ INSERT 1068 4
+ UPDATE 1068 5
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+DELETE FROM shop_log; INSERT INTO shop VALUES (1068, 4) ON CONFLICT (id) DO NOTHING RETURNING id; SELECT line FROM shop_log ORDER BY seq;
+  id  
+------
+ 1068
+(1 row)
+
+     line      
+---------------
+ INSERT 1068 4
+ UPDATE 1068 5
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM twin_log; MERGE INTO twin m USING (VALUES (69, 3)) v(id, qty) ON m.id = v.id WHEN NOT MATCHED THEN INSERT VALUES (v.id, v.qty) RETURNING m.id; SELECT line FROM twin_log ORDER BY seq;
+ id 
+----
+ 69
+(1 row)
+
+    line     
+-------------
+ INSERT 69 3
+ UPDATE 69 4
+ UPDATE 69 5
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM shop_log; MERGE INTO shop m USING (VALUES (69, 3)) v(id, qty) ON m.id = v.id WHEN NOT MATCHED THEN INSERT VALUES (v.id, v.qty) RETURNING m.id; SELECT line FROM shop_log ORDER BY seq;
+ id 
+----
+ 69
+(1 row)
+
+    line     
+-------------
+ INSERT 69 3
+ UPDATE 69 4
+ UPDATE 69 5
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT id, qty FROM twin WHERE id IN (1, 3, 63, 65, 66, 67, 69) ORDER BY id;
+ id | qty 
+----+-----
+  1 |   5
+  3 |   5
+ 63 |   5
+ 65 |   5
+ 66 |   5
+ 67 |   8
+ 69 |   5
+(7 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT id, qty FROM shop WHERE id IN (1, 3, 63, 65, 66, 67, 69) ORDER BY id;
+ id | qty 
+----+-----
+  1 |   5
+  3 |   5
+ 63 |   5
+ 65 |   5
+ 66 |   5
+ 67 |   8
+ 69 |   5
+(7 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT id, qty FROM twin WHERE id IN (2, 1064, 1068) ORDER BY id;
+  id  | qty 
+------+-----
+    2 |   5
+ 1064 |   5
+ 1068 |   5
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+SELECT id, qty FROM shop WHERE id IN (2, 1064, 1068) ORDER BY id;
+  id  | qty 
+------+-----
+    2 |   5
+ 1064 |   5
+ 1068 |   5
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.merge('f');
+\o
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM twin r ORDER BY id;
+        to_jsonb        
+------------------------
+ {"id": 1, "qty": 5}
+ {"id": 2, "qty": 5}
+ {"id": 3, "qty": 5}
+ {"id": 63, "qty": 5}
+ {"id": 65, "qty": 5}
+ {"id": 66, "qty": 5}
+ {"id": 67, "qty": 8}
+ {"id": 69, "qty": 5}
+ {"id": 1064, "qty": 5}
+ {"id": 1068, "qty": 5}
+(10 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM shop r ORDER BY id;
+        to_jsonb        
+------------------------
+ {"id": 1, "qty": 5}
+ {"id": 2, "qty": 5}
+ {"id": 3, "qty": 5}
+ {"id": 63, "qty": 5}
+ {"id": 65, "qty": 5}
+ {"id": 66, "qty": 5}
+ {"id": 67, "qty": 8}
+ {"id": 69, "qty": 5}
+ {"id": 1064, "qty": 5}
+ {"id": 1068, "qty": 5}
+(10 rows)
+
+\c
+SET client_min_messages = warning;
+DROP TABLE shop_log, twin, twin_log, shop;
+DROP SEQUENCE IF EXISTS shop_log_seq_seq, twin_log_seq_seq;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;
+DROP FUNCTION shop_grow(), twin_grow();
