@@ -1,0 +1,350 @@
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE shop (id int PRIMARY KEY, code int UNIQUE, a int, b int, c int, d int, f int, g int, h int, i int, j int, k int, l int, m int, n int, o int, p int, q int, s int, t int, u int, v int, w int, x int, y int, z int, rec int, key int, cnt int, seq int, branch text, lvl int, UNIQUE (a, b));
+INSERT INTO shop SELECT gs, gs * 10, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, 'b', gs FROM generate_series(1, 8) gs;
+CREATE TABLE shop_kids (id int PRIMARY KEY, pid int REFERENCES shop, pcode int REFERENCES shop (code), a int, b int, k int, n int, up int REFERENCES shop_kids, FOREIGN KEY (a, b) REFERENCES shop (a, b));
+INSERT INTO shop_kids SELECT gs * 10, gs, gs * 10, gs, gs, gs, gs, NULL FROM generate_series(1, 6) gs;
+CREATE TABLE twin (id int PRIMARY KEY, code int UNIQUE, a int, b int, c int, d int, f int, g int, h int, i int, j int, k int, l int, m int, n int, o int, p int, q int, s int, t int, u int, v int, w int, x int, y int, z int, rec int, key int, cnt int, seq int, branch text, lvl int, UNIQUE (a, b));
+INSERT INTO twin SELECT gs, gs * 10, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, gs, 'b', gs FROM generate_series(1, 8) gs;
+CREATE TABLE twin_kids (id int PRIMARY KEY, pid int REFERENCES twin, pcode int REFERENCES twin (code), a int, b int, k int, n int, up int REFERENCES twin_kids, FOREIGN KEY (a, b) REFERENCES twin (a, b));
+INSERT INTO twin_kids SELECT gs * 10, gs, gs * 10, gs, gs, gs, gs, NULL FROM generate_series(1, 6) gs;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+SELECT rowbranch.enable('shop');
+SELECT rowbranch.enable('shop_kids');
+\o
+\c
+SET client_min_messages = warning;
+SELECT count(*) FROM rowbranch.enabled;
+ count 
+-------
+     2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin ADD COLUMN e int;
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop ADD COLUMN e int;
+\c
+SET client_min_messages = warning;
+INSERT INTO twin (id, code, a, b, e, k, n) VALUES (10, 100, 10, 10, 1, 1, 1) RETURNING id, e, k, n;
+ id | e | k | n 
+----+---+---+---
+ 10 | 1 | 1 | 1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO shop (id, code, a, b, e, k, n) VALUES (10, 100, 10, 10, 1, 1, 1) RETURNING id, e, k, n;
+ id | e | k | n 
+----+---+---+---
+ 10 | 1 | 1 | 1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE twin SET code = 110, e = e + 1, i = 5, s = 6, t = 7, rec = 8, key = 9 WHERE id = 10 RETURNING code, e, i, s, t, rec, key;
+ code | e | i | s | t | rec | key 
+------+---+---+---+---+-----+-----
+  110 | 2 | 5 | 6 | 7 |   8 |   9
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE shop SET code = 110, e = e + 1, i = 5, s = 6, t = 7, rec = 8, key = 9 WHERE id = 10 RETURNING code, e, i, s, t, rec, key;
+ code | e | i | s | t | rec | key 
+------+---+---+---+---+-----+-----
+  110 | 2 | 5 | 6 | 7 |   8 |   9
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE twin SET code = 20 WHERE id = 10;
+ERROR:  23505
+\c
+SET client_min_messages = warning;
+UPDATE shop SET code = 20 WHERE id = 10;
+ERROR:  23505
+\c
+SET client_min_messages = warning;
+UPDATE twin SET a = 2, b = 2 WHERE id = 10;
+ERROR:  23505
+\c
+SET client_min_messages = warning;
+UPDATE shop SET a = 2, b = 2 WHERE id = 10;
+ERROR:  23505
+\c
+SET client_min_messages = warning;
+DELETE FROM twin WHERE id = 2;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+DELETE FROM shop WHERE id = 2;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+DELETE FROM twin WHERE id = 8 RETURNING id, e, cnt, seq, branch, lvl;
+ id | e | cnt | seq | branch | lvl 
+----+---+-----+-----+--------+-----
+  8 |   |   8 |   8 | b      |   8
+(1 row)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM shop WHERE id = 8 RETURNING id, e, cnt, seq, branch, lvl;
+ id | e | cnt | seq | branch | lvl 
+----+---+-----+-----+--------+-----
+  8 |   |   8 |   8 | b      |   8
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO twin_kids (id, pid, pcode, a, b) VALUES (70, 99, 10, 1, 1);
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+INSERT INTO shop_kids (id, pid, pcode, a, b) VALUES (70, 99, 10, 1, 1);
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+INSERT INTO twin_kids (id, pid, pcode, a, b, k, n) VALUES (70, 1, 10, 1, 1, 7, 7) RETURNING id, k, n;
+ id | k | n 
+----+---+---
+ 70 | 7 | 7
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO shop_kids (id, pid, pcode, a, b, k, n) VALUES (70, 1, 10, 1, 1, 7, 7) RETURNING id, k, n;
+ id | k | n 
+----+---+---
+ 70 | 7 | 7
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE twin_kids SET k = k + 1, up = 10 WHERE id = 20 RETURNING k, up;
+ k | up 
+---+----
+ 3 | 10
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE shop_kids SET k = k + 1, up = 10 WHERE id = 20 RETURNING k, up;
+ k | up 
+---+----
+ 3 | 10
+(1 row)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM twin_kids WHERE id = 10;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+DELETE FROM shop_kids WHERE id = 10;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+DELETE FROM twin WHERE id = 2;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+DELETE FROM shop WHERE id = 2;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+DELETE FROM twin WHERE id = 7 RETURNING id, e, cnt, seq, branch, lvl;
+ id | e | cnt | seq | branch | lvl 
+----+---+-----+-----+--------+-----
+  7 |   |   7 |   7 | b      |   7
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+DELETE FROM shop WHERE id = 7 RETURNING id, e, cnt, seq, branch, lvl;
+ id | e | cnt | seq | branch | lvl 
+----+---+-----+-----+--------+-----
+  7 |   |   7 |   7 | b      |   7
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO twin (id, code, a, b, e, k, n) VALUES (11, 200, 11, 11, 2, 2, 2) RETURNING id, e, k, n;
+ id | e | k | n 
+----+---+---+---
+ 11 | 2 | 2 | 2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+INSERT INTO shop (id, code, a, b, e, k, n) VALUES (11, 200, 11, 11, 2, 2, 2) RETURNING id, e, k, n;
+ id | e | k | n 
+----+---+---+---
+ 11 | 2 | 2 | 2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE twin SET code = 210, e = 3, i = 5, s = 6, t = 7, rec = 8, key = 9 WHERE id = 11 RETURNING code, e, i, s, t, rec, key;
+ code | e | i | s | t | rec | key 
+------+---+---+---+---+-----+-----
+  210 | 3 | 5 | 6 | 7 |   8 |   9
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE shop SET code = 210, e = 3, i = 5, s = 6, t = 7, rec = 8, key = 9 WHERE id = 11 RETURNING code, e, i, s, t, rec, key;
+ code | e | i | s | t | rec | key 
+------+---+---+---+---+-----+-----
+  210 | 3 | 5 | 6 | 7 |   8 |   9
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE twin SET code = 40 WHERE id = 11;
+ERROR:  23505
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE shop SET code = 40 WHERE id = 11;
+ERROR:  23505
+\c
+SET client_min_messages = warning;
+INSERT INTO twin_kids (id, pid, pcode, a, b) VALUES (80, 98, 10, 1, 1);
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+INSERT INTO shop_kids (id, pid, pcode, a, b) VALUES (80, 98, 10, 1, 1);
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+INSERT INTO twin_kids (id, pid, pcode, a, b, k, n) VALUES (80, 5, 50, 5, 5, 8, 8) RETURNING id, k, n;
+ id | k | n 
+----+---+---
+ 80 | 8 | 8
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+INSERT INTO shop_kids (id, pid, pcode, a, b, k, n) VALUES (80, 5, 50, 5, 5, 8, 8) RETURNING id, k, n;
+ id | k | n 
+----+---+---
+ 80 | 8 | 8
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE twin_kids SET k = k + 1, up = 60 WHERE id = 50 RETURNING k, up;
+ k | up 
+---+----
+ 6 | 60
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE shop_kids SET k = k + 1, up = 60 WHERE id = 50 RETURNING k, up;
+ k | up 
+---+----
+ 6 | 60
+(1 row)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM twin_kids WHERE id = 60;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+DELETE FROM shop_kids WHERE id = 60;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.merge('f');
+\o
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM twin r ORDER BY id;
+                                                                                                                                                                            to_jsonb                                                                                                                                                                             
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"a": 1, "b": 1, "c": 1, "d": 1, "e": null, "f": 1, "g": 1, "h": 1, "i": 1, "j": 1, "k": 1, "l": 1, "m": 1, "n": 1, "o": 1, "p": 1, "q": 1, "s": 1, "t": 1, "u": 1, "v": 1, "w": 1, "x": 1, "y": 1, "z": 1, "id": 1, "cnt": 1, "key": 1, "lvl": 1, "rec": 1, "seq": 1, "code": 10, "branch": "b"}
+ {"a": 2, "b": 2, "c": 2, "d": 2, "e": null, "f": 2, "g": 2, "h": 2, "i": 2, "j": 2, "k": 2, "l": 2, "m": 2, "n": 2, "o": 2, "p": 2, "q": 2, "s": 2, "t": 2, "u": 2, "v": 2, "w": 2, "x": 2, "y": 2, "z": 2, "id": 2, "cnt": 2, "key": 2, "lvl": 2, "rec": 2, "seq": 2, "code": 20, "branch": "b"}
+ {"a": 3, "b": 3, "c": 3, "d": 3, "e": null, "f": 3, "g": 3, "h": 3, "i": 3, "j": 3, "k": 3, "l": 3, "m": 3, "n": 3, "o": 3, "p": 3, "q": 3, "s": 3, "t": 3, "u": 3, "v": 3, "w": 3, "x": 3, "y": 3, "z": 3, "id": 3, "cnt": 3, "key": 3, "lvl": 3, "rec": 3, "seq": 3, "code": 30, "branch": "b"}
+ {"a": 4, "b": 4, "c": 4, "d": 4, "e": null, "f": 4, "g": 4, "h": 4, "i": 4, "j": 4, "k": 4, "l": 4, "m": 4, "n": 4, "o": 4, "p": 4, "q": 4, "s": 4, "t": 4, "u": 4, "v": 4, "w": 4, "x": 4, "y": 4, "z": 4, "id": 4, "cnt": 4, "key": 4, "lvl": 4, "rec": 4, "seq": 4, "code": 40, "branch": "b"}
+ {"a": 5, "b": 5, "c": 5, "d": 5, "e": null, "f": 5, "g": 5, "h": 5, "i": 5, "j": 5, "k": 5, "l": 5, "m": 5, "n": 5, "o": 5, "p": 5, "q": 5, "s": 5, "t": 5, "u": 5, "v": 5, "w": 5, "x": 5, "y": 5, "z": 5, "id": 5, "cnt": 5, "key": 5, "lvl": 5, "rec": 5, "seq": 5, "code": 50, "branch": "b"}
+ {"a": 6, "b": 6, "c": 6, "d": 6, "e": null, "f": 6, "g": 6, "h": 6, "i": 6, "j": 6, "k": 6, "l": 6, "m": 6, "n": 6, "o": 6, "p": 6, "q": 6, "s": 6, "t": 6, "u": 6, "v": 6, "w": 6, "x": 6, "y": 6, "z": 6, "id": 6, "cnt": 6, "key": 6, "lvl": 6, "rec": 6, "seq": 6, "code": 60, "branch": "b"}
+ {"a": 10, "b": 10, "c": null, "d": null, "e": 2, "f": null, "g": null, "h": null, "i": 5, "j": null, "k": 1, "l": null, "m": null, "n": 1, "o": null, "p": null, "q": null, "s": 6, "t": 7, "u": null, "v": null, "w": null, "x": null, "y": null, "z": null, "id": 10, "cnt": null, "key": 9, "lvl": null, "rec": 8, "seq": null, "code": 110, "branch": null}
+ {"a": 11, "b": 11, "c": null, "d": null, "e": 3, "f": null, "g": null, "h": null, "i": 5, "j": null, "k": 2, "l": null, "m": null, "n": 2, "o": null, "p": null, "q": null, "s": 6, "t": 7, "u": null, "v": null, "w": null, "x": null, "y": null, "z": null, "id": 11, "cnt": null, "key": 9, "lvl": null, "rec": 8, "seq": null, "code": 210, "branch": null}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM shop r ORDER BY id;
+                                                                                                                                                                            to_jsonb                                                                                                                                                                             
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"a": 1, "b": 1, "c": 1, "d": 1, "e": null, "f": 1, "g": 1, "h": 1, "i": 1, "j": 1, "k": 1, "l": 1, "m": 1, "n": 1, "o": 1, "p": 1, "q": 1, "s": 1, "t": 1, "u": 1, "v": 1, "w": 1, "x": 1, "y": 1, "z": 1, "id": 1, "cnt": 1, "key": 1, "lvl": 1, "rec": 1, "seq": 1, "code": 10, "branch": "b"}
+ {"a": 2, "b": 2, "c": 2, "d": 2, "e": null, "f": 2, "g": 2, "h": 2, "i": 2, "j": 2, "k": 2, "l": 2, "m": 2, "n": 2, "o": 2, "p": 2, "q": 2, "s": 2, "t": 2, "u": 2, "v": 2, "w": 2, "x": 2, "y": 2, "z": 2, "id": 2, "cnt": 2, "key": 2, "lvl": 2, "rec": 2, "seq": 2, "code": 20, "branch": "b"}
+ {"a": 3, "b": 3, "c": 3, "d": 3, "e": null, "f": 3, "g": 3, "h": 3, "i": 3, "j": 3, "k": 3, "l": 3, "m": 3, "n": 3, "o": 3, "p": 3, "q": 3, "s": 3, "t": 3, "u": 3, "v": 3, "w": 3, "x": 3, "y": 3, "z": 3, "id": 3, "cnt": 3, "key": 3, "lvl": 3, "rec": 3, "seq": 3, "code": 30, "branch": "b"}
+ {"a": 4, "b": 4, "c": 4, "d": 4, "e": null, "f": 4, "g": 4, "h": 4, "i": 4, "j": 4, "k": 4, "l": 4, "m": 4, "n": 4, "o": 4, "p": 4, "q": 4, "s": 4, "t": 4, "u": 4, "v": 4, "w": 4, "x": 4, "y": 4, "z": 4, "id": 4, "cnt": 4, "key": 4, "lvl": 4, "rec": 4, "seq": 4, "code": 40, "branch": "b"}
+ {"a": 5, "b": 5, "c": 5, "d": 5, "e": null, "f": 5, "g": 5, "h": 5, "i": 5, "j": 5, "k": 5, "l": 5, "m": 5, "n": 5, "o": 5, "p": 5, "q": 5, "s": 5, "t": 5, "u": 5, "v": 5, "w": 5, "x": 5, "y": 5, "z": 5, "id": 5, "cnt": 5, "key": 5, "lvl": 5, "rec": 5, "seq": 5, "code": 50, "branch": "b"}
+ {"a": 6, "b": 6, "c": 6, "d": 6, "e": null, "f": 6, "g": 6, "h": 6, "i": 6, "j": 6, "k": 6, "l": 6, "m": 6, "n": 6, "o": 6, "p": 6, "q": 6, "s": 6, "t": 6, "u": 6, "v": 6, "w": 6, "x": 6, "y": 6, "z": 6, "id": 6, "cnt": 6, "key": 6, "lvl": 6, "rec": 6, "seq": 6, "code": 60, "branch": "b"}
+ {"a": 10, "b": 10, "c": null, "d": null, "e": 2, "f": null, "g": null, "h": null, "i": 5, "j": null, "k": 1, "l": null, "m": null, "n": 1, "o": null, "p": null, "q": null, "s": 6, "t": 7, "u": null, "v": null, "w": null, "x": null, "y": null, "z": null, "id": 10, "cnt": null, "key": 9, "lvl": null, "rec": 8, "seq": null, "code": 110, "branch": null}
+ {"a": 11, "b": 11, "c": null, "d": null, "e": 3, "f": null, "g": null, "h": null, "i": 5, "j": null, "k": 2, "l": null, "m": null, "n": 2, "o": null, "p": null, "q": null, "s": 6, "t": 7, "u": null, "v": null, "w": null, "x": null, "y": null, "z": null, "id": 11, "cnt": null, "key": 9, "lvl": null, "rec": 8, "seq": null, "code": 210, "branch": null}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM twin_kids r ORDER BY id;
+                                   to_jsonb                                    
+-------------------------------------------------------------------------------
+ {"a": 1, "b": 1, "k": 1, "n": 1, "id": 10, "up": null, "pid": 1, "pcode": 10}
+ {"a": 2, "b": 2, "k": 3, "n": 2, "id": 20, "up": 10, "pid": 2, "pcode": 20}
+ {"a": 3, "b": 3, "k": 3, "n": 3, "id": 30, "up": null, "pid": 3, "pcode": 30}
+ {"a": 4, "b": 4, "k": 4, "n": 4, "id": 40, "up": null, "pid": 4, "pcode": 40}
+ {"a": 5, "b": 5, "k": 6, "n": 5, "id": 50, "up": 60, "pid": 5, "pcode": 50}
+ {"a": 6, "b": 6, "k": 6, "n": 6, "id": 60, "up": null, "pid": 6, "pcode": 60}
+ {"a": 1, "b": 1, "k": 7, "n": 7, "id": 70, "up": null, "pid": 1, "pcode": 10}
+ {"a": 5, "b": 5, "k": 8, "n": 8, "id": 80, "up": null, "pid": 5, "pcode": 50}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM shop_kids r ORDER BY id;
+                                   to_jsonb                                    
+-------------------------------------------------------------------------------
+ {"a": 1, "b": 1, "k": 1, "n": 1, "id": 10, "up": null, "pid": 1, "pcode": 10}
+ {"a": 2, "b": 2, "k": 3, "n": 2, "id": 20, "up": 10, "pid": 2, "pcode": 20}
+ {"a": 3, "b": 3, "k": 3, "n": 3, "id": 30, "up": null, "pid": 3, "pcode": 30}
+ {"a": 4, "b": 4, "k": 4, "n": 4, "id": 40, "up": null, "pid": 4, "pcode": 40}
+ {"a": 5, "b": 5, "k": 6, "n": 5, "id": 50, "up": 60, "pid": 5, "pcode": 50}
+ {"a": 6, "b": 6, "k": 6, "n": 6, "id": 60, "up": null, "pid": 6, "pcode": 60}
+ {"a": 1, "b": 1, "k": 7, "n": 7, "id": 70, "up": null, "pid": 1, "pcode": 10}
+ {"a": 5, "b": 5, "k": 8, "n": 8, "id": 80, "up": null, "pid": 5, "pcode": 50}
+(8 rows)
+
+\c
+SET client_min_messages = warning;
+DROP TABLE twin, twin_kids, shop, shop_kids;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;
