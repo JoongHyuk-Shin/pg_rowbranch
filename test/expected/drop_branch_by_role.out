@@ -1,0 +1,465 @@
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE acct (id int PRIMARY KEY, holder text NOT NULL, secret text);
+INSERT INTO acct SELECT k, CASE WHEN k % 2 = 0 THEN 'app' ELSE 'other' END, 'SEC-A-' || CASE WHEN k % 2 = 0 THEN 'APP' ELSE 'OTH' END || '-' || k FROM generate_series(1, 6) k;
+SELECT rowbranch.enable('acct');
+CREATE TABLE led (id int PRIMARY KEY, holder text NOT NULL, secret text);
+INSERT INTO led SELECT k, CASE WHEN k % 2 = 0 THEN 'app' ELSE 'other' END, 'SEC-L-' || CASE WHEN k % 2 = 0 THEN 'APP' ELSE 'OTH' END || '-' || k FROM generate_series(1, 6) k;
+SELECT rowbranch.enable('led');
+CREATE TABLE tags (id int PRIMARY KEY, code text UNIQUE, slot int, EXCLUDE USING btree (slot WITH =));
+INSERT INTO tags VALUES (1, 'SEC-T-1', 1);
+SELECT rowbranch.enable('tags');
+SELECT rowbranch.create_branch('f', 'main');
+CREATE ROLE reader;
+CREATE ROLE noread;
+CREATE ROLE nowrite;
+CREATE ROLE inserter;
+CREATE ROLE policed;
+CREATE ROLE full_role;
+GRANT USAGE ON SCHEMA rowbranch TO reader, noread, nowrite, inserter, policed, full_role;
+GRANT EXECUTE ON FUNCTION rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.merge(text) TO reader, noread, nowrite, inserter, policed, full_role;
+GRANT SELECT (id, holder) ON acct, led TO reader;
+GRANT SELECT ON acct, led TO nowrite;
+GRANT SELECT, INSERT ON acct, led TO inserter;
+GRANT SELECT, INSERT, UPDATE, DELETE ON acct, led TO policed, full_role;
+ALTER TABLE led ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own ON led TO policed USING (holder = 'app') WITH CHECK (holder = 'app');
+CREATE POLICY every ON led TO reader, nowrite, inserter, full_role USING (true) WITH CHECK (true);
+GRANT EXECUTE ON FUNCTION rowbranch.drop_branch(text), rowbranch.create_branch(text, text), rowbranch.branches() TO reader, noread, nowrite, inserter, policed, full_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON tags TO policed, full_role;
+CREATE ROLE blind;
+GRANT USAGE ON SCHEMA rowbranch TO blind;
+GRANT EXECUTE ON FUNCTION rowbranch.merge(text) TO blind;
+GRANT SELECT (id), INSERT, UPDATE, DELETE ON tags TO blind;
+SELECT rowbranch.create_branch('g', 'main');
+SELECT rowbranch.create_branch('h', 'main');
+SET rowbranch.branch = 'g';
+INSERT INTO tags VALUES (2, 'SEC-T-DUP', 2);
+SET rowbranch.branch = 'h';
+INSERT INTO tags VALUES (4, 'SEC-T-4', 770077);
+SET rowbranch.branch = 'main';
+INSERT INTO tags VALUES (3, 'SEC-T-DUP', 3), (5, 'SEC-T-5', 770077);
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+UPDATE acct SET secret = 'SEC-A-OTH-1f' WHERE id = 1;
+UPDATE acct SET secret = 'SEC-A-APP-2f' WHERE id = 2;
+DELETE FROM acct WHERE id = 3;
+INSERT INTO acct VALUES (7, 'other', 'SEC-A-OTH-7f'), (8, 'app', 'SEC-A-APP-8f');
+UPDATE led SET secret = 'SEC-L-OTH-1f' WHERE id = 1;
+UPDATE led SET secret = 'SEC-L-APP-2f' WHERE id = 2;
+DELETE FROM led WHERE id = 3;
+INSERT INTO led VALUES (7, 'other', 'SEC-L-OTH-7f'), (8, 'app', 'SEC-L-APP-8f');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+SELECT rowbranch.merge('g');
+ERROR:  23505
+\o
+\c
+\set VERBOSITY default
+SELECT rowbranch.merge('g');
+ERROR:  duplicate key value violates unique constraint "tags_code_key"
+DETAIL:  Key (rb_branch, code)=(1, SEC-T-DUP) already exists.
+CONTEXT:  SQL statement "
+    WITH c (c1, c2, c3, dead, counted) AS MATERIALIZED (SELECT c0.id, c0.code, c0.slot, false, true FROM (
+    SELECT o.*,
+           CASE WHEN NOT bs.rb_dead THEN to_jsonb(ROW(bs.id, bs.code, bs.slot)::public.tags) END AS rb_old,
+           CASE WHEN NOT o.rb_dead THEN to_jsonb(ROW(o.id, o.code, o.slot)::public.tags) END AS rb_new,
+           CASE WHEN NOT bs.rb_dead THEN ROW(bs.id, bs.code, bs.slot)::public.tags END AS rb_was
+      FROM rowbranch.data_16929 o
+      LEFT JOIN LATERAL (
+        SELECT d.* FROM rowbranch.chain_of($1, $2) ch
+          JOIN (SELECT id, code, slot, rb_branch, rb_seq, rb_dead, NULL::bigint AS rb_until FROM rowbranch.data_16929 UNION ALL SELECT id, code, slot, rb_branch, rb_seq, rb_dead, rb_until FROM rowbranch.base_16929) d ON d.rb_branch = ch.branch_id AND d.rb_seq <= ch.bound AND (d.rb_until IS NULL OR d.rb_until > ch.bound) AND rowbranch.same(d.id, o.id)
+         ORDER BY ch.depth LIMIT 1
+      ) bs ON true
+     WHERE o.rb_branch = $1 AND o.rb_seq > $2
+       AND (coalesce(NOT bs.rb_dead, false) <> NOT o.rb_dead
+            OR (NOT o.rb_dead AND NOT (ROW(bs.id, bs.code, bs.slot)::public.tags OPERATOR(pg_catalog.*=) ROW(o.id, o.code, o.slot)::public.tags)))
+  ) c0 WHERE NOT c0.rb_dead),
+         upd AS (UPDATE rowbranch.data_16929 d SET code = c.c2, slot = c.c3, rb_seq = $4, rb_dead = c.dead FROM c WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1)
+                 RETURNING WITH (OLD AS was) was.*),
+         ins AS (INSERT INTO rowbranch.data_16929 AS t (id, code, slot, rb_branch, rb_seq, rb_dead)
+                 SELECT c.c1, c.c2, c.c3, $3, $4, c.dead FROM c WHERE NOT EXISTS (SELECT 1 FROM rowbranch.data_16929 d WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1))
+                 ON CONFLICT (rb_branch, id) DO UPDATE SET id = EXCLUDED.id, code = EXCLUDED.code, slot = EXCLUDED.slot, rb_seq = EXCLUDED.rb_seq, rb_dead = EXCLUDED.rb_dead
+                 RETURNING WITH (OLD AS was) was.*),
+         saved AS (INSERT INTO rowbranch.base_16929 (id, code, slot, rb_branch, rb_seq, rb_dead, rb_until)
+                   SELECT u.id, u.code, u.slot, u.rb_branch, u.rb_seq, u.rb_dead, $4 FROM (SELECT * FROM upd UNION ALL SELECT * FROM ins) u
+                    WHERE u.rb_seq <= $5 AND u.rb_seq < $4)
+    SELECT count(*) FILTER (WHERE c.counted) FROM c
+  "
+PL/pgSQL function rowbranch.merge_rows(rowbranch.enabled,integer,bigint,integer,text,text,text) line 14 at EXECUTE
+PL/pgSQL function rowbranch.merge_body(text) line 50 at assignment
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+SET ROLE blind;
+SELECT rowbranch.merge('g');
+ERROR:  23505
+\o
+\c
+\set VERBOSITY default
+SET ROLE blind; SELECT rowbranch.merge('g');
+ERROR:  duplicate key value violates unique constraint "tags_code_key"
+CONTEXT:  SQL statement "
+    WITH c (c1, c2, c3, dead, counted) AS MATERIALIZED (SELECT c0.id, c0.code, c0.slot, false, true FROM (
+    SELECT o.*,
+           CASE WHEN NOT bs.rb_dead THEN to_jsonb(ROW(bs.id, bs.code, bs.slot)::public.tags) END AS rb_old,
+           CASE WHEN NOT o.rb_dead THEN to_jsonb(ROW(o.id, o.code, o.slot)::public.tags) END AS rb_new,
+           CASE WHEN NOT bs.rb_dead THEN ROW(bs.id, bs.code, bs.slot)::public.tags END AS rb_was
+      FROM rowbranch.data_16929 o
+      LEFT JOIN LATERAL (
+        SELECT d.* FROM rowbranch.chain_of($1, $2) ch
+          JOIN (SELECT id, code, slot, rb_branch, rb_seq, rb_dead, NULL::bigint AS rb_until FROM rowbranch.data_16929 UNION ALL SELECT id, code, slot, rb_branch, rb_seq, rb_dead, rb_until FROM rowbranch.base_16929) d ON d.rb_branch = ch.branch_id AND d.rb_seq <= ch.bound AND (d.rb_until IS NULL OR d.rb_until > ch.bound) AND rowbranch.same(d.id, o.id)
+         ORDER BY ch.depth LIMIT 1
+      ) bs ON true
+     WHERE o.rb_branch = $1 AND o.rb_seq > $2
+       AND (coalesce(NOT bs.rb_dead, false) <> NOT o.rb_dead
+            OR (NOT o.rb_dead AND NOT (ROW(bs.id, bs.code, bs.slot)::public.tags OPERATOR(pg_catalog.*=) ROW(o.id, o.code, o.slot)::public.tags)))
+  ) c0 WHERE NOT c0.rb_dead),
+         upd AS (UPDATE rowbranch.data_16929 d SET code = c.c2, slot = c.c3, rb_seq = $4, rb_dead = c.dead FROM c WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1)
+                 RETURNING WITH (OLD AS was) was.*),
+         ins AS (INSERT INTO rowbranch.data_16929 AS t (id, code, slot, rb_branch, rb_seq, rb_dead)
+                 SELECT c.c1, c.c2, c.c3, $3, $4, c.dead FROM c WHERE NOT EXISTS (SELECT 1 FROM rowbranch.data_16929 d WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1))
+                 ON CONFLICT (rb_branch, id) DO UPDATE SET id = EXCLUDED.id, code = EXCLUDED.code, slot = EXCLUDED.slot, rb_seq = EXCLUDED.rb_seq, rb_dead = EXCLUDED.rb_dead
+                 RETURNING WITH (OLD AS was) was.*),
+         saved AS (INSERT INTO rowbranch.base_16929 (id, code, slot, rb_branch, rb_seq, rb_dead, rb_until)
+                   SELECT u.id, u.code, u.slot, u.rb_branch, u.rb_seq, u.rb_dead, $4 FROM (SELECT * FROM upd UNION ALL SELECT * FROM ins) u
+                    WHERE u.rb_seq <= $5 AND u.rb_seq < $4)
+    SELECT count(*) FILTER (WHERE c.counted) FROM c
+  "
+PL/pgSQL function rowbranch.merge_rows(rowbranch.enabled,integer,bigint,integer,text,text,text) line 14 at EXECUTE
+PL/pgSQL function rowbranch.merge_body(text) line 50 at assignment
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+SELECT rowbranch.merge('h');
+ERROR:  23P01
+\o
+\c
+\set VERBOSITY default
+SELECT rowbranch.merge('h');
+ERROR:  conflicting key value violates exclusion constraint "tags_slot_excl"
+DETAIL:  Key (rb_branch, slot)=(1, 770077) conflicts with existing key (rb_branch, slot)=(1, 770077).
+CONTEXT:  SQL statement "
+    WITH c (c1, c2, c3, dead, counted) AS MATERIALIZED (SELECT c0.id, c0.code, c0.slot, false, true FROM (
+    SELECT o.*,
+           CASE WHEN NOT bs.rb_dead THEN to_jsonb(ROW(bs.id, bs.code, bs.slot)::public.tags) END AS rb_old,
+           CASE WHEN NOT o.rb_dead THEN to_jsonb(ROW(o.id, o.code, o.slot)::public.tags) END AS rb_new,
+           CASE WHEN NOT bs.rb_dead THEN ROW(bs.id, bs.code, bs.slot)::public.tags END AS rb_was
+      FROM rowbranch.data_16929 o
+      LEFT JOIN LATERAL (
+        SELECT d.* FROM rowbranch.chain_of($1, $2) ch
+          JOIN (SELECT id, code, slot, rb_branch, rb_seq, rb_dead, NULL::bigint AS rb_until FROM rowbranch.data_16929 UNION ALL SELECT id, code, slot, rb_branch, rb_seq, rb_dead, rb_until FROM rowbranch.base_16929) d ON d.rb_branch = ch.branch_id AND d.rb_seq <= ch.bound AND (d.rb_until IS NULL OR d.rb_until > ch.bound) AND rowbranch.same(d.id, o.id)
+         ORDER BY ch.depth LIMIT 1
+      ) bs ON true
+     WHERE o.rb_branch = $1 AND o.rb_seq > $2
+       AND (coalesce(NOT bs.rb_dead, false) <> NOT o.rb_dead
+            OR (NOT o.rb_dead AND NOT (ROW(bs.id, bs.code, bs.slot)::public.tags OPERATOR(pg_catalog.*=) ROW(o.id, o.code, o.slot)::public.tags)))
+  ) c0 WHERE NOT c0.rb_dead),
+         upd AS (UPDATE rowbranch.data_16929 d SET code = c.c2, slot = c.c3, rb_seq = $4, rb_dead = c.dead FROM c WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1)
+                 RETURNING WITH (OLD AS was) was.*),
+         ins AS (INSERT INTO rowbranch.data_16929 AS t (id, code, slot, rb_branch, rb_seq, rb_dead)
+                 SELECT c.c1, c.c2, c.c3, $3, $4, c.dead FROM c WHERE NOT EXISTS (SELECT 1 FROM rowbranch.data_16929 d WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1))
+                 ON CONFLICT (rb_branch, id) DO UPDATE SET id = EXCLUDED.id, code = EXCLUDED.code, slot = EXCLUDED.slot, rb_seq = EXCLUDED.rb_seq, rb_dead = EXCLUDED.rb_dead
+                 RETURNING WITH (OLD AS was) was.*),
+         saved AS (INSERT INTO rowbranch.base_16929 (id, code, slot, rb_branch, rb_seq, rb_dead, rb_until)
+                   SELECT u.id, u.code, u.slot, u.rb_branch, u.rb_seq, u.rb_dead, $4 FROM (SELECT * FROM upd UNION ALL SELECT * FROM ins) u
+                    WHERE u.rb_seq <= $5 AND u.rb_seq < $4)
+    SELECT count(*) FILTER (WHERE c.counted) FROM c
+  "
+PL/pgSQL function rowbranch.merge_rows(rowbranch.enabled,integer,bigint,integer,text,text,text) line 14 at EXECUTE
+PL/pgSQL function rowbranch.merge_body(text) line 50 at assignment
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+SET ROLE blind;
+SELECT rowbranch.merge('h');
+ERROR:  23P01
+\o
+\c
+\set VERBOSITY default
+SET ROLE blind; SELECT rowbranch.merge('h');
+ERROR:  conflicting key value violates exclusion constraint "tags_slot_excl"
+DETAIL:  Key conflicts with existing key.
+CONTEXT:  SQL statement "
+    WITH c (c1, c2, c3, dead, counted) AS MATERIALIZED (SELECT c0.id, c0.code, c0.slot, false, true FROM (
+    SELECT o.*,
+           CASE WHEN NOT bs.rb_dead THEN to_jsonb(ROW(bs.id, bs.code, bs.slot)::public.tags) END AS rb_old,
+           CASE WHEN NOT o.rb_dead THEN to_jsonb(ROW(o.id, o.code, o.slot)::public.tags) END AS rb_new,
+           CASE WHEN NOT bs.rb_dead THEN ROW(bs.id, bs.code, bs.slot)::public.tags END AS rb_was
+      FROM rowbranch.data_16929 o
+      LEFT JOIN LATERAL (
+        SELECT d.* FROM rowbranch.chain_of($1, $2) ch
+          JOIN (SELECT id, code, slot, rb_branch, rb_seq, rb_dead, NULL::bigint AS rb_until FROM rowbranch.data_16929 UNION ALL SELECT id, code, slot, rb_branch, rb_seq, rb_dead, rb_until FROM rowbranch.base_16929) d ON d.rb_branch = ch.branch_id AND d.rb_seq <= ch.bound AND (d.rb_until IS NULL OR d.rb_until > ch.bound) AND rowbranch.same(d.id, o.id)
+         ORDER BY ch.depth LIMIT 1
+      ) bs ON true
+     WHERE o.rb_branch = $1 AND o.rb_seq > $2
+       AND (coalesce(NOT bs.rb_dead, false) <> NOT o.rb_dead
+            OR (NOT o.rb_dead AND NOT (ROW(bs.id, bs.code, bs.slot)::public.tags OPERATOR(pg_catalog.*=) ROW(o.id, o.code, o.slot)::public.tags)))
+  ) c0 WHERE NOT c0.rb_dead),
+         upd AS (UPDATE rowbranch.data_16929 d SET code = c.c2, slot = c.c3, rb_seq = $4, rb_dead = c.dead FROM c WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1)
+                 RETURNING WITH (OLD AS was) was.*),
+         ins AS (INSERT INTO rowbranch.data_16929 AS t (id, code, slot, rb_branch, rb_seq, rb_dead)
+                 SELECT c.c1, c.c2, c.c3, $3, $4, c.dead FROM c WHERE NOT EXISTS (SELECT 1 FROM rowbranch.data_16929 d WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1))
+                 ON CONFLICT (rb_branch, id) DO UPDATE SET id = EXCLUDED.id, code = EXCLUDED.code, slot = EXCLUDED.slot, rb_seq = EXCLUDED.rb_seq, rb_dead = EXCLUDED.rb_dead
+                 RETURNING WITH (OLD AS was) was.*),
+         saved AS (INSERT INTO rowbranch.base_16929 (id, code, slot, rb_branch, rb_seq, rb_dead, rb_until)
+                   SELECT u.id, u.code, u.slot, u.rb_branch, u.rb_seq, u.rb_dead, $4 FROM (SELECT * FROM upd UNION ALL SELECT * FROM ins) u
+                    WHERE u.rb_seq <= $5 AND u.rb_seq < $4)
+    SELECT count(*) FILTER (WHERE c.counted) FROM c
+  "
+PL/pgSQL function rowbranch.merge_rows(rowbranch.enabled,integer,bigint,integer,text,text,text) line 14 at EXECUTE
+PL/pgSQL function rowbranch.merge_body(text) line 50 at assignment
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+SELECT id, holder, secret FROM acct ORDER BY id;
+ id | holder |   secret    
+----+--------+-------------
+  1 | other  | SEC-A-OTH-1
+  2 | app    | SEC-A-APP-2
+  3 | other  | SEC-A-OTH-3
+  4 | app    | SEC-A-APP-4
+  5 | other  | SEC-A-OTH-5
+  6 | app    | SEC-A-APP-6
+(6 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+SELECT id, holder, secret FROM acct ORDER BY id;
+ id | holder |    secret    
+----+--------+--------------
+  1 | other  | SEC-A-OTH-1f
+  2 | app    | SEC-A-APP-2f
+  4 | app    | SEC-A-APP-4
+  5 | other  | SEC-A-OTH-5
+  6 | app    | SEC-A-APP-6
+  7 | other  | SEC-A-OTH-7f
+  8 | app    | SEC-A-APP-8f
+(7 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT id, holder, secret FROM led ORDER BY id;
+ id | holder |   secret    
+----+--------+-------------
+  1 | other  | SEC-L-OTH-1
+  2 | app    | SEC-L-APP-2
+  3 | other  | SEC-L-OTH-3
+  4 | app    | SEC-L-APP-4
+  5 | other  | SEC-L-OTH-5
+  6 | app    | SEC-L-APP-6
+(6 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+SELECT id, holder, secret FROM led ORDER BY id;
+ id | holder |    secret    
+----+--------+--------------
+  1 | other  | SEC-L-OTH-1f
+  2 | app    | SEC-L-APP-2f
+  4 | app    | SEC-L-APP-4
+  5 | other  | SEC-L-OTH-5
+  6 | app    | SEC-L-APP-6
+  7 | other  | SEC-L-OTH-7f
+  8 | app    | SEC-L-APP-8f
+(7 rows)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+SET ROLE reader;
+SELECT rowbranch.drop_branch('f');
+ERROR:  42501
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+SET ROLE noread;
+SELECT rowbranch.drop_branch('f');
+ERROR:  42501
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+SET ROLE nowrite;
+SELECT rowbranch.drop_branch('f');
+ERROR:  42501
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+SET ROLE inserter;
+SELECT rowbranch.drop_branch('f');
+ERROR:  42501
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+BEGIN;
+SET ROLE policed;
+SELECT rowbranch.drop_branch('f');
+ERROR:  42501
+\o
+\c
+SET client_min_messages = warning;
+SELECT id, holder, secret FROM acct ORDER BY id;
+ id | holder |   secret    
+----+--------+-------------
+  1 | other  | SEC-A-OTH-1
+  2 | app    | SEC-A-APP-2
+  3 | other  | SEC-A-OTH-3
+  4 | app    | SEC-A-APP-4
+  5 | other  | SEC-A-OTH-5
+  6 | app    | SEC-A-APP-6
+(6 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+SELECT id, holder, secret FROM acct ORDER BY id;
+ id | holder |    secret    
+----+--------+--------------
+  1 | other  | SEC-A-OTH-1f
+  2 | app    | SEC-A-APP-2f
+  4 | app    | SEC-A-APP-4
+  5 | other  | SEC-A-OTH-5
+  6 | app    | SEC-A-APP-6
+  7 | other  | SEC-A-OTH-7f
+  8 | app    | SEC-A-APP-8f
+(7 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT id, holder, secret FROM led ORDER BY id;
+ id | holder |   secret    
+----+--------+-------------
+  1 | other  | SEC-L-OTH-1
+  2 | app    | SEC-L-APP-2
+  3 | other  | SEC-L-OTH-3
+  4 | app    | SEC-L-APP-4
+  5 | other  | SEC-L-OTH-5
+  6 | app    | SEC-L-APP-6
+(6 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+SELECT id, holder, secret FROM led ORDER BY id;
+ id | holder |    secret    
+----+--------+--------------
+  1 | other  | SEC-L-OTH-1f
+  2 | app    | SEC-L-APP-2f
+  4 | app    | SEC-L-APP-4
+  5 | other  | SEC-L-OTH-5
+  6 | app    | SEC-L-APP-6
+  7 | other  | SEC-L-OTH-7f
+  8 | app    | SEC-L-APP-8f
+(7 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT name FROM rowbranch.branches() ORDER BY name;
+ name 
+------
+ f
+ g
+ h
+ main
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT id, holder, secret FROM acct ORDER BY id;
+ id | holder |   secret    
+----+--------+-------------
+  1 | other  | SEC-A-OTH-1
+  2 | app    | SEC-A-APP-2
+  3 | other  | SEC-A-OTH-3
+  4 | app    | SEC-A-APP-4
+  5 | other  | SEC-A-OTH-5
+  6 | app    | SEC-A-APP-6
+(6 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT id, holder, secret FROM led ORDER BY id;
+ id | holder |   secret    
+----+--------+-------------
+  1 | other  | SEC-L-OTH-1
+  2 | app    | SEC-L-APP-2
+  3 | other  | SEC-L-OTH-3
+  4 | app    | SEC-L-APP-4
+  5 | other  | SEC-L-OTH-5
+  6 | app    | SEC-L-APP-6
+(6 rows)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET ROLE full_role;
+SELECT rowbranch.drop_branch('f');
+\o
+\c
+SET client_min_messages = warning;
+SELECT id, holder, secret FROM acct ORDER BY id;
+ id | holder |   secret    
+----+--------+-------------
+  1 | other  | SEC-A-OTH-1
+  2 | app    | SEC-A-APP-2
+  3 | other  | SEC-A-OTH-3
+  4 | app    | SEC-A-APP-4
+  5 | other  | SEC-A-OTH-5
+  6 | app    | SEC-A-APP-6
+(6 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT id, holder, secret FROM led ORDER BY id;
+ id | holder |   secret    
+----+--------+-------------
+  1 | other  | SEC-L-OTH-1
+  2 | app    | SEC-L-APP-2
+  3 | other  | SEC-L-OTH-3
+  4 | app    | SEC-L-APP-4
+  5 | other  | SEC-L-OTH-5
+  6 | app    | SEC-L-APP-6
+(6 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT name FROM rowbranch.branches() ORDER BY name;
+ name 
+------
+ g
+ h
+ main
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+DROP TABLE acct, led, tags;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;
+DROP OWNED BY reader, noread, nowrite, inserter, policed, full_role, blind;
+DROP ROLE reader, noread, nowrite, inserter, policed, full_role, blind;
