@@ -1,0 +1,148 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_delete_kid lm_delete hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_delete_kid: DELETE FROM shop_kids WHERE id = 2;
+step lm_delete: DELETE FROM shop WHERE id = 2 RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_delete: <... completed>
+id
+--
+ 2
+(1 row)
+
+step lm_read: SELECT (SELECT count(*) FROM shop WHERE id IN (2, 2 + 1000)), (SELECT count(*) FROM shop_kids WHERE pid = 2);
+count|count
+-----+-----
+    0|    0
+(1 row)
+
+
+starting permutation: hm_begin hm_move_kid lm_delete hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_move_kid: UPDATE shop_kids SET pid = pid + 1 WHERE id = 2;
+step lm_delete: DELETE FROM shop WHERE id = 2 RETURNING id;
+ERROR:  update or delete on table "shop" violates foreign key constraint "shop_kids_pid_fkey" on table "shop_kids"
+step hm_commit: COMMIT;
+step lm_read: SELECT (SELECT count(*) FROM shop WHERE id IN (2, 2 + 1000)), (SELECT count(*) FROM shop_kids WHERE pid = 2);
+count|count
+-----+-----
+    1|    0
+(1 row)
+
+
+starting permutation: hm_begin hm_delete_kid lm_rekey hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_delete_kid: DELETE FROM shop_kids WHERE id = 2;
+step lm_rekey: UPDATE shop SET id = id + 1000 WHERE id = 2 RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_rekey: <... completed>
+  id
+----
+1002
+(1 row)
+
+step lm_read: SELECT (SELECT count(*) FROM shop WHERE id IN (2, 2 + 1000)), (SELECT count(*) FROM shop_kids WHERE pid = 2);
+count|count
+-----+-----
+    1|    0
+(1 row)
+
+
+starting permutation: hf_begin hfi_delete_kid lfi_delete hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_delete_kid: DELETE FROM shop_kids WHERE id = 22;
+step lfi_delete: DELETE FROM shop WHERE id = 22 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_delete: <... completed>
+id
+--
+22
+(1 row)
+
+step lfi_read: SELECT (SELECT count(*) FROM shop WHERE id IN (22, 22 + 1000)), (SELECT count(*) FROM shop_kids WHERE pid = 22);
+count|count
+-----+-----
+    0|    0
+(1 row)
+
+
+starting permutation: hf_begin hfi_move_kid lfi_delete hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_move_kid: UPDATE shop_kids SET pid = pid + 1 WHERE id = 22;
+step lfi_delete: DELETE FROM shop WHERE id = 22 RETURNING id;
+ERROR:  update or delete on table "shop" violates foreign key constraint "shop_kids_pid_fkey" on table "shop_kids"
+step hf_commit: COMMIT;
+step lfi_read: SELECT (SELECT count(*) FROM shop WHERE id IN (22, 22 + 1000)), (SELECT count(*) FROM shop_kids WHERE pid = 22);
+count|count
+-----+-----
+    1|    0
+(1 row)
+
+
+starting permutation: hf_begin hfi_delete_kid lfi_rekey hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_delete_kid: DELETE FROM shop_kids WHERE id = 22;
+step lfi_rekey: UPDATE shop SET id = id + 1000 WHERE id = 22 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_rekey: <... completed>
+  id
+----
+1022
+(1 row)
+
+step lfi_read: SELECT (SELECT count(*) FROM shop WHERE id IN (22, 22 + 1000)), (SELECT count(*) FROM shop_kids WHERE pid = 22);
+count|count
+-----+-----
+    1|    0
+(1 row)
+
+
+starting permutation: hf_begin hfo_delete_kid lfo_delete hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_delete_kid: DELETE FROM shop_kids WHERE id = 42;
+step lfo_delete: DELETE FROM shop WHERE id = 42 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_delete: <... completed>
+id
+--
+42
+(1 row)
+
+step lfo_read: SELECT (SELECT count(*) FROM shop WHERE id IN (42, 42 + 1000)), (SELECT count(*) FROM shop_kids WHERE pid = 42);
+count|count
+-----+-----
+    0|    0
+(1 row)
+
+
+starting permutation: hf_begin hfo_move_kid lfo_delete hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_move_kid: UPDATE shop_kids SET pid = pid + 1 WHERE id = 42;
+step lfo_delete: DELETE FROM shop WHERE id = 42 RETURNING id;
+ERROR:  update or delete on table "shop" violates foreign key constraint "shop_kids_pid_fkey" on table "shop_kids"
+step hf_commit: COMMIT;
+step lfo_read: SELECT (SELECT count(*) FROM shop WHERE id IN (42, 42 + 1000)), (SELECT count(*) FROM shop_kids WHERE pid = 42);
+count|count
+-----+-----
+    1|    0
+(1 row)
+
+
+starting permutation: hf_begin hfo_delete_kid lfo_rekey hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_delete_kid: DELETE FROM shop_kids WHERE id = 42;
+step lfo_rekey: UPDATE shop SET id = id + 1000 WHERE id = 42 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_rekey: <... completed>
+  id
+----
+1042
+(1 row)
+
+step lfo_read: SELECT (SELECT count(*) FROM shop WHERE id IN (42, 42 + 1000)), (SELECT count(*) FROM shop_kids WHERE pid = 42);
+count|count
+-----+-----
+    1|    0
+(1 row)
+

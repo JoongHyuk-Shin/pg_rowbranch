@@ -1,0 +1,106 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_update lm_lock hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 1;
+step lm_lock: SELECT id, qty FROM shop_view WHERE id = 1 FOR UPDATE; <waiting ...>
+step hm_commit: COMMIT;
+step lm_lock: <... completed>
+id|qty
+--+---
+ 1|  7
+(1 row)
+
+step lm_read: SELECT id, qty, note FROM shop WHERE id = 1;
+id|qty|note
+--+---+----
+ 1|  7|nA  
+(1 row)
+
+
+starting permutation: hm_begin hm_update lm_nowait hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 1;
+step lm_nowait: SELECT sqlstate_of('SELECT id, qty FROM shop_view WHERE id = 1 FOR UPDATE NOWAIT');
+sqlstate_of
+-----------
+55P03      
+(1 row)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, qty, note FROM shop WHERE id = 1;
+id|qty|note
+--+---+----
+ 1|  7|nA  
+(1 row)
+
+
+starting permutation: hf_begin hf_update_inherited lfi_lock hf_commit lfi_read
+step hf_begin: BEGIN;
+step hf_update_inherited: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 21;
+step lfi_lock: SELECT id, qty FROM shop_view WHERE id = 21 FOR UPDATE; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_lock: <... completed>
+id|qty
+--+---
+21|  7
+(1 row)
+
+step lfi_read: SELECT id, qty, note FROM shop WHERE id = 21;
+id|qty|note
+--+---+----
+21|  7|nA  
+(1 row)
+
+
+starting permutation: hf_begin hf_update_inherited lfi_nowait hf_commit lfi_read
+step hf_begin: BEGIN;
+step hf_update_inherited: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 21;
+step lfi_nowait: SELECT sqlstate_of('SELECT id, qty FROM shop_view WHERE id = 21 FOR UPDATE NOWAIT');
+sqlstate_of
+-----------
+55P03      
+(1 row)
+
+step hf_commit: COMMIT;
+step lfi_read: SELECT id, qty, note FROM shop WHERE id = 21;
+id|qty|note
+--+---+----
+21|  7|nA  
+(1 row)
+
+
+starting permutation: hf_begin hf_update_own lfo_lock hf_commit lfo_read
+step hf_begin: BEGIN;
+step hf_update_own: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 41;
+step lfo_lock: SELECT id, qty FROM shop_view WHERE id = 41 FOR UPDATE; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_lock: <... completed>
+id|qty
+--+---
+41|  7
+(1 row)
+
+step lfo_read: SELECT id, qty, note FROM shop WHERE id = 41;
+id|qty|note
+--+---+----
+41|  7|nA  
+(1 row)
+
+
+starting permutation: hf_begin hf_update_own lfo_nowait hf_commit lfo_read
+step hf_begin: BEGIN;
+step hf_update_own: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 41;
+step lfo_nowait: SELECT sqlstate_of('SELECT id, qty FROM shop_view WHERE id = 41 FOR UPDATE NOWAIT');
+sqlstate_of
+-----------
+55P03      
+(1 row)
+
+step hf_commit: COMMIT;
+step lfo_read: SELECT id, qty, note FROM shop WHERE id = 41;
+id|qty|note
+--+---+----
+41|  7|nA  
+(1 row)
+

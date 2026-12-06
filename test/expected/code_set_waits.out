@@ -1,0 +1,208 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_update lm_triple hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 1;
+step lm_triple: UPDATE shop SET code = code, qty = qty * 3, note = note || 'B' WHERE id = 1 RETURNING id, qty, note; <waiting ...>
+step hm_commit: COMMIT;
+step lm_triple: <... completed>
+id|qty|note
+--+---+----
+ 1| 21|nAB 
+(1 row)
+
+step lm_read: SELECT id, qty, note FROM shop WHERE id = 1;
+id|qty|note
+--+---+----
+ 1| 21|nAB 
+(1 row)
+
+
+starting permutation: hm_begin hm_update lm_if_five hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 1;
+step lm_if_five: UPDATE shop SET code = code, note = note || 'B' WHERE id = 1 AND qty = 5 RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_if_five: <... completed>
+id
+--
+(0 rows)
+
+step lm_read: SELECT id, qty, note FROM shop WHERE id = 1;
+id|qty|note
+--+---+----
+ 1|  7|nA  
+(1 row)
+
+
+starting permutation: hm_begin hm_update lm_row_set hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 1;
+step lm_row_set: UPDATE shop SET (code, note) = (code, note || 'B') WHERE id = 1 RETURNING note; <waiting ...>
+step hm_commit: COMMIT;
+step lm_row_set: <... completed>
+note
+----
+nAB 
+(1 row)
+
+step lm_read: SELECT id, qty, note FROM shop WHERE id = 1;
+id|qty|note
+--+---+----
+ 1|  7|nAB 
+(1 row)
+
+
+starting permutation: hm_begin hm_update lm_if_na hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 1;
+step lm_if_na: UPDATE shop SET code = 1 + 1000, qty = qty * 3 WHERE id = 1 AND note = 'nA' RETURNING qty;
+qty
+---
+(0 rows)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, qty, note FROM shop WHERE id = 1;
+id|qty|note
+--+---+----
+ 1|  7|nA  
+(1 row)
+
+
+starting permutation: hf_begin hfi_update lfi_triple hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 21;
+step lfi_triple: UPDATE shop SET code = code, qty = qty * 3, note = note || 'B' WHERE id = 21 RETURNING id, qty, note; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_triple: <... completed>
+id|qty|note
+--+---+----
+21| 21|nAB 
+(1 row)
+
+step lfi_read: SELECT id, qty, note FROM shop WHERE id = 21;
+id|qty|note
+--+---+----
+21| 21|nAB 
+(1 row)
+
+
+starting permutation: hf_begin hfi_update lfi_if_five hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 21;
+step lfi_if_five: UPDATE shop SET code = code, note = note || 'B' WHERE id = 21 AND qty = 5 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_if_five: <... completed>
+id
+--
+(0 rows)
+
+step lfi_read: SELECT id, qty, note FROM shop WHERE id = 21;
+id|qty|note
+--+---+----
+21|  7|nA  
+(1 row)
+
+
+starting permutation: hf_begin hfi_update lfi_row_set hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 21;
+step lfi_row_set: UPDATE shop SET (code, note) = (code, note || 'B') WHERE id = 21 RETURNING note; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_row_set: <... completed>
+note
+----
+nAB 
+(1 row)
+
+step lfi_read: SELECT id, qty, note FROM shop WHERE id = 21;
+id|qty|note
+--+---+----
+21|  7|nAB 
+(1 row)
+
+
+starting permutation: hf_begin hfi_update lfi_if_na hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 21;
+step lfi_if_na: UPDATE shop SET code = 21 + 1000, qty = qty * 3 WHERE id = 21 AND note = 'nA' RETURNING qty;
+qty
+---
+(0 rows)
+
+step hf_commit: COMMIT;
+step lfi_read: SELECT id, qty, note FROM shop WHERE id = 21;
+id|qty|note
+--+---+----
+21|  7|nA  
+(1 row)
+
+
+starting permutation: hf_begin hfo_update lfo_triple hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 41;
+step lfo_triple: UPDATE shop SET code = code, qty = qty * 3, note = note || 'B' WHERE id = 41 RETURNING id, qty, note; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_triple: <... completed>
+id|qty|note
+--+---+----
+41| 21|nAB 
+(1 row)
+
+step lfo_read: SELECT id, qty, note FROM shop WHERE id = 41;
+id|qty|note
+--+---+----
+41| 21|nAB 
+(1 row)
+
+
+starting permutation: hf_begin hfo_update lfo_if_five hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 41;
+step lfo_if_five: UPDATE shop SET code = code, note = note || 'B' WHERE id = 41 AND qty = 5 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_if_five: <... completed>
+id
+--
+(0 rows)
+
+step lfo_read: SELECT id, qty, note FROM shop WHERE id = 41;
+id|qty|note
+--+---+----
+41|  7|nA  
+(1 row)
+
+
+starting permutation: hf_begin hfo_update lfo_row_set hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 41;
+step lfo_row_set: UPDATE shop SET (code, note) = (code, note || 'B') WHERE id = 41 RETURNING note; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_row_set: <... completed>
+note
+----
+nAB 
+(1 row)
+
+step lfo_read: SELECT id, qty, note FROM shop WHERE id = 41;
+id|qty|note
+--+---+----
+41|  7|nAB 
+(1 row)
+
+
+starting permutation: hf_begin hfo_update lfo_if_na hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 41;
+step lfo_if_na: UPDATE shop SET code = 41 + 1000, qty = qty * 3 WHERE id = 41 AND note = 'nA' RETURNING qty;
+qty
+---
+(0 rows)
+
+step hf_commit: COMMIT;
+step lfo_read: SELECT id, qty, note FROM shop WHERE id = 41;
+id|qty|note
+--+---+----
+41|  7|nA  
+(1 row)
+

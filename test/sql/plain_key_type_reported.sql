@@ -1,0 +1,158 @@
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE shop_towns (id int PRIMARY KEY, name text);
+INSERT INTO shop_towns SELECT k, 'town' || k FROM generate_series(1, 5) k;
+CREATE TABLE shop (id int PRIMARY KEY, code int NOT NULL UNIQUE, town_id int, val text);
+INSERT INTO shop SELECT k, k * 10, k % 5 + 1, 'v' || k FROM generate_series(1, 8) k;
+CREATE TABLE shop_notes (id int PRIMARY KEY, ref int REFERENCES shop (code), body text);
+INSERT INTO shop_notes VALUES (1, 10, 'n1'), (2, 20, 'n2');
+CREATE TABLE twin_towns (id int PRIMARY KEY, name text);
+INSERT INTO twin_towns SELECT k, 'town' || k FROM generate_series(1, 5) k;
+CREATE TABLE twin (id int PRIMARY KEY, code int NOT NULL UNIQUE, town_id int, val text);
+INSERT INTO twin SELECT k, k * 10, k % 5 + 1, 'v' || k FROM generate_series(1, 8) k;
+CREATE TABLE twin_notes (id int PRIMARY KEY, ref int REFERENCES twin (code), body text);
+INSERT INTO twin_notes VALUES (1, 10, 'n1'), (2, 20, 'n2');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+SELECT rowbranch.enable('shop');
+\o
+\c
+SET client_min_messages = warning;
+SELECT count(*) FROM rowbranch.enabled;
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin ADD CONSTRAINT twin_town_fk FOREIGN KEY (town_id) REFERENCES twin_towns;
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop ADD CONSTRAINT shop_town_fk FOREIGN KEY (town_id) REFERENCES shop_towns;
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin ALTER COLUMN code TYPE bigint;
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop ALTER COLUMN code TYPE bigint;
+\c
+SET client_min_messages = warning;
+INSERT INTO twin VALUES (20, 5000000000, 1, 'big') RETURNING code;
+\c
+SET client_min_messages = warning;
+INSERT INTO shop VALUES (20, 5000000000, 1, 'big') RETURNING code;
+\c
+SET client_min_messages = warning;
+INSERT INTO twin_notes VALUES (3, 999, 'orphan');
+\c
+SET client_min_messages = warning;
+INSERT INTO shop_notes VALUES (3, 999, 'orphan');
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin_notes ALTER COLUMN ref TYPE bigint;
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop_notes ALTER COLUMN ref TYPE bigint;
+\c
+SET client_min_messages = warning;
+INSERT INTO twin_notes VALUES (3, 30, 'n3') RETURNING id, pg_typeof(ref);
+\c
+SET client_min_messages = warning;
+INSERT INTO shop_notes VALUES (3, 30, 'n3') RETURNING id, pg_typeof(ref);
+\c
+SET client_min_messages = warning;
+DELETE FROM twin WHERE id = 3;
+\c
+SET client_min_messages = warning;
+DELETE FROM shop WHERE id = 3;
+\c
+SET client_min_messages = warning;
+DELETE FROM twin WHERE code = 20;
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+DELETE FROM shop WHERE code = 20;
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin ALTER COLUMN town_id TYPE bigint;
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop ALTER COLUMN town_id TYPE bigint;
+\c
+SET client_min_messages = warning;
+INSERT INTO twin VALUES (1001, 10010, 99, 'f');
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+INSERT INTO shop VALUES (1001, 10010, 99, 'f');
+\c
+SET client_min_messages = warning;
+INSERT INTO twin VALUES (1001, 10010, 2, 'f') RETURNING pg_typeof(town_id);
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+INSERT INTO shop VALUES (1001, 10010, 2, 'f') RETURNING pg_typeof(town_id);
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin_towns ALTER COLUMN id TYPE bigint;
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop_towns ALTER COLUMN id TYPE bigint;
+\c
+SET client_min_messages = warning;
+DELETE FROM twin_towns WHERE id = 3;
+\c
+SET client_min_messages = warning;
+DELETE FROM shop_towns WHERE id = 3;
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin ALTER COLUMN town_id TYPE text;
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop ALTER COLUMN town_id TYPE text;
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin_notes ALTER COLUMN ref TYPE text USING ref::text;
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop_notes ALTER COLUMN ref TYPE text USING ref::text;
+\c
+SET client_min_messages = warning;
+INSERT INTO twin VALUES (21, 210, 98, 'x');
+\c
+SET client_min_messages = warning;
+INSERT INTO shop VALUES (21, 210, 98, 'x');
+\c
+SET client_min_messages = warning;
+INSERT INTO twin VALUES (21, 210, 4, 'x') RETURNING pg_typeof(code), pg_typeof(town_id);
+\c
+SET client_min_messages = warning;
+INSERT INTO shop VALUES (21, 210, 4, 'x') RETURNING pg_typeof(code), pg_typeof(town_id);
+\c
+SET client_min_messages = warning;
+SELECT id, ref, pg_typeof(ref) FROM twin_notes ORDER BY id;
+\c
+SET client_min_messages = warning;
+SELECT id, ref, pg_typeof(ref) FROM shop_notes ORDER BY id;
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.merge('f');
+\o
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM twin r ORDER BY id;
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM shop r ORDER BY id;
+\c
+SET client_min_messages = warning;
+DROP TABLE shop_towns, shop_notes, twin_towns, twin, twin_notes, shop;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;

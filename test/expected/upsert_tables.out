@@ -1,0 +1,269 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hf_begin hf_counted50 lf_counted50 hf_commit lf_read_counted50
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_counted50: INSERT INTO counted (id, val, code) VALUES (50, 'A', 'code50') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+A';
+step lf_counted50: INSERT INTO counted (id, val, code) VALUES (50, 'B', 'other50') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+B' RETURNING id, val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_counted50: <... completed>
+id|val
+--+---
+50|A+B
+(1 row)
+
+step lf_read_counted50: SELECT id, val, code FROM counted WHERE id IN (50, 550) ORDER BY id;
+id|val|code  
+--+---+------
+50|A+B|code50
+(1 row)
+
+
+starting permutation: hm_begin hm_counted51 lm_counted51 hm_commit lm_read_counted51
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_counted51: INSERT INTO counted (id, val, code) VALUES (51, 'A', 'code51') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+A';
+step lm_counted51: INSERT INTO counted (id, val, code) VALUES (51, 'B', 'other51') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+B' RETURNING id, val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_counted51: <... completed>
+id|val
+--+---
+51|A+B
+(1 row)
+
+step lm_read_counted51: SELECT id, val, code FROM counted WHERE id IN (51, 551) ORDER BY id;
+id|val|code  
+--+---+------
+51|A+B|code51
+(1 row)
+
+
+starting permutation: hf_begin hf_counted1 lf_counted1 hf_commit lf_read_counted1
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_counted1: INSERT INTO counted (id, val, code) VALUES (1, 'A', 'code1') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+A';
+step lf_counted1: INSERT INTO counted (id, val, code) VALUES (1, 'B', 'other1') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+B' RETURNING id, val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_counted1: <... completed>
+id|val   
+--+------
+ 1|v1+A+B
+(1 row)
+
+step lf_read_counted1: SELECT id, val, code FROM counted WHERE id IN (1, 501) ORDER BY id;
+id|val   |code 
+--+------+-----
+ 1|v1+A+B|code1
+(1 row)
+
+
+starting permutation: hf_begin hf_noted50 lf_noted50 hf_commit lf_read_noted50
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_noted50: INSERT INTO noted (id, val, code) VALUES (50, 'A', 'code50') ON CONFLICT (id) DO UPDATE SET val = noted.val || '+A';
+step lf_noted50: INSERT INTO noted (id, val, code) VALUES (50, 'B', 'other50') ON CONFLICT (id) DO UPDATE SET val = noted.val || '+B' RETURNING id, val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_noted50: <... completed>
+id|val
+--+---
+50|A+B
+(1 row)
+
+step lf_read_noted50: SELECT id, val, code FROM noted WHERE id IN (50, 550) ORDER BY id;
+id|val|code  
+--+---+------
+50|A+B|code50
+(1 row)
+
+
+starting permutation: hm_begin hm_noted51 lm_noted51 hm_commit lm_read_noted51
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_noted51: INSERT INTO noted (id, val, code) VALUES (51, 'A', 'code51') ON CONFLICT (id) DO UPDATE SET val = noted.val || '+A';
+step lm_noted51: INSERT INTO noted (id, val, code) VALUES (51, 'B', 'other51') ON CONFLICT (id) DO UPDATE SET val = noted.val || '+B' RETURNING id, val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_noted51: <... completed>
+id|val
+--+---
+51|A+B
+(1 row)
+
+step lm_read_noted51: SELECT id, val, code FROM noted WHERE id IN (51, 551) ORDER BY id;
+id|val|code  
+--+---+------
+51|A+B|code51
+(1 row)
+
+
+starting permutation: hf_begin hf_noted1 lf_noted1 hf_commit lf_read_noted1
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_noted1: INSERT INTO noted (id, val, code) VALUES (1, 'A', 'code1') ON CONFLICT (id) DO UPDATE SET val = noted.val || '+A';
+step lf_noted1: INSERT INTO noted (id, val, code) VALUES (1, 'B', 'other1') ON CONFLICT (id) DO UPDATE SET val = noted.val || '+B' RETURNING id, val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_noted1: <... completed>
+id|val   
+--+------
+ 1|v1+A+B
+(1 row)
+
+step lf_read_noted1: SELECT id, val, code FROM noted WHERE id IN (1, 501) ORDER BY id;
+id|val   |code 
+--+------+-----
+ 1|v1+A+B|code1
+(1 row)
+
+
+starting permutation: hf_begin hf_coded50 lf_coded50 hf_commit lf_read_coded50
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_coded50: INSERT INTO coded (id, val, code) VALUES (50, 'A', 'code50') ON CONFLICT DO NOTHING;
+step lf_coded50: INSERT INTO coded (id, val, code) VALUES (50, 'B', 'other50') ON CONFLICT DO NOTHING RETURNING id, val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_coded50: <... completed>
+id|val
+--+---
+(0 rows)
+
+step lf_read_coded50: SELECT id, val, code FROM coded WHERE id IN (50, 550) ORDER BY id;
+id|val|code  
+--+---+------
+50|A  |code50
+(1 row)
+
+
+starting permutation: hm_begin hm_coded51 lm_coded51 hm_commit lm_read_coded51
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_coded51: INSERT INTO coded (id, val, code) VALUES (51, 'A', 'code51') ON CONFLICT DO NOTHING;
+step lm_coded51: INSERT INTO coded (id, val, code) VALUES (51, 'B', 'other51') ON CONFLICT DO NOTHING RETURNING id, val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_coded51: <... completed>
+id|val
+--+---
+(0 rows)
+
+step lm_read_coded51: SELECT id, val, code FROM coded WHERE id IN (51, 551) ORDER BY id;
+id|val|code  
+--+---+------
+51|A  |code51
+(1 row)
+
+
+starting permutation: hf_begin hf_coded1 lf_coded1 hf_commit lf_read_coded1
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_coded1: INSERT INTO coded (id, val, code) VALUES (1, 'A', 'code1') ON CONFLICT DO NOTHING;
+step lf_coded1: INSERT INTO coded (id, val, code) VALUES (1, 'B', 'other1') ON CONFLICT DO NOTHING RETURNING id, val;
+id|val
+--+---
+(0 rows)
+
+step hf_commit: COMMIT;
+step lf_read_coded1: SELECT id, val, code FROM coded WHERE id IN (1, 501) ORDER BY id;
+id|val|code 
+--+---+-----
+ 1|v1 |code1
+(1 row)
+
+
+starting permutation: hf_begin hf_coded50 lf_coded550 hf_commit lf_read_coded50
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_coded50: INSERT INTO coded (id, val, code) VALUES (50, 'A', 'code50') ON CONFLICT DO NOTHING;
+step lf_coded550: INSERT INTO coded (id, val, code) VALUES (50 + 500, 'B', 'code50') ON CONFLICT DO NOTHING RETURNING id, val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_coded550: <... completed>
+id|val
+--+---
+(0 rows)
+
+step lf_read_coded50: SELECT id, val, code FROM coded WHERE id IN (50, 550) ORDER BY id;
+id|val|code  
+--+---+------
+50|A  |code50
+(1 row)
+
+
+starting permutation: hm_begin hm_coded51 lm_coded551 hm_commit lm_read_coded51
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_coded51: INSERT INTO coded (id, val, code) VALUES (51, 'A', 'code51') ON CONFLICT DO NOTHING;
+step lm_coded551: INSERT INTO coded (id, val, code) VALUES (51 + 500, 'B', 'code51') ON CONFLICT DO NOTHING RETURNING id, val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_coded551: <... completed>
+id|val
+--+---
+(0 rows)
+
+step lm_read_coded51: SELECT id, val, code FROM coded WHERE id IN (51, 551) ORDER BY id;
+id|val|code  
+--+---+------
+51|A  |code51
+(1 row)
+
+
+starting permutation: hf_begin hf_coded1 lf_coded501 hf_commit lf_read_coded1
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_coded1: INSERT INTO coded (id, val, code) VALUES (1, 'A', 'code1') ON CONFLICT DO NOTHING;
+step lf_coded501: INSERT INTO coded (id, val, code) VALUES (1 + 500, 'B', 'code1') ON CONFLICT DO NOTHING RETURNING id, val;
+id|val
+--+---
+(0 rows)
+
+step hf_commit: COMMIT;
+step lf_read_coded1: SELECT id, val, code FROM coded WHERE id IN (1, 501) ORDER BY id;
+id|val|code 
+--+---+-----
+ 1|v1 |code1
+(1 row)
+

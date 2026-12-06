@@ -1,0 +1,268 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hf_begin hfi_first lfi_j1 hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_first: UPDATE items SET val = val || '+A' WHERE id = 1;
+step lfi_j1: UPDATE items SET val = val || '+B' WHERE id = (SELECT id FROM picks WHERE id = 1) RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_j1: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lfi_read: SELECT * FROM items WHERE id = 1;
+id|val   |n
+--+------+-
+ 1|v1+A+B|1
+(1 row)
+
+
+starting permutation: hf_begin hfo_first lfo_j1 hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_first: UPDATE items SET val = val || '+A' WHERE id = 11;
+step lfo_j1: UPDATE items SET val = val || '+B' WHERE id = (SELECT id FROM picks WHERE id = 11) RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_j1: <... completed>
+val      
+---------
+own11+A+B
+(1 row)
+
+step lfo_read: SELECT * FROM items WHERE id = 11;
+id|val      | n
+--+---------+--
+11|own11+A+B|11
+(1 row)
+
+
+starting permutation: hm_begin hm_first lm_j1 hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_first: UPDATE items SET val = val || '+A' WHERE id = 21;
+step lm_j1: UPDATE items SET val = val || '+B' WHERE id = (SELECT id FROM picks WHERE id = 21) RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_j1: <... completed>
+val    
+-------
+v21+A+B
+(1 row)
+
+step lm_read: SELECT * FROM items WHERE id = 21;
+id|val    | n
+--+-------+--
+21|v21+A+B|21
+(1 row)
+
+
+starting permutation: hf_begin hfi_first lfi_j2 hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_first: UPDATE items SET val = val || '+A' WHERE id = 1;
+step lfi_j2: UPDATE items SET val = val || (SELECT '+B') WHERE id = 1 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_j2: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lfi_read: SELECT * FROM items WHERE id = 1;
+id|val   |n
+--+------+-
+ 1|v1+A+B|1
+(1 row)
+
+
+starting permutation: hf_begin hfo_first lfo_j2 hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_first: UPDATE items SET val = val || '+A' WHERE id = 11;
+step lfo_j2: UPDATE items SET val = val || (SELECT '+B') WHERE id = 11 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_j2: <... completed>
+val      
+---------
+own11+A+B
+(1 row)
+
+step lfo_read: SELECT * FROM items WHERE id = 11;
+id|val      | n
+--+---------+--
+11|own11+A+B|11
+(1 row)
+
+
+starting permutation: hm_begin hm_first lm_j2 hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_first: UPDATE items SET val = val || '+A' WHERE id = 21;
+step lm_j2: UPDATE items SET val = val || (SELECT '+B') WHERE id = 21 RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_j2: <... completed>
+val    
+-------
+v21+A+B
+(1 row)
+
+step lm_read: SELECT * FROM items WHERE id = 21;
+id|val    | n
+--+-------+--
+21|v21+A+B|21
+(1 row)
+
+
+starting permutation: hf_begin hfi_first lfi_j3 hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_first: UPDATE items SET val = val || '+A' WHERE id = 1;
+step lfi_j3: UPDATE items t SET val = t.val || '+B' FROM picks p WHERE t.id = p.id AND p.id = 1 RETURNING t.val; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_j3: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lfi_read: SELECT * FROM items WHERE id = 1;
+id|val   |n
+--+------+-
+ 1|v1+A+B|1
+(1 row)
+
+
+starting permutation: hf_begin hfo_first lfo_j3 hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_first: UPDATE items SET val = val || '+A' WHERE id = 11;
+step lfo_j3: UPDATE items t SET val = t.val || '+B' FROM picks p WHERE t.id = p.id AND p.id = 11 RETURNING t.val; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_j3: <... completed>
+val      
+---------
+own11+A+B
+(1 row)
+
+step lfo_read: SELECT * FROM items WHERE id = 11;
+id|val      | n
+--+---------+--
+11|own11+A+B|11
+(1 row)
+
+
+starting permutation: hm_begin hm_first lm_j3 hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_first: UPDATE items SET val = val || '+A' WHERE id = 21;
+step lm_j3: UPDATE items t SET val = t.val || '+B' FROM picks p WHERE t.id = p.id AND p.id = 21 RETURNING t.val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_j3: <... completed>
+val    
+-------
+v21+A+B
+(1 row)
+
+step lm_read: SELECT * FROM items WHERE id = 21;
+id|val    | n
+--+-------+--
+21|v21+A+B|21
+(1 row)
+
+
+starting permutation: hf_begin hfi_first lfi_j4 hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_first: UPDATE items SET val = val || '+A' WHERE id = 1;
+step lfi_j4: WITH w AS (SELECT 1 AS id) UPDATE items t SET val = t.val || '+B' FROM w WHERE t.id = w.id RETURNING t.val; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_j4: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lfi_read: SELECT * FROM items WHERE id = 1;
+id|val   |n
+--+------+-
+ 1|v1+A+B|1
+(1 row)
+
+
+starting permutation: hf_begin hfo_first lfo_j4 hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_first: UPDATE items SET val = val || '+A' WHERE id = 11;
+step lfo_j4: WITH w AS (SELECT 11 AS id) UPDATE items t SET val = t.val || '+B' FROM w WHERE t.id = w.id RETURNING t.val; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_j4: <... completed>
+val      
+---------
+own11+A+B
+(1 row)
+
+step lfo_read: SELECT * FROM items WHERE id = 11;
+id|val      | n
+--+---------+--
+11|own11+A+B|11
+(1 row)
+
+
+starting permutation: hm_begin hm_first lm_j4 hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_first: UPDATE items SET val = val || '+A' WHERE id = 21;
+step lm_j4: WITH w AS (SELECT 21 AS id) UPDATE items t SET val = t.val || '+B' FROM w WHERE t.id = w.id RETURNING t.val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_j4: <... completed>
+val    
+-------
+v21+A+B
+(1 row)
+
+step lm_read: SELECT * FROM items WHERE id = 21;
+id|val    | n
+--+-------+--
+21|v21+A+B|21
+(1 row)
+
+
+starting permutation: hf_begin hfi_first lfi_j5 hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_first: UPDATE items SET val = val || '+A' WHERE id = 1;
+step lfi_j5: DELETE FROM items t USING picks p WHERE t.id = p.id AND p.id = 1 RETURNING t.val; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_j5: <... completed>
+val 
+----
+v1+A
+(1 row)
+
+step lfi_read: SELECT * FROM items WHERE id = 1;
+id|val|n
+--+---+-
+(0 rows)
+
+
+starting permutation: hf_begin hfo_first lfo_j5 hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_first: UPDATE items SET val = val || '+A' WHERE id = 11;
+step lfo_j5: DELETE FROM items t USING picks p WHERE t.id = p.id AND p.id = 11 RETURNING t.val; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_j5: <... completed>
+val    
+-------
+own11+A
+(1 row)
+
+step lfo_read: SELECT * FROM items WHERE id = 11;
+id|val|n
+--+---+-
+(0 rows)
+
+
+starting permutation: hm_begin hm_first lm_j5 hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_first: UPDATE items SET val = val || '+A' WHERE id = 21;
+step lm_j5: DELETE FROM items t USING picks p WHERE t.id = p.id AND p.id = 21 RETURNING t.val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_j5: <... completed>
+val  
+-----
+v21+A
+(1 row)
+
+step lm_read: SELECT * FROM items WHERE id = 21;
+id|val|n
+--+---+-
+(0 rows)
+

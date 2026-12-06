@@ -1,0 +1,301 @@
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE shop (id int PRIMARY KEY, code int UNIQUE, note text);
+INSERT INTO shop SELECT k, k * 10, 'n' || k FROM generate_series(1, 8) k;
+CREATE TABLE shop_kids (id int PRIMARY KEY, pid int REFERENCES shop, pcode int REFERENCES shop (code) DEFERRABLE INITIALLY DEFERRED, note text);
+INSERT INTO shop_kids VALUES (10, 1, 10, 'a'), (20, 2, 20, 'b'), (30, 3, 30, 'c');
+CREATE TABLE twin (id int PRIMARY KEY, code int UNIQUE, note text);
+INSERT INTO twin SELECT k, k * 10, 'n' || k FROM generate_series(1, 8) k;
+CREATE TABLE twin_kids (id int PRIMARY KEY, pid int REFERENCES twin, pcode int REFERENCES twin (code) DEFERRABLE INITIALLY DEFERRED, note text);
+INSERT INTO twin_kids VALUES (10, 1, 10, 'a'), (20, 2, 20, 'b'), (30, 3, 30, 'c');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+SELECT rowbranch.enable('shop');
+SELECT rowbranch.enable('shop_kids');
+\o
+\c
+SET client_min_messages = warning;
+SELECT count(*) FROM rowbranch.enabled;
+ count 
+-------
+     2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin_kids ALTER COLUMN pid TYPE int USING pid + 1000;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop_kids ALTER COLUMN pid TYPE int USING pid + 1000;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin_kids ALTER COLUMN pid TYPE bigint USING pid + 1000;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop_kids ALTER COLUMN pid TYPE bigint USING pid + 1000;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin_kids ALTER COLUMN pcode TYPE int USING pcode + 1000;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop_kids ALTER COLUMN pcode TYPE int USING pcode + 1000;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin ALTER COLUMN id TYPE int USING id + 1000;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop ALTER COLUMN id TYPE int USING id + 1000;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin ALTER COLUMN code TYPE bigint USING code + 1000;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop ALTER COLUMN code TYPE bigint USING code + 1000;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+SELECT (SELECT count(*) FROM twin_kids k WHERE NOT EXISTS (SELECT 1 FROM twin p WHERE p.id = k.pid)), (SELECT count(*) FROM twin_kids k WHERE NOT EXISTS (SELECT 1 FROM twin p WHERE p.code = k.pcode));
+ count | count 
+-------+-------
+     0 |     0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT (SELECT count(*) FROM shop_kids k WHERE NOT EXISTS (SELECT 1 FROM shop p WHERE p.id = k.pid)), (SELECT count(*) FROM shop_kids k WHERE NOT EXISTS (SELECT 1 FROM shop p WHERE p.code = k.pcode));
+ count | count 
+-------+-------
+     0 |     0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT id, pid, pcode FROM twin_kids ORDER BY id;
+ id | pid | pcode 
+----+-----+-------
+ 10 |   1 |    10
+ 20 |   2 |    20
+ 30 |   3 |    30
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT id, pid, pcode FROM shop_kids ORDER BY id;
+ id | pid | pcode 
+----+-----+-------
+ 10 |   1 |    10
+ 20 |   2 |    20
+ 30 |   3 |    30
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin_kids ALTER COLUMN pid TYPE int USING pid + 1;
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop_kids ALTER COLUMN pid TYPE int USING pid + 1;
+\c
+SET client_min_messages = warning;
+SELECT id, pid, pcode FROM twin_kids ORDER BY id;
+ id | pid | pcode 
+----+-----+-------
+ 10 |   2 |    10
+ 20 |   3 |    20
+ 30 |   4 |    30
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT id, pid, pcode FROM shop_kids ORDER BY id;
+ id | pid | pcode 
+----+-----+-------
+ 10 |   2 |    10
+ 20 |   3 |    20
+ 30 |   4 |    30
+(3 rows)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO twin_kids VALUES (40, 8, 70, 'f') RETURNING id;
+ id 
+----
+ 40
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+INSERT INTO shop_kids VALUES (40, 8, 70, 'f') RETURNING id;
+ id 
+----
+ 40
+(1 row)
+
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin_kids ALTER COLUMN pid TYPE int USING CASE WHEN pid = 8 THEN 1008 ELSE pid END;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop_kids ALTER COLUMN pid TYPE int USING CASE WHEN pid = 8 THEN 1008 ELSE pid END;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+ALTER TABLE twin_kids ALTER COLUMN pcode TYPE bigint USING pcode + 10;
+\c
+SET client_min_messages = warning;
+ALTER TABLE shop_kids ALTER COLUMN pcode TYPE bigint USING pcode + 10;
+\c
+SET client_min_messages = warning;
+SELECT id, pid, pcode FROM twin_kids WHERE id IN (10, 40) ORDER BY id;
+ id | pid | pcode 
+----+-----+-------
+ 10 |   2 |    20
+ 40 |   8 |    80
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+SELECT id, pid, pcode FROM shop_kids WHERE id IN (10, 40) ORDER BY id;
+ id | pid | pcode 
+----+-----+-------
+ 10 |   2 |    20
+ 40 |   8 |    80
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT string_agg(column_name || ' ' || data_type, ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_name = 'twin_kids';
+                    string_agg                    
+--------------------------------------------------
+ id integer, pid integer, pcode bigint, note text
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT string_agg(column_name || ' ' || data_type, ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_name = 'shop_kids';
+                    string_agg                    
+--------------------------------------------------
+ id integer, pid integer, pcode bigint, note text
+(1 row)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM twin WHERE id = 4;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+DELETE FROM shop WHERE id = 4;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+DELETE FROM twin WHERE id = 1 RETURNING id;
+ id 
+----
+  1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM shop WHERE id = 1 RETURNING id;
+ id 
+----
+  1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT (SELECT count(*) FROM twin_kids k WHERE NOT EXISTS (SELECT 1 FROM twin p WHERE p.id = k.pid)), (SELECT count(*) FROM twin_kids k WHERE NOT EXISTS (SELECT 1 FROM twin p WHERE p.code = k.pcode));
+ count | count 
+-------+-------
+     0 |     0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT (SELECT count(*) FROM shop_kids k WHERE NOT EXISTS (SELECT 1 FROM shop p WHERE p.id = k.pid)), (SELECT count(*) FROM shop_kids k WHERE NOT EXISTS (SELECT 1 FROM shop p WHERE p.code = k.pcode));
+ count | count 
+-------+-------
+     0 |     0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.merge('f');
+\o
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM twin r ORDER BY id;
+              to_jsonb               
+-------------------------------------
+ {"id": 2, "code": 20, "note": "n2"}
+ {"id": 3, "code": 30, "note": "n3"}
+ {"id": 4, "code": 40, "note": "n4"}
+ {"id": 5, "code": 50, "note": "n5"}
+ {"id": 6, "code": 60, "note": "n6"}
+ {"id": 7, "code": 70, "note": "n7"}
+ {"id": 8, "code": 80, "note": "n8"}
+(7 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM shop r ORDER BY id;
+              to_jsonb               
+-------------------------------------
+ {"id": 2, "code": 20, "note": "n2"}
+ {"id": 3, "code": 30, "note": "n3"}
+ {"id": 4, "code": 40, "note": "n4"}
+ {"id": 5, "code": 50, "note": "n5"}
+ {"id": 6, "code": 60, "note": "n6"}
+ {"id": 7, "code": 70, "note": "n7"}
+ {"id": 8, "code": 80, "note": "n8"}
+(7 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM twin_kids r ORDER BY id;
+                    to_jsonb                    
+------------------------------------------------
+ {"id": 10, "pid": 2, "note": "a", "pcode": 20}
+ {"id": 20, "pid": 3, "note": "b", "pcode": 30}
+ {"id": 30, "pid": 4, "note": "c", "pcode": 40}
+ {"id": 40, "pid": 8, "note": "f", "pcode": 80}
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM shop_kids r ORDER BY id;
+                    to_jsonb                    
+------------------------------------------------
+ {"id": 10, "pid": 2, "note": "a", "pcode": 20}
+ {"id": 20, "pid": 3, "note": "b", "pcode": 30}
+ {"id": 30, "pid": 4, "note": "c", "pcode": 40}
+ {"id": 40, "pid": 8, "note": "f", "pcode": 80}
+(4 rows)
+
+\c
+SET client_min_messages = warning;
+DROP TABLE twin, twin_kids, shop, shop_kids;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;

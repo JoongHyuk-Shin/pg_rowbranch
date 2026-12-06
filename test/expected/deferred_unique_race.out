@@ -1,0 +1,175 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_p0 lm_p0 hm_commit lm_read hm_begin hm_p1 lm_p1 hm_commit lm_read hm_begin hm_p2 lm_p2 hm_commit lm_read hm_begin hm_p3 lm_p3 hm_commit lm_read hm_begin hm_p4 lm_p4 hm_commit lm_read hf_begin hf_p0 lf_p0 hf_commit lf_read hf_begin hf_p1 lf_p1 hf_commit lf_read hf_begin hf_p2 lf_p2 hf_commit lf_read hf_begin hf_p3 lf_p3 hf_commit lf_read hf_begin hf_p4 lf_p4 hf_commit lf_read
+step hm_begin: BEGIN;
+step hm_p0: INSERT INTO seats VALUES (20, 1000 + 20, 'same20');
+step lm_p0: INSERT INTO seats VALUES (20 + 100, 2000 + 20, 'same20') RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_p0: <... completed>
+ERROR:  duplicate key value violates unique constraint "seats_who_key"
+step lm_read: SELECT id, pos, who FROM seats WHERE id IN (1, 2, 3) OR id BETWEEN 20 AND 27 OR id BETWEEN 120 AND 127 ORDER BY id;
+id| pos|who   
+--+----+------
+ 1|   1|w1    
+ 2|   2|w2    
+ 3|   3|w3    
+20|1020|same20
+(4 rows)
+
+step hm_begin: BEGIN;
+step hm_p1: UPDATE seats SET who = 'taken21' WHERE id = 3;
+step lm_p1: INSERT INTO seats VALUES (21 + 100, 6000 + 21, 'taken21') RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_p1: <... completed>
+ERROR:  duplicate key value violates unique constraint "seats_who_key"
+step lm_read: SELECT id, pos, who FROM seats WHERE id IN (1, 2, 3) OR id BETWEEN 20 AND 27 OR id BETWEEN 120 AND 127 ORDER BY id;
+id| pos|who    
+--+----+-------
+ 1|   1|w1     
+ 2|   2|w2     
+ 3|   3|taken21
+20|1020|same20 
+(4 rows)
+
+step hm_begin: BEGIN;
+step hm_p2: INSERT INTO seats VALUES (22, 4000 + 22, 'c22');
+step lm_p2: BEGIN; INSERT INTO seats VALUES (22 + 100, 4000 + 22, 'd22'); UPDATE seats SET pos = 5000 + 22 WHERE id = 22 + 100; COMMIT; SELECT 'done';
+?column?
+--------
+done    
+(1 row)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, pos, who FROM seats WHERE id IN (1, 2, 3) OR id BETWEEN 20 AND 27 OR id BETWEEN 120 AND 127 ORDER BY id;
+ id| pos|who    
+---+----+-------
+  1|   1|w1     
+  2|   2|w2     
+  3|   3|taken21
+ 20|1020|same20 
+ 22|4022|c22    
+122|5022|d22    
+(6 rows)
+
+step hm_begin: BEGIN;
+step hm_p3: INSERT INTO seats VALUES (23, 1000 + 23, 'a23');
+step lm_p3: INSERT INTO seats VALUES (23 + 100, 1000 + 23, 'b23') RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_p3: <... completed>
+ERROR:  duplicate key value violates unique constraint "seats_pos_key"
+step lm_read: SELECT id, pos, who FROM seats WHERE id IN (1, 2, 3) OR id BETWEEN 20 AND 27 OR id BETWEEN 120 AND 127 ORDER BY id;
+ id| pos|who    
+---+----+-------
+  1|   1|w1     
+  2|   2|w2     
+  3|   3|taken21
+ 20|1020|same20 
+ 22|4022|c22    
+ 23|1023|a23    
+122|5022|d22    
+(7 rows)
+
+step hm_begin: BEGIN;
+step hm_p4: UPDATE seats SET pos = 3000 + 24 WHERE id = 1;
+step lm_p4: UPDATE seats SET pos = 3000 + 24 WHERE id = 2 RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_p4: <... completed>
+ERROR:  duplicate key value violates unique constraint "seats_pos_key"
+step lm_read: SELECT id, pos, who FROM seats WHERE id IN (1, 2, 3) OR id BETWEEN 20 AND 27 OR id BETWEEN 120 AND 127 ORDER BY id;
+ id| pos|who    
+---+----+-------
+  1|3024|w1     
+  2|   2|w2     
+  3|   3|taken21
+ 20|1020|same20 
+ 22|4022|c22    
+ 23|1023|a23    
+122|5022|d22    
+(7 rows)
+
+step hf_begin: BEGIN;
+step hf_p0: INSERT INTO seats VALUES (60, 1000 + 60, 'same60');
+step lf_p0: INSERT INTO seats VALUES (60 + 100, 2000 + 60, 'same60') RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_p0: <... completed>
+ERROR:  duplicate key value violates unique constraint "seats_who_key"
+step lf_read: SELECT id, pos, who FROM seats WHERE id IN (5, 6, 7) OR id BETWEEN 60 AND 67 OR id BETWEEN 160 AND 167 ORDER BY id;
+id| pos|who   
+--+----+------
+ 5|   5|w5    
+ 6|   6|w6    
+ 7|   7|w7    
+60|1060|same60
+(4 rows)
+
+step hf_begin: BEGIN;
+step hf_p1: UPDATE seats SET who = 'taken61' WHERE id = 7;
+step lf_p1: INSERT INTO seats VALUES (61 + 100, 6000 + 61, 'taken61') RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_p1: <... completed>
+ERROR:  duplicate key value violates unique constraint "seats_who_key"
+step lf_read: SELECT id, pos, who FROM seats WHERE id IN (5, 6, 7) OR id BETWEEN 60 AND 67 OR id BETWEEN 160 AND 167 ORDER BY id;
+id| pos|who    
+--+----+-------
+ 5|   5|w5     
+ 6|   6|w6     
+ 7|   7|taken61
+60|1060|same60 
+(4 rows)
+
+step hf_begin: BEGIN;
+step hf_p2: INSERT INTO seats VALUES (62, 4000 + 62, 'c62');
+step lf_p2: BEGIN; INSERT INTO seats VALUES (62 + 100, 4000 + 62, 'd62'); UPDATE seats SET pos = 5000 + 62 WHERE id = 62 + 100; COMMIT; SELECT 'done';
+?column?
+--------
+done    
+(1 row)
+
+step hf_commit: COMMIT;
+step lf_read: SELECT id, pos, who FROM seats WHERE id IN (5, 6, 7) OR id BETWEEN 60 AND 67 OR id BETWEEN 160 AND 167 ORDER BY id;
+ id| pos|who    
+---+----+-------
+  5|   5|w5     
+  6|   6|w6     
+  7|   7|taken61
+ 60|1060|same60 
+ 62|4062|c62    
+162|5062|d62    
+(6 rows)
+
+step hf_begin: BEGIN;
+step hf_p3: INSERT INTO seats VALUES (63, 1000 + 63, 'a63');
+step lf_p3: INSERT INTO seats VALUES (63 + 100, 1000 + 63, 'b63') RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_p3: <... completed>
+ERROR:  duplicate key value violates unique constraint "seats_pos_key"
+step lf_read: SELECT id, pos, who FROM seats WHERE id IN (5, 6, 7) OR id BETWEEN 60 AND 67 OR id BETWEEN 160 AND 167 ORDER BY id;
+ id| pos|who    
+---+----+-------
+  5|   5|w5     
+  6|   6|w6     
+  7|   7|taken61
+ 60|1060|same60 
+ 62|4062|c62    
+ 63|1063|a63    
+162|5062|d62    
+(7 rows)
+
+step hf_begin: BEGIN;
+step hf_p4: UPDATE seats SET pos = 3000 + 64 WHERE id = 5;
+step lf_p4: UPDATE seats SET pos = 3000 + 64 WHERE id = 6 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_p4: <... completed>
+ERROR:  duplicate key value violates unique constraint "seats_pos_key"
+step lf_read: SELECT id, pos, who FROM seats WHERE id IN (5, 6, 7) OR id BETWEEN 60 AND 67 OR id BETWEEN 160 AND 167 ORDER BY id;
+ id| pos|who    
+---+----+-------
+  5|3064|w5     
+  6|   6|w6     
+  7|   7|taken61
+ 60|1060|same60 
+ 62|4062|c62    
+ 63|1063|a63    
+162|5062|d62    
+(7 rows)
+

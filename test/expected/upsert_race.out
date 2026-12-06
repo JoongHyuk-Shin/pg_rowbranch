@@ -1,0 +1,118 @@
+Parsed test spec with 5 sessions
+
+starting permutation: hf_begin hf_a50 lf_b50 hf_commit lf_read50 hm_begin hm_a51 lm_b51 hm_commit lm_read51 hf_begin hf_a1 lf_b1 hf_commit lf_read1 hf_begin hf_a2 lf_b2 hf_commit lf_read2 hf_begin hf_n52 lf_n52 hf_commit lf_read52 lf_items lm_items g_items
+step hf_begin: BEGIN;
+step hf_a50: INSERT INTO items VALUES (50, 'A') ON CONFLICT (id) DO UPDATE SET val = items.val || '+A';
+step lf_b50: INSERT INTO items VALUES (50, 'B') ON CONFLICT (id) DO UPDATE SET val = items.val || '+B' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_b50: <... completed>
+val
+---
+A+B
+(1 row)
+
+step lf_read50: SELECT val FROM items WHERE id = 50;
+val
+---
+A+B
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_a51: INSERT INTO items VALUES (51, 'A') ON CONFLICT (id) DO UPDATE SET val = items.val || '+A';
+step lm_b51: INSERT INTO items VALUES (51, 'B') ON CONFLICT (id) DO UPDATE SET val = items.val || '+B' RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_b51: <... completed>
+val
+---
+A+B
+(1 row)
+
+step lm_read51: SELECT val FROM items WHERE id = 51;
+val
+---
+A+B
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_a1: INSERT INTO items VALUES (1, 'A') ON CONFLICT (id) DO UPDATE SET val = items.val || '+A';
+step lf_b1: INSERT INTO items VALUES (1, 'B') ON CONFLICT (id) DO UPDATE SET val = items.val || '+B' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_b1: <... completed>
+val
+---
+A+B
+(1 row)
+
+step lf_read1: SELECT val FROM items WHERE id = 1;
+val
+---
+A+B
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_a2: INSERT INTO items VALUES (2, 'A') ON CONFLICT (id) DO UPDATE SET val = items.val || '+A';
+step lf_b2: INSERT INTO items VALUES (2, 'B') ON CONFLICT (id) DO UPDATE SET val = items.val || '+B' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_b2: <... completed>
+val   
+------
+v2+A+B
+(1 row)
+
+step lf_read2: SELECT val FROM items WHERE id = 2;
+val   
+------
+v2+A+B
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_n52: INSERT INTO items VALUES (52, 'A') ON CONFLICT DO NOTHING;
+step lf_n52: INSERT INTO items VALUES (52, 'B') ON CONFLICT DO NOTHING RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_n52: <... completed>
+val
+---
+(0 rows)
+
+step lf_read52: SELECT val FROM items WHERE id = 52;
+val
+---
+A  
+(1 row)
+
+step lf_items: SELECT id, val FROM items ORDER BY id;
+id|val   
+--+------
+ 1|A+B   
+ 2|v2+A+B
+ 3|own3  
+ 4|v4    
+ 5|v5    
+ 6|own6  
+50|A+B   
+52|A     
+(8 rows)
+
+step lm_items: SELECT id, val FROM items ORDER BY id;
+id|val
+--+---
+ 1|v1 
+ 2|v2 
+ 3|v3 
+ 4|v4 
+ 5|v5 
+ 6|v6 
+51|A+B
+(7 rows)
+
+step g_items: SELECT id, val FROM items ORDER BY id;
+id|val
+--+---
+ 1|v1 
+ 2|v2 
+ 3|v3 
+ 4|v4 
+ 5|v5 
+ 6|v6 
+(6 rows)
+

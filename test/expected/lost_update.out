@@ -1,0 +1,202 @@
+Parsed test spec with 6 sessions
+
+starting permutation: hf_begin hf_plus_a3 wf_plus_b3 hf_commit wf_read3 hf_begin hf_plus_a1 wf_plus_b1 hf_commit wf_read1 hf_begin hf_delete2 wf_plus_b2 hf_commit wf_read2 hm_begin hm_plus_a5 wm_plus_b5 hm_commit wm_read5 hf_begin hf_moved4 wf_if_v4 hf_commit wf_read4 hf_begin hf_kept6 wf_if_own6 hf_commit wf_read6 hf_begin hf_plus_c5 wf_plus_d hf_commit wf_read35 hf_begin hf_delete1 wf_delete14 hf_commit wf_read14 hf_begin hf_debit wf_debit hf_commit wf_balance hf_begin hf_debit wf_debit hf_commit wf_balance wf_items m_items g_items wf_accounts m_accounts m_diff
+step hf_begin: BEGIN;
+step hf_plus_a3: UPDATE items SET val = val || '+A' WHERE id = 3;
+step wf_plus_b3: UPDATE items SET val = val || '+B' WHERE id = 3; <waiting ...>
+step hf_commit: COMMIT;
+step wf_plus_b3: <... completed>
+step wf_read3: SELECT val FROM items WHERE id = 3;
+val     
+--------
+own3+A+B
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_plus_a1: UPDATE items SET val = val || '+A' WHERE id = 1;
+step wf_plus_b1: UPDATE items SET val = val || '+B' WHERE id = 1; <waiting ...>
+step hf_commit: COMMIT;
+step wf_plus_b1: <... completed>
+step wf_read1: SELECT val FROM items WHERE id = 1;
+val   
+------
+v1+A+B
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_delete2: DELETE FROM items WHERE id = 2;
+step wf_plus_b2: UPDATE items SET val = val || '+B' WHERE id = 2; <waiting ...>
+step hf_commit: COMMIT;
+step wf_plus_b2: <... completed>
+step wf_read2: SELECT val FROM items WHERE id = 2;
+val
+---
+(0 rows)
+
+step hm_begin: BEGIN;
+step hm_plus_a5: UPDATE items SET val = val || '+A' WHERE id = 5;
+step wm_plus_b5: UPDATE items SET val = val || '+B' WHERE id = 5 RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step wm_plus_b5: <... completed>
+val   
+------
+v5+A+B
+(1 row)
+
+step wm_read5: SELECT val FROM items WHERE id = 5;
+val   
+------
+v5+A+B
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_moved4: UPDATE items SET val = 'moved' WHERE id = 4;
+step wf_if_v4: UPDATE items SET val = val || '+B' WHERE val = 'v4' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step wf_if_v4: <... completed>
+val
+---
+(0 rows)
+
+step wf_read4: SELECT val FROM items WHERE id = 4;
+val  
+-----
+moved
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_kept6: UPDATE items SET val = 'kept' WHERE id = 6;
+step wf_if_own6: DELETE FROM items WHERE val = 'own6' RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step wf_if_own6: <... completed>
+id
+--
+(0 rows)
+
+step wf_read6: SELECT val FROM items WHERE id = 6;
+val 
+----
+kept
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_plus_c5: UPDATE items SET val = val || '+C' WHERE id = 5;
+step wf_plus_d: UPDATE items SET val = val || '+D' WHERE id IN (3, 5) RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step wf_plus_d: <... completed>
+val       
+----------
+own3+A+B+D
+v5+C+D    
+(2 rows)
+
+step wf_read35: SELECT val FROM items WHERE id IN (3, 5) ORDER BY id;
+val       
+----------
+own3+A+B+D
+v5+C+D    
+(2 rows)
+
+step hf_begin: BEGIN;
+step hf_delete1: DELETE FROM items WHERE id = 1;
+step wf_delete14: DELETE FROM items WHERE id IN (1, 4) RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step wf_delete14: <... completed>
+id
+--
+ 4
+(1 row)
+
+step wf_read14: SELECT id FROM items WHERE id IN (1, 4);
+id
+--
+(0 rows)
+
+step hf_begin: BEGIN;
+step hf_debit: UPDATE accounts SET balance = balance - 10 WHERE id = 1;
+step wf_debit: UPDATE accounts SET balance = balance - 10 WHERE id = 1 RETURNING balance; <waiting ...>
+step hf_commit: COMMIT;
+step wf_debit: <... completed>
+balance
+-------
+     80
+(1 row)
+
+step wf_balance: SELECT balance FROM accounts WHERE id = 1;
+balance
+-------
+     80
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_debit: UPDATE accounts SET balance = balance - 10 WHERE id = 1;
+step wf_debit: UPDATE accounts SET balance = balance - 10 WHERE id = 1 RETURNING balance; <waiting ...>
+step hf_commit: COMMIT;
+step wf_debit: <... completed>
+balance
+-------
+     60
+(1 row)
+
+step wf_balance: SELECT balance FROM accounts WHERE id = 1;
+balance
+-------
+     60
+(1 row)
+
+step wf_items: SELECT id, val FROM items ORDER BY id;
+id|val       
+--+----------
+ 3|own3+A+B+D
+ 5|v5+C+D    
+ 6|kept      
+(3 rows)
+
+step m_items: SELECT id, val FROM items ORDER BY id;
+id|val   
+--+------
+ 1|v1    
+ 2|v2    
+ 3|v3    
+ 4|v4    
+ 5|v5+A+B
+ 6|v6    
+(6 rows)
+
+step g_items: SELECT id, val FROM items ORDER BY id;
+id|val
+--+---
+ 1|v1 
+ 2|v2 
+ 3|v3 
+ 4|v4 
+ 5|v5 
+ 6|v6 
+(6 rows)
+
+step wf_accounts: SELECT id, owner, balance FROM accounts ORDER BY id;
+id|owner|balance
+--+-----+-------
+ 1|ann  |     60
+ 2|bob  |     50
+(2 rows)
+
+step m_accounts: SELECT id, owner, balance FROM accounts ORDER BY id;
+id|owner|balance
+--+-----+-------
+ 1|ann  |    100
+ 2|bob  |     50
+(2 rows)
+
+step m_diff: SELECT tbl::text, pk ->> 'id', op, coalesce(new_row ->> 'val', new_row ->> 'balance', '-') FROM rowbranch.diff('f') ORDER BY 1, 2;
+tbl     |?column?|op    |coalesce  
+--------+--------+------+----------
+accounts|       1|update|60        
+items   |       1|delete|-         
+items   |       2|delete|-         
+items   |       3|update|own3+A+B+D
+items   |       4|delete|-         
+items   |       5|update|v5+C+D    
+items   |       6|update|kept      
+(7 rows)
+

@@ -1,0 +1,841 @@
+Parsed test spec with 4 sessions
+
+starting permutation: lm_s0_1 lm_read_1
+step lm_s0_1: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note
+--+----
+ 1|upn1
+(1 row)
+
+step lm_read_1: SELECT id, note FROM shop WHERE id IN (1, 1 + 200) ORDER BY id;
+id|note
+--+----
+ 1|upn1
+(1 row)
+
+
+starting permutation: hm_begin hm_first_1 lm_s0_1 hm_commit lm_read_1
+step hm_begin: BEGIN;
+step hm_first_1: INSERT INTO shop AS u VALUES (1, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lm_s0_1: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s0_1: <... completed>
+id|note 
+--+-----
+ 1|upAn1
+(1 row)
+
+step lm_read_1: SELECT id, note FROM shop WHERE id IN (1, 1 + 200) ORDER BY id;
+id|note 
+--+-----
+ 1|upAn1
+(1 row)
+
+
+starting permutation: hm_begin hm_s0_1 lm_s0_1 hm_commit lm_read_1
+step hm_begin: BEGIN;
+step hm_s0_1: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note
+--+----
+ 1|upn1
+(1 row)
+
+step lm_s0_1: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s0_1: <... completed>
+id|note  
+--+------
+ 1|upupn1
+(1 row)
+
+step lm_read_1: SELECT id, note FROM shop WHERE id IN (1, 1 + 200) ORDER BY id;
+id|note  
+--+------
+ 1|upupn1
+(1 row)
+
+
+starting permutation: lm_s1_1 lm_read_1
+step lm_s1_1: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note;
+id|note
+--+----
+ 1|upn1
+(1 row)
+
+step lm_read_1: SELECT id, note FROM shop WHERE id IN (1, 1 + 200) ORDER BY id;
+id|note
+--+----
+ 1|upn1
+(1 row)
+
+
+starting permutation: hm_begin hm_first_1 lm_s1_1 hm_commit lm_read_1
+step hm_begin: BEGIN;
+step hm_first_1: INSERT INTO shop AS u VALUES (1, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lm_s1_1: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s1_1: <... completed>
+id|note 
+--+-----
+ 1|upAn1
+(1 row)
+
+step lm_read_1: SELECT id, note FROM shop WHERE id IN (1, 1 + 200) ORDER BY id;
+id|note 
+--+-----
+ 1|upAn1
+(1 row)
+
+
+starting permutation: hm_begin hm_s1_1 lm_s1_1 hm_commit lm_read_1
+step hm_begin: BEGIN;
+step hm_s1_1: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note;
+id|note
+--+----
+ 1|upn1
+(1 row)
+
+step lm_s1_1: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s1_1: <... completed>
+id|note  
+--+------
+ 1|upupn1
+(1 row)
+
+step lm_read_1: SELECT id, note FROM shop WHERE id IN (1, 1 + 200) ORDER BY id;
+id|note  
+--+------
+ 1|upupn1
+(1 row)
+
+
+starting permutation: lm_s2_1 lm_read_1
+step lm_s2_1: WITH side AS (INSERT INTO shop AS s VALUES (1 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note
+--+----
+ 1|upn1
+(1 row)
+
+step lm_read_1: SELECT id, note FROM shop WHERE id IN (1, 1 + 200) ORDER BY id;
+ id|note
+---+----
+  1|upn1
+201|side
+(2 rows)
+
+
+starting permutation: hm_begin hm_first_1 lm_s2_1 hm_commit lm_read_1
+step hm_begin: BEGIN;
+step hm_first_1: INSERT INTO shop AS u VALUES (1, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lm_s2_1: WITH side AS (INSERT INTO shop AS s VALUES (1 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s2_1: <... completed>
+id|note 
+--+-----
+ 1|upAn1
+(1 row)
+
+step lm_read_1: SELECT id, note FROM shop WHERE id IN (1, 1 + 200) ORDER BY id;
+ id|note 
+---+-----
+  1|upAn1
+201|side 
+(2 rows)
+
+
+starting permutation: hm_begin hm_s2_1 lm_s2_1 hm_commit lm_read_1
+step hm_begin: BEGIN;
+step hm_s2_1: WITH side AS (INSERT INTO shop AS s VALUES (1 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note
+--+----
+ 1|upn1
+(1 row)
+
+step lm_s2_1: WITH side AS (INSERT INTO shop AS s VALUES (1 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (1, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s2_1: <... completed>
+id|note  
+--+------
+ 1|upupn1
+(1 row)
+
+step lm_read_1: SELECT id, note FROM shop WHERE id IN (1, 1 + 200) ORDER BY id;
+ id|note  
+---+------
+  1|upupn1
+201|sides 
+(2 rows)
+
+
+starting permutation: lm_s0_101 lm_read_101
+step lm_s0_101: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+ id|note
+---+----
+101|up  
+(1 row)
+
+step lm_read_101: SELECT id, note FROM shop WHERE id IN (101, 101 + 200) ORDER BY id;
+ id|note
+---+----
+101|up  
+(1 row)
+
+
+starting permutation: hm_begin hm_first_101 lm_s0_101 hm_commit lm_read_101
+step hm_begin: BEGIN;
+step hm_first_101: INSERT INTO shop AS u VALUES (101, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lm_s0_101: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s0_101: <... completed>
+ id|note
+---+----
+101|upA 
+(1 row)
+
+step lm_read_101: SELECT id, note FROM shop WHERE id IN (101, 101 + 200) ORDER BY id;
+ id|note
+---+----
+101|upA 
+(1 row)
+
+
+starting permutation: hm_begin hm_s0_101 lm_s0_101 hm_commit lm_read_101
+step hm_begin: BEGIN;
+step hm_s0_101: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+ id|note
+---+----
+101|up  
+(1 row)
+
+step lm_s0_101: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s0_101: <... completed>
+ id|note
+---+----
+101|upup
+(1 row)
+
+step lm_read_101: SELECT id, note FROM shop WHERE id IN (101, 101 + 200) ORDER BY id;
+ id|note
+---+----
+101|upup
+(1 row)
+
+
+starting permutation: lm_s1_101 lm_read_101
+step lm_s1_101: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note;
+ id|note
+---+----
+101|up  
+(1 row)
+
+step lm_read_101: SELECT id, note FROM shop WHERE id IN (101, 101 + 200) ORDER BY id;
+ id|note
+---+----
+101|up  
+(1 row)
+
+
+starting permutation: hm_begin hm_first_101 lm_s1_101 hm_commit lm_read_101
+step hm_begin: BEGIN;
+step hm_first_101: INSERT INTO shop AS u VALUES (101, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lm_s1_101: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s1_101: <... completed>
+ id|note
+---+----
+101|upA 
+(1 row)
+
+step lm_read_101: SELECT id, note FROM shop WHERE id IN (101, 101 + 200) ORDER BY id;
+ id|note
+---+----
+101|upA 
+(1 row)
+
+
+starting permutation: hm_begin hm_s1_101 lm_s1_101 hm_commit lm_read_101
+step hm_begin: BEGIN;
+step hm_s1_101: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note;
+ id|note
+---+----
+101|up  
+(1 row)
+
+step lm_s1_101: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s1_101: <... completed>
+ id|note
+---+----
+101|upup
+(1 row)
+
+step lm_read_101: SELECT id, note FROM shop WHERE id IN (101, 101 + 200) ORDER BY id;
+ id|note
+---+----
+101|upup
+(1 row)
+
+
+starting permutation: lm_s2_101 lm_read_101
+step lm_s2_101: WITH side AS (INSERT INTO shop AS s VALUES (101 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+ id|note
+---+----
+101|up  
+(1 row)
+
+step lm_read_101: SELECT id, note FROM shop WHERE id IN (101, 101 + 200) ORDER BY id;
+ id|note
+---+----
+101|up  
+301|side
+(2 rows)
+
+
+starting permutation: hm_begin hm_first_101 lm_s2_101 hm_commit lm_read_101
+step hm_begin: BEGIN;
+step hm_first_101: INSERT INTO shop AS u VALUES (101, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lm_s2_101: WITH side AS (INSERT INTO shop AS s VALUES (101 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s2_101: <... completed>
+ id|note
+---+----
+101|upA 
+(1 row)
+
+step lm_read_101: SELECT id, note FROM shop WHERE id IN (101, 101 + 200) ORDER BY id;
+ id|note
+---+----
+101|upA 
+301|side
+(2 rows)
+
+
+starting permutation: hm_begin hm_s2_101 lm_s2_101 hm_commit lm_read_101
+step hm_begin: BEGIN;
+step hm_s2_101: WITH side AS (INSERT INTO shop AS s VALUES (101 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+ id|note
+---+----
+101|up  
+(1 row)
+
+step lm_s2_101: WITH side AS (INSERT INTO shop AS s VALUES (101 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (101, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hm_commit: COMMIT;
+step lm_s2_101: <... completed>
+ id|note
+---+----
+101|upup
+(1 row)
+
+step lm_read_101: SELECT id, note FROM shop WHERE id IN (101, 101 + 200) ORDER BY id;
+ id|note 
+---+-----
+101|upup 
+301|sides
+(2 rows)
+
+
+starting permutation: lf_s0_11 lf_read_11
+step lf_s0_11: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note 
+--+-----
+11|upn11
+(1 row)
+
+step lf_read_11: SELECT id, note FROM shop WHERE id IN (11, 11 + 200) ORDER BY id;
+id|note 
+--+-----
+11|upn11
+(1 row)
+
+
+starting permutation: hf_begin hf_first_11 lf_s0_11 hf_commit lf_read_11
+step hf_begin: BEGIN;
+step hf_first_11: INSERT INTO shop AS u VALUES (11, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lf_s0_11: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s0_11: <... completed>
+id|note  
+--+------
+11|upAn11
+(1 row)
+
+step lf_read_11: SELECT id, note FROM shop WHERE id IN (11, 11 + 200) ORDER BY id;
+id|note  
+--+------
+11|upAn11
+(1 row)
+
+
+starting permutation: hf_begin hf_s0_11 lf_s0_11 hf_commit lf_read_11
+step hf_begin: BEGIN;
+step hf_s0_11: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note 
+--+-----
+11|upn11
+(1 row)
+
+step lf_s0_11: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s0_11: <... completed>
+id|note   
+--+-------
+11|upupn11
+(1 row)
+
+step lf_read_11: SELECT id, note FROM shop WHERE id IN (11, 11 + 200) ORDER BY id;
+id|note   
+--+-------
+11|upupn11
+(1 row)
+
+
+starting permutation: lf_s1_11 lf_read_11
+step lf_s1_11: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note;
+id|note 
+--+-----
+11|upn11
+(1 row)
+
+step lf_read_11: SELECT id, note FROM shop WHERE id IN (11, 11 + 200) ORDER BY id;
+id|note 
+--+-----
+11|upn11
+(1 row)
+
+
+starting permutation: hf_begin hf_first_11 lf_s1_11 hf_commit lf_read_11
+step hf_begin: BEGIN;
+step hf_first_11: INSERT INTO shop AS u VALUES (11, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lf_s1_11: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s1_11: <... completed>
+id|note  
+--+------
+11|upAn11
+(1 row)
+
+step lf_read_11: SELECT id, note FROM shop WHERE id IN (11, 11 + 200) ORDER BY id;
+id|note  
+--+------
+11|upAn11
+(1 row)
+
+
+starting permutation: hf_begin hf_s1_11 lf_s1_11 hf_commit lf_read_11
+step hf_begin: BEGIN;
+step hf_s1_11: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note;
+id|note 
+--+-----
+11|upn11
+(1 row)
+
+step lf_s1_11: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s1_11: <... completed>
+id|note   
+--+-------
+11|upupn11
+(1 row)
+
+step lf_read_11: SELECT id, note FROM shop WHERE id IN (11, 11 + 200) ORDER BY id;
+id|note   
+--+-------
+11|upupn11
+(1 row)
+
+
+starting permutation: lf_s2_11 lf_read_11
+step lf_s2_11: WITH side AS (INSERT INTO shop AS s VALUES (11 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note 
+--+-----
+11|upn11
+(1 row)
+
+step lf_read_11: SELECT id, note FROM shop WHERE id IN (11, 11 + 200) ORDER BY id;
+ id|note 
+---+-----
+ 11|upn11
+211|side 
+(2 rows)
+
+
+starting permutation: hf_begin hf_first_11 lf_s2_11 hf_commit lf_read_11
+step hf_begin: BEGIN;
+step hf_first_11: INSERT INTO shop AS u VALUES (11, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lf_s2_11: WITH side AS (INSERT INTO shop AS s VALUES (11 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s2_11: <... completed>
+id|note  
+--+------
+11|upAn11
+(1 row)
+
+step lf_read_11: SELECT id, note FROM shop WHERE id IN (11, 11 + 200) ORDER BY id;
+ id|note  
+---+------
+ 11|upAn11
+211|side  
+(2 rows)
+
+
+starting permutation: hf_begin hf_s2_11 lf_s2_11 hf_commit lf_read_11
+step hf_begin: BEGIN;
+step hf_s2_11: WITH side AS (INSERT INTO shop AS s VALUES (11 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note 
+--+-----
+11|upn11
+(1 row)
+
+step lf_s2_11: WITH side AS (INSERT INTO shop AS s VALUES (11 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (11, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s2_11: <... completed>
+id|note   
+--+-------
+11|upupn11
+(1 row)
+
+step lf_read_11: SELECT id, note FROM shop WHERE id IN (11, 11 + 200) ORDER BY id;
+ id|note   
+---+-------
+ 11|upupn11
+211|sides  
+(2 rows)
+
+
+starting permutation: lf_s0_21 lf_read_21
+step lf_s0_21: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note 
+--+-----
+21|upn21
+(1 row)
+
+step lf_read_21: SELECT id, note FROM shop WHERE id IN (21, 21 + 200) ORDER BY id;
+id|note 
+--+-----
+21|upn21
+(1 row)
+
+
+starting permutation: hf_begin hf_first_21 lf_s0_21 hf_commit lf_read_21
+step hf_begin: BEGIN;
+step hf_first_21: INSERT INTO shop AS u VALUES (21, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lf_s0_21: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s0_21: <... completed>
+id|note  
+--+------
+21|upAn21
+(1 row)
+
+step lf_read_21: SELECT id, note FROM shop WHERE id IN (21, 21 + 200) ORDER BY id;
+id|note  
+--+------
+21|upAn21
+(1 row)
+
+
+starting permutation: hf_begin hf_s0_21 lf_s0_21 hf_commit lf_read_21
+step hf_begin: BEGIN;
+step hf_s0_21: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note 
+--+-----
+21|upn21
+(1 row)
+
+step lf_s0_21: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s0_21: <... completed>
+id|note   
+--+-------
+21|upupn21
+(1 row)
+
+step lf_read_21: SELECT id, note FROM shop WHERE id IN (21, 21 + 200) ORDER BY id;
+id|note   
+--+-------
+21|upupn21
+(1 row)
+
+
+starting permutation: lf_s1_21 lf_read_21
+step lf_s1_21: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note;
+id|note 
+--+-----
+21|upn21
+(1 row)
+
+step lf_read_21: SELECT id, note FROM shop WHERE id IN (21, 21 + 200) ORDER BY id;
+id|note 
+--+-----
+21|upn21
+(1 row)
+
+
+starting permutation: hf_begin hf_first_21 lf_s1_21 hf_commit lf_read_21
+step hf_begin: BEGIN;
+step hf_first_21: INSERT INTO shop AS u VALUES (21, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lf_s1_21: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s1_21: <... completed>
+id|note  
+--+------
+21|upAn21
+(1 row)
+
+step lf_read_21: SELECT id, note FROM shop WHERE id IN (21, 21 + 200) ORDER BY id;
+id|note  
+--+------
+21|upAn21
+(1 row)
+
+
+starting permutation: hf_begin hf_s1_21 lf_s1_21 hf_commit lf_read_21
+step hf_begin: BEGIN;
+step hf_s1_21: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note;
+id|note 
+--+-----
+21|upn21
+(1 row)
+
+step lf_s1_21: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s1_21: <... completed>
+id|note   
+--+-------
+21|upupn21
+(1 row)
+
+step lf_read_21: SELECT id, note FROM shop WHERE id IN (21, 21 + 200) ORDER BY id;
+id|note   
+--+-------
+21|upupn21
+(1 row)
+
+
+starting permutation: lf_s2_21 lf_read_21
+step lf_s2_21: WITH side AS (INSERT INTO shop AS s VALUES (21 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note 
+--+-----
+21|upn21
+(1 row)
+
+step lf_read_21: SELECT id, note FROM shop WHERE id IN (21, 21 + 200) ORDER BY id;
+ id|note 
+---+-----
+ 21|upn21
+221|side 
+(2 rows)
+
+
+starting permutation: hf_begin hf_first_21 lf_s2_21 hf_commit lf_read_21
+step hf_begin: BEGIN;
+step hf_first_21: INSERT INTO shop AS u VALUES (21, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lf_s2_21: WITH side AS (INSERT INTO shop AS s VALUES (21 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s2_21: <... completed>
+id|note  
+--+------
+21|upAn21
+(1 row)
+
+step lf_read_21: SELECT id, note FROM shop WHERE id IN (21, 21 + 200) ORDER BY id;
+ id|note  
+---+------
+ 21|upAn21
+221|side  
+(2 rows)
+
+
+starting permutation: hf_begin hf_s2_21 lf_s2_21 hf_commit lf_read_21
+step hf_begin: BEGIN;
+step hf_s2_21: WITH side AS (INSERT INTO shop AS s VALUES (21 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+id|note 
+--+-----
+21|upn21
+(1 row)
+
+step lf_s2_21: WITH side AS (INSERT INTO shop AS s VALUES (21 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (21, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s2_21: <... completed>
+id|note   
+--+-------
+21|upupn21
+(1 row)
+
+step lf_read_21: SELECT id, note FROM shop WHERE id IN (21, 21 + 200) ORDER BY id;
+ id|note   
+---+-------
+ 21|upupn21
+221|sides  
+(2 rows)
+
+
+starting permutation: lf_s0_111 lf_read_111
+step lf_s0_111: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+ id|note
+---+----
+111|up  
+(1 row)
+
+step lf_read_111: SELECT id, note FROM shop WHERE id IN (111, 111 + 200) ORDER BY id;
+ id|note
+---+----
+111|up  
+(1 row)
+
+
+starting permutation: hf_begin hf_first_111 lf_s0_111 hf_commit lf_read_111
+step hf_begin: BEGIN;
+step hf_first_111: INSERT INTO shop AS u VALUES (111, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lf_s0_111: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s0_111: <... completed>
+ id|note
+---+----
+111|upA 
+(1 row)
+
+step lf_read_111: SELECT id, note FROM shop WHERE id IN (111, 111 + 200) ORDER BY id;
+ id|note
+---+----
+111|upA 
+(1 row)
+
+
+starting permutation: hf_begin hf_s0_111 lf_s0_111 hf_commit lf_read_111
+step hf_begin: BEGIN;
+step hf_s0_111: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+ id|note
+---+----
+111|up  
+(1 row)
+
+step lf_s0_111: WITH empty AS (UPDATE shop SET note = note WHERE id = -1 RETURNING id), up AS (INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s0_111: <... completed>
+ id|note
+---+----
+111|upup
+(1 row)
+
+step lf_read_111: SELECT id, note FROM shop WHERE id IN (111, 111 + 200) ORDER BY id;
+ id|note
+---+----
+111|upup
+(1 row)
+
+
+starting permutation: lf_s1_111 lf_read_111
+step lf_s1_111: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note;
+ id|note
+---+----
+111|up  
+(1 row)
+
+step lf_read_111: SELECT id, note FROM shop WHERE id IN (111, 111 + 200) ORDER BY id;
+ id|note
+---+----
+111|up  
+(1 row)
+
+
+starting permutation: hf_begin hf_first_111 lf_s1_111 hf_commit lf_read_111
+step hf_begin: BEGIN;
+step hf_first_111: INSERT INTO shop AS u VALUES (111, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lf_s1_111: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s1_111: <... completed>
+ id|note
+---+----
+111|upA 
+(1 row)
+
+step lf_read_111: SELECT id, note FROM shop WHERE id IN (111, 111 + 200) ORDER BY id;
+ id|note
+---+----
+111|upA 
+(1 row)
+
+
+starting permutation: hf_begin hf_s1_111 lf_s1_111 hf_commit lf_read_111
+step hf_begin: BEGIN;
+step hf_s1_111: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note;
+ id|note
+---+----
+111|up  
+(1 row)
+
+step lf_s1_111: WITH gone AS (DELETE FROM shop WHERE id = -1 RETURNING id) INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING u.id, u.note; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s1_111: <... completed>
+ id|note
+---+----
+111|upup
+(1 row)
+
+step lf_read_111: SELECT id, note FROM shop WHERE id IN (111, 111 + 200) ORDER BY id;
+ id|note
+---+----
+111|upup
+(1 row)
+
+
+starting permutation: lf_s2_111 lf_read_111
+step lf_s2_111: WITH side AS (INSERT INTO shop AS s VALUES (111 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+ id|note
+---+----
+111|up  
+(1 row)
+
+step lf_read_111: SELECT id, note FROM shop WHERE id IN (111, 111 + 200) ORDER BY id;
+ id|note
+---+----
+111|up  
+311|side
+(2 rows)
+
+
+starting permutation: hf_begin hf_first_111 lf_s2_111 hf_commit lf_read_111
+step hf_begin: BEGIN;
+step hf_first_111: INSERT INTO shop AS u VALUES (111, 'A') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note;
+step lf_s2_111: WITH side AS (INSERT INTO shop AS s VALUES (111 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s2_111: <... completed>
+ id|note
+---+----
+111|upA 
+(1 row)
+
+step lf_read_111: SELECT id, note FROM shop WHERE id IN (111, 111 + 200) ORDER BY id;
+ id|note
+---+----
+111|upA 
+311|side
+(2 rows)
+
+
+starting permutation: hf_begin hf_s2_111 lf_s2_111 hf_commit lf_read_111
+step hf_begin: BEGIN;
+step hf_s2_111: WITH side AS (INSERT INTO shop AS s VALUES (111 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up;
+ id|note
+---+----
+111|up  
+(1 row)
+
+step lf_s2_111: WITH side AS (INSERT INTO shop AS s VALUES (111 + 200, 'side') ON CONFLICT (id) DO UPDATE SET note = s.note || 's' RETURNING id), up AS (INSERT INTO shop AS u VALUES (111, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id, note) SELECT up.id, up.note FROM up; <waiting ...>
+step hf_commit: COMMIT;
+step lf_s2_111: <... completed>
+ id|note
+---+----
+111|upup
+(1 row)
+
+step lf_read_111: SELECT id, note FROM shop WHERE id IN (111, 111 + 200) ORDER BY id;
+ id|note 
+---+-----
+111|upup 
+311|sides
+(2 rows)
+

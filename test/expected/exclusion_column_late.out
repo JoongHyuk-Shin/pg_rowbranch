@@ -1,0 +1,163 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_update lm_code hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 1;
+step lm_code: UPDATE shop SET code = code + 500, note = note || 'B' WHERE id = 1 RETURNING id, code, qty, note; <waiting ...>
+step hm_commit: COMMIT;
+step lm_code: <... completed>
+id|code|qty|note
+--+----+---+----
+ 1|1501|  7|nAB 
+(1 row)
+
+step lm_read: SELECT id, code, slot, gone, qty, note FROM shop WHERE id = 1;
+id|code|slot   |gone|qty|note
+--+----+-------+----+---+----
+ 1|1501|[10,15)|f   |  7|nAB 
+(1 row)
+
+
+starting permutation: hm_begin hm_update lm_slot hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 1;
+step lm_slot: UPDATE shop SET slot = int4range(lower(slot) + 1, upper(slot)), qty = qty * 3 WHERE id = 1 RETURNING id, slot, qty; <waiting ...>
+step hm_commit: COMMIT;
+step lm_slot: <... completed>
+id|slot   |qty
+--+-------+---
+ 1|[11,15)| 21
+(1 row)
+
+step lm_read: SELECT id, code, slot, gone, qty, note FROM shop WHERE id = 1;
+id|code|slot   |gone|qty|note
+--+----+-------+----+---+----
+ 1|1001|[11,15)|f   | 21|nA  
+(1 row)
+
+
+starting permutation: hm_begin hm_update lm_gone hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 1;
+step lm_gone: UPDATE shop SET gone = NOT gone, qty = qty * 3 WHERE id = 1 RETURNING id, gone, qty; <waiting ...>
+step hm_commit: COMMIT;
+step lm_gone: <... completed>
+id|gone|qty
+--+----+---
+ 1|t   | 21
+(1 row)
+
+step lm_read: SELECT id, code, slot, gone, qty, note FROM shop WHERE id = 1;
+id|code|slot   |gone|qty|note
+--+----+-------+----+---+----
+ 1|1001|[10,15)|t   | 21|nA  
+(1 row)
+
+
+starting permutation: hf_begin hfi_update lfi_code hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 21;
+step lfi_code: UPDATE shop SET code = code + 500, note = note || 'B' WHERE id = 21 RETURNING id, code, qty, note; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_code: <... completed>
+id|code|qty|note
+--+----+---+----
+21|1521|  7|nAB 
+(1 row)
+
+step lfi_read: SELECT id, code, slot, gone, qty, note FROM shop WHERE id = 21;
+id|code|slot     |gone|qty|note
+--+----+---------+----+---+----
+21|1521|[210,215)|f   |  7|nAB 
+(1 row)
+
+
+starting permutation: hf_begin hfi_update lfi_slot hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 21;
+step lfi_slot: UPDATE shop SET slot = int4range(lower(slot) + 1, upper(slot)), qty = qty * 3 WHERE id = 21 RETURNING id, slot, qty; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_slot: <... completed>
+id|slot     |qty
+--+---------+---
+21|[211,215)| 21
+(1 row)
+
+step lfi_read: SELECT id, code, slot, gone, qty, note FROM shop WHERE id = 21;
+id|code|slot     |gone|qty|note
+--+----+---------+----+---+----
+21|1021|[211,215)|f   | 21|nA  
+(1 row)
+
+
+starting permutation: hf_begin hfi_update lfi_gone hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 21;
+step lfi_gone: UPDATE shop SET gone = NOT gone, qty = qty * 3 WHERE id = 21 RETURNING id, gone, qty; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_gone: <... completed>
+id|gone|qty
+--+----+---
+21|t   | 21
+(1 row)
+
+step lfi_read: SELECT id, code, slot, gone, qty, note FROM shop WHERE id = 21;
+id|code|slot     |gone|qty|note
+--+----+---------+----+---+----
+21|1021|[210,215)|t   | 21|nA  
+(1 row)
+
+
+starting permutation: hf_begin hfo_update lfo_code hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 41;
+step lfo_code: UPDATE shop SET code = code + 500, note = note || 'B' WHERE id = 41 RETURNING id, code, qty, note; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_code: <... completed>
+id|code|qty|note
+--+----+---+----
+41|1541|  7|nAB 
+(1 row)
+
+step lfo_read: SELECT id, code, slot, gone, qty, note FROM shop WHERE id = 41;
+id|code|slot     |gone|qty|note
+--+----+---------+----+---+----
+41|1541|[410,415)|f   |  7|nAB 
+(1 row)
+
+
+starting permutation: hf_begin hfo_update lfo_slot hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 41;
+step lfo_slot: UPDATE shop SET slot = int4range(lower(slot) + 1, upper(slot)), qty = qty * 3 WHERE id = 41 RETURNING id, slot, qty; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_slot: <... completed>
+id|slot     |qty
+--+---------+---
+41|[411,415)| 21
+(1 row)
+
+step lfo_read: SELECT id, code, slot, gone, qty, note FROM shop WHERE id = 41;
+id|code|slot     |gone|qty|note
+--+----+---------+----+---+----
+41|1041|[411,415)|f   | 21|nA  
+(1 row)
+
+
+starting permutation: hf_begin hfo_update lfo_gone hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_update: UPDATE shop SET qty = qty + 2, note = note || 'A' WHERE id = 41;
+step lfo_gone: UPDATE shop SET gone = NOT gone, qty = qty * 3 WHERE id = 41 RETURNING id, gone, qty; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_gone: <... completed>
+id|gone|qty
+--+----+---
+41|t   | 21
+(1 row)
+
+step lfo_read: SELECT id, code, slot, gone, qty, note FROM shop WHERE id = 41;
+id|code|slot     |gone|qty|note
+--+----+---------+----+---+----
+41|1041|[410,415)|t   | 21|nA  
+(1 row)
+

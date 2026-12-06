@@ -1,0 +1,245 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_p0 lm_p0 hm_commit lm_read0
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_p0: INSERT INTO shop_kids VALUES (701, 700, 'first');
+step lm_p0: DELETE FROM shop WHERE id = 700 RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_p0: <... completed>
+ERROR:  update or delete on table "shop" violates foreign key constraint "shop_kids_pid_fkey" on table "shop_kids"
+step lm_read0: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 700 AND 709 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 701 ORDER BY 1, 2;
+?column?       | id|?column?
+---------------+---+--------
+referencing row|701|     700
+row            |700|        
+row            |705|        
+(3 rows)
+
+
+starting permutation: hm_begin hm_p1 lm_p1 hm_commit lm_read1
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_p1: DELETE FROM shop WHERE id = 710;
+step lm_p1: INSERT INTO shop_kids VALUES (711, 710, 'second') RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_p1: <... completed>
+ERROR:  insert or update on table "shop_kids" violates foreign key constraint "shop_kids_pid_fkey"
+step lm_read1: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 710 AND 719 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 711 ORDER BY 1, 2;
+?column?| id|?column?
+--------+---+--------
+row     |715|        
+(1 row)
+
+
+starting permutation: hm_begin hm_p2 lm_p2 hm_commit lm_read2
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_p2: UPDATE shop_kids SET pid = 720 WHERE id = 721;
+step lm_p2: DELETE FROM shop WHERE id = 720 RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_p2: <... completed>
+ERROR:  update or delete on table "shop" violates foreign key constraint "shop_kids_pid_fkey" on table "shop_kids"
+step lm_read2: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 720 AND 729 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 721 ORDER BY 1, 2;
+?column?       | id|?column?
+---------------+---+--------
+referencing row|721|     720
+row            |720|        
+row            |725|        
+(3 rows)
+
+
+starting permutation: hm_begin hm_p3 lm_p3 hm_commit lm_read3
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_p3: DELETE FROM shop WHERE id = 730;
+step lm_p3: UPDATE shop_kids SET pid = 730 WHERE id = 731 RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_p3: <... completed>
+ERROR:  insert or update on table "shop_kids" violates foreign key constraint "shop_kids_pid_fkey"
+step lm_read3: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 730 AND 739 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 731 ORDER BY 1, 2;
+?column?       | id|?column?
+---------------+---+--------
+referencing row|731|     735
+row            |735|        
+(2 rows)
+
+
+starting permutation: hm_begin hm_p4 lm_p4 hm_commit lm_read4
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_p4: INSERT INTO shop_kids VALUES (741, 740, 'first');
+step lm_p4: UPDATE shop SET id = 749 WHERE id = 740 RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_p4: <... completed>
+ERROR:  update or delete on table "shop" violates foreign key constraint "shop_kids_pid_fkey" on table "shop_kids"
+step lm_read4: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 740 AND 749 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 741 ORDER BY 1, 2;
+?column?       | id|?column?
+---------------+---+--------
+referencing row|741|     740
+row            |740|        
+row            |745|        
+(3 rows)
+
+
+starting permutation: hm_begin hm_p5 lm_p5 hm_commit lm_read5
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_p5: UPDATE shop SET id = 759 WHERE id = 750;
+step lm_p5: INSERT INTO shop_kids VALUES (751, 750, 'second') RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_p5: <... completed>
+ERROR:  insert or update on table "shop_kids" violates foreign key constraint "shop_kids_pid_fkey"
+step lm_read5: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 750 AND 759 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 751 ORDER BY 1, 2;
+?column?| id|?column?
+--------+---+--------
+row     |755|        
+row     |759|        
+(2 rows)
+
+
+starting permutation: hf_begin hf_p0 lf_p0 hf_commit lf_read0
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_p0: INSERT INTO shop_kids VALUES (801, 800, 'first');
+step lf_p0: DELETE FROM shop WHERE id = 800 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_p0: <... completed>
+ERROR:  update or delete on table "shop" violates foreign key constraint "shop_kids_pid_fkey" on table "shop_kids"
+step lf_read0: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 800 AND 809 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 801 ORDER BY 1, 2;
+?column?       | id|?column?
+---------------+---+--------
+referencing row|801|     800
+row            |800|        
+row            |805|        
+(3 rows)
+
+
+starting permutation: hf_begin hf_p1 lf_p1 hf_commit lf_read1
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_p1: DELETE FROM shop WHERE id = 810;
+step lf_p1: INSERT INTO shop_kids VALUES (811, 810, 'second') RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_p1: <... completed>
+ERROR:  insert or update on table "shop_kids" violates foreign key constraint "shop_kids_pid_fkey"
+step lf_read1: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 810 AND 819 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 811 ORDER BY 1, 2;
+?column?| id|?column?
+--------+---+--------
+row     |815|        
+(1 row)
+
+
+starting permutation: hf_begin hf_p2 lf_p2 hf_commit lf_read2
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_p2: UPDATE shop_kids SET pid = 820 WHERE id = 821;
+step lf_p2: DELETE FROM shop WHERE id = 820 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_p2: <... completed>
+ERROR:  update or delete on table "shop" violates foreign key constraint "shop_kids_pid_fkey" on table "shop_kids"
+step lf_read2: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 820 AND 829 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 821 ORDER BY 1, 2;
+?column?       | id|?column?
+---------------+---+--------
+referencing row|821|     820
+row            |820|        
+row            |825|        
+(3 rows)
+
+
+starting permutation: hf_begin hf_p3 lf_p3 hf_commit lf_read3
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_p3: DELETE FROM shop WHERE id = 830;
+step lf_p3: UPDATE shop_kids SET pid = 830 WHERE id = 831 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_p3: <... completed>
+ERROR:  insert or update on table "shop_kids" violates foreign key constraint "shop_kids_pid_fkey"
+step lf_read3: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 830 AND 839 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 831 ORDER BY 1, 2;
+?column?       | id|?column?
+---------------+---+--------
+referencing row|831|     835
+row            |835|        
+(2 rows)
+
+
+starting permutation: hf_begin hf_p4 lf_p4 hf_commit lf_read4
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_p4: INSERT INTO shop_kids VALUES (841, 840, 'first');
+step lf_p4: UPDATE shop SET id = 849 WHERE id = 840 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_p4: <... completed>
+ERROR:  update or delete on table "shop" violates foreign key constraint "shop_kids_pid_fkey" on table "shop_kids"
+step lf_read4: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 840 AND 849 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 841 ORDER BY 1, 2;
+?column?       | id|?column?
+---------------+---+--------
+referencing row|841|     840
+row            |840|        
+row            |845|        
+(3 rows)
+
+
+starting permutation: hf_begin hf_p5 lf_p5 hf_commit lf_read5
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_p5: UPDATE shop SET id = 859 WHERE id = 850;
+step lf_p5: INSERT INTO shop_kids VALUES (851, 850, 'second') RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_p5: <... completed>
+ERROR:  insert or update on table "shop_kids" violates foreign key constraint "shop_kids_pid_fkey"
+step lf_read5: SELECT 'row', id, NULL FROM shop WHERE id BETWEEN 850 AND 859 UNION ALL SELECT 'referencing row', id, pid FROM shop_kids WHERE id = 851 ORDER BY 1, 2;
+?column?| id|?column?
+--------+---+--------
+row     |855|        
+row     |859|        
+(2 rows)
+

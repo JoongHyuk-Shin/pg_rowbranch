@@ -1,0 +1,295 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_hide bm_delete hm_commit hm_read
+step hm_begin: BEGIN;
+step hm_hide: UPDATE shop SET pid = 25 WHERE id = 700;
+step bm_delete: SET ROLE bob; DELETE FROM shop WHERE id = 700 RETURNING id, pid, note; <waiting ...>
+step hm_commit: COMMIT;
+step bm_delete: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hm_read: SELECT id, pid, note FROM shop WHERE id = 700;
+ id|pid|note
+---+---+----
+700| 25|n   
+(1 row)
+
+
+starting permutation: hm_begin hm_hide bm_note hm_commit hm_read
+step hm_begin: BEGIN;
+step hm_hide: UPDATE shop SET pid = 25 WHERE id = 700;
+step bm_note: SET ROLE bob; UPDATE shop SET note = 'bob' WHERE id = 700 RETURNING id, pid, note; <waiting ...>
+step hm_commit: COMMIT;
+step bm_note: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hm_read: SELECT id, pid, note FROM shop WHERE id = 700;
+ id|pid|note
+---+---+----
+700| 25|n   
+(1 row)
+
+
+starting permutation: hm_begin hm_hide bm_back hm_commit hm_read
+step hm_begin: BEGIN;
+step hm_hide: UPDATE shop SET pid = 25 WHERE id = 700;
+step bm_back: SET ROLE bob; UPDATE shop SET pid = 5 WHERE id = 700 RETURNING id, pid, note; <waiting ...>
+step hm_commit: COMMIT;
+step bm_back: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hm_read: SELECT id, pid, note FROM shop WHERE id = 700;
+ id|pid|note
+---+---+----
+700| 25|n   
+(1 row)
+
+
+starting permutation: hm_begin hm_keep bm_note hm_commit hm_read
+step hm_begin: BEGIN;
+step hm_keep: UPDATE shop SET pid = 15 WHERE id = 700;
+step bm_note: SET ROLE bob; UPDATE shop SET note = 'bob' WHERE id = 700 RETURNING id, pid, note; <waiting ...>
+step hm_commit: COMMIT;
+step bm_note: <... completed>
+ERROR:  new row violates row-level security policy for table "shop"
+step hm_read: SELECT id, pid, note FROM shop WHERE id = 700;
+ id|pid|note
+---+---+----
+700| 15|n   
+(1 row)
+
+
+starting permutation: hm_begin hm_delete bm_note hm_commit hm_read
+step hm_begin: BEGIN;
+step hm_delete: DELETE FROM shop WHERE id = 700;
+step bm_note: SET ROLE bob; UPDATE shop SET note = 'bob' WHERE id = 700 RETURNING id, pid, note; <waiting ...>
+step hm_commit: COMMIT;
+step bm_note: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hm_read: SELECT id, pid, note FROM shop WHERE id = 700;
+id|pid|note
+--+---+----
+(0 rows)
+
+
+starting permutation: hm_begin hm_hide bm_lock hm_commit hm_read
+step hm_begin: BEGIN;
+step hm_hide: UPDATE shop SET pid = 25 WHERE id = 700;
+step bm_lock: SET ROLE bob; SELECT id, pid, note FROM shop WHERE id = 700 FOR UPDATE; <waiting ...>
+step hm_commit: COMMIT;
+step bm_lock: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hm_read: SELECT id, pid, note FROM shop WHERE id = 700;
+ id|pid|note
+---+---+----
+700| 25|n   
+(1 row)
+
+
+starting permutation: hf_begin hfi_hide bfi_delete hf_commit hfi_read
+step hf_begin: BEGIN;
+step hfi_hide: UPDATE shop SET pid = 25 WHERE id = 800;
+step bfi_delete: SET ROLE bob; DELETE FROM shop WHERE id = 800 RETURNING id, pid, note; <waiting ...>
+step hf_commit: COMMIT;
+step bfi_delete: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hfi_read: SELECT id, pid, note FROM shop WHERE id = 800;
+ id|pid|note
+---+---+----
+800| 25|n   
+(1 row)
+
+
+starting permutation: hf_begin hfi_hide bfi_note hf_commit hfi_read
+step hf_begin: BEGIN;
+step hfi_hide: UPDATE shop SET pid = 25 WHERE id = 800;
+step bfi_note: SET ROLE bob; UPDATE shop SET note = 'bob' WHERE id = 800 RETURNING id, pid, note; <waiting ...>
+step hf_commit: COMMIT;
+step bfi_note: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hfi_read: SELECT id, pid, note FROM shop WHERE id = 800;
+ id|pid|note
+---+---+----
+800| 25|n   
+(1 row)
+
+
+starting permutation: hf_begin hfi_hide bfi_back hf_commit hfi_read
+step hf_begin: BEGIN;
+step hfi_hide: UPDATE shop SET pid = 25 WHERE id = 800;
+step bfi_back: SET ROLE bob; UPDATE shop SET pid = 5 WHERE id = 800 RETURNING id, pid, note; <waiting ...>
+step hf_commit: COMMIT;
+step bfi_back: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hfi_read: SELECT id, pid, note FROM shop WHERE id = 800;
+ id|pid|note
+---+---+----
+800| 25|n   
+(1 row)
+
+
+starting permutation: hf_begin hfi_keep bfi_note hf_commit hfi_read
+step hf_begin: BEGIN;
+step hfi_keep: UPDATE shop SET pid = 15 WHERE id = 800;
+step bfi_note: SET ROLE bob; UPDATE shop SET note = 'bob' WHERE id = 800 RETURNING id, pid, note; <waiting ...>
+step hf_commit: COMMIT;
+step bfi_note: <... completed>
+ERROR:  new row violates row-level security policy for table "shop"
+step hfi_read: SELECT id, pid, note FROM shop WHERE id = 800;
+ id|pid|note
+---+---+----
+800| 15|n   
+(1 row)
+
+
+starting permutation: hf_begin hfi_delete bfi_note hf_commit hfi_read
+step hf_begin: BEGIN;
+step hfi_delete: DELETE FROM shop WHERE id = 800;
+step bfi_note: SET ROLE bob; UPDATE shop SET note = 'bob' WHERE id = 800 RETURNING id, pid, note; <waiting ...>
+step hf_commit: COMMIT;
+step bfi_note: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hfi_read: SELECT id, pid, note FROM shop WHERE id = 800;
+id|pid|note
+--+---+----
+(0 rows)
+
+
+starting permutation: hf_begin hfi_hide bfi_lock hf_commit hfi_read
+step hf_begin: BEGIN;
+step hfi_hide: UPDATE shop SET pid = 25 WHERE id = 800;
+step bfi_lock: SET ROLE bob; SELECT id, pid, note FROM shop WHERE id = 800 FOR UPDATE; <waiting ...>
+step hf_commit: COMMIT;
+step bfi_lock: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hfi_read: SELECT id, pid, note FROM shop WHERE id = 800;
+ id|pid|note
+---+---+----
+800| 25|n   
+(1 row)
+
+
+starting permutation: hf_begin hfo_hide bfo_delete hf_commit hfo_read
+step hf_begin: BEGIN;
+step hfo_hide: UPDATE shop SET pid = 25 WHERE id = 900;
+step bfo_delete: SET ROLE bob; DELETE FROM shop WHERE id = 900 RETURNING id, pid, note; <waiting ...>
+step hf_commit: COMMIT;
+step bfo_delete: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hfo_read: SELECT id, pid, note FROM shop WHERE id = 900;
+ id|pid|note
+---+---+----
+900| 25|n   
+(1 row)
+
+
+starting permutation: hf_begin hfo_hide bfo_note hf_commit hfo_read
+step hf_begin: BEGIN;
+step hfo_hide: UPDATE shop SET pid = 25 WHERE id = 900;
+step bfo_note: SET ROLE bob; UPDATE shop SET note = 'bob' WHERE id = 900 RETURNING id, pid, note; <waiting ...>
+step hf_commit: COMMIT;
+step bfo_note: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hfo_read: SELECT id, pid, note FROM shop WHERE id = 900;
+ id|pid|note
+---+---+----
+900| 25|n   
+(1 row)
+
+
+starting permutation: hf_begin hfo_hide bfo_back hf_commit hfo_read
+step hf_begin: BEGIN;
+step hfo_hide: UPDATE shop SET pid = 25 WHERE id = 900;
+step bfo_back: SET ROLE bob; UPDATE shop SET pid = 5 WHERE id = 900 RETURNING id, pid, note; <waiting ...>
+step hf_commit: COMMIT;
+step bfo_back: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hfo_read: SELECT id, pid, note FROM shop WHERE id = 900;
+ id|pid|note
+---+---+----
+900| 25|n   
+(1 row)
+
+
+starting permutation: hf_begin hfo_keep bfo_note hf_commit hfo_read
+step hf_begin: BEGIN;
+step hfo_keep: UPDATE shop SET pid = 15 WHERE id = 900;
+step bfo_note: SET ROLE bob; UPDATE shop SET note = 'bob' WHERE id = 900 RETURNING id, pid, note; <waiting ...>
+step hf_commit: COMMIT;
+step bfo_note: <... completed>
+ERROR:  new row violates row-level security policy for table "shop"
+step hfo_read: SELECT id, pid, note FROM shop WHERE id = 900;
+ id|pid|note
+---+---+----
+900| 15|n   
+(1 row)
+
+
+starting permutation: hf_begin hfo_delete bfo_note hf_commit hfo_read
+step hf_begin: BEGIN;
+step hfo_delete: DELETE FROM shop WHERE id = 900;
+step bfo_note: SET ROLE bob; UPDATE shop SET note = 'bob' WHERE id = 900 RETURNING id, pid, note; <waiting ...>
+step hf_commit: COMMIT;
+step bfo_note: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hfo_read: SELECT id, pid, note FROM shop WHERE id = 900;
+id|pid|note
+--+---+----
+(0 rows)
+
+
+starting permutation: hf_begin hfo_hide bfo_lock hf_commit hfo_read
+step hf_begin: BEGIN;
+step hfo_hide: UPDATE shop SET pid = 25 WHERE id = 900;
+step bfo_lock: SET ROLE bob; SELECT id, pid, note FROM shop WHERE id = 900 FOR UPDATE; <waiting ...>
+step hf_commit: COMMIT;
+step bfo_lock: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+step hfo_read: SELECT id, pid, note FROM shop WHERE id = 900;
+ id|pid|note
+---+---+----
+900| 25|n   
+(1 row)
+

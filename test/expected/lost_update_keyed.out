@@ -1,0 +1,109 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hf_begin hfi_first lfi_r8 hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_first: UPDATE items SET val = val || '+A' WHERE id = 1;
+step lfi_r8: UPDATE items SET id = id + 100 WHERE id = 1 RETURNING id, val; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_r8: <... completed>
+ id|val 
+---+----
+101|v1+A
+(1 row)
+
+step lfi_read: SELECT * FROM items WHERE id IN (1, 101) ORDER BY id;
+ id|val |n|tags 
+---+----+-+-----
+101|v1+A|1|{a,b}
+(1 row)
+
+
+starting permutation: hf_begin hfo_first lfo_r8 hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_first: UPDATE items SET val = val || '+A' WHERE id = 21;
+step lfo_r8: UPDATE items SET id = id + 100 WHERE id = 21 RETURNING id, val; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_r8: <... completed>
+ id|val    
+---+-------
+121|own21+A
+(1 row)
+
+step lfo_read: SELECT * FROM items WHERE id IN (21, 121) ORDER BY id;
+ id|val    | n|tags 
+---+-------+--+-----
+121|own21+A|21|{a,b}
+(1 row)
+
+
+starting permutation: hm_begin hm_first lm_r8 hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_first: UPDATE items SET val = val || '+A' WHERE id = 41;
+step lm_r8: UPDATE items SET id = id + 100 WHERE id = 41 RETURNING id, val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_r8: <... completed>
+ id|val  
+---+-----
+141|v41+A
+(1 row)
+
+step lm_read: SELECT * FROM items WHERE id IN (41, 141) ORDER BY id;
+ id|val  | n|tags 
+---+-----+--+-----
+141|v41+A|41|{a,b}
+(1 row)
+
+
+starting permutation: hf_begin hfi_first lfi_r10 hf_commit lfi_read
+step hf_begin: BEGIN;
+step hfi_first: UPDATE items SET val = val || '+A' WHERE id = 1;
+step lfi_r10: WITH l AS (SELECT id FROM items WHERE id = 1 + 1000 FOR UPDATE) UPDATE items SET val = val || '+B' WHERE id = 1 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lfi_r10: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lfi_read: SELECT * FROM items WHERE id IN (1, 101) ORDER BY id;
+id|val   |n|tags 
+--+------+-+-----
+ 1|v1+A+B|1|{a,b}
+(1 row)
+
+
+starting permutation: hf_begin hfo_first lfo_r10 hf_commit lfo_read
+step hf_begin: BEGIN;
+step hfo_first: UPDATE items SET val = val || '+A' WHERE id = 21;
+step lfo_r10: WITH l AS (SELECT id FROM items WHERE id = 21 + 1000 FOR UPDATE) UPDATE items SET val = val || '+B' WHERE id = 21 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lfo_r10: <... completed>
+val      
+---------
+own21+A+B
+(1 row)
+
+step lfo_read: SELECT * FROM items WHERE id IN (21, 121) ORDER BY id;
+id|val      | n|tags 
+--+---------+--+-----
+21|own21+A+B|21|{a,b}
+(1 row)
+
+
+starting permutation: hm_begin hm_first lm_r10 hm_commit lm_read
+step hm_begin: BEGIN;
+step hm_first: UPDATE items SET val = val || '+A' WHERE id = 41;
+step lm_r10: WITH l AS (SELECT id FROM items WHERE id = 41 + 1000 FOR UPDATE) UPDATE items SET val = val || '+B' WHERE id = 41 RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_r10: <... completed>
+val    
+-------
+v41+A+B
+(1 row)
+
+step lm_read: SELECT * FROM items WHERE id IN (41, 141) ORDER BY id;
+id|val    | n|tags 
+--+-------+--+-----
+41|v41+A+B|41|{a,b}
+(1 row)
+

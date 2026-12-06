@@ -1,0 +1,354 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hf_begin hf_pop lf_pop hf_commit lf_read hf_begin hf_pop_sub lf_pop_sub hf_commit lf_read hf_begin hf_pop_delete lf_pop_delete hf_commit lf_read hf_begin hf_join9 lf_nowait9 hf_commit lf_read hf_begin hf_with10 lf_skip10 hf_commit lf_read hf_begin hf_sub12 lf_late12 hf_commit lf_read hm_begin hm_pop lm_pop hm_commit lm_read hm_begin hm_pop_sub lm_pop_sub hm_commit lm_read hm_begin hm_pop_delete lm_pop_delete hm_commit lm_read hm_begin hm_join9 lm_nowait9 hm_commit lm_read hm_begin hm_with10 lm_skip10 hm_commit lm_read hm_begin hm_sub12 lm_late12 hm_commit lm_read
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_pop: WITH next AS (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) UPDATE jobs j SET state = 'run-A' FROM next WHERE j.id = next.id RETURNING j.id;
+id
+--
+ 1
+(1 row)
+
+step lf_pop: WITH next AS (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) UPDATE jobs j SET state = 'run-B' FROM next WHERE j.id = next.id RETURNING j.id;
+id
+--
+ 2
+(1 row)
+
+step hf_commit: COMMIT;
+step lf_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|new  
+ 4|new  
+ 5|new  
+ 6|new  
+ 7|new  
+ 8|new  
+ 9|new  
+10|new  
+11|new  
+12|new  
+(12 rows)
+
+step hf_begin: BEGIN;
+step hf_pop_sub: UPDATE jobs SET state = 'run-A' WHERE id = (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id;
+id
+--
+ 3
+(1 row)
+
+step lf_pop_sub: UPDATE jobs SET state = 'run-B' WHERE id = (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id;
+id
+--
+ 4
+(1 row)
+
+step hf_commit: COMMIT;
+step lf_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|run-A
+ 4|run-B
+ 5|new  
+ 6|new  
+ 7|new  
+ 8|new  
+ 9|new  
+10|new  
+11|new  
+12|new  
+(12 rows)
+
+step hf_begin: BEGIN;
+step hf_pop_delete: DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 2) RETURNING id;
+id
+--
+ 5
+ 6
+(2 rows)
+
+step lf_pop_delete: DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 2) RETURNING id;
+id
+--
+ 7
+ 8
+(2 rows)
+
+step hf_commit: COMMIT;
+step lf_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|run-A
+ 4|run-B
+ 9|new  
+10|new  
+11|new  
+12|new  
+(8 rows)
+
+step hf_begin: BEGIN;
+step hf_join9: SELECT j.id FROM jobs j JOIN owners o ON o.id = j.owner_id WHERE j.id = 9 FOR UPDATE OF j;
+id
+--
+ 9
+(1 row)
+
+step lf_nowait9: SELECT sqlstate_of('SELECT id FROM jobs WHERE id = 9 FOR UPDATE NOWAIT');
+sqlstate_of
+-----------
+55P03      
+(1 row)
+
+step hf_commit: COMMIT;
+step lf_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|run-A
+ 4|run-B
+ 9|new  
+10|new  
+11|new  
+12|new  
+(8 rows)
+
+step hf_begin: BEGIN;
+step hf_with10: WITH l AS (SELECT id FROM jobs WHERE id = 10 FOR UPDATE) SELECT id FROM l;
+id
+--
+10
+(1 row)
+
+step lf_skip10: SELECT id FROM jobs WHERE id IN (10, 11) ORDER BY id FOR UPDATE SKIP LOCKED;
+id
+--
+11
+(1 row)
+
+step hf_commit: COMMIT;
+step lf_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|run-A
+ 4|run-B
+ 9|new  
+10|new  
+11|new  
+12|new  
+(8 rows)
+
+step hf_begin: BEGIN;
+step hf_sub12: SELECT s.id FROM (SELECT id FROM jobs WHERE id = 12 FOR UPDATE) s;
+id
+--
+12
+(1 row)
+
+step lf_late12: UPDATE jobs SET state = 'late' WHERE id = 12 RETURNING state; <waiting ...>
+step hf_commit: COMMIT;
+step lf_late12: <... completed>
+state
+-----
+late 
+(1 row)
+
+step lf_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|run-A
+ 4|run-B
+ 9|new  
+10|new  
+11|new  
+12|late 
+(8 rows)
+
+step hm_begin: BEGIN;
+step hm_pop: WITH next AS (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) UPDATE jobs j SET state = 'run-A' FROM next WHERE j.id = next.id RETURNING j.id;
+id
+--
+ 1
+(1 row)
+
+step lm_pop: WITH next AS (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) UPDATE jobs j SET state = 'run-B' FROM next WHERE j.id = next.id RETURNING j.id;
+id
+--
+ 2
+(1 row)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|new  
+ 4|new  
+ 5|new  
+ 6|new  
+ 7|new  
+ 8|new  
+ 9|new  
+10|new  
+11|new  
+12|new  
+(12 rows)
+
+step hm_begin: BEGIN;
+step hm_pop_sub: UPDATE jobs SET state = 'run-A' WHERE id = (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id;
+id
+--
+ 3
+(1 row)
+
+step lm_pop_sub: UPDATE jobs SET state = 'run-B' WHERE id = (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id;
+id
+--
+ 4
+(1 row)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|run-A
+ 4|run-B
+ 5|new  
+ 6|new  
+ 7|new  
+ 8|new  
+ 9|new  
+10|new  
+11|new  
+12|new  
+(12 rows)
+
+step hm_begin: BEGIN;
+step hm_pop_delete: DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 2) RETURNING id;
+id
+--
+ 5
+ 6
+(2 rows)
+
+step lm_pop_delete: DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE state = 'new' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 2) RETURNING id;
+id
+--
+ 7
+ 8
+(2 rows)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|run-A
+ 4|run-B
+ 9|new  
+10|new  
+11|new  
+12|new  
+(8 rows)
+
+step hm_begin: BEGIN;
+step hm_join9: SELECT j.id FROM jobs j JOIN owners o ON o.id = j.owner_id WHERE j.id = 9 FOR UPDATE OF j;
+id
+--
+ 9
+(1 row)
+
+step lm_nowait9: SELECT sqlstate_of('SELECT id FROM jobs WHERE id = 9 FOR UPDATE NOWAIT');
+sqlstate_of
+-----------
+55P03      
+(1 row)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|run-A
+ 4|run-B
+ 9|new  
+10|new  
+11|new  
+12|new  
+(8 rows)
+
+step hm_begin: BEGIN;
+step hm_with10: WITH l AS (SELECT id FROM jobs WHERE id = 10 FOR UPDATE) SELECT id FROM l;
+id
+--
+10
+(1 row)
+
+step lm_skip10: SELECT id FROM jobs WHERE id IN (10, 11) ORDER BY id FOR UPDATE SKIP LOCKED;
+id
+--
+11
+(1 row)
+
+step hm_commit: COMMIT;
+step lm_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|run-A
+ 4|run-B
+ 9|new  
+10|new  
+11|new  
+12|new  
+(8 rows)
+
+step hm_begin: BEGIN;
+step hm_sub12: SELECT s.id FROM (SELECT id FROM jobs WHERE id = 12 FOR UPDATE) s;
+id
+--
+12
+(1 row)
+
+step lm_late12: UPDATE jobs SET state = 'late' WHERE id = 12 RETURNING state; <waiting ...>
+step hm_commit: COMMIT;
+step lm_late12: <... completed>
+state
+-----
+late 
+(1 row)
+
+step lm_read: SELECT id, state FROM jobs ORDER BY id;
+id|state
+--+-----
+ 1|run-A
+ 2|run-B
+ 3|run-A
+ 4|run-B
+ 9|new  
+10|new  
+11|new  
+12|late 
+(8 rows)
+

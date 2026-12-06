@@ -1,0 +1,355 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_count1 lm_suffix1 hm_commit lm_read
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_count1: UPDATE codes SET n = n + 1 WHERE id = 1;
+step lm_suffix1: UPDATE codes SET code = code || '-b' WHERE id = 1 RETURNING code, n; <waiting ...>
+step hm_commit: COMMIT;
+step lm_suffix1: <... completed>
+code|n
+----+-
+c1-b|1
+(1 row)
+
+step lm_read: SELECT id, code, n FROM codes WHERE id BETWEEN 1 AND 8 OR id BETWEEN 101 AND 108 ORDER BY id;
+id|code|n
+--+----+-
+ 1|c1-b|1
+ 2|c2  |0
+ 3|c3  |0
+ 4|c4  |0
+ 5|c5  |0
+ 6|c6  |0
+ 7|c7  |0
+ 8|c8  |0
+(8 rows)
+
+
+starting permutation: hm_begin hm_first2 lm_suffix2 hm_commit lm_read
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_first2: UPDATE codes SET code = 'first2' WHERE id = 2;
+step lm_suffix2: UPDATE codes SET code = code || '-b' WHERE id = 2 RETURNING code; <waiting ...>
+step hm_commit: COMMIT;
+step lm_suffix2: <... completed>
+code    
+--------
+first2-b
+(1 row)
+
+step lm_read: SELECT id, code, n FROM codes WHERE id BETWEEN 1 AND 8 OR id BETWEEN 101 AND 108 ORDER BY id;
+id|code    |n
+--+--------+-
+ 1|c1      |0
+ 2|first2-b|0
+ 3|c3      |0
+ 4|c4      |0
+ 5|c5      |0
+ 6|c6      |0
+ 7|c7      |0
+ 8|c8      |0
+(8 rows)
+
+
+starting permutation: hm_begin hm_moved3 lm_late3 hm_commit lm_read
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_moved3: UPDATE codes SET code = 'moved3' WHERE id = 3;
+step lm_late3: UPDATE codes SET code = 'late3', n = n + 5 WHERE code = 'c3' RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_late3: <... completed>
+id
+--
+(0 rows)
+
+step lm_read: SELECT id, code, n FROM codes WHERE id BETWEEN 1 AND 8 OR id BETWEEN 101 AND 108 ORDER BY id;
+id|code  |n
+--+------+-
+ 1|c1    |0
+ 2|c2    |0
+ 3|moved3|0
+ 4|c4    |0
+ 5|c5    |0
+ 6|c6    |0
+ 7|c7    |0
+ 8|c8    |0
+(8 rows)
+
+
+starting permutation: hm_begin hm_delete4 lm_gone4 hm_commit lm_read
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_delete4: DELETE FROM codes WHERE id = 4;
+step lm_gone4: UPDATE codes SET code = 'gone4' WHERE id = 4 RETURNING id; <waiting ...>
+step hm_commit: COMMIT;
+step lm_gone4: <... completed>
+id
+--
+(0 rows)
+
+step lm_read: SELECT id, code, n FROM codes WHERE id BETWEEN 1 AND 8 OR id BETWEEN 101 AND 108 ORDER BY id;
+id|code|n
+--+----+-
+ 1|c1  |0
+ 2|c2  |0
+ 3|c3  |0
+ 5|c5  |0
+ 6|c6  |0
+ 7|c7  |0
+ 8|c8  |0
+(7 rows)
+
+
+starting permutation: hm_begin hm_count5 lm_upper5 hm_commit lm_read
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_count5: UPDATE codes SET n = n + 1 WHERE id = 5;
+step lm_upper5: UPDATE codes SET code = upper(code), n = n + 10 WHERE id = 5 RETURNING code, n; <waiting ...>
+step hm_commit: COMMIT;
+step lm_upper5: <... completed>
+code| n
+----+--
+C5  |11
+(1 row)
+
+step lm_read: SELECT id, code, n FROM codes WHERE id BETWEEN 1 AND 8 OR id BETWEEN 101 AND 108 ORDER BY id;
+id|code| n
+--+----+--
+ 1|c1  | 0
+ 2|c2  | 0
+ 3|c3  | 0
+ 4|c4  | 0
+ 5|C5  |11
+ 6|c6  | 0
+ 7|c7  | 0
+ 8|c8  | 0
+(8 rows)
+
+
+starting permutation: hm_begin hm_count6 lm_rekey6 hm_commit lm_read
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_count6: UPDATE codes SET n = n + 1 WHERE id = 6;
+step lm_rekey6: UPDATE codes t SET id = t.id + 100 FROM (VALUES (6)) v(k) WHERE t.id = v.k RETURNING t.id, t.n; <waiting ...>
+step hm_commit: COMMIT;
+step lm_rekey6: <... completed>
+ id|n
+---+-
+106|1
+(1 row)
+
+step lm_read: SELECT id, code, n FROM codes WHERE id BETWEEN 1 AND 8 OR id BETWEEN 101 AND 108 ORDER BY id;
+ id|code|n
+---+----+-
+  1|c1  |0
+  2|c2  |0
+  3|c3  |0
+  4|c4  |0
+  5|c5  |0
+  7|c7  |0
+  8|c8  |0
+106|c6  |1
+(8 rows)
+
+
+starting permutation: hf_begin hf_count9 lf_suffix9 hf_commit lf_read
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_count9: UPDATE codes SET n = n + 1 WHERE id = 9;
+step lf_suffix9: UPDATE codes SET code = code || '-b' WHERE id = 9 RETURNING code, n; <waiting ...>
+step hf_commit: COMMIT;
+step lf_suffix9: <... completed>
+code|n
+----+-
+c9-b|1
+(1 row)
+
+step lf_read: SELECT id, code, n FROM codes WHERE id BETWEEN 9 AND 16 OR id BETWEEN 109 AND 116 ORDER BY id;
+id|code|n
+--+----+-
+ 9|c9-b|1
+10|c10 |0
+11|c11 |0
+12|c12 |0
+13|c13 |0
+14|c14 |0
+15|c15 |0
+16|c16 |0
+(8 rows)
+
+
+starting permutation: hf_begin hf_first10 lf_suffix10 hf_commit lf_read
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_first10: UPDATE codes SET code = 'first10' WHERE id = 10;
+step lf_suffix10: UPDATE codes SET code = code || '-b' WHERE id = 10 RETURNING code; <waiting ...>
+step hf_commit: COMMIT;
+step lf_suffix10: <... completed>
+code     
+---------
+first10-b
+(1 row)
+
+step lf_read: SELECT id, code, n FROM codes WHERE id BETWEEN 9 AND 16 OR id BETWEEN 109 AND 116 ORDER BY id;
+id|code     |n
+--+---------+-
+ 9|c9       |0
+10|first10-b|0
+11|c11      |0
+12|c12      |0
+13|c13      |0
+14|c14      |0
+15|c15      |0
+16|c16      |0
+(8 rows)
+
+
+starting permutation: hf_begin hf_moved11 lf_late11 hf_commit lf_read
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_moved11: UPDATE codes SET code = 'moved11' WHERE id = 11;
+step lf_late11: UPDATE codes SET code = 'late11', n = n + 5 WHERE code = 'c11' RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_late11: <... completed>
+id
+--
+(0 rows)
+
+step lf_read: SELECT id, code, n FROM codes WHERE id BETWEEN 9 AND 16 OR id BETWEEN 109 AND 116 ORDER BY id;
+id|code   |n
+--+-------+-
+ 9|c9     |0
+10|c10    |0
+11|moved11|0
+12|c12    |0
+13|c13    |0
+14|c14    |0
+15|c15    |0
+16|c16    |0
+(8 rows)
+
+
+starting permutation: hf_begin hf_delete12 lf_gone12 hf_commit lf_read
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_delete12: DELETE FROM codes WHERE id = 12;
+step lf_gone12: UPDATE codes SET code = 'gone12' WHERE id = 12 RETURNING id; <waiting ...>
+step hf_commit: COMMIT;
+step lf_gone12: <... completed>
+id
+--
+(0 rows)
+
+step lf_read: SELECT id, code, n FROM codes WHERE id BETWEEN 9 AND 16 OR id BETWEEN 109 AND 116 ORDER BY id;
+id|code|n
+--+----+-
+ 9|c9  |0
+10|c10 |0
+11|c11 |0
+13|c13 |0
+14|c14 |0
+15|c15 |0
+16|c16 |0
+(7 rows)
+
+
+starting permutation: hf_begin hf_count13 lf_upper13 hf_commit lf_read
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_count13: UPDATE codes SET n = n + 1 WHERE id = 13;
+step lf_upper13: UPDATE codes SET code = upper(code), n = n + 10 WHERE id = 13 RETURNING code, n; <waiting ...>
+step hf_commit: COMMIT;
+step lf_upper13: <... completed>
+code| n
+----+--
+C13 |11
+(1 row)
+
+step lf_read: SELECT id, code, n FROM codes WHERE id BETWEEN 9 AND 16 OR id BETWEEN 109 AND 116 ORDER BY id;
+id|code| n
+--+----+--
+ 9|c9  | 0
+10|c10 | 0
+11|c11 | 0
+12|c12 | 0
+13|C13 |11
+14|c14 | 0
+15|c15 | 0
+16|c16 | 0
+(8 rows)
+
+
+starting permutation: hf_begin hf_count14 lf_rekey14 hf_commit lf_read
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_count14: UPDATE codes SET n = n + 1 WHERE id = 14;
+step lf_rekey14: UPDATE codes t SET id = t.id + 100 FROM (VALUES (14)) v(k) WHERE t.id = v.k RETURNING t.id, t.n; <waiting ...>
+step hf_commit: COMMIT;
+step lf_rekey14: <... completed>
+ id|n
+---+-
+114|1
+(1 row)
+
+step lf_read: SELECT id, code, n FROM codes WHERE id BETWEEN 9 AND 16 OR id BETWEEN 109 AND 116 ORDER BY id;
+ id|code|n
+---+----+-
+  9|c9  |0
+ 10|c10 |0
+ 11|c11 |0
+ 12|c12 |0
+ 13|c13 |0
+ 15|c15 |0
+ 16|c16 |0
+114|c14 |1
+(8 rows)
+

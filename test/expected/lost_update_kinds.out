@@ -1,0 +1,327 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hf_begin hf_members_a1 lf_members_b1 hf_commit lf_members_read1
+step hf_begin: BEGIN;
+step hf_members_a1: UPDATE members SET val = val || '+A' WHERE id = 1;
+step lf_members_b1: UPDATE members SET val = val || '+B' WHERE id = 1 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_members_b1: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lf_members_read1: SELECT * FROM members WHERE id = 1;
+id|team_id|val   
+--+-------+------
+ 1|      1|v1+A+B
+(1 row)
+
+
+starting permutation: hf_begin hf_members_a3 lf_members_b3 hf_commit lf_members_read3
+step hf_begin: BEGIN;
+step hf_members_a3: UPDATE members SET val = val || '+A' WHERE id = 3;
+step lf_members_b3: UPDATE members SET val = val || '+B' WHERE id = 3 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_members_b3: <... completed>
+val     
+--------
+own3+A+B
+(1 row)
+
+step lf_members_read3: SELECT * FROM members WHERE id = 3;
+id|team_id|val     
+--+-------+--------
+ 3|      1|own3+A+B
+(1 row)
+
+
+starting permutation: hm_begin hm_members_a5 lm_members_b5 hm_commit lm_members_read5
+step hm_begin: BEGIN;
+step hm_members_a5: UPDATE members SET val = val || '+A' WHERE id = 5;
+step lm_members_b5: UPDATE members SET val = val || '+B' WHERE id = 5 RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_members_b5: <... completed>
+val   
+------
+v5+A+B
+(1 row)
+
+step lm_members_read5: SELECT * FROM members WHERE id = 5;
+id|team_id|val   
+--+-------+------
+ 5|      1|v5+A+B
+(1 row)
+
+
+starting permutation: hf_begin hf_members_del1 lf_members_b1 hf_commit lf_members_read1
+step hf_begin: BEGIN;
+step hf_members_del1: DELETE FROM members WHERE id = 1;
+step lf_members_b1: UPDATE members SET val = val || '+B' WHERE id = 1 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_members_b1: <... completed>
+val
+---
+(0 rows)
+
+step lf_members_read1: SELECT * FROM members WHERE id = 1;
+id|team_id|val
+--+-------+---
+(0 rows)
+
+
+starting permutation: hm_begin hm_members_del5 lm_members_b5 hm_commit lm_members_read5
+step hm_begin: BEGIN;
+step hm_members_del5: DELETE FROM members WHERE id = 5;
+step lm_members_b5: UPDATE members SET val = val || '+B' WHERE id = 5 RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_members_b5: <... completed>
+val
+---
+(0 rows)
+
+step lm_members_read5: SELECT * FROM members WHERE id = 5;
+id|team_id|val
+--+-------+---
+(0 rows)
+
+
+starting permutation: hf_begin hf_sized_a1 lf_sized_b1 hf_commit lf_sized_read1
+step hf_begin: BEGIN;
+step hf_sized_a1: UPDATE sized SET val = val || '+A' WHERE id = 1;
+step lf_sized_b1: UPDATE sized SET val = val || '+B' WHERE id = 1 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_sized_b1: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lf_sized_read1: SELECT * FROM sized WHERE id = 1;
+id|val   |len
+--+------+---
+ 1|v1+A+B|  6
+(1 row)
+
+
+starting permutation: hf_begin hf_sized_a3 lf_sized_b3 hf_commit lf_sized_read3
+step hf_begin: BEGIN;
+step hf_sized_a3: UPDATE sized SET val = val || '+A' WHERE id = 3;
+step lf_sized_b3: UPDATE sized SET val = val || '+B' WHERE id = 3 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_sized_b3: <... completed>
+val     
+--------
+own3+A+B
+(1 row)
+
+step lf_sized_read3: SELECT * FROM sized WHERE id = 3;
+id|val     |len
+--+--------+---
+ 3|own3+A+B|  8
+(1 row)
+
+
+starting permutation: hm_begin hm_sized_a5 lm_sized_b5 hm_commit lm_sized_read5
+step hm_begin: BEGIN;
+step hm_sized_a5: UPDATE sized SET val = val || '+A' WHERE id = 5;
+step lm_sized_b5: UPDATE sized SET val = val || '+B' WHERE id = 5 RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_sized_b5: <... completed>
+val   
+------
+v5+A+B
+(1 row)
+
+step lm_sized_read5: SELECT * FROM sized WHERE id = 5;
+id|val   |len
+--+------+---
+ 5|v5+A+B|  6
+(1 row)
+
+
+starting permutation: hf_begin hf_sized_del1 lf_sized_b1 hf_commit lf_sized_read1
+step hf_begin: BEGIN;
+step hf_sized_del1: DELETE FROM sized WHERE id = 1;
+step lf_sized_b1: UPDATE sized SET val = val || '+B' WHERE id = 1 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_sized_b1: <... completed>
+val
+---
+(0 rows)
+
+step lf_sized_read1: SELECT * FROM sized WHERE id = 1;
+id|val|len
+--+---+---
+(0 rows)
+
+
+starting permutation: hm_begin hm_sized_del5 lm_sized_b5 hm_commit lm_sized_read5
+step hm_begin: BEGIN;
+step hm_sized_del5: DELETE FROM sized WHERE id = 5;
+step lm_sized_b5: UPDATE sized SET val = val || '+B' WHERE id = 5 RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_sized_b5: <... completed>
+val
+---
+(0 rows)
+
+step lm_sized_read5: SELECT * FROM sized WHERE id = 5;
+id|val|len
+--+---+---
+(0 rows)
+
+
+starting permutation: hf_begin hf_counted_a1 lf_counted_b1 hf_commit lf_counted_read1 lm_log
+step hf_begin: BEGIN;
+step hf_counted_a1: UPDATE counted SET val = val || '+A' WHERE id = 1;
+step lf_counted_b1: UPDATE counted SET val = val || '+B' WHERE id = 1 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_counted_b1: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lf_counted_read1: SELECT * FROM counted WHERE id = 1;
+id|val   
+--+------
+ 1|v1+A+B
+(1 row)
+
+step lm_log: SELECT what, count(*) FROM counted_log GROUP BY 1 ORDER BY 1;
+what  |count
+------+-----
+UPDATE|    3
+(1 row)
+
+
+starting permutation: hf_begin hf_counted_a3 lf_counted_b3 hf_commit lf_counted_read3 lm_log
+step hf_begin: BEGIN;
+step hf_counted_a3: UPDATE counted SET val = val || '+A' WHERE id = 3;
+step lf_counted_b3: UPDATE counted SET val = val || '+B' WHERE id = 3 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_counted_b3: <... completed>
+val     
+--------
+own3+A+B
+(1 row)
+
+step lf_counted_read3: SELECT * FROM counted WHERE id = 3;
+id|val     
+--+--------
+ 3|own3+A+B
+(1 row)
+
+step lm_log: SELECT what, count(*) FROM counted_log GROUP BY 1 ORDER BY 1;
+what  |count
+------+-----
+UPDATE|    3
+(1 row)
+
+
+starting permutation: hm_begin hm_counted_a5 lm_counted_b5 hm_commit lm_counted_read5 lm_log
+step hm_begin: BEGIN;
+step hm_counted_a5: UPDATE counted SET val = val || '+A' WHERE id = 5;
+step lm_counted_b5: UPDATE counted SET val = val || '+B' WHERE id = 5 RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_counted_b5: <... completed>
+val   
+------
+v5+A+B
+(1 row)
+
+step lm_counted_read5: SELECT * FROM counted WHERE id = 5;
+id|val   
+--+------
+ 5|v5+A+B
+(1 row)
+
+step lm_log: SELECT what, count(*) FROM counted_log GROUP BY 1 ORDER BY 1;
+what  |count
+------+-----
+UPDATE|    3
+(1 row)
+
+
+starting permutation: hf_begin hf_counted_del1 lf_counted_b1 hf_commit lf_counted_read1 lm_log
+step hf_begin: BEGIN;
+step hf_counted_del1: DELETE FROM counted WHERE id = 1;
+step lf_counted_b1: UPDATE counted SET val = val || '+B' WHERE id = 1 RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_counted_b1: <... completed>
+val
+---
+(0 rows)
+
+step lf_counted_read1: SELECT * FROM counted WHERE id = 1;
+id|val
+--+---
+(0 rows)
+
+step lm_log: SELECT what, count(*) FROM counted_log GROUP BY 1 ORDER BY 1;
+what  |count
+------+-----
+DELETE|    1
+UPDATE|    2
+(2 rows)
+
+
+starting permutation: hm_begin hm_counted_del5 lm_counted_b5 hm_commit lm_counted_read5 lm_log
+step hm_begin: BEGIN;
+step hm_counted_del5: DELETE FROM counted WHERE id = 5;
+step lm_counted_b5: UPDATE counted SET val = val || '+B' WHERE id = 5 RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_counted_b5: <... completed>
+val
+---
+(0 rows)
+
+step lm_counted_read5: SELECT * FROM counted WHERE id = 5;
+id|val
+--+---
+(0 rows)
+
+step lm_log: SELECT what, count(*) FROM counted_log GROUP BY 1 ORDER BY 1;
+what  |count
+------+-----
+DELETE|    1
+UPDATE|    2
+(2 rows)
+
+
+starting permutation: hf_begin hf_teams_a2 lf_teams_b2 hf_commit lf_teams_read2
+step hf_begin: BEGIN;
+step hf_teams_a2: UPDATE teams SET name = name || '+A' WHERE id = 2;
+step lf_teams_b2: UPDATE teams SET name = name || '+B' WHERE id = 2 RETURNING name; <waiting ...>
+step hf_commit: COMMIT;
+step lf_teams_b2: <... completed>
+name  
+------
+t2+A+B
+(1 row)
+
+step lf_teams_read2: SELECT * FROM teams WHERE id = 2;
+id|name  
+--+------
+ 2|t2+A+B
+(1 row)
+
+
+starting permutation: hm_begin hm_teams_a3 lm_teams_b3 hm_commit lm_teams_read3
+step hm_begin: BEGIN;
+step hm_teams_a3: UPDATE teams SET name = name || '+A' WHERE id = 3;
+step lm_teams_b3: UPDATE teams SET name = name || '+B' WHERE id = 3 RETURNING name; <waiting ...>
+step hm_commit: COMMIT;
+step lm_teams_b3: <... completed>
+name  
+------
+t3+A+B
+(1 row)
+
+step lm_teams_read3: SELECT * FROM teams WHERE id = 3;
+id|name  
+--+------
+ 3|t3+A+B
+(1 row)
+

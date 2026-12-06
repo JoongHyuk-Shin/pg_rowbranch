@@ -1,0 +1,208 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hf_begin hf_a50 lf_sub50 hf_commit lf_read50
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_a50: INSERT INTO simple (id, val, code) VALUES (50, 'A', 'code50') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+A';
+step lf_sub50: INSERT INTO simple (id, val, code) VALUES (50, 'B', 'other50') ON CONFLICT (id) DO UPDATE SET val = (SELECT simple.val || '+B') RETURNING id, val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_sub50: <... completed>
+id|val
+--+---
+50|A+B
+(1 row)
+
+step lf_read50: SELECT id, val, code FROM simple WHERE id IN (50, 550) ORDER BY id;
+id|val|code  
+--+---+------
+50|A+B|code50
+(1 row)
+
+
+starting permutation: hm_begin hm_a51 lm_sub51 hm_commit lm_read51
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_a51: INSERT INTO simple (id, val, code) VALUES (51, 'A', 'code51') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+A';
+step lm_sub51: INSERT INTO simple (id, val, code) VALUES (51, 'B', 'other51') ON CONFLICT (id) DO UPDATE SET val = (SELECT simple.val || '+B') RETURNING id, val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_sub51: <... completed>
+id|val
+--+---
+51|A+B
+(1 row)
+
+step lm_read51: SELECT id, val, code FROM simple WHERE id IN (51, 551) ORDER BY id;
+id|val|code  
+--+---+------
+51|A+B|code51
+(1 row)
+
+
+starting permutation: hf_begin hf_a1 lf_sub1 hf_commit lf_read1
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_a1: INSERT INTO simple (id, val, code) VALUES (1, 'A', 'code1') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+A';
+step lf_sub1: INSERT INTO simple (id, val, code) VALUES (1, 'B', 'other1') ON CONFLICT (id) DO UPDATE SET val = (SELECT simple.val || '+B') RETURNING id, val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_sub1: <... completed>
+id|val   
+--+------
+ 1|v1+A+B
+(1 row)
+
+step lf_read1: SELECT id, val, code FROM simple WHERE id IN (1, 501) ORDER BY id;
+id|val   |code 
+--+------+-----
+ 1|v1+A+B|code1
+(1 row)
+
+
+starting permutation: hf_begin hf_a50 lf_old50 hf_commit lf_read50
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_a50: INSERT INTO simple (id, val, code) VALUES (50, 'A', 'code50') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+A';
+step lf_old50: INSERT INTO simple (id, val, code) VALUES (50, 'B', 'other50') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+B' RETURNING old.val, new.val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_old50: <... completed>
+val|val
+---+---
+A  |A+B
+(1 row)
+
+step lf_read50: SELECT id, val, code FROM simple WHERE id IN (50, 550) ORDER BY id;
+id|val|code  
+--+---+------
+50|A+B|code50
+(1 row)
+
+
+starting permutation: hm_begin hm_a51 lm_old51 hm_commit lm_read51
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_a51: INSERT INTO simple (id, val, code) VALUES (51, 'A', 'code51') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+A';
+step lm_old51: INSERT INTO simple (id, val, code) VALUES (51, 'B', 'other51') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+B' RETURNING old.val, new.val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_old51: <... completed>
+val|val
+---+---
+A  |A+B
+(1 row)
+
+step lm_read51: SELECT id, val, code FROM simple WHERE id IN (51, 551) ORDER BY id;
+id|val|code  
+--+---+------
+51|A+B|code51
+(1 row)
+
+
+starting permutation: hf_begin hf_a1 lf_old1 hf_commit lf_read1
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_a1: INSERT INTO simple (id, val, code) VALUES (1, 'A', 'code1') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+A';
+step lf_old1: INSERT INTO simple (id, val, code) VALUES (1, 'B', 'other1') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+B' RETURNING old.val, new.val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_old1: <... completed>
+val |val   
+----+------
+v1+A|v1+A+B
+(1 row)
+
+step lf_read1: SELECT id, val, code FROM simple WHERE id IN (1, 501) ORDER BY id;
+id|val   |code 
+--+------+-----
+ 1|v1+A+B|code1
+(1 row)
+
+
+starting permutation: hf_begin hf_a50 lf_row50 hf_commit lf_read50
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_a50: INSERT INTO simple (id, val, code) VALUES (50, 'A', 'code50') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+A';
+step lf_row50: INSERT INTO simple (id, val, code) VALUES (50, 'B', 'other50') ON CONFLICT (id) DO UPDATE SET (val, code) = (simple.val || '+B', 'set') WHERE simple.val <> 'never' RETURNING *; <waiting ...>
+step hf_commit: COMMIT;
+step lf_row50: <... completed>
+id|val|code
+--+---+----
+50|A+B|set 
+(1 row)
+
+step lf_read50: SELECT id, val, code FROM simple WHERE id IN (50, 550) ORDER BY id;
+id|val|code
+--+---+----
+50|A+B|set 
+(1 row)
+
+
+starting permutation: hm_begin hm_a51 lm_row51 hm_commit lm_read51
+create_branch
+-------------
+             
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_a51: INSERT INTO simple (id, val, code) VALUES (51, 'A', 'code51') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+A';
+step lm_row51: INSERT INTO simple (id, val, code) VALUES (51, 'B', 'other51') ON CONFLICT (id) DO UPDATE SET (val, code) = (simple.val || '+B', 'set') WHERE simple.val <> 'never' RETURNING *; <waiting ...>
+step hm_commit: COMMIT;
+step lm_row51: <... completed>
+id|val|code
+--+---+----
+51|A+B|set 
+(1 row)
+
+step lm_read51: SELECT id, val, code FROM simple WHERE id IN (51, 551) ORDER BY id;
+id|val|code
+--+---+----
+51|A+B|set 
+(1 row)
+
+
+starting permutation: hf_begin hf_a1 lf_row1 hf_commit lf_read1
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_a1: INSERT INTO simple (id, val, code) VALUES (1, 'A', 'code1') ON CONFLICT (id) DO UPDATE SET val = simple.val || '+A';
+step lf_row1: INSERT INTO simple (id, val, code) VALUES (1, 'B', 'other1') ON CONFLICT (id) DO UPDATE SET (val, code) = (simple.val || '+B', 'set') WHERE simple.val <> 'never' RETURNING *; <waiting ...>
+step hf_commit: COMMIT;
+step lf_row1: <... completed>
+id|val   |code
+--+------+----
+ 1|v1+A+B|set 
+(1 row)
+
+step lf_read1: SELECT id, val, code FROM simple WHERE id IN (1, 501) ORDER BY id;
+id|val   |code
+--+------+----
+ 1|v1+A+B|set 
+(1 row)
+

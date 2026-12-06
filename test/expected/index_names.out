@@ -1,0 +1,437 @@
+\set VERBOSITY sqlstate
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE ROLE keeper;
+CREATE ROLE reader;
+CREATE ROLE bob LOGIN;
+GRANT CREATE, USAGE ON SCHEMA public TO keeper;
+CREATE FUNCTION keeper_only(v int) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT v <> 13';
+REVOKE EXECUTE ON FUNCTION keeper_only(int) FROM PUBLIC;
+CREATE TABLE shop (id int PRIMARY KEY, val text NOT NULL, n int, grp int);
+INSERT INTO shop SELECT k, 'v' || k, k, k % 5 FROM generate_series(1, 20) k;
+CREATE TABLE twin (id int PRIMARY KEY, val text NOT NULL, n int, grp int);
+INSERT INTO twin SELECT k, 'v' || k, k, k % 5 FROM generate_series(1, 20) k;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+SELECT rowbranch.enable('shop');
+\o
+\c
+SET client_min_messages = warning;
+SELECT count(*) FROM rowbranch.enabled;
+ count 
+-------
+     1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SET client_min_messages = warning;
+CREATE INDEX twin_n_idx ON twin (n);
+\c
+SET client_min_messages = warning;
+CREATE INDEX shop_n_idx ON shop (n);
+\c
+SET client_min_messages = warning;
+COMMENT ON INDEX twin_n_idx IS 'by n of twin';
+\c
+SET client_min_messages = warning;
+COMMENT ON INDEX shop_n_idx IS 'by n of shop';
+\c
+SET client_min_messages = warning;
+SELECT count(*) FROM pg_description WHERE description = 'by n of twin' AND classoid = 'pg_class'::regclass;
+ count 
+-------
+     1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT count(*) FROM pg_description WHERE description = 'by n of shop' AND classoid = 'pg_class'::regclass;
+ count 
+-------
+     1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+ALTER INDEX twin_n_idx SET (fillfactor = 80);
+\c
+SET client_min_messages = warning;
+ALTER INDEX shop_n_idx SET (fillfactor = 80);
+\c
+SET client_min_messages = warning;
+SELECT c.reloptions FROM pg_class c JOIN pg_description d ON d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0 WHERE d.description = 'by n of twin';
+   reloptions    
+-----------------
+ {fillfactor=80}
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT c.reloptions FROM pg_class c JOIN pg_description d ON d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0 WHERE d.description = 'by n of shop';
+   reloptions    
+-----------------
+ {fillfactor=80}
+(1 row)
+
+\c
+SET client_min_messages = warning;
+ALTER INDEX twin_n_idx RESET (fillfactor);
+\c
+SET client_min_messages = warning;
+ALTER INDEX shop_n_idx RESET (fillfactor);
+\c
+SET client_min_messages = warning;
+SELECT c.reloptions FROM pg_class c JOIN pg_description d ON d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0 WHERE d.description = 'by n of twin';
+ reloptions 
+------------
+ 
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT c.reloptions FROM pg_class c JOIN pg_description d ON d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0 WHERE d.description = 'by n of shop';
+ reloptions 
+------------
+ 
+(1 row)
+
+\c
+SET client_min_messages = warning;
+ALTER INDEX IF EXISTS twin_nope SET (fillfactor = 80);
+\c
+SET client_min_messages = warning;
+ALTER INDEX IF EXISTS shop_nope SET (fillfactor = 80);
+\c
+SET client_min_messages = warning;
+ALTER INDEX twin_nope SET (fillfactor = 80);
+ERROR:  42P01
+\c
+SET client_min_messages = warning;
+ALTER INDEX shop_nope SET (fillfactor = 80);
+ERROR:  42P01
+\c
+SET client_min_messages = warning;
+COMMENT ON INDEX twin_nope IS 'nothing';
+ERROR:  42P01
+\c
+SET client_min_messages = warning;
+COMMENT ON INDEX shop_nope IS 'nothing';
+ERROR:  42P01
+\c
+SET client_min_messages = warning;
+COMMENT ON INDEX twin_pkey IS 'the key of twin';
+\c
+SET client_min_messages = warning;
+COMMENT ON INDEX shop_pkey IS 'the key of shop';
+\c
+SET client_min_messages = warning;
+ALTER INDEX twin_pkey SET (fillfactor = 70);
+\c
+SET client_min_messages = warning;
+ALTER INDEX shop_pkey SET (fillfactor = 70);
+\c
+SET client_min_messages = warning;
+SELECT c.reloptions FROM pg_class c JOIN pg_description d ON d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0 WHERE d.description = 'the key of twin';
+   reloptions    
+-----------------
+ {fillfactor=70}
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT c.reloptions FROM pg_class c JOIN pg_description d ON d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0 WHERE d.description = 'the key of shop';
+   reloptions    
+-----------------
+ {fillfactor=70}
+(1 row)
+
+\c
+SET client_min_messages = warning;
+CREATE INDEX twin_sum_idx ON twin ((n + grp));
+\c
+SET client_min_messages = warning;
+CREATE INDEX shop_sum_idx ON shop ((n + grp));
+\c
+SET client_min_messages = warning;
+ALTER INDEX twin_sum_idx ALTER COLUMN 1 SET STATISTICS 100;
+\c
+SET client_min_messages = warning;
+ALTER INDEX shop_sum_idx ALTER COLUMN 1 SET STATISTICS 100;
+\c
+SET client_min_messages = warning;
+ALTER INDEX twin_n_idx ALTER COLUMN 1 SET STATISTICS 100;
+ERROR:  0A000
+\c
+SET client_min_messages = warning;
+ALTER INDEX shop_n_idx ALTER COLUMN 1 SET STATISTICS 100;
+ERROR:  0A000
+\c
+SET client_min_messages = warning;
+ALTER INDEX twin_n_idx SET TABLESPACE pg_default;
+\c
+SET client_min_messages = warning;
+ALTER INDEX shop_n_idx SET TABLESPACE pg_default;
+\c
+SET client_min_messages = warning;
+ALTER INDEX twin_n_idx RENAME TO twin_n2_idx;
+\c
+SET client_min_messages = warning;
+ALTER INDEX shop_n_idx RENAME TO shop_n2_idx;
+\c
+SET client_min_messages = warning;
+SELECT c.reloptions FROM pg_class c JOIN pg_description d ON d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0 WHERE d.description = 'by n of twin';
+ reloptions 
+------------
+ 
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT c.reloptions FROM pg_class c JOIN pg_description d ON d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0 WHERE d.description = 'by n of shop';
+ reloptions 
+------------
+ 
+(1 row)
+
+\c
+SET client_min_messages = warning;
+ALTER INDEX twin_n2_idx SET (fillfactor = 60);
+\c
+SET client_min_messages = warning;
+ALTER INDEX shop_n2_idx SET (fillfactor = 60);
+\c
+SET client_min_messages = warning;
+SELECT c.reloptions FROM pg_class c JOIN pg_description d ON d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0 WHERE d.description = 'by n of twin';
+   reloptions    
+-----------------
+ {fillfactor=60}
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT c.reloptions FROM pg_class c JOIN pg_description d ON d.objoid = c.oid AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0 WHERE d.description = 'by n of shop';
+   reloptions    
+-----------------
+ {fillfactor=60}
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET ROLE reader; COMMENT ON INDEX twin_pkey IS 'not mine';
+ERROR:  42501
+\c
+SET client_min_messages = warning;
+SET ROLE reader; COMMENT ON INDEX shop_pkey IS 'not mine';
+ERROR:  42501
+\c
+SET client_min_messages = warning;
+SET ROLE reader; ALTER INDEX twin_pkey SET (fillfactor = 50);
+ERROR:  42501
+\c
+SET client_min_messages = warning;
+SET ROLE reader; ALTER INDEX shop_pkey SET (fillfactor = 50);
+ERROR:  42501
+\c
+SET client_min_messages = warning;
+COMMENT ON INDEX twin_n2_idx IS NULL;
+\c
+SET client_min_messages = warning;
+COMMENT ON INDEX shop_n2_idx IS NULL;
+\c
+SET client_min_messages = warning;
+SELECT count(*) FROM pg_description WHERE description = 'by n of twin';
+ count 
+-------
+     0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SELECT count(*) FROM pg_description WHERE description = 'by n of shop';
+ count 
+-------
+     0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+REINDEX INDEX twin_n2_idx;
+\c
+SET client_min_messages = warning;
+REINDEX INDEX shop_n2_idx;
+\c
+SET client_min_messages = warning;
+DROP INDEX twin_n2_idx;
+\c
+SET client_min_messages = warning;
+DROP INDEX shop_n2_idx;
+\c
+SET client_min_messages = warning;
+COMMENT ON INDEX twin_n2_idx IS 'gone';
+ERROR:  42P01
+\c
+SET client_min_messages = warning;
+COMMENT ON INDEX shop_n2_idx IS 'gone';
+ERROR:  42P01
+\c
+SET client_min_messages = warning;
+INSERT INTO twin (id, val, n, grp) VALUES (901, 'end', 1, 1) RETURNING id, val, n, grp;
+ id  | val | n | grp 
+-----+-----+---+-----
+ 901 | end | 1 |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO shop (id, val, n, grp) VALUES (901, 'end', 1, 1) RETURNING id, val, n, grp;
+ id  | val | n | grp 
+-----+-----+---+-----
+ 901 | end | 1 |   1
+(1 row)
+
+\c
+SET client_min_messages = warning;
+INSERT INTO twin (id, val, n, grp) VALUES (1901, 'end f', 2, 2) RETURNING id, val, n, grp;
+  id  |  val  | n | grp 
+------+-------+---+-----
+ 1901 | end f | 2 |   2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+INSERT INTO shop (id, val, n, grp) VALUES (1901, 'end f', 2, 2) RETURNING id, val, n, grp;
+  id  |  val  | n | grp 
+------+-------+---+-----
+ 1901 | end f | 2 |   2
+(1 row)
+
+\c
+SET client_min_messages = warning;
+UPDATE twin SET val = val || '!', n = n + 1 WHERE id IN (2, 901) RETURNING id, val, n;
+ id  | val  | n 
+-----+------+---
+   2 | v2!  | 3
+ 901 | end! | 2
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+UPDATE shop SET val = val || '!', n = n + 1 WHERE id IN (2, 901) RETURNING id, val, n;
+ id  | val  | n 
+-----+------+---
+   2 | v2!  | 3
+ 901 | end! | 2
+(2 rows)
+
+\c
+SET client_min_messages = warning;
+UPDATE twin SET val = val || '!' WHERE id = 1901 RETURNING id, val;
+  id  |  val   
+------+--------
+ 1901 | end f!
+(1 row)
+
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+UPDATE shop SET val = val || '!' WHERE id = 1901 RETURNING id, val;
+  id  |  val   
+------+--------
+ 1901 | end f!
+(1 row)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM twin WHERE id = 5 RETURNING id;
+ id 
+----
+  5
+(1 row)
+
+\c
+SET client_min_messages = warning;
+DELETE FROM shop WHERE id = 5 RETURNING id;
+ id 
+----
+  5
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.merge('f');
+\o
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM twin r ORDER BY id;
+                    to_jsonb                     
+-------------------------------------------------
+ {"n": 1, "id": 1, "grp": 1, "val": "v1"}
+ {"n": 3, "id": 2, "grp": 2, "val": "v2!"}
+ {"n": 3, "id": 3, "grp": 3, "val": "v3"}
+ {"n": 4, "id": 4, "grp": 4, "val": "v4"}
+ {"n": 6, "id": 6, "grp": 1, "val": "v6"}
+ {"n": 7, "id": 7, "grp": 2, "val": "v7"}
+ {"n": 8, "id": 8, "grp": 3, "val": "v8"}
+ {"n": 9, "id": 9, "grp": 4, "val": "v9"}
+ {"n": 10, "id": 10, "grp": 0, "val": "v10"}
+ {"n": 11, "id": 11, "grp": 1, "val": "v11"}
+ {"n": 12, "id": 12, "grp": 2, "val": "v12"}
+ {"n": 13, "id": 13, "grp": 3, "val": "v13"}
+ {"n": 14, "id": 14, "grp": 4, "val": "v14"}
+ {"n": 15, "id": 15, "grp": 0, "val": "v15"}
+ {"n": 16, "id": 16, "grp": 1, "val": "v16"}
+ {"n": 17, "id": 17, "grp": 2, "val": "v17"}
+ {"n": 18, "id": 18, "grp": 3, "val": "v18"}
+ {"n": 19, "id": 19, "grp": 4, "val": "v19"}
+ {"n": 20, "id": 20, "grp": 0, "val": "v20"}
+ {"n": 2, "id": 901, "grp": 1, "val": "end!"}
+ {"n": 2, "id": 1901, "grp": 2, "val": "end f!"}
+(21 rows)
+
+\c
+SET client_min_messages = warning;
+SELECT to_jsonb(r) FROM shop r ORDER BY id;
+                    to_jsonb                     
+-------------------------------------------------
+ {"n": 1, "id": 1, "grp": 1, "val": "v1"}
+ {"n": 3, "id": 2, "grp": 2, "val": "v2!"}
+ {"n": 3, "id": 3, "grp": 3, "val": "v3"}
+ {"n": 4, "id": 4, "grp": 4, "val": "v4"}
+ {"n": 6, "id": 6, "grp": 1, "val": "v6"}
+ {"n": 7, "id": 7, "grp": 2, "val": "v7"}
+ {"n": 8, "id": 8, "grp": 3, "val": "v8"}
+ {"n": 9, "id": 9, "grp": 4, "val": "v9"}
+ {"n": 10, "id": 10, "grp": 0, "val": "v10"}
+ {"n": 11, "id": 11, "grp": 1, "val": "v11"}
+ {"n": 12, "id": 12, "grp": 2, "val": "v12"}
+ {"n": 13, "id": 13, "grp": 3, "val": "v13"}
+ {"n": 14, "id": 14, "grp": 4, "val": "v14"}
+ {"n": 15, "id": 15, "grp": 0, "val": "v15"}
+ {"n": 16, "id": 16, "grp": 1, "val": "v16"}
+ {"n": 17, "id": 17, "grp": 2, "val": "v17"}
+ {"n": 18, "id": 18, "grp": 3, "val": "v18"}
+ {"n": 19, "id": 19, "grp": 4, "val": "v19"}
+ {"n": 20, "id": 20, "grp": 0, "val": "v20"}
+ {"n": 2, "id": 901, "grp": 1, "val": "end!"}
+ {"n": 2, "id": 1901, "grp": 2, "val": "end f!"}
+(21 rows)
+
+\c
+SET client_min_messages = warning;
+DROP TABLE twin, shop;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;
+DROP FUNCTION keeper_only(integer);
+DROP OWNED BY keeper, reader, bob;
+DROP ROLE keeper, reader, bob;

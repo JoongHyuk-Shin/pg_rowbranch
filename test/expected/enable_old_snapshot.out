@@ -1,0 +1,64 @@
+Parsed test spec with 4 sessions
+
+starting permutation: c_begin c_snapshot c_enable c_commit c_insert c_count e_begin e_snapshot a_begin a_add e_enable a_commit e_commit m1 m2 m3 m4 m5 m6 m7 m8 m9 m10
+step c_begin: BEGIN ISOLATION LEVEL REPEATABLE READ;
+step c_snapshot: SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step c_enable: SELECT rowbranch.enable('calm');
+enable
+------
+      
+(1 row)
+
+step c_commit: COMMIT;
+step c_insert: INSERT INTO calm VALUES (3, '[1,2)', '[2026-05-01,2026-06-01)', 'c');
+step c_count: SELECT count(*) FROM calm;
+count
+-----
+    3
+(1 row)
+
+step e_begin: BEGIN ISOLATION LEVEL REPEATABLE READ;
+step e_snapshot: SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step a_begin: BEGIN;
+step a_add: ALTER TABLE shop ADD CONSTRAINT shop_room_during UNIQUE (room, during WITHOUT OVERLAPS);
+step e_enable: SELECT rowbranch.enable('shop'); <waiting ...>
+step a_commit: COMMIT;
+step e_enable: <... completed>
+ERROR:  could not serialize access due to concurrent change of table shop
+step e_commit: COMMIT;
+step m1: INSERT INTO shop VALUES (3, '[1,2)', '[2026-01-15,2026-03-01)', 'x');
+ERROR:  conflicting key value violates exclusion constraint "shop_room_during"
+step m2: INSERT INTO shop VALUES (4, '[1,2)', '[2026-02-01,2026-03-01)', 'c');
+step m3: UPDATE shop SET during = '[2026-01-10,2026-02-10)' WHERE who = 'b';
+step m4: UPDATE shop SET during = '[2026-01-20,2026-02-20)' WHERE who = 'a';
+ERROR:  conflicting key value violates exclusion constraint "shop_room_during"
+step m5: INSERT INTO shop VALUES (5, '[1,2)', '[2026-02-10,2026-03-05)', 'e') ON CONFLICT DO NOTHING;
+step m6: DELETE FROM shop WHERE who = 'c' RETURNING who;
+who
+---
+c  
+(1 row)
+
+step m7: INSERT INTO shop VALUES (6, '[1,2)', '[2026-02-01,2026-03-01)', 'd') ON CONFLICT DO NOTHING;
+step m8: INSERT INTO shop VALUES (7, '[1,2)', 'empty', 'm');
+ERROR:  empty WITHOUT OVERLAPS value found in column "during" in relation "shop"
+step m9: UPDATE shop SET room = '[2,3)' WHERE who = 'a';
+ERROR:  conflicting key value violates exclusion constraint "shop_room_during"
+step m10: SELECT id, room, during, who FROM shop ORDER BY id;
+id|room |during                 |who
+--+-----+-----------------------+---
+ 1|[1,2)|[01-01-2026,02-01-2026)|a  
+ 2|[2,3)|[01-10-2026,02-10-2026)|b  
+ 6|[1,2)|[02-01-2026,03-01-2026)|d  
+(3 rows)
+
