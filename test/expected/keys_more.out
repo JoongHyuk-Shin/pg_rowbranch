@@ -1,0 +1,208 @@
+Parsed test spec with 5 sessions
+
+starting permutation: f_pairs_write f_pairs_dup m_pairs_insert f_pairs m_pairs m_diff_pairs f_named_write f_named_dup f_named m_named m_diff_named f_ids_write f_ids_dup m_ids m_diff_ids f_move m_count70 m_items f_reuse m_insert70 f_items m_items fi_begin fi_900 se_900 fi_commit f_high fi_begin fi_901 se_901 fi_rollback f_high fi_begin fi_950 g_i950 m_i950 fi_commit f_high g_v950 m_v950 f_u1 f_u3_dup f_u1_dup m_u4 f_u5 m_u6_dup f_u7 m_u8_dup f_u9 m_u2_dup f_u10 f_u12_dup f_users m_users g_users
+create_branch
+-------------
+             
+(1 row)
+
+step f_pairs_write: UPDATE pairs SET v = 'P' WHERE a = 1 AND b = 'x'; DELETE FROM pairs WHERE a = 2; INSERT INTO pairs VALUES (3, 'z', 'new');
+step f_pairs_dup: INSERT INTO pairs VALUES (1, 'y', 'dup');
+ERROR:  duplicate key value violates unique constraint "pairs_pkey"
+step m_pairs_insert: INSERT INTO pairs VALUES (2, 'y', 'main');
+step f_pairs: SELECT a, b, v FROM pairs ORDER BY b, a;
+a|b|v  
+-+-+---
+1|x|P  
+1|y|q  
+3|z|new
+(3 rows)
+
+step m_pairs: SELECT a, b, v FROM pairs ORDER BY b, a;
+a|b|v   
+-+-+----
+1|x|p   
+2|x|r   
+1|y|q   
+2|y|main
+(4 rows)
+
+step m_diff_pairs: SELECT jsonb_build_array(pk, op, old_row, new_row) FROM rowbranch.diff('f') WHERE tbl = 'pairs'::regclass ORDER BY pk::text;
+jsonb_build_array                                                                         
+------------------------------------------------------------------------------------------
+[{"a": 1, "b": "x"}, "update", {"a": 1, "b": "x", "v": "p"}, {"a": 1, "b": "x", "v": "P"}]
+[{"a": 2, "b": "x"}, "delete", {"a": 2, "b": "x", "v": "r"}, null]                        
+[{"a": 3, "b": "z"}, "insert", null, {"a": 3, "b": "z", "v": "new"}]                      
+(3 rows)
+
+step f_named_write: UPDATE named SET v = 10 WHERE "Key" = 'it''s'; INSERT INTO named VALUES ('b', 3); UPDATE named SET "Key" = 'C' WHERE "Key" = 'B';
+step f_named_dup: INSERT INTO named VALUES ('it''s', 0);
+ERROR:  duplicate key value violates unique constraint "named_pkey"
+step f_named: SELECT * FROM named ORDER BY 1;
+Key | v
+----+--
+C   | 2
+b   | 3
+it's|10
+(3 rows)
+
+step m_named: SELECT * FROM named ORDER BY 1;
+Key |v
+----+-
+B   |2
+it's|1
+(2 rows)
+
+step m_diff_named: SELECT jsonb_build_array(pk, op, old_row, new_row) FROM rowbranch.diff('f') WHERE tbl = 'named'::regclass ORDER BY pk::text;
+jsonb_build_array                                                             
+------------------------------------------------------------------------------
+[{"Key": "B"}, "delete", {"v": 2, "Key": "B"}, null]                          
+[{"Key": "C"}, "insert", null, {"v": 2, "Key": "C"}]                          
+[{"Key": "b"}, "insert", null, {"v": 3, "Key": "b"}]                          
+[{"Key": "it's"}, "update", {"v": 1, "Key": "it's"}, {"v": 10, "Key": "it's"}]
+(4 rows)
+
+step f_ids_write: UPDATE ids SET v = 'ONE'; INSERT INTO ids VALUES ('00000000-0000-0000-0000-000000000002', 'two');
+step f_ids_dup: INSERT INTO ids VALUES ('00000000-0000-0000-0000-000000000001', 'dup');
+ERROR:  duplicate key value violates unique constraint "ids_pkey"
+step m_ids: SELECT * FROM ids ORDER BY 1;
+                                   u|v  
+------------------------------------+---
+00000000-0000-0000-0000-000000000001|one
+(1 row)
+
+step m_diff_ids: SELECT jsonb_build_array(pk, op, old_row, new_row) FROM rowbranch.diff('f') WHERE tbl = 'ids'::regclass ORDER BY pk::text;
+jsonb_build_array                                                                                                                                                              
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+[{"u": "00000000-0000-0000-0000-000000000001"}, "update", {"u": "00000000-0000-0000-0000-000000000001", "v": "one"}, {"u": "00000000-0000-0000-0000-000000000001", "v": "ONE"}]
+[{"u": "00000000-0000-0000-0000-000000000002"}, "insert", null, {"u": "00000000-0000-0000-0000-000000000002", "v": "two"}]                                                     
+(2 rows)
+
+step f_move: UPDATE items SET id = 70 WHERE id = 2;
+step m_count70: SELECT count(*) FROM items WHERE id = 70;
+count
+-----
+    0
+(1 row)
+
+step m_items: SELECT id, val FROM items ORDER BY id;
+id|val
+--+---
+ 1|a  
+ 2|b  
+ 3|c  
+(3 rows)
+
+step f_reuse: INSERT INTO items VALUES (2, 'again');
+step m_insert70: INSERT INTO items VALUES (70, 'main-70');
+step f_items: SELECT id, val FROM items ORDER BY id;
+id|val  
+--+-----
+ 1|a    
+ 2|again
+ 3|c    
+70|b    
+(4 rows)
+
+step m_items: SELECT id, val FROM items ORDER BY id;
+id|val    
+--+-------
+ 1|a      
+ 2|b      
+ 3|c      
+70|main-70
+(4 rows)
+
+step fi_begin: BEGIN;
+step fi_900: INSERT INTO items VALUES (900, 'first-900');
+step se_900: INSERT INTO items VALUES (900, 'second'); <waiting ...>
+step fi_commit: COMMIT;
+step se_900: <... completed>
+ERROR:  duplicate key value violates unique constraint "items_pkey"
+step f_high: SELECT id, val FROM items WHERE id >= 900 ORDER BY id;
+ id|val      
+---+---------
+900|first-900
+(1 row)
+
+step fi_begin: BEGIN;
+step fi_901: INSERT INTO items VALUES (901, 'first-901');
+step se_901: INSERT INTO items VALUES (901, 'second'); <waiting ...>
+step fi_rollback: ROLLBACK;
+step se_901: <... completed>
+step f_high: SELECT id, val FROM items WHERE id >= 900 ORDER BY id;
+ id|val      
+---+---------
+900|first-900
+901|second   
+(2 rows)
+
+step fi_begin: BEGIN;
+step fi_950: INSERT INTO items VALUES (950, 'first-950');
+step g_i950: INSERT INTO items VALUES (950, 'on-g');
+step m_i950: INSERT INTO items VALUES (950, 'on-main');
+step fi_commit: COMMIT;
+step f_high: SELECT id, val FROM items WHERE id >= 900 ORDER BY id;
+ id|val      
+---+---------
+900|first-900
+901|second   
+950|first-950
+(3 rows)
+
+step g_v950: SELECT val FROM items WHERE id = 950;
+val 
+----
+on-g
+(1 row)
+
+step m_v950: SELECT val FROM items WHERE id = 950;
+val    
+-------
+on-main
+(1 row)
+
+step f_u1: UPDATE users SET n = 1 WHERE id = 1;
+step f_u3_dup: INSERT INTO users VALUES (3, 'b@x', 0);
+ERROR:  duplicate key value violates unique constraint "users_email_key"
+step f_u1_dup: UPDATE users SET email = 'b@x' WHERE id = 1;
+ERROR:  duplicate key value violates unique constraint "users_email_key"
+step m_u4: INSERT INTO users VALUES (4, 'c@x', 0);
+step f_u5: INSERT INTO users VALUES (5, 'c@x', 0);
+step m_u6_dup: INSERT INTO users VALUES (6, 'c@x', 0);
+ERROR:  duplicate key value violates unique constraint "users_email_key"
+step f_u7: DELETE FROM users WHERE id = 2; INSERT INTO users VALUES (7, 'b@x', 0);
+step m_u8_dup: INSERT INTO users VALUES (8, 'b@x', 0);
+ERROR:  duplicate key value violates unique constraint "users_email_key"
+step f_u9: UPDATE users SET email = 'z@x' WHERE id = 1; INSERT INTO users VALUES (9, 'a@x', 0);
+step m_u2_dup: UPDATE users SET email = 'a@x' WHERE id = 2;
+ERROR:  duplicate key value violates unique constraint "users_email_key"
+step f_u10: INSERT INTO users VALUES (10, NULL, 0), (11, NULL, 0);
+step f_u12_dup: INSERT INTO users VALUES (12, 'z@x', 0);
+ERROR:  duplicate key value violates unique constraint "users_email_key"
+step f_users: SELECT id, coalesce(email, '-'), n FROM users ORDER BY id;
+id|coalesce|n
+--+--------+-
+ 1|z@x     |1
+ 5|c@x     |0
+ 7|b@x     |0
+ 9|a@x     |0
+10|-       |0
+11|-       |0
+(6 rows)
+
+step m_users: SELECT id, coalesce(email, '-'), n FROM users ORDER BY id;
+id|coalesce|n
+--+--------+-
+ 1|a@x     |0
+ 2|b@x     |0
+ 4|c@x     |0
+(3 rows)
+
+step g_users: SELECT id, coalesce(email, '-'), n FROM users ORDER BY id;
+id|coalesce|n
+--+--------+-
+ 1|a@x     |0
+ 2|b@x     |0
+(2 rows)
+

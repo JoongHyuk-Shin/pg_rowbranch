@@ -1,22 +1,12 @@
-import importlib.util
 import statistics
 import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Callable
 
-LIB = Path(__file__).resolve().parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rb
+import rb_reads as reads
 
-
-def load(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, LIB / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-reads = load("rb_reads")
-rb = reads.rb
 
 NOW = "SELECT extract(epoch FROM clock_timestamp());\n"
 ROUNDS = 5

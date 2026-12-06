@@ -1,21 +1,10 @@
-import importlib.util
 import statistics
 import sys
 from pathlib import Path
-from types import ModuleType
 
-LIB = Path(__file__).resolve().parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rb
 
-
-def load(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, LIB / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-tables = load("rb_tables")
-rb = tables.rb
 
 ROUNDS = 5
 FULL = "a full scan of 200,000 rows"

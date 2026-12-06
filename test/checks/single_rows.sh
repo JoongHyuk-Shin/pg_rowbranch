@@ -1,3 +1,3 @@
 #!/bin/bash
 set -euo pipefail
-exec python3 -I test/checks/lib/rb_last.py single_rows
+exec python3 -I test/checks/lib/rb_single_rows.py single_rows

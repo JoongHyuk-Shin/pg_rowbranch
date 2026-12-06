@@ -1,0 +1,256 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hf_begin hf_people50 lf_people50 hf_commit lf_read_people50 hm_begin hm_people51 lm_people51 hm_commit lm_read_people51 hf_begin hf_people1 lf_people1 hf_commit lf_read_people1 hf_begin hf_members50 lf_members50 hf_commit lf_read_members50 hm_begin hm_members51 lm_members51 hm_commit lm_read_members51 hf_begin hf_members1 lf_members1 hf_commit lf_read_members1 hf_begin hf_sized50 lf_sized50 hf_commit lf_read_sized50 hm_begin hm_sized51 lm_sized51 hm_commit lm_read_sized51 hf_begin hf_sized1 lf_sized1 hf_commit lf_read_sized1 hf_begin hf_counted50 lf_counted50 hf_commit lf_read_counted50 hm_begin hm_counted51 lm_counted51 hm_commit lm_read_counted51 hf_begin hf_counted1 lf_counted1 hf_commit lf_read_counted1 lm_people lf_people lm_members lf_members lm_sized lf_sized lm_counted lf_counted
+create_branch
+-------------
+             
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_people50: INSERT INTO people VALUES (50, 'p50@x', 'A') ON CONFLICT (id) DO UPDATE SET val = people.val || '+A';
+step lf_people50: INSERT INTO people VALUES (50, 'p50@x', 'B') ON CONFLICT (id) DO UPDATE SET val = people.val || '+B' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_people50: <... completed>
+val
+---
+A+B
+(1 row)
+
+step lf_read_people50: SELECT val FROM people WHERE id = 50;
+val
+---
+A+B
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_people51: INSERT INTO people VALUES (51, 'p51@x', 'A') ON CONFLICT (id) DO UPDATE SET val = people.val || '+A';
+step lm_people51: INSERT INTO people VALUES (51, 'p51@x', 'B') ON CONFLICT (id) DO UPDATE SET val = people.val || '+B' RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_people51: <... completed>
+val
+---
+A+B
+(1 row)
+
+step lm_read_people51: SELECT val FROM people WHERE id = 51;
+val
+---
+A+B
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_people1: INSERT INTO people VALUES (1, 'p1@x', 'A') ON CONFLICT (id) DO UPDATE SET val = people.val || '+A';
+step lf_people1: INSERT INTO people VALUES (1, 'p1@x', 'B') ON CONFLICT (id) DO UPDATE SET val = people.val || '+B' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_people1: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lf_read_people1: SELECT val FROM people WHERE id = 1;
+val   
+------
+v1+A+B
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_members50: INSERT INTO members VALUES (50, 1, 'A') ON CONFLICT (id) DO UPDATE SET val = members.val || '+A';
+step lf_members50: INSERT INTO members VALUES (50, 1, 'B') ON CONFLICT (id) DO UPDATE SET val = members.val || '+B' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_members50: <... completed>
+val
+---
+A+B
+(1 row)
+
+step lf_read_members50: SELECT val FROM members WHERE id = 50;
+val
+---
+A+B
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_members51: INSERT INTO members VALUES (51, 1, 'A') ON CONFLICT (id) DO UPDATE SET val = members.val || '+A';
+step lm_members51: INSERT INTO members VALUES (51, 1, 'B') ON CONFLICT (id) DO UPDATE SET val = members.val || '+B' RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_members51: <... completed>
+val
+---
+A+B
+(1 row)
+
+step lm_read_members51: SELECT val FROM members WHERE id = 51;
+val
+---
+A+B
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_members1: INSERT INTO members VALUES (1, 1, 'A') ON CONFLICT (id) DO UPDATE SET val = members.val || '+A';
+step lf_members1: INSERT INTO members VALUES (1, 1, 'B') ON CONFLICT (id) DO UPDATE SET val = members.val || '+B' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_members1: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lf_read_members1: SELECT val FROM members WHERE id = 1;
+val   
+------
+v1+A+B
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_sized50: INSERT INTO sized (id, val) VALUES (50, 'A') ON CONFLICT (id) DO UPDATE SET val = sized.val || '+A';
+step lf_sized50: INSERT INTO sized (id, val) VALUES (50, 'B') ON CONFLICT (id) DO UPDATE SET val = sized.val || '+B' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_sized50: <... completed>
+val
+---
+A+B
+(1 row)
+
+step lf_read_sized50: SELECT val, len FROM sized WHERE id = 50;
+val|len
+---+---
+A+B|  3
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_sized51: INSERT INTO sized (id, val) VALUES (51, 'A') ON CONFLICT (id) DO UPDATE SET val = sized.val || '+A';
+step lm_sized51: INSERT INTO sized (id, val) VALUES (51, 'B') ON CONFLICT (id) DO UPDATE SET val = sized.val || '+B' RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_sized51: <... completed>
+val
+---
+A+B
+(1 row)
+
+step lm_read_sized51: SELECT val, len FROM sized WHERE id = 51;
+val|len
+---+---
+A+B|  3
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_sized1: INSERT INTO sized (id, val) VALUES (1, 'A') ON CONFLICT (id) DO UPDATE SET val = sized.val || '+A';
+step lf_sized1: INSERT INTO sized (id, val) VALUES (1, 'B') ON CONFLICT (id) DO UPDATE SET val = sized.val || '+B' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_sized1: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lf_read_sized1: SELECT val, len FROM sized WHERE id = 1;
+val   |len
+------+---
+v1+A+B|  6
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_counted50: INSERT INTO counted (id, val) VALUES (50, 'A') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+A';
+step lf_counted50: INSERT INTO counted (id, val) VALUES (50, 'B') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+B' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_counted50: <... completed>
+val
+---
+A+B
+(1 row)
+
+step lf_read_counted50: SELECT val, rev FROM counted WHERE id = 50;
+val|rev
+---+---
+A+B|  1
+(1 row)
+
+step hm_begin: BEGIN;
+step hm_counted51: INSERT INTO counted (id, val) VALUES (51, 'A') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+A';
+step lm_counted51: INSERT INTO counted (id, val) VALUES (51, 'B') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+B' RETURNING val; <waiting ...>
+step hm_commit: COMMIT;
+step lm_counted51: <... completed>
+val
+---
+A+B
+(1 row)
+
+step lm_read_counted51: SELECT val, rev FROM counted WHERE id = 51;
+val|rev
+---+---
+A+B|  1
+(1 row)
+
+step hf_begin: BEGIN;
+step hf_counted1: INSERT INTO counted (id, val) VALUES (1, 'A') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+A';
+step lf_counted1: INSERT INTO counted (id, val) VALUES (1, 'B') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+B' RETURNING val; <waiting ...>
+step hf_commit: COMMIT;
+step lf_counted1: <... completed>
+val   
+------
+v1+A+B
+(1 row)
+
+step lf_read_counted1: SELECT val, rev FROM counted WHERE id = 1;
+val   |rev
+------+---
+v1+A+B|  2
+(1 row)
+
+step lm_people: SELECT id, val FROM people ORDER BY id;
+id|val
+--+---
+ 1|v1 
+51|A+B
+(2 rows)
+
+step lf_people: SELECT id, val FROM people ORDER BY id;
+id|val   
+--+------
+ 1|v1+A+B
+50|A+B   
+(2 rows)
+
+step lm_members: SELECT id, val FROM members ORDER BY id;
+id|val
+--+---
+ 1|v1 
+51|A+B
+(2 rows)
+
+step lf_members: SELECT id, val FROM members ORDER BY id;
+id|val   
+--+------
+ 1|v1+A+B
+50|A+B   
+(2 rows)
+
+step lm_sized: SELECT id, val FROM sized ORDER BY id;
+id|val
+--+---
+ 1|v1 
+51|A+B
+(2 rows)
+
+step lf_sized: SELECT id, val FROM sized ORDER BY id;
+id|val   
+--+------
+ 1|v1+A+B
+50|A+B   
+(2 rows)
+
+step lm_counted: SELECT id, val FROM counted ORDER BY id;
+id|val
+--+---
+ 1|v1 
+51|A+B
+(2 rows)
+
+step lf_counted: SELECT id, val FROM counted ORDER BY id;
+id|val   
+--+------
+ 1|v1+A+B
+50|A+B   
+(2 rows)
+

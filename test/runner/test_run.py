@@ -67,6 +67,10 @@ step s2r { SELECT v FROM t WHERE id = 1; }
 permutation s1u s2r
 """
 
+TINY_CHECK = """#!/bin/bash
+exec python3 -I -c 'import sys; sys.path.insert(0, "test/checks/lib"); import rb; cluster = rb.Cluster(with_extension=True); cluster.open(); cluster.close(); print("PASS tiny")'
+"""
+
 TAP = """use strict;
 use warnings;
 use PostgreSQL::Test::Cluster;
@@ -126,19 +130,20 @@ def case(function: Callable[[Path], None]) -> Callable[[Path], None]:
     return function
 
 
-def sandbox(tree: Path, argv: list[str], pg: Path = PG, env: dict[str, str] | None = None) -> tuple[int, str]:
-    done = subprocess.run(sandbox_command(tree, argv, pg, env or {}), capture_output=True, text=True, timeout=3600)
+def sandbox(tree: Path, argv: list[str], pg: Path = PG, env: dict[str, str] | None = None, hidden: tuple[str, ...] = ()) -> tuple[int, str]:
+    done = subprocess.run(sandbox_command(tree, argv, pg, env or {}, hidden), capture_output=True, text=True, timeout=3600)
     return done.returncode, done.stdout + done.stderr
 
 
-def sandbox_command(tree: Path, argv: list[str], pg: Path, env: dict[str, str]) -> list[str]:
+def sandbox_command(tree: Path, argv: list[str], pg: Path, env: dict[str, str], hidden: tuple[str, ...] = ()) -> list[str]:
     home = os.environ.get("HOME", "/tmp")
-    return ["env", "-i", "PATH=/usr/bin:/bin", f"HOME={home}", f"BURN_PG={pg}", "TMPDIR=/tmp", "LANG=C.UTF-8",
+    return ["env", "-i", "PATH=/usr/bin:/bin", f"HOME={home}", f"BURN_PG={PG}", "TMPDIR=/tmp", "LANG=C.UTF-8",
             *[f"{key}={value}" for key, value in env.items()],
             "bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc",
+            *[part for path in hidden for part in ("--ro-bind", "/dev/null", path)],
             "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--symlink", "usr/bin", "/bin",
             "--symlink", "usr/sbin", "/sbin", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", home,
-            "--ro-bind", str(pg), str(pg), "--bind", str(tree), str(tree), "--chdir", str(tree), "bash", "test/run.sh", *argv]
+            "--ro-bind", str(pg), str(PG), "--bind", str(tree), str(tree), "--chdir", str(tree), "bash", "test/run.sh", *argv]
 
 
 def write(tree: Path, path: str, text: str) -> None:
@@ -210,6 +215,7 @@ def spec_passes_and_fails(tree: Path) -> None:
 def tap_passes_and_fails(tree: Path) -> None:
     write(tree, "test/t/restart.pl", TAP.replace("{answer}", "1"))
     expect(*sandbox(tree, ["restart"]), 0)
+    assert not (tree / "tmp_check").exists() and not (tree / "log").exists(), "a TAP run left tmp_check/ or log/ in the repository"
     write(tree, "test/t/restart.pl", TAP.replace("{answer}", "2"))
     expect(*sandbox(tree, ["restart"]), 1, "FAIL restart")
 
@@ -217,19 +223,19 @@ def tap_passes_and_fails(tree: Path) -> None:
 @case
 def python_name_passes_and_fails(tree: Path) -> None:
     shutil.copytree(REPO / "test" / "checks" / "lib", tree / "test" / "checks" / "lib", ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy2(REPO / "test" / "checks" / "snapshot.sh", tree / "test" / "checks" / "snapshot.sh")
+    write(tree, "test/checks/tiny.sh", TINY_CHECK)
     write(tree, "test/checks/broken.sh", "echo 'FAIL broken: on purpose'\nexit 1\n")
-    expect(*sandbox(tree, ["snapshot"]), 0)
+    expect(*sandbox(tree, ["tiny"]), 0, "PASS tiny")
     expect(*sandbox(tree, ["broken"]), 1, "FAIL broken: on purpose", "FAIL broken")
 
 
 @case
 def python_name_cannot_overwrite_the_tools(tree: Path) -> None:
     shutil.copytree(REPO / "test" / "checks" / "lib", tree / "test" / "checks" / "lib", ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy2(REPO / "test" / "checks" / "snapshot.sh", tree / "test" / "checks" / "snapshot.sh")
+    write(tree, "test/checks/tiny.sh", TINY_CHECK)
     add_overwrite_rule(tree)
     before = digest(PG / "bin" / "psql")
-    expect(*sandbox(tree, ["snapshot"]), 1, "FAIL snapshot")
+    expect(*sandbox(tree, ["tiny"]), 1, "FAIL tiny")
     assert digest(PG / "bin" / "psql") == before
 
 
@@ -304,15 +310,67 @@ def perl_that_does_not_compile(tree: Path) -> None:
 
 
 @case
+def spec_that_does_not_parse(tree: Path) -> None:
+    write(tree, "test/specs/garbled.spec", "@\n" + PLAIN_SPEC)
+    write(tree, "test/expected/garbled.out", "Parsed test spec with 2 sessions\n")
+    expect_malformed(tree, "garbled", "isolationtester did not parse specs/garbled.spec")
+
+
+@case
+def files_that_are_not_utf8(tree: Path) -> None:
+    shown = add_sql(tree, "plain", PLAIN_SQL)
+    (tree / "test" / "sql" / "plain.sql").write_bytes(PLAIN_SQL.replace("'a'", "'\xe9'").encode("latin-1"))
+    expect_malformed(tree, "plain", "sql/plain.sql is not UTF-8")
+    write(tree, "test/sql/plain.sql", PLAIN_SQL)
+    (tree / "test" / "expected" / "plain.out").write_bytes(shown.replace(" a\n", " \xe9\n").encode("latin-1"))
+    expect_malformed(tree, "plain", "expected/plain.out is not UTF-8")
+
+
+@case
+def missing_tools_are_broken(tree: Path) -> None:
+    add_sql(tree, "plain", PLAIN_SQL)
+    shown = (tree / "test" / "expected" / "plain.out").read_text()
+    write(tree, "test/expected/plain.out", shown.replace(" a\n", " b\n"))
+    write(tree, "test/t/restart.pl", TAP.replace("{answer}", "1"))
+    partial = WORK / "pg-partial"
+    for removed, names, wanted in (("bin/pg_config", ["plain"], "BROKEN: BURN_PG lacks"),
+                                   ("lib/postgresql/pgxs/src/test/perl/PostgreSQL/Test/Cluster.pm", ["plain", "restart"],
+                                    "BROKEN: the Perl module PostgreSQL::Test::Cluster is missing")):
+        shutil.rmtree(partial, ignore_errors=True)
+        shutil.copytree(PG, partial, symlinks=True)
+        (partial / removed).unlink()
+        try:
+            code, output = sandbox(tree, names, pg=partial)
+            assert code == 3 and any(line.startswith(wanted) for line in lines(output)), f"without {removed}: exit {code}: {output[-1500:]}"
+        finally:
+            shutil.rmtree(partial, ignore_errors=True)
+    for tool in ("make", "perl", "prove"):
+        code, output = sandbox(tree, ["plain"], hidden=(f"/usr/bin/{tool}",))
+        assert code == 3 and any(line.startswith("BROKEN: /usr/bin:/bin lacks") and tool in line for line in lines(output)), f"without {tool}: exit {code}: {output[-1500:]}"
+
+
+@case
+def same_name_twice(tree: Path) -> None:
+    write(tree, "test/t/restart.pl", TAP.replace("{answer}", "1"))
+    add_sql(tree, "plain", PLAIN_SQL)
+    expect(*sandbox(tree, ["restart", "plain", "restart", "plain"]), 0)
+
+
+@case
 def leftovers(tree: Path) -> None:
     shapes = {"type": ("CREATE TYPE mood AS ENUM ('a');", "type mood"),
               "cast": ("CREATE FUNCTION as_text(int) RETURNS text LANGUAGE sql AS 'SELECT ''x''';\n"
                        "CREATE CAST (int AS text) WITH FUNCTION as_text(int);", "cast from integer to text"),
-              "role setting": ("ALTER ROLE CURRENT_USER SET work_mem = '1MB';", "setting work_mem=1MB")}
+              "role setting": ("ALTER ROLE CURRENT_USER SET work_mem = '1MB';", "setting work_mem=1MB"),
+              "replication origin": ("SELECT pg_replication_origin_create('leak') IS NOT NULL;", "replication origin leak")}
     for label, (statement, fragment) in shapes.items():
         add_sql(tree, "left", "\\set VERBOSITY sqlstate\n" + statement + "\n")
         code, output = sandbox(tree, ["left"])
         assert code == 2 and "MALFORMED left: the test left behind" in output and fragment in output, f"{label}: exit {code}: {output[-1500:]}"
+    add_sql(tree, "left", "\\set VERBOSITY sqlstate\nCREATE TYPE mood AS ENUM ('a');\n")
+    write(tree, "test/expected/left.out", (tree / "test" / "expected" / "left.out").read_text() + "a line the test does not print\n")
+    code, output = sandbox(tree, ["left"])
+    assert code == 2 and "MALFORMED left: the test left behind" in output and "type mood" in output, f"failing and left: exit {code}: {output[-1500:]}"
 
 
 @case
@@ -372,9 +430,12 @@ def extension_shadowed_by_the_install(tree: Path) -> None:
     shutil.rmtree(shadowed, ignore_errors=True)
     shutil.copytree(PG, shadowed, symlinks=True)
     (shadowed / "share" / "postgresql" / "extension" / "pg_rowbranch.control").write_text("")
+    shutil.copytree(REPO / "test" / "checks" / "lib", tree / "test" / "checks" / "lib", ignore=shutil.ignore_patterns("__pycache__"))
+    write(tree, "test/checks/tiny.sh", TINY_CHECK)
     try:
-        code, output = sandbox(tree, ["plain"], pg=shadowed)
-        assert code == 3 and "BROKEN" in output, f"exit {code}: {output[-1500:]}"
+        for name in ("plain", "tiny"):
+            code, output = sandbox(tree, [name], pg=shadowed)
+            assert code == 3 and "pg_rowbranch.control exists, so the extension under test would be shadowed" in output, f"{name}: exit {code}: {output[-1500:]}"
     finally:
         shutil.rmtree(shadowed, ignore_errors=True)
 
@@ -486,6 +547,9 @@ def toy_implementation(tree: Path) -> None:
     env = {"RB_IMPL": f"toy:{tree / 'toy'}"}
     add_sql(tree, "plain", PLAIN_SQL, env=env)
     expect(*sandbox(tree, ["plain"], env=env), 0)
+    write(tree, "test/t/restart.pl", TAP.replace("{answer}", "1"))
+    expect(*sandbox(tree, ["restart"], env=env), 0)
+    assert not any((tree / "toy").glob("*.o")), "the toy build wrote into the toy folder"
 
 
 if __name__ == "__main__":

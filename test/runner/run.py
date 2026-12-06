@@ -22,6 +22,8 @@ DESCRIBE = "coalesce(pg_describe_object('pg_catalog.{}'::regclass, oid, 0), oid:
 DESCRIBED = {"pg_enum": "format('label %L of enum type %s', enumlabel, enumtypid::regtype)",
              "pg_largeobject_metadata": DESCRIBE.format("pg_largeobject")}
 PASSED, FAILED, MALFORMED, BROKEN = 0, 1, 2, 3
+HOST_TOOLS = ("make", "perl", "prove")
+HOST_PATH = "/usr/bin:/bin"
 OUTSIDE_FORMS = ("sql", "specs", "t")
 
 
@@ -48,18 +50,40 @@ def main(argv: list[str]) -> int:
     if not (pg / "bin" / "postgres").exists():
         print("BROKEN: BURN_PG must point at a PostgreSQL 18 install")
         return BROKEN
-    if argv[:1] == ["--show"] and len(argv) == 2:
-        return Runner(pg).show(argv[1], names)
-    if argv == ["--outside"]:
-        return Runner(pg).outside(names)
-    stop_early = not argv
-    wanted = argv or suite_names()
-    unknown = [name for name in wanted if name not in names]
-    for name in unknown:
-        print(f"MALFORMED {name}: no test named {name}")
-    if unknown:
-        return MALFORMED
-    return Runner(pg).run_all(wanted, names, stop_early)
+    missing = missing_tools(pg)
+    if missing:
+        print(f"BROKEN: BURN_PG lacks {', '.join(missing)}")
+        return BROKEN
+    absent = [tool for tool in HOST_TOOLS if shutil.which(tool, path=HOST_PATH) is None]
+    if absent:
+        print(f"BROKEN: {HOST_PATH} lacks {', '.join(absent)}")
+        return BROKEN
+    wanted = list(dict.fromkeys(argv or suite_names()))
+    showing = argv[:1] == ["--show"] and len(argv) == 2
+    if not showing and argv != ["--outside"]:
+        unknown = [name for name in wanted if name not in names]
+        for name in unknown:
+            print(f"MALFORMED {name}: no test named {name}")
+        if unknown:
+            return MALFORMED
+    runner = Runner(pg)
+    try:
+        if showing:
+            code = runner.show(argv[1], names)
+        elif argv == ["--outside"]:
+            code = runner.outside(names)
+        else:
+            code = runner.run_all(wanted, names, not argv)
+    finally:
+        runner.close()
+    return BROKEN if runner.stuck else code
+
+
+def missing_tools(pg: Path) -> list[str]:
+    test = pg / "lib" / "postgresql" / "pgxs" / "src" / "test"
+    needed = [pg / "bin" / tool for tool in ("postgres", "pg_config", "initdb", "pg_ctl", "psql")]
+    needed += [test / "regress" / "pg_regress", test / "isolation" / "pg_isolation_regress", test / "isolation" / "isolationtester"]
+    return [str(path) for path in needed if not os.access(path, os.X_OK)]
 
 
 def form_problems(shown: str) -> list[str]:
@@ -123,7 +147,12 @@ def passed_line(output: str, name: str, form: str) -> bool:
 
 
 def echo_problems(name: str) -> list[str]:
-    source = (TEST / "sql" / f"{name}.sql").read_text().splitlines()
+    source_text, printed_text = utf8(TEST / "sql" / f"{name}.sql"), utf8(TEST / "expected" / f"{name}.out")
+    if source_text is None:
+        return [f"sql/{name}.sql is not UTF-8"]
+    if printed_text is None:
+        return [f"expected/{name}.out is not UTF-8"]
+    source = source_text.splitlines()
     problems = [f"line {number}: {line.strip()} is not allowed" for number, line in enumerate(source, 1) if FORBIDDEN.match(line)]
     needed: list[str] = []
     in_data = False
@@ -136,12 +165,19 @@ def echo_problems(name: str) -> list[str]:
         if line.strip():
             needed.append(line)
         in_data = bool(COPY_STDIN.match(line) or META_COPY.match(line))
-    printed = iter((TEST / "expected" / f"{name}.out").read_text().splitlines())
+    printed = iter(printed_text.splitlines())
     for line in needed:
         if not any(candidate == line for candidate in printed):
             problems.append(f"expected/{name}.out lacks the echoed line {line!r} or has it out of order")
             break
     return problems
+
+
+def utf8(path: Path) -> str | None:
+    try:
+        return path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 class Runner:
@@ -152,6 +188,7 @@ class Runner:
         self.socket = Path(tempfile.mkdtemp(prefix="rb", dir="/tmp"))
         self.servers: list[Path] = []
         self.installed = False
+        self.stuck = False
 
     def run_all(self, wanted: list[str], names: dict[str, str], stop_early: bool) -> int:
         outcomes: list[int] = []
@@ -168,12 +205,13 @@ class Runner:
                     break
         finally:
             self.close()
-        for code in (MALFORMED, FAILED, BROKEN):
+        for code in (BROKEN, MALFORMED, FAILED):
             if code in outcomes:
                 return code
         return PASSED
 
     def run_one(self, name: str, form: str) -> int:
+        self.check_not_shadowed()
         if form == "checks":
             return self.verdict(name, subprocess.run(["bash", str(TEST / "checks" / f"{name}.sh")], cwd=ROOT).returncode == 0)
         if form == "t":
@@ -192,22 +230,33 @@ class Runner:
             return FAILED
         results = Path(tempfile.mkdtemp(prefix="out", dir=self.run_dir))
         code = self.regress(name, form, results, TEST)
-        left = self.leftovers(name, data) if code == 0 else []
+        died = not self.running(data)
+        left = self.leftovers(name, data) if code in (PASSED, FAILED) and not died else []
         self.stop_server(data)
+        if self.stuck:
+            raise Broken(f"pg_ctl could not stop the server of {name}")
+        if died:
+            return self.failed(name, data, results, "the server died during the test")
         if code == 2:
             raise Broken(f"{'pg_regress' if form == 'sql' else 'pg_isolation_regress'} bailed out on {name}: {self.tail(results / 'regression.out')}")
+        if form == "specs" and code != 0 and not self.parsed(results, name):
+            print(f"MALFORMED {name}: isolationtester did not parse specs/{name}.spec\n{self.head(results / 'results' / f'{name}.out', 20)}")
+            return MALFORMED
         if left:
             print(f"MALFORMED {name}: the test left behind\n" + "\n".join(f"  {item}" for item in left))
             return MALFORMED
         if code != 0:
-            print(f"FAIL {name}")
-            print(self.head(results / "regression.diffs", 200))
-            print(self.tail(data.parent / f"{name}.log"))
-            keep = ROOT / ".burn" / "test-out" / name
-            shutil.rmtree(keep, ignore_errors=True)
-            shutil.copytree(results, keep)
-            return FAILED
+            return self.failed(name, data, results, "")
         return PASSED
+
+    def failed(self, name: str, data: Path, results: Path, why: str) -> int:
+        print(f"FAIL {name}" + (f"\n{why}" if why else ""))
+        print(self.head(results / "regression.diffs", 200))
+        print(self.tail(data.parent / f"{name}.log"))
+        keep = ROOT / ".burn" / "test-out" / name
+        shutil.rmtree(keep, ignore_errors=True)
+        shutil.copytree(results, keep)
+        return FAILED
 
     def verdict(self, name: str, passed: bool) -> int:
         if not passed:
@@ -231,7 +280,8 @@ class Runner:
             empty = Path(tempfile.mkdtemp(prefix="exp", dir=self.run_dir))
             (empty / "expected").mkdir()
             (empty / "expected" / f"{name}.out").write_text("")
-            self.regress(name, form, results if form == "sql" else empty, empty if form == "sql" else TEST)
+            if self.regress(name, form, results if form == "sql" else empty, empty if form == "sql" else TEST) == 2:
+                raise Broken(f"{'pg_regress' if form == 'sql' else 'pg_isolation_regress'} bailed out on {name}")
             left = self.leftovers(name, data)
             self.stop_server(data)
             out = (results if form == "sql" else empty) / "results" / f"{name}.out"
@@ -248,35 +298,36 @@ class Runner:
     def install(self) -> str:
         if self.installed:
             return ""
-        for found in [self.pg / "share" / "postgresql" / "extension" / "pg_rowbranch.control", self.pg / "lib" / "postgresql" / "pg_rowbranch.so"]:
-            if found.exists():
-                raise Broken(f"{found} exists, so the extension under test would be shadowed")
+        self.check_not_shadowed()
         self.run_dir.mkdir(parents=True, exist_ok=True)
         ext = self.run_dir / "ext"
         share = self.config("--sharedir")
         lib = self.config("--pkglibdir")
         toy = toy_folder()
+        source = ROOT
         if toy is not None:
-            target = Path(f"{ext}{share}") / "extension"
-            target.mkdir(parents=True, exist_ok=True)
-            for path in toy.iterdir():
-                shutil.copy(path, target / path.name)
-        else:
-            built = subprocess.run(["make", "-s", "-j4", "install", f"DESTDIR={ext}", f"PG_CONFIG={self.pg / 'bin' / 'pg_config'}"],
-                                   cwd=ROOT, capture_output=True, text=True, env=self.env())
-            if built.returncode != 0:
-                return f"make install failed:\n{built.stdout[-3000:]}{built.stderr[-3000:]}"
+            source = self.run_dir / "toy"
+            shutil.copytree(toy, source)
+        built = subprocess.run(["make", "-s", "-j4", "install", f"DESTDIR={ext}", f"PG_CONFIG={self.pg / 'bin' / 'pg_config'}"],
+                               cwd=source, capture_output=True, text=True, env=self.env())
+        if built.returncode != 0:
+            return f"make install failed:\n{built.stdout[-3000:]}{built.stderr[-3000:]}"
         (self.run_dir / "where.conf").write_text(f"extension_control_path = '$system:{ext}{share}'\n"
                                                  f"dynamic_library_path = '$libdir:{ext}{lib}'\n")
         self.installed = True
         return ""
+
+    def check_not_shadowed(self) -> None:
+        for found in [self.pg / "share" / "postgresql" / "extension" / "pg_rowbranch.control", self.pg / "lib" / "postgresql" / "pg_rowbranch.so"]:
+            if found.exists():
+                raise Broken(f"{found} exists, so the extension under test would be shadowed")
 
     def config(self, flag: str) -> str:
         return subprocess.run([str(self.pg / "bin" / "pg_config"), flag], capture_output=True, text=True, check=True).stdout.strip()
 
     def env(self) -> dict[str, str]:
         kept = {key: os.environ[key] for key in ("PGOPTIONS",) if key in os.environ}
-        return {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": os.environ.get("HOME", "/tmp"), "TMPDIR": "/tmp", **kept}
+        return {"PATH": HOST_PATH, "LANG": "C.UTF-8", "HOME": os.environ.get("HOME", "/tmp"), "TMPDIR": "/tmp", **kept}
 
     def start_server(self, name: str) -> Path | None:
         data = self.run_dir / f"data-{name}"
@@ -308,7 +359,7 @@ class Runner:
         try:
             self.run_dir.mkdir(parents=True, exist_ok=True)
             shutil.copytree(self.pg, copy, symlinks=True)
-            env = {**self.env(), "PATH": f"{copy / 'bin'}:/usr/bin:/bin", "PGHOST": str(self.socket)}
+            env = {**self.env(), "PATH": f"{copy / 'bin'}:{HOST_PATH}", "PGHOST": str(self.socket)}
             make = ["make", f"PG_CONFIG={copy / 'bin' / 'pg_config'}"]
             installed = subprocess.run([*make, "install"], cwd=ROOT, capture_output=True, text=True, env=env)
             if installed.returncode != 0:
@@ -395,17 +446,31 @@ class Runner:
         found += [f"{line} (postgresql.auto.conf)" for line in auto]
         found += [f"prepared transaction {gid}" for gid in self.psql("postgres", "SELECT gid FROM pg_prepared_xacts ORDER BY 1")]
         found += [f"replication slot {slot}" for slot in self.psql("postgres", "SELECT slot_name FROM pg_replication_slots ORDER BY 1")]
+        found += [f"replication origin {origin}" for origin in self.psql("postgres", "SELECT roname FROM pg_replication_origin ORDER BY 1")]
         return found
 
+    def parsed(self, results: Path, name: str) -> bool:
+        out = results / "results" / f"{name}.out"
+        return out.exists() and out.read_text(errors="replace").startswith("Parsed test spec with ")
+
     def stop_server(self, data: Path) -> None:
-        subprocess.run([str(self.pg / "bin" / "pg_ctl"), "-D", str(data), "-m", "immediate", "-w", "stop"], capture_output=True, env=self.env())
+        stopped = subprocess.run([str(self.pg / "bin" / "pg_ctl"), "-D", str(data), "-m", "immediate", "-w", "stop"],
+                                 capture_output=True, text=True, env=self.env())
+        if stopped.returncode != 0 and self.running(data):
+            print(f"BROKEN: pg_ctl could not stop the server in {data}, so {self.run_dir} is kept: {stopped.stderr[-500:]}")
+            self.stuck = True
         if data in self.servers:
             self.servers.remove(data)
+
+    def running(self, data: Path) -> bool:
+        return subprocess.run([str(self.pg / "bin" / "pg_ctl"), "-D", str(data), "status"], capture_output=True, env=self.env()).returncode == 0
 
     def run_tap(self, name: str) -> int:
         script = TEST / "t" / f"{name}.pl"
         if subprocess.run(["perl", "-MIPC::Run", "-e", "1"], capture_output=True).returncode != 0:
             raise Broken("the Perl module IPC::Run is missing")
+        if subprocess.run(["perl", "-I", str(self.pgxs_test / "perl"), "-MPostgreSQL::Test::Cluster", "-c", "-e", "1"], capture_output=True).returncode != 0:
+            raise Broken(f"the Perl module PostgreSQL::Test::Cluster is missing under {self.pgxs_test / 'perl'}")
         checked = subprocess.run(["perl", "-I", str(self.pgxs_test / "perl"), "-c", str(script)], capture_output=True, text=True)
         if checked.returncode != 0:
             print(f"MALFORMED {name}: perl -c failed\n{checked.stderr[-1500:]}")
@@ -417,7 +482,7 @@ class Runner:
         work = self.run_dir / f"tap-{name}"
         (work / "data").mkdir(parents=True)
         (work / "log").mkdir()
-        env ={**self.env(), "PATH": f"{self.pg / 'bin'}:/usr/bin:/bin", "PG_REGRESS": str(self.pgxs_test / "regress" / "pg_regress"),
+        env ={**self.env(), "PATH": f"{self.pg / 'bin'}:{HOST_PATH}", "PG_REGRESS": str(self.pgxs_test / "regress" / "pg_regress"),
                "TEMP_CONFIG": str(self.run_dir / "where.conf"), "TESTDATADIR": str(work / "data"), "TESTLOGDIR": str(work / "log")}
         done = subprocess.run(["prove", "-I", str(self.pgxs_test / "perl"), str(script)], cwd=ROOT, capture_output=True, text=True, env=env)
         if done.returncode != 0:
@@ -432,7 +497,8 @@ class Runner:
     def close(self) -> None:
         for data in list(self.servers):
             self.stop_server(data)
-        shutil.rmtree(self.run_dir, ignore_errors=True)
+        if not self.stuck:
+            shutil.rmtree(self.run_dir, ignore_errors=True)
         shutil.rmtree(self.socket, ignore_errors=True)
 
     def head(self, path: Path, lines: int) -> str:

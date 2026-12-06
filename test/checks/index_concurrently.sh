@@ -1,3 +1,3 @@
 #!/bin/bash
 set -euo pipefail
-exec python3 -I test/checks/lib/rb_slot.py index_concurrently
+exec python3 -I test/checks/lib/rb_index_concurrently.py index_concurrently

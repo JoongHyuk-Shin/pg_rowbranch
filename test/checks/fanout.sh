@@ -1,3 +1,3 @@
 #!/bin/bash
 set -euo pipefail
-exec python3 -I test/checks/lib/rb_more.py fanout
+exec python3 -I test/checks/lib/rb_fanout.py fanout

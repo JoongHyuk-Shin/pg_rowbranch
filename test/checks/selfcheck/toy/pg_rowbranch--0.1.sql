@@ -75,6 +75,25 @@ BEGIN
   INSERT INTO rowbranch.enabled VALUES (v_rel, format('%I.%I', v_nsp, v_name)::regclass, v_cols);
 END $$;
 
+CREATE FUNCTION rowbranch.toy_drop_table() RETURNS event_trigger LANGUAGE plpgsql AS $$
+DECLARE
+  e record;
+BEGIN
+  FOR e IN SELECT en.data_rel, n.nspname, c.relname FROM rowbranch.enabled en
+             JOIN pg_class c ON c.oid = en.user_rel JOIN pg_namespace n ON n.oid = c.relnamespace LOOP
+    IF current_query() ~* format('\mDROP\s+TABLE\s[^;]*\m%s\M', e.relname) THEN
+      EXECUTE format('DROP VIEW %I.%I', e.nspname, e.relname);
+      EXECUTE format('ALTER TABLE rowbranch.%I SET SCHEMA %I', 'data_' || e.data_rel, e.nspname);
+      EXECUTE format('ALTER TABLE %I.%I RENAME TO %I', e.nspname, 'data_' || e.data_rel, e.relname);
+      DELETE FROM rowbranch.rows r WHERE r.rel = e.data_rel;
+      DELETE FROM rowbranch.bases b WHERE b.rel = e.data_rel;
+      DELETE FROM rowbranch.enabled en WHERE en.data_rel = e.data_rel;
+    END IF;
+  END LOOP;
+END $$;
+
+CREATE EVENT TRIGGER toy_drop_table ON ddl_command_start WHEN TAG IN ('DROP TABLE') EXECUTE FUNCTION rowbranch.toy_drop_table();
+
 CREATE FUNCTION rowbranch.create_branch(branch text, source text DEFAULT 'main') RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
   v_new text := branch;

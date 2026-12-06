@@ -106,9 +106,12 @@ class Cluster:
             extension_dir = Path(f"{self.ext}{share}") / "extension"
             extension_dir.mkdir(parents=True, exist_ok=True)
             for path in Path(impl[4:]).iterdir():
-                shutil.copy(path, extension_dir / path.name)
+                if path.suffix in (".control", ".sql"):
+                    shutil.copy(path, extension_dir / path.name)
             return
         expect(Path("Makefile").exists(), "no Makefile at the repository root, so there is no extension to install")
+        for found in (self.pg / "share" / "postgresql" / "extension" / "pg_rowbranch.control", self.pg / "lib" / "postgresql" / "pg_rowbranch.so"):
+            expect(not found.exists(), f"{found} exists, so the extension under test would be shadowed")
         built = subprocess.run(["make", "-s", "install", f"DESTDIR={self.ext}", f"PG_CONFIG={self.pg / 'bin' / 'pg_config'}"],
                                env=self.env, capture_output=True, text=True)
         expect(built.returncode == 0, f"make install failed:\n{built.stdout[-2000:]}{built.stderr[-2000:]}")
@@ -130,10 +133,6 @@ class Cluster:
 
     def start(self) -> None:
         self.tool("pg_ctl", "-D", str(self.data_dir), "-l", str(self.root / "server.log"), "-w", "-t", "60", "start")
-
-    def crash_and_restart(self) -> None:
-        self.tool("pg_ctl", "-D", str(self.data_dir), "-m", "immediate", "-w", "stop")
-        self.start()
 
     def tool(self, *argv: str) -> str:
         done = subprocess.run(list(argv), env=self.env, capture_output=True, text=True)
@@ -186,186 +185,10 @@ def setup_items(cluster: Cluster, rows: list[tuple[int, str]]) -> None:
                + "SELECT rowbranch.enable('items');")
 
 
-def check_isolation(cluster: Cluster) -> None:
-    setup_items(cluster, [(1, "a"), (2, "b"), (3, "c")])
-    cluster.ok("SELECT rowbranch.create_branch('feature');")
-    cluster.ok("UPDATE items SET val = 'B' WHERE id = 2; DELETE FROM items WHERE id = 3; INSERT INTO items VALUES (4, 'd');", "feature")
-    expect_equal(cluster.items("feature"), [(1, "a"), (2, "B"), (4, "d")], "feature after its own writes")
-    expect_equal(cluster.items(), [(1, "a"), (2, "b"), (3, "c")], "main after writes on feature")
-    expect_equal(cluster.items("main"), [(1, "a"), (2, "b"), (3, "c")], "main named explicitly")
-    cluster.ok("UPDATE items SET val = 'A' WHERE id = 1; INSERT INTO items VALUES (5, 'e');")
-    expect_equal(cluster.items("feature"), [(1, "a"), (2, "B"), (4, "d")], "feature after writes on main")
-    expect_equal(cluster.ok("SELECT count(*) FROM items WHERE val = 'B';"), [["0"]], "filtered count on main")
-    expect_equal(cluster.ok("SELECT count(*) FROM items WHERE val = 'B';", "feature"), [["1"]], "filtered count on feature")
-    cluster.fails("SELECT * FROM items;", "RB404", "nope")
-    cluster.fails("INSERT INTO items VALUES (9, 'z');", "RB404", "nope")
-    cluster.ok("SELECT rowbranch.create_branch('other');")
-    slow = cluster.background("BEGIN;\nINSERT INTO items VALUES (10, 'slow');\nSELECT pg_sleep(2);\nSELECT id FROM items ORDER BY id;\nCOMMIT;\n", "feature")
-    time.sleep(0.5)
-    cluster.ok("INSERT INTO items VALUES (11, 'fast');", "other")
-    output, errors = slow.communicate(timeout=60)
-    expect(slow.returncode == 0, f"concurrent session on feature failed: {errors[-500:]}")
-    expect_equal([int(line) for line in output.split()], [1, 2, 4, 10], "feature rows seen inside a transaction while another branch commits")
-    expect_equal(cluster.items("other"), [(1, "A"), (2, "b"), (3, "c"), (5, "e"), (11, "fast")], "other after its concurrent insert")
-
-
-def check_snapshot(cluster: Cluster) -> None:
-    setup_items(cluster, [(1, "a"), (2, "b")])
-    cluster.ok("SELECT rowbranch.create_branch('f1');")
-    cluster.ok("INSERT INTO items VALUES (3, 'main-later'); UPDATE items SET val = 'A' WHERE id = 1;")
-    expect_equal(cluster.items("f1"), [(1, "a"), (2, "b")], "f1 does not see main changes made after it was created")
-    cluster.ok("UPDATE items SET val = 'f1' WHERE id = 2;", "f1")
-    cluster.ok("SELECT rowbranch.create_branch('f2', 'f1');")
-    expect_equal(cluster.items("f2"), [(1, "a"), (2, "f1")], "f2 starts from f1 as it was")
-    cluster.ok("INSERT INTO items VALUES (7, 'f1-later');", "f1")
-    expect_equal(cluster.items("f2"), [(1, "a"), (2, "f1")], "f2 does not see f1 changes made after it was created")
-    cluster.ok("DELETE FROM items WHERE id = 1;", "f2")
-    expect_equal(cluster.items("f1"), [(1, "a"), (2, "f1"), (7, "f1-later")], "f1 does not see f2 changes")
-    expect_equal(cluster.items(), [(1, "A"), (2, "b"), (3, "main-later")], "main does not see f1 or f2 changes")
-
-
-def check_keys(cluster: Cluster) -> None:
-    setup_items(cluster, [(key, f"v{key}") for key in range(1, 5001)])
-    cluster.ok("SELECT rowbranch.create_branch('f');")
-    cluster.fails("INSERT INTO items VALUES (2, 'dup');", "23505", "f")
-    cluster.fails("UPDATE items SET id = 3 WHERE id = 1;", "23505", "f")
-    cluster.ok("INSERT INTO items VALUES (6000, 'in-f');", "f")
-    cluster.ok("INSERT INTO items VALUES (6000, 'in-main');")
-    cluster.ok("UPDATE items SET val = 'f-2500' WHERE id = 2500;", "f")
-    lookup = "SET enable_seqscan = off; SET enable_bitmapscan = off; SELECT val FROM items WHERE id = {0};"
-    expect_equal(cluster.ok(lookup.format(6000), "f"), [["in-f"]], "key lookup on f")
-    expect_equal(cluster.ok(lookup.format(6000)), [["in-main"]], "key lookup on main")
-    expect_equal(cluster.ok(lookup.format(2500), "f"), [["f-2500"]], "updated key on f")
-    expect_equal(cluster.ok(lookup.format(2500)), [["v2500"]], "same key on main")
-    expect_equal(cluster.ok("SELECT count(*) FROM items WHERE id BETWEEN 2000 AND 2999;", "f"), [["1000"]], "range count on f")
-    cluster.ok("UPDATE items SET id = 7000 WHERE id = 1;", "f")
-    expect_equal(cluster.ok(lookup.format(7000), "f"), [["v1"]], "moved key on f")
-    expect_equal(cluster.ok(lookup.format(1), "f"), [], "old key on f after the move")
-    expect_equal(cluster.ok(lookup.format(1)), [["v1"]], "old key on main")
-
-
-def check_rollback(cluster: Cluster) -> None:
-    setup_items(cluster, [(1, "a"), (2, "b")])
-    cluster.ok("SELECT rowbranch.create_branch('f');")
-    cluster.ok("BEGIN; INSERT INTO items VALUES (3, 'c'); UPDATE items SET val = 'x' WHERE id = 1; DELETE FROM items WHERE id = 2; ROLLBACK;", "f")
-    expect_equal(cluster.items("f"), [(1, "a"), (2, "b")], "f after a rolled back transaction")
-    cluster.ok("BEGIN; INSERT INTO items VALUES (20, 'kept'); SAVEPOINT s; INSERT INTO items VALUES (21, 'dropped'); "
-               "UPDATE items SET val = 'dropped' WHERE id = 1; ROLLBACK TO SAVEPOINT s; COMMIT;", "f")
-    expect_equal(cluster.items("f"), [(1, "a"), (2, "b"), (20, "kept")], "f after rolling back to a savepoint")
-    cluster.fails("BEGIN; INSERT INTO items VALUES (30, 'x'); INSERT INTO items VALUES (1, 'dup'); COMMIT;", "23505", "f")
-    expect_equal(cluster.items("f"), [(1, "a"), (2, "b"), (20, "kept")], "f after a transaction that failed")
-    expect_equal(cluster.items(), [(1, "a"), (2, "b")], "main after all of it")
-
-
-def check_recovery(cluster: Cluster) -> None:
-    setup_items(cluster, [(1, "a"), (2, "b")])
-    cluster.ok("SELECT rowbranch.create_branch('f');")
-    cluster.ok("INSERT INTO items VALUES (3, 'f3'); UPDATE items SET val = 'fb' WHERE id = 2;", "f")
-    cluster.ok("DELETE FROM items WHERE id = 1; INSERT INTO items VALUES (4, 'm4');")
-    pending = cluster.background("BEGIN;\nINSERT INTO items VALUES (77, 'uncommitted');\nSELECT pg_sleep(60);\nCOMMIT;\n", "f")
-    time.sleep(1.5)
-    cluster.crash_and_restart()
-    pending.kill()
-    pending.communicate()
-    expect_equal(cluster.items("f"), [(1, "a"), (2, "fb"), (3, "f3")], "f after crash recovery")
-    expect_equal(cluster.items(), [(2, "b"), (4, "m4")], "main after crash recovery")
-    cluster.ok("INSERT INTO items VALUES (5, 'after');", "f")
-    expect_equal(cluster.items("f"), [(1, "a"), (2, "fb"), (3, "f3"), (5, "after")], "f accepts writes after recovery")
-
-
 def diff_rows(cluster: Cluster, branch: str) -> list[tuple]:
     rows = cluster.ok(f"SELECT tbl::text, pk::text, op, coalesce(old_row::text, 'null'), coalesce(new_row::text, 'null') "
                       f"FROM rowbranch.diff('{branch}') ORDER BY pk::text;")
     return sorted((tbl, json.loads(pk)["id"], op, json.loads(old), json.loads(new)) for tbl, pk, op, old, new in rows)
-
-
-def check_diff(cluster: Cluster) -> None:
-    setup_items(cluster, [(1, "a"), (2, "b"), (3, "c")])
-    cluster.ok("SELECT rowbranch.create_branch('f');")
-    expect_equal(diff_rows(cluster, "f"), [], "diff of an unchanged branch")
-    cluster.ok("UPDATE items SET val = 'B' WHERE id = 2; DELETE FROM items WHERE id = 3; INSERT INTO items VALUES (4, 'd');", "f")
-    cluster.ok("UPDATE items SET val = 'main' WHERE id = 1; INSERT INTO items VALUES (9, 'm');")
-    expect_equal(diff_rows(cluster, "f"), [
-        ("items", 2, "update", {"id": 2, "val": "b"}, {"id": 2, "val": "B"}),
-        ("items", 3, "delete", {"id": 3, "val": "c"}, None),
-        ("items", 4, "insert", None, {"id": 4, "val": "d"}),
-    ], "diff of f")
-    cluster.ok("UPDATE items SET val = 'c' WHERE id = 2; INSERT INTO items VALUES (5, 'e'); DELETE FROM items WHERE id = 5;", "f")
-    expect_equal(diff_rows(cluster, "f"), [
-        ("items", 2, "update", {"id": 2, "val": "b"}, {"id": 2, "val": "c"}),
-        ("items", 3, "delete", {"id": 3, "val": "c"}, None),
-        ("items", 4, "insert", None, {"id": 4, "val": "d"}),
-    ], "diff of f after more writes, where row 5 came and went")
-    cluster.fails("SELECT * FROM rowbranch.diff('nope');", "RB404")
-
-
-def check_merge(cluster: Cluster) -> None:
-    setup_items(cluster, [(1, "a"), (2, "b"), (3, "c")])
-    cluster.ok("SELECT rowbranch.create_branch('f');")
-    cluster.ok("UPDATE items SET val = 'B' WHERE id = 2; DELETE FROM items WHERE id = 3; INSERT INTO items VALUES (4, 'd');", "f")
-    cluster.ok("UPDATE items SET val = 'A' WHERE id = 1;")
-    expect_equal(cluster.ok("SELECT rowbranch.merge('f');"), [["3"]], "rows applied by the first merge")
-    expect_equal(cluster.items(), [(1, "A"), (2, "B"), (4, "d")], "main after the first merge")
-    expect_equal(cluster.items("f"), [(1, "A"), (2, "B"), (4, "d")], "f is reset to main after the merge")
-    expect_equal(diff_rows(cluster, "f"), [], "diff of f right after the merge")
-    cluster.ok("UPDATE items SET val = 'D' WHERE id = 4;", "f")
-    cluster.ok("INSERT INTO items VALUES (5, 'e');")
-    expect_equal(cluster.ok("SELECT rowbranch.merge('f');"), [["1"]], "rows applied by the second merge")
-    expect_equal(cluster.items(), [(1, "A"), (2, "B"), (4, "D"), (5, "e")], "main after the second merge")
-    cluster.ok("SELECT rowbranch.create_branch('g', 'f');")
-    cluster.ok("INSERT INTO items VALUES (6, 'g');", "g")
-    expect_equal(cluster.ok("SELECT rowbranch.merge('g');"), [["1"]], "rows applied when merging g into f")
-    expect_equal(cluster.items("f"), [(1, "A"), (2, "B"), (4, "D"), (5, "e"), (6, "g")], "f after merging g")
-    expect_equal(cluster.items(), [(1, "A"), (2, "B"), (4, "D"), (5, "e")], "main is untouched by merging g into f")
-
-
-def check_conflict(cluster: Cluster) -> None:
-    setup_items(cluster, [(1, "a"), (2, "b"), (3, "c")])
-    cluster.ok("SELECT rowbranch.create_branch('f');")
-    cluster.ok("UPDATE items SET val = 'x' WHERE id = 2; INSERT INTO items VALUES (4, 'd'); DELETE FROM items WHERE id = 3;", "f")
-    cluster.ok("UPDATE items SET val = 'y' WHERE id = 2; UPDATE items SET val = 'C' WHERE id = 3;")
-    cluster.fails("SELECT rowbranch.merge('f');", "RB409")
-    expect_equal(cluster.items(), [(1, "a"), (2, "y"), (3, "C")], "main after the refused merge")
-    expect_equal(cluster.items("f"), [(1, "a"), (2, "x"), (4, "d")], "f after the refused merge")
-    rows = cluster.ok("SELECT tbl::text, pk::text, coalesce(base_row::text, 'null'), coalesce(branch_row::text, 'null'), "
-                      "coalesce(parent_row::text, 'null') FROM rowbranch.conflicts('f');")
-    found = sorted((tbl, json.loads(pk)["id"], json.loads(base), json.loads(mine), json.loads(theirs)) for tbl, pk, base, mine, theirs in rows)
-    expect_equal(found, [
-        ("items", 2, {"id": 2, "val": "b"}, {"id": 2, "val": "x"}, {"id": 2, "val": "y"}),
-        ("items", 3, {"id": 3, "val": "c"}, None, {"id": 3, "val": "C"}),
-    ], "conflicts of f")
-    cluster.ok("UPDATE items SET val = 'y' WHERE id = 2; INSERT INTO items VALUES (3, 'C');", "f")
-    expect_equal(cluster.ok("SELECT count(*) FROM rowbranch.conflicts('f');"), [["0"]], "conflicts after f takes main's values")
-    expect_equal(cluster.ok("SELECT rowbranch.merge('f');"), [["3"]], "rows applied once the conflicts are gone")
-    expect_equal(cluster.items(), [(1, "a"), (2, "y"), (3, "C"), (4, "d")], "main after the merge")
-
-
-def check_lifecycle(cluster: Cluster) -> None:
-    setup_items(cluster, [(1, "a")])
-    cluster.ok("SELECT rowbranch.create_branch('f');")
-    cluster.fails("SELECT rowbranch.create_branch('f');", "RB400")
-    cluster.fails("SELECT rowbranch.create_branch('g', 'nope');", "RB404")
-    cluster.ok("SELECT rowbranch.create_branch('child', 'f');")
-    cluster.fails("SELECT rowbranch.drop_branch('f');", "RB400")
-    cluster.fails("SELECT rowbranch.drop_branch('nope');", "RB404")
-    cluster.fails("SELECT rowbranch.merge('main');", "RB400")
-    cluster.fails("SELECT rowbranch.merge('nope');", "RB404")
-    cluster.ok("CREATE TABLE later (id int PRIMARY KEY, v text);")
-    cluster.fails("SELECT rowbranch.enable('later');", "RB400")
-    expect_equal(cluster.ok("SELECT name, coalesce(parent, '-') FROM rowbranch.branches() ORDER BY name;"),
-                 [["child", "f"], ["f", "main"], ["main", "-"]], "branch list")
-    cluster.ok("SELECT rowbranch.drop_branch('child'); SELECT rowbranch.drop_branch('f');")
-    expect_equal(cluster.ok("SELECT name FROM rowbranch.branches();"), [["main"]], "branch list after dropping")
-    cluster.fails("SELECT rowbranch.drop_branch('main');", "RB400")
-    cluster.fails("SELECT * FROM items;", "RB404", "f")
-    cluster.ok("CREATE TABLE nokey (v text);")
-    cluster.fails("SELECT rowbranch.enable('nokey');", "RB400")
-    cluster.ok("SELECT rowbranch.enable('later'); INSERT INTO later VALUES (1, 'x');")
-    cluster.ok("SELECT rowbranch.create_branch('f');")
-    cluster.ok("UPDATE later SET v = 'y' WHERE id = 1; INSERT INTO items VALUES (2, 'b');", "f")
-    expect_equal(cluster.ok("SELECT rowbranch.merge('f');"), [["2"]], "rows applied across two tables")
-    expect_equal(cluster.ok("SELECT id, v FROM later;"), [["1", "y"]], "second table on main after the merge")
-    expect_equal(cluster.items(), [(1, "a"), (2, "b")], "first table on main after the merge")
 
 
 def check_model(cluster: Cluster) -> None:
@@ -492,15 +315,6 @@ def check_selftest(cluster: Cluster) -> None:
 
 
 CHECKS = {
-    "isolation": check_isolation,
-    "snapshot": check_snapshot,
-    "keys": check_keys,
-    "rollback": check_rollback,
-    "recovery": check_recovery,
-    "diff": check_diff,
-    "merge": check_merge,
-    "conflict": check_conflict,
-    "lifecycle": check_lifecycle,
     "model": check_model,
     "create_cost": check_create_cost,
     "write_cost": check_write_cost,

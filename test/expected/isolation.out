@@ -1,0 +1,95 @@
+Parsed test spec with 5 sessions
+
+starting permutation: f_write f_items m_items n_items m_write f_items f_count m_count nope_select nope_insert m_other f_begin f_insert o_insert f_ids f_commit o_items
+create_branch
+-------------
+             
+(1 row)
+
+step f_write: UPDATE items SET val = 'B' WHERE id = 2; DELETE FROM items WHERE id = 3; INSERT INTO items VALUES (4, 'd');
+step f_items: SELECT id, val FROM items ORDER BY id;
+id|val
+--+---
+ 1|a  
+ 2|B  
+ 4|d  
+(3 rows)
+
+step m_items: SELECT id, val FROM items ORDER BY id;
+id|val
+--+---
+ 1|a  
+ 2|b  
+ 3|c  
+(3 rows)
+
+step n_items: SELECT id, val FROM items ORDER BY id;
+id|val
+--+---
+ 1|a  
+ 2|b  
+ 3|c  
+(3 rows)
+
+step m_write: UPDATE items SET val = 'A' WHERE id = 1; INSERT INTO items VALUES (5, 'e');
+step f_items: SELECT id, val FROM items ORDER BY id;
+id|val
+--+---
+ 1|a  
+ 2|B  
+ 4|d  
+(3 rows)
+
+step f_count: SELECT count(*) FROM items WHERE val = 'B';
+count
+-----
+    1
+(1 row)
+
+step m_count: SELECT count(*) FROM items WHERE val = 'B';
+count
+-----
+    0
+(1 row)
+
+step nope_select: SET rowbranch.branch = 'nope'; SELECT sqlstate_of('SELECT * FROM items');
+sqlstate_of
+-----------
+RB404      
+(1 row)
+
+step nope_insert: SET rowbranch.branch = 'nope'; SELECT sqlstate_of('INSERT INTO items VALUES (9, ''z'')');
+sqlstate_of
+-----------
+RB404      
+(1 row)
+
+step m_other: SELECT rowbranch.create_branch('other');
+create_branch
+-------------
+             
+(1 row)
+
+step f_begin: BEGIN;
+step f_insert: INSERT INTO items VALUES (10, 'slow');
+step o_insert: INSERT INTO items VALUES (11, 'fast');
+step f_ids: SELECT id FROM items ORDER BY id;
+id
+--
+ 1
+ 2
+ 4
+10
+(4 rows)
+
+step f_commit: COMMIT;
+step o_items: SELECT id, val FROM items ORDER BY id;
+id|val 
+--+----
+ 1|A   
+ 2|b   
+ 3|c   
+ 5|e   
+11|fast
+(5 rows)
+
