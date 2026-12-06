@@ -405,11 +405,11 @@ class Runner:
         return done.returncode
 
     def psql(self, database: str, sql: str) -> list[str]:
-        done = subprocess.run([str(self.pg / "bin" / "psql"), "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-h", str(self.socket),
+        done = subprocess.run([str(self.pg / "bin" / "psql"), "-X", "-q", "-A", "-t", "-0", "-v", "ON_ERROR_STOP=1", "-h", str(self.socket),
                                "-d", database, "-c", sql], capture_output=True, text=True, env=self.env())
         if done.returncode != 0:
             raise Broken(f"the leftover query failed in {database}: {done.stderr[-800:]}")
-        return [line for line in done.stdout.splitlines() if line]
+        return [record for record in done.stdout.split("\0") if record]
 
     def leftovers(self, name: str, data: Path) -> list[str]:
         catalogs = self.psql("postgres", "SELECT c.relname || ' ' || CASE WHEN c.relisshared THEN 't' ELSE 'f' END FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid "

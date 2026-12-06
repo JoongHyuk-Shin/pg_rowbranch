@@ -1,0 +1,167 @@
+\set VERBOSITY sqlstate
+SELECT current_database() AS testdb, current_user AS boot \gset
+\c
+DROP DATABASE IF EXISTS rb_forged_names;
+NOTICE:  00000
+DROP ROLE IF EXISTS rb_forger;
+NOTICE:  00000
+CREATE DATABASE rb_forged_names;
+CREATE ROLE rb_forger;
+\c rb_forged_names :"boot"
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE groups (grp int PRIMARY KEY, label text);
+INSERT INTO groups VALUES (0, 'zero'), (1, 'one'), (2, 'two');
+GRANT SELECT ON groups TO rb_forger;
+CREATE TABLE sec (n int PRIMARY KEY, val text, grp int, secret text) \;
+INSERT INTO sec SELECT k, 'v' || k, k % 3, 's' || k FROM generate_series(1, 12) k \;
+GRANT SELECT (n, val, grp), INSERT (n, val), UPDATE (val) ON sec TO rb_forger;
+CREATE TABLE sec_p (n int PRIMARY KEY, val text, grp int, secret text) \;
+INSERT INTO sec_p SELECT k, 'v' || k, k % 3, 's' || k FROM generate_series(1, 12) k \;
+GRANT SELECT (n, val, grp), INSERT (n, val), UPDATE (val) ON sec_p TO rb_forger;
+CREATE TABLE sec_q (n int PRIMARY KEY, val text, grp int, secret text) \;
+INSERT INTO sec_q SELECT k, 'v' || k, k % 3, 's' || k FROM generate_series(1, 12) k \;
+GRANT SELECT (n, val, grp), INSERT (n, val), UPDATE (val) ON sec_q TO rb_forger;
+SELECT rowbranch.enable('sec');
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SET rowbranch.branch = 'main';
+SET ROLE rb_forger;
+INSERT INTO sec AS t (n, val) VALUES (2, 'x') ON CONFLICT (n) DO UPDATE SET val = (SELECT max(i.secret) AS rowbranch_paired FROM sec i) RETURNING t.val;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+SET ROLE rb_forger;
+INSERT INTO sec_p AS t (n, val) VALUES (2, 'x') ON CONFLICT (n) DO UPDATE SET val = (SELECT max(i.secret) AS rowbranch_paired FROM sec_p i) RETURNING t.val;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+SET ROLE rb_forger;
+UPDATE sec t SET val = 'k' FROM groups rowbranch_key WHERE t.grp = rowbranch_key.grp AND t.val = 'v4' RETURNING t.val;
+ val 
+-----
+ k
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+SET ROLE rb_forger;
+UPDATE sec_p t SET val = 'k' FROM groups rowbranch_key WHERE t.grp = rowbranch_key.grp AND t.val = 'v4' RETURNING t.val;
+ val 
+-----
+ k
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SET ROLE rb_forger;
+INSERT INTO sec AS t (n, val) VALUES (2, 'x') ON CONFLICT (n) DO UPDATE SET val = (SELECT max(i.secret) AS rowbranch_paired FROM sec i) RETURNING t.val;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+SET ROLE rb_forger;
+INSERT INTO sec_q AS t (n, val) VALUES (2, 'x') ON CONFLICT (n) DO UPDATE SET val = (SELECT max(i.secret) AS rowbranch_paired FROM sec_q i) RETURNING t.val;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'f';
+SET ROLE rb_forger;
+UPDATE sec t SET val = 'k' FROM groups rowbranch_key WHERE t.grp = rowbranch_key.grp AND t.val = 'v4' RETURNING t.val;
+ val 
+-----
+ k
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+SET ROLE rb_forger;
+UPDATE sec_q t SET val = 'k' FROM groups rowbranch_key WHERE t.grp = rowbranch_key.grp AND t.val = 'v4' RETURNING t.val;
+ val 
+-----
+ k
+(1 row)
+
+\c
+\set QUIET off
+INSERT INTO sec_p SELECT k, 'm', 0, 'm' FROM generate_series(100, 100) AS rowbranch_update_key(k);
+INSERT 0 1
+\set QUIET on
+\c
+SELECT n, val FROM sec ORDER BY n;
+ n  | val 
+----+-----
+  1 | v1
+  2 | v2
+  3 | v3
+  4 | k
+  5 | v5
+  6 | v6
+  7 | v7
+  8 | v8
+  9 | v9
+ 10 | v10
+ 11 | v11
+ 12 | v12
+(12 rows)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT n, val FROM sec ORDER BY n;
+ n  | val 
+----+-----
+  1 | v1
+  2 | v2
+  3 | v3
+  4 | k
+  5 | v5
+  6 | v6
+  7 | v7
+  8 | v8
+  9 | v9
+ 10 | v10
+ 11 | v11
+ 12 | v12
+(12 rows)
+
+\c
+SELECT n, val FROM sec_p WHERE n < 100 ORDER BY n;
+ n  | val 
+----+-----
+  1 | v1
+  2 | v2
+  3 | v3
+  4 | k
+  5 | v5
+  6 | v6
+  7 | v7
+  8 | v8
+  9 | v9
+ 10 | v10
+ 11 | v11
+ 12 | v12
+(12 rows)
+
+\c
+SELECT n, val FROM sec_q ORDER BY n;
+ n  | val 
+----+-----
+  1 | v1
+  2 | v2
+  3 | v3
+  4 | k
+  5 | v5
+  6 | v6
+  7 | v7
+  8 | v8
+  9 | v9
+ 10 | v10
+ 11 | v11
+ 12 | v12
+(12 rows)
+
+\c :"testdb" :"boot"
+SET client_min_messages = warning;
+DROP DATABASE rb_forged_names;
+DROP OWNED BY rb_forger;
+DROP ROLE rb_forger;

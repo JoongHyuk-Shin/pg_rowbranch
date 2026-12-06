@@ -362,7 +362,8 @@ def leftovers(tree: Path) -> None:
               "cast": ("CREATE FUNCTION as_text(int) RETURNS text LANGUAGE sql AS 'SELECT ''x''';\n"
                        "CREATE CAST (int AS text) WITH FUNCTION as_text(int);", "cast from integer to text"),
               "role setting": ("ALTER ROLE CURRENT_USER SET work_mem = '1MB';", "setting work_mem=1MB"),
-              "replication origin": ("SELECT pg_replication_origin_create('leak') IS NOT NULL;", "replication origin leak")}
+              "replication origin": ("SELECT pg_replication_origin_create('leak') IS NOT NULL;", "replication origin leak"),
+              "name with a line break": ("CREATE TYPE \"two\nlines\" AS ENUM ('a');", "type \"two\nlines\"")}
     for label, (statement, fragment) in shapes.items():
         add_sql(tree, "left", "\\set VERBOSITY sqlstate\n" + statement + "\n")
         code, output = sandbox(tree, ["left"])
