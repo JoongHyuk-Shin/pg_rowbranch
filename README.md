@@ -686,6 +686,14 @@ SELECT count(*) FROM calls;
 2
 ```
 
+### The first write of rows a branch inherits
+
+An `UPDATE` on a branch first inserts the rows the branch inherits without looking for a row of the branch at each key, inside a subtransaction, and runs again with that lookup when it meets a row another session wrote at one of those keys. Three things differ from a plain table:
+
+- When the statement runs again, a function in `SET` or `WHERE` that is not `VOLATILE` but does something outside the table, as `RAISE NOTICE`, runs once more for each row the first attempt reached. An `UPDATE` whose `SET` or `WHERE` calls a volatile function does not insert this way.
+- Each such `UPDATE` keeps its subtransaction until the transaction ends, at most 32 in one transaction. PostgreSQL caches 64 subtransactions of a session; with 32 of them taken, the transaction's own savepoints that write overflow that cache after 32, where on a plain table they overflow after 64.
+- `EXPLAIN ANALYZE` of such an `UPDATE` shows the write with the lookup at each key (`Conflict Resolution: UPDATE`) and its time, which the statement without `EXPLAIN` does not take.
+
 ### Two sessions
 
 These need two sessions at once, so they have no script.

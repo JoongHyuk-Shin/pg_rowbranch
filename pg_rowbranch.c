@@ -29,6 +29,7 @@
 #include "keyed.h"
 #include "errors.h"
 #include "estimates.h"
+#include "fast_insert.h"
 #include "generated.h"
 #include "live_checks.h"
 #include "locks.h"
@@ -120,6 +121,7 @@ _PG_init(void)
 				 errhint("Add pg_rowbranch to \"shared_preload_libraries\" in postgresql.conf and restart the server.")));
 	RegisterXactCallback(rowbranch_xact_callback, NULL);
 	RegisterSubXactCallback(rowbranch_subxact_callback, NULL);
+	rowbranch_fast_insert_init();
 	rowbranch_generated_init();
 	rowbranch_upsert_init();
 	rowbranch_utility_init();

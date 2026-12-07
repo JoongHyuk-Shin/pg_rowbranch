@@ -297,3 +297,5 @@ shell_referenced_drops
 shell_seen_column
 shell_view_upserts
 shell_when_triggers
+write_to_three_below
+inherited_rows_from_two_sessions
