@@ -130,12 +130,14 @@ def case(function: Callable[[Path], None]) -> Callable[[Path], None]:
     return function
 
 
-def sandbox(tree: Path, argv: list[str], pg: Path = PG, env: dict[str, str] | None = None, hidden: tuple[str, ...] = ()) -> tuple[int, str]:
-    done = subprocess.run(sandbox_command(tree, argv, pg, env or {}, hidden), capture_output=True, text=True, timeout=3600)
+def sandbox(tree: Path, argv: list[str], pg: Path = PG, env: dict[str, str] | None = None, hidden: tuple[str, ...] = (),
+            program: tuple[str, ...] = ("bash", "test/run.sh")) -> tuple[int, str]:
+    done = subprocess.run(sandbox_command(tree, argv, pg, env or {}, hidden, program), capture_output=True, text=True, timeout=3600)
     return done.returncode, done.stdout + done.stderr
 
 
-def sandbox_command(tree: Path, argv: list[str], pg: Path, env: dict[str, str], hidden: tuple[str, ...] = ()) -> list[str]:
+def sandbox_command(tree: Path, argv: list[str], pg: Path, env: dict[str, str], hidden: tuple[str, ...] = (),
+                    program: tuple[str, ...] = ("bash", "test/run.sh")) -> list[str]:
     home = os.environ.get("HOME", "/tmp")
     return ["env", "-i", "PATH=/usr/bin:/bin", f"HOME={home}", f"BURN_PG={PG}", "TMPDIR=/tmp", "LANG=C.UTF-8",
             *[f"{key}={value}" for key, value in env.items()],
@@ -143,7 +145,7 @@ def sandbox_command(tree: Path, argv: list[str], pg: Path, env: dict[str, str], 
             *[part for path in hidden for part in ("--ro-bind", "/dev/null", path)],
             "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--symlink", "usr/bin", "/bin",
             "--symlink", "usr/sbin", "/sbin", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", home,
-            "--ro-bind", str(pg), str(PG), "--bind", str(tree), str(tree), "--chdir", str(tree), "bash", "test/run.sh", *argv]
+            "--ro-bind", str(pg), str(PG), "--bind", str(tree), str(tree), "--chdir", str(tree), *program, *argv]
 
 
 def write(tree: Path, path: str, text: str) -> None:
@@ -314,6 +316,8 @@ def spec_that_does_not_parse(tree: Path) -> None:
     write(tree, "test/specs/garbled.spec", "@\n" + PLAIN_SPEC)
     write(tree, "test/expected/garbled.out", "Parsed test spec with 2 sessions\n")
     expect_malformed(tree, "garbled", "isolationtester did not parse specs/garbled.spec")
+    code, output = sandbox(tree, ["--show", "garbled"])
+    expect(code, output, 2, "MALFORMED garbled: isolationtester did not parse specs/garbled.spec")
 
 
 @case
@@ -324,6 +328,9 @@ def files_that_are_not_utf8(tree: Path) -> None:
     write(tree, "test/sql/plain.sql", PLAIN_SQL)
     (tree / "test" / "expected" / "plain.out").write_bytes(shown.replace(" a\n", " \xe9\n").encode("latin-1"))
     expect_malformed(tree, "plain", "expected/plain.out is not UTF-8")
+    shown = add_spec(tree, "order", PLAIN_SPEC)
+    (tree / "test" / "expected" / "order.out").write_bytes(shown.encode() + b"\xff\n")
+    expect_malformed(tree, "order", "expected/order.out is not UTF-8")
 
 
 @case
@@ -437,6 +444,8 @@ def extension_shadowed_by_the_install(tree: Path) -> None:
         for name in ("plain", "tiny"):
             code, output = sandbox(tree, [name], pg=shadowed)
             assert code == 3 and "pg_rowbranch.control exists, so the extension under test would be shadowed" in output, f"{name}: exit {code}: {output[-1500:]}"
+        code, output = sandbox(tree, ["test/checks/tiny.sh"], pg=shadowed, program=("bash",))
+        assert code == 1 and "pg_rowbranch.control exists, so the extension under test would be shadowed" in output, f"rb.Cluster: exit {code}: {output[-1500:]}"
     finally:
         shutil.rmtree(shadowed, ignore_errors=True)
 

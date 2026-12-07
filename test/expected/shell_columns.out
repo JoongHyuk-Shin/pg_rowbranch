@@ -56,19 +56,9 @@ SELECT rowbranch.create_branch('f');
 SELECT rowbranch.create_branch('kf');
 \o
 \c
-SELECT 'after_vals'::regclass::oid;
-  oid  
--------
- 17255
-(1 row)
-
+SELECT 'after_vals'::regclass::oid AS after_vals_oid \gset
 \c
-SELECT 'items'::regclass::oid;
-  oid  
--------
- 16983
-(1 row)
-
+SELECT 'items'::regclass::oid AS items_oid \gset
 \c rb_columns rb_columns_reader
 \set VERBOSITY default
 SET rowbranch.branch = 'main';
@@ -145,10 +135,10 @@ SELECT count(*) FROM before_notes;
 \c
 ALTER TABLE items ADD COLUMN qty int NOT NULL DEFAULT 7;
 \c
-SELECT 'items'::regclass::oid;
-  oid  
--------
- 16983
+SELECT 'items'::regclass::oid = :items_oid AS same_oid;
+ same_oid 
+----------
+ t
 (1 row)
 
 \c
@@ -189,10 +179,10 @@ SELECT to_regclass('before_notes') IS NULL;
 (1 row)
 
 \c
-SELECT 'after_vals'::regclass::oid;
-  oid  
--------
- 17255
+SELECT 'after_vals'::regclass::oid = :after_vals_oid AS same_oid;
+ same_oid 
+----------
+ t
 (1 row)
 
 \c
@@ -381,21 +371,16 @@ SELECT string_agg(id || ':' || title, ',' ORDER BY id) FROM books;
 (1 row)
 
 \c
-SELECT 'authors'::regclass::oid;
-  oid  
--------
- 17474
-(1 row)
-
+SELECT 'authors'::regclass::oid AS authors_oid \gset
 \c
 BEGIN;
 ALTER TABLE authors DROP COLUMN alive;
 ROLLBACK;
 \c
-SELECT 'authors'::regclass::oid;
-  oid  
--------
- 17474
+SELECT 'authors'::regclass::oid = :authors_oid AS same_oid;
+ same_oid 
+----------
+ t
 (1 row)
 
 \c

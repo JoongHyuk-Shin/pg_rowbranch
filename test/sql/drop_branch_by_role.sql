@@ -64,6 +64,7 @@ SELECT rowbranch.merge('g');
 \o
 \c
 \set VERBOSITY default
+\set SHOW_CONTEXT never
 SELECT rowbranch.merge('g');
 \set VERBOSITY sqlstate
 \c
@@ -75,6 +76,7 @@ SELECT rowbranch.merge('g');
 \o
 \c
 \set VERBOSITY default
+\set SHOW_CONTEXT never
 SET ROLE blind; SELECT rowbranch.merge('g');
 \set VERBOSITY sqlstate
 \c
@@ -85,6 +87,7 @@ SELECT rowbranch.merge('h');
 \o
 \c
 \set VERBOSITY default
+\set SHOW_CONTEXT never
 SELECT rowbranch.merge('h');
 \set VERBOSITY sqlstate
 \c
@@ -96,6 +99,7 @@ SELECT rowbranch.merge('h');
 \o
 \c
 \set VERBOSITY default
+\set SHOW_CONTEXT never
 SET ROLE blind; SELECT rowbranch.merge('h');
 \set VERBOSITY sqlstate
 \c

@@ -146,6 +146,10 @@ def passed_line(output: str, name: str, form: str) -> bool:
     return re.search(pattern, output, re.MULTILINE) is not None
 
 
+def expected_problems(name: str) -> list[str]:
+    return [] if utf8(TEST / "expected" / f"{name}.out") is not None else [f"expected/{name}.out is not UTF-8"]
+
+
 def echo_problems(name: str) -> list[str]:
     source_text, printed_text = utf8(TEST / "sql" / f"{name}.sql"), utf8(TEST / "expected" / f"{name}.out")
     if source_text is None:
@@ -216,8 +220,8 @@ class Runner:
             return self.verdict(name, subprocess.run(["bash", str(TEST / "checks" / f"{name}.sh")], cwd=ROOT).returncode == 0)
         if form == "t":
             return self.run_tap(name)
-        if form == "sql":
-            problems = echo_problems(name)
+        if form in ("sql", "specs"):
+            problems = echo_problems(name) if form == "sql" else expected_problems(name)
             if problems:
                 print(f"MALFORMED {name}: {'; '.join(problems)}")
                 return MALFORMED
@@ -282,6 +286,9 @@ class Runner:
             (empty / "expected" / f"{name}.out").write_text("")
             if self.regress(name, form, results if form == "sql" else empty, empty if form == "sql" else TEST) == 2:
                 raise Broken(f"{'pg_regress' if form == 'sql' else 'pg_isolation_regress'} bailed out on {name}")
+            if form == "specs" and not self.parsed(empty, name):
+                print(f"MALFORMED {name}: isolationtester did not parse specs/{name}.spec\n{self.head(empty / 'results' / f'{name}.out', 20)}")
+                return MALFORMED
             left = self.leftovers(name, data)
             self.stop_server(data)
             out = (results if form == "sql" else empty) / "results" / f"{name}.out"

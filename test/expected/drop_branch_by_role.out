@@ -65,38 +65,10 @@ ERROR:  23505
 \o
 \c
 \set VERBOSITY default
+\set SHOW_CONTEXT never
 SELECT rowbranch.merge('g');
 ERROR:  duplicate key value violates unique constraint "tags_code_key"
 DETAIL:  Key (rb_branch, code)=(1, SEC-T-DUP) already exists.
-CONTEXT:  SQL statement "
-    WITH c (c1, c2, c3, dead, counted) AS MATERIALIZED (SELECT c0.id, c0.code, c0.slot, false, true FROM (
-    SELECT o.*,
-           CASE WHEN NOT bs.rb_dead THEN to_jsonb(ROW(bs.id, bs.code, bs.slot)::public.tags) END AS rb_old,
-           CASE WHEN NOT o.rb_dead THEN to_jsonb(ROW(o.id, o.code, o.slot)::public.tags) END AS rb_new,
-           CASE WHEN NOT bs.rb_dead THEN ROW(bs.id, bs.code, bs.slot)::public.tags END AS rb_was
-      FROM rowbranch.data_16929 o
-      LEFT JOIN LATERAL (
-        SELECT d.* FROM rowbranch.chain_of($1, $2) ch
-          JOIN (SELECT id, code, slot, rb_branch, rb_seq, rb_dead, NULL::bigint AS rb_until FROM rowbranch.data_16929 UNION ALL SELECT id, code, slot, rb_branch, rb_seq, rb_dead, rb_until FROM rowbranch.base_16929) d ON d.rb_branch = ch.branch_id AND d.rb_seq <= ch.bound AND (d.rb_until IS NULL OR d.rb_until > ch.bound) AND rowbranch.same(d.id, o.id)
-         ORDER BY ch.depth LIMIT 1
-      ) bs ON true
-     WHERE o.rb_branch = $1 AND o.rb_seq > $2
-       AND (coalesce(NOT bs.rb_dead, false) <> NOT o.rb_dead
-            OR (NOT o.rb_dead AND NOT (ROW(bs.id, bs.code, bs.slot)::public.tags OPERATOR(pg_catalog.*=) ROW(o.id, o.code, o.slot)::public.tags)))
-  ) c0 WHERE NOT c0.rb_dead),
-         upd AS (UPDATE rowbranch.data_16929 d SET code = c.c2, slot = c.c3, rb_seq = $4, rb_dead = c.dead FROM c WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1)
-                 RETURNING WITH (OLD AS was) was.*),
-         ins AS (INSERT INTO rowbranch.data_16929 AS t (id, code, slot, rb_branch, rb_seq, rb_dead)
-                 SELECT c.c1, c.c2, c.c3, $3, $4, c.dead FROM c WHERE NOT EXISTS (SELECT 1 FROM rowbranch.data_16929 d WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1))
-                 ON CONFLICT (rb_branch, id) DO UPDATE SET id = EXCLUDED.id, code = EXCLUDED.code, slot = EXCLUDED.slot, rb_seq = EXCLUDED.rb_seq, rb_dead = EXCLUDED.rb_dead
-                 RETURNING WITH (OLD AS was) was.*),
-         saved AS (INSERT INTO rowbranch.base_16929 (id, code, slot, rb_branch, rb_seq, rb_dead, rb_until)
-                   SELECT u.id, u.code, u.slot, u.rb_branch, u.rb_seq, u.rb_dead, $4 FROM (SELECT * FROM upd UNION ALL SELECT * FROM ins) u
-                    WHERE u.rb_seq <= $5 AND u.rb_seq < $4)
-    SELECT count(*) FILTER (WHERE c.counted) FROM c
-  "
-PL/pgSQL function rowbranch.merge_rows(rowbranch.enabled,integer,bigint,integer,text,text,text) line 14 at EXECUTE
-PL/pgSQL function rowbranch.merge_body(text) line 50 at assignment
 \set VERBOSITY sqlstate
 \c
 SET client_min_messages = warning;
@@ -108,37 +80,9 @@ ERROR:  23505
 \o
 \c
 \set VERBOSITY default
+\set SHOW_CONTEXT never
 SET ROLE blind; SELECT rowbranch.merge('g');
 ERROR:  duplicate key value violates unique constraint "tags_code_key"
-CONTEXT:  SQL statement "
-    WITH c (c1, c2, c3, dead, counted) AS MATERIALIZED (SELECT c0.id, c0.code, c0.slot, false, true FROM (
-    SELECT o.*,
-           CASE WHEN NOT bs.rb_dead THEN to_jsonb(ROW(bs.id, bs.code, bs.slot)::public.tags) END AS rb_old,
-           CASE WHEN NOT o.rb_dead THEN to_jsonb(ROW(o.id, o.code, o.slot)::public.tags) END AS rb_new,
-           CASE WHEN NOT bs.rb_dead THEN ROW(bs.id, bs.code, bs.slot)::public.tags END AS rb_was
-      FROM rowbranch.data_16929 o
-      LEFT JOIN LATERAL (
-        SELECT d.* FROM rowbranch.chain_of($1, $2) ch
-          JOIN (SELECT id, code, slot, rb_branch, rb_seq, rb_dead, NULL::bigint AS rb_until FROM rowbranch.data_16929 UNION ALL SELECT id, code, slot, rb_branch, rb_seq, rb_dead, rb_until FROM rowbranch.base_16929) d ON d.rb_branch = ch.branch_id AND d.rb_seq <= ch.bound AND (d.rb_until IS NULL OR d.rb_until > ch.bound) AND rowbranch.same(d.id, o.id)
-         ORDER BY ch.depth LIMIT 1
-      ) bs ON true
-     WHERE o.rb_branch = $1 AND o.rb_seq > $2
-       AND (coalesce(NOT bs.rb_dead, false) <> NOT o.rb_dead
-            OR (NOT o.rb_dead AND NOT (ROW(bs.id, bs.code, bs.slot)::public.tags OPERATOR(pg_catalog.*=) ROW(o.id, o.code, o.slot)::public.tags)))
-  ) c0 WHERE NOT c0.rb_dead),
-         upd AS (UPDATE rowbranch.data_16929 d SET code = c.c2, slot = c.c3, rb_seq = $4, rb_dead = c.dead FROM c WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1)
-                 RETURNING WITH (OLD AS was) was.*),
-         ins AS (INSERT INTO rowbranch.data_16929 AS t (id, code, slot, rb_branch, rb_seq, rb_dead)
-                 SELECT c.c1, c.c2, c.c3, $3, $4, c.dead FROM c WHERE NOT EXISTS (SELECT 1 FROM rowbranch.data_16929 d WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1))
-                 ON CONFLICT (rb_branch, id) DO UPDATE SET id = EXCLUDED.id, code = EXCLUDED.code, slot = EXCLUDED.slot, rb_seq = EXCLUDED.rb_seq, rb_dead = EXCLUDED.rb_dead
-                 RETURNING WITH (OLD AS was) was.*),
-         saved AS (INSERT INTO rowbranch.base_16929 (id, code, slot, rb_branch, rb_seq, rb_dead, rb_until)
-                   SELECT u.id, u.code, u.slot, u.rb_branch, u.rb_seq, u.rb_dead, $4 FROM (SELECT * FROM upd UNION ALL SELECT * FROM ins) u
-                    WHERE u.rb_seq <= $5 AND u.rb_seq < $4)
-    SELECT count(*) FILTER (WHERE c.counted) FROM c
-  "
-PL/pgSQL function rowbranch.merge_rows(rowbranch.enabled,integer,bigint,integer,text,text,text) line 14 at EXECUTE
-PL/pgSQL function rowbranch.merge_body(text) line 50 at assignment
 \set VERBOSITY sqlstate
 \c
 SET client_min_messages = warning;
@@ -149,38 +93,10 @@ ERROR:  23P01
 \o
 \c
 \set VERBOSITY default
+\set SHOW_CONTEXT never
 SELECT rowbranch.merge('h');
 ERROR:  conflicting key value violates exclusion constraint "tags_slot_excl"
 DETAIL:  Key (rb_branch, slot)=(1, 770077) conflicts with existing key (rb_branch, slot)=(1, 770077).
-CONTEXT:  SQL statement "
-    WITH c (c1, c2, c3, dead, counted) AS MATERIALIZED (SELECT c0.id, c0.code, c0.slot, false, true FROM (
-    SELECT o.*,
-           CASE WHEN NOT bs.rb_dead THEN to_jsonb(ROW(bs.id, bs.code, bs.slot)::public.tags) END AS rb_old,
-           CASE WHEN NOT o.rb_dead THEN to_jsonb(ROW(o.id, o.code, o.slot)::public.tags) END AS rb_new,
-           CASE WHEN NOT bs.rb_dead THEN ROW(bs.id, bs.code, bs.slot)::public.tags END AS rb_was
-      FROM rowbranch.data_16929 o
-      LEFT JOIN LATERAL (
-        SELECT d.* FROM rowbranch.chain_of($1, $2) ch
-          JOIN (SELECT id, code, slot, rb_branch, rb_seq, rb_dead, NULL::bigint AS rb_until FROM rowbranch.data_16929 UNION ALL SELECT id, code, slot, rb_branch, rb_seq, rb_dead, rb_until FROM rowbranch.base_16929) d ON d.rb_branch = ch.branch_id AND d.rb_seq <= ch.bound AND (d.rb_until IS NULL OR d.rb_until > ch.bound) AND rowbranch.same(d.id, o.id)
-         ORDER BY ch.depth LIMIT 1
-      ) bs ON true
-     WHERE o.rb_branch = $1 AND o.rb_seq > $2
-       AND (coalesce(NOT bs.rb_dead, false) <> NOT o.rb_dead
-            OR (NOT o.rb_dead AND NOT (ROW(bs.id, bs.code, bs.slot)::public.tags OPERATOR(pg_catalog.*=) ROW(o.id, o.code, o.slot)::public.tags)))
-  ) c0 WHERE NOT c0.rb_dead),
-         upd AS (UPDATE rowbranch.data_16929 d SET code = c.c2, slot = c.c3, rb_seq = $4, rb_dead = c.dead FROM c WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1)
-                 RETURNING WITH (OLD AS was) was.*),
-         ins AS (INSERT INTO rowbranch.data_16929 AS t (id, code, slot, rb_branch, rb_seq, rb_dead)
-                 SELECT c.c1, c.c2, c.c3, $3, $4, c.dead FROM c WHERE NOT EXISTS (SELECT 1 FROM rowbranch.data_16929 d WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1))
-                 ON CONFLICT (rb_branch, id) DO UPDATE SET id = EXCLUDED.id, code = EXCLUDED.code, slot = EXCLUDED.slot, rb_seq = EXCLUDED.rb_seq, rb_dead = EXCLUDED.rb_dead
-                 RETURNING WITH (OLD AS was) was.*),
-         saved AS (INSERT INTO rowbranch.base_16929 (id, code, slot, rb_branch, rb_seq, rb_dead, rb_until)
-                   SELECT u.id, u.code, u.slot, u.rb_branch, u.rb_seq, u.rb_dead, $4 FROM (SELECT * FROM upd UNION ALL SELECT * FROM ins) u
-                    WHERE u.rb_seq <= $5 AND u.rb_seq < $4)
-    SELECT count(*) FILTER (WHERE c.counted) FROM c
-  "
-PL/pgSQL function rowbranch.merge_rows(rowbranch.enabled,integer,bigint,integer,text,text,text) line 14 at EXECUTE
-PL/pgSQL function rowbranch.merge_body(text) line 50 at assignment
 \set VERBOSITY sqlstate
 \c
 SET client_min_messages = warning;
@@ -192,38 +108,10 @@ ERROR:  23P01
 \o
 \c
 \set VERBOSITY default
+\set SHOW_CONTEXT never
 SET ROLE blind; SELECT rowbranch.merge('h');
 ERROR:  conflicting key value violates exclusion constraint "tags_slot_excl"
 DETAIL:  Key conflicts with existing key.
-CONTEXT:  SQL statement "
-    WITH c (c1, c2, c3, dead, counted) AS MATERIALIZED (SELECT c0.id, c0.code, c0.slot, false, true FROM (
-    SELECT o.*,
-           CASE WHEN NOT bs.rb_dead THEN to_jsonb(ROW(bs.id, bs.code, bs.slot)::public.tags) END AS rb_old,
-           CASE WHEN NOT o.rb_dead THEN to_jsonb(ROW(o.id, o.code, o.slot)::public.tags) END AS rb_new,
-           CASE WHEN NOT bs.rb_dead THEN ROW(bs.id, bs.code, bs.slot)::public.tags END AS rb_was
-      FROM rowbranch.data_16929 o
-      LEFT JOIN LATERAL (
-        SELECT d.* FROM rowbranch.chain_of($1, $2) ch
-          JOIN (SELECT id, code, slot, rb_branch, rb_seq, rb_dead, NULL::bigint AS rb_until FROM rowbranch.data_16929 UNION ALL SELECT id, code, slot, rb_branch, rb_seq, rb_dead, rb_until FROM rowbranch.base_16929) d ON d.rb_branch = ch.branch_id AND d.rb_seq <= ch.bound AND (d.rb_until IS NULL OR d.rb_until > ch.bound) AND rowbranch.same(d.id, o.id)
-         ORDER BY ch.depth LIMIT 1
-      ) bs ON true
-     WHERE o.rb_branch = $1 AND o.rb_seq > $2
-       AND (coalesce(NOT bs.rb_dead, false) <> NOT o.rb_dead
-            OR (NOT o.rb_dead AND NOT (ROW(bs.id, bs.code, bs.slot)::public.tags OPERATOR(pg_catalog.*=) ROW(o.id, o.code, o.slot)::public.tags)))
-  ) c0 WHERE NOT c0.rb_dead),
-         upd AS (UPDATE rowbranch.data_16929 d SET code = c.c2, slot = c.c3, rb_seq = $4, rb_dead = c.dead FROM c WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1)
-                 RETURNING WITH (OLD AS was) was.*),
-         ins AS (INSERT INTO rowbranch.data_16929 AS t (id, code, slot, rb_branch, rb_seq, rb_dead)
-                 SELECT c.c1, c.c2, c.c3, $3, $4, c.dead FROM c WHERE NOT EXISTS (SELECT 1 FROM rowbranch.data_16929 d WHERE d.rb_branch = $3 AND rowbranch.same(d.id, c.c1))
-                 ON CONFLICT (rb_branch, id) DO UPDATE SET id = EXCLUDED.id, code = EXCLUDED.code, slot = EXCLUDED.slot, rb_seq = EXCLUDED.rb_seq, rb_dead = EXCLUDED.rb_dead
-                 RETURNING WITH (OLD AS was) was.*),
-         saved AS (INSERT INTO rowbranch.base_16929 (id, code, slot, rb_branch, rb_seq, rb_dead, rb_until)
-                   SELECT u.id, u.code, u.slot, u.rb_branch, u.rb_seq, u.rb_dead, $4 FROM (SELECT * FROM upd UNION ALL SELECT * FROM ins) u
-                    WHERE u.rb_seq <= $5 AND u.rb_seq < $4)
-    SELECT count(*) FILTER (WHERE c.counted) FROM c
-  "
-PL/pgSQL function rowbranch.merge_rows(rowbranch.enabled,integer,bigint,integer,text,text,text) line 14 at EXECUTE
-PL/pgSQL function rowbranch.merge_body(text) line 50 at assignment
 \set VERBOSITY sqlstate
 \c
 SET client_min_messages = warning;

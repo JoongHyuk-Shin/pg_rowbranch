@@ -10,6 +10,7 @@ from pathlib import Path
 
 TREE = Path(".").resolve()
 ROOT = Path(tempfile.mkdtemp(prefix="w22j-"))
+EXT = ROOT / "ext"
 PORT = int(os.environ.get("PGPORT") or 54321)
 ROUNDS = 24
 SAMPLE_SECONDS = 1200
@@ -181,14 +182,19 @@ class Plan:
 
 
 def install() -> Path:
-    pg = ROOT / "pg"
-    shutil.copytree(os.environ["BURN_PG"], pg, symlinks=True)
-    env = {**ENV, "PATH": f"{pg / 'bin'}:/usr/bin:/bin"}
-    built = subprocess.run(["make", "-s", "-C", str(TREE), f"PG_CONFIG={pg / 'bin' / 'pg_config'}", "install"],
+    pg = Path(os.environ["BURN_PG"])
+    env ={**ENV, "PATH": f"{pg / 'bin'}:/usr/bin:/bin"}
+    built = subprocess.run(["make", "-s", "-C", str(TREE), "install", f"DESTDIR={EXT}", f"PG_CONFIG={pg / 'bin' / 'pg_config'}"],
                            env=env, capture_output=True, text=True)
     if built.returncode != 0:
         sys.exit(f"make install failed:\n{built.stdout[-2000:]}{built.stderr[-2000:]}")
     return pg
+
+
+def where(env: dict[str, str]) -> list[str]:
+    share = tool(env, "pg_config", "--sharedir").strip()
+    lib = tool(env, "pg_config", "--pkglibdir").strip()
+    return [f"extension_control_path = '$system:{EXT}{share}'", f"dynamic_library_path = '$libdir:{EXT}{lib}'"]
 
 
 def sample(server, plan: Plan, deadline: float) -> list[dict]:
@@ -237,7 +243,7 @@ class Server:
     def start(self) -> None:
         tool(self.env, "initdb", "-D", str(self.data_dir), "-A", "trust", "-U", "postgres", "-E", "UTF8", "--locale=C", "--no-sync")
         settings = ["listen_addresses = '127.0.0.1'", "unix_socket_directories = ''", f"port = {self.port}",
-                    "fsync = off", "max_connections = 20", "autovacuum = off", (TREE / "rowbranch.conf").read_text()]
+                    "fsync = off", "max_connections = 20", "autovacuum = off", *where(self.env), (TREE / "rowbranch.conf").read_text()]
         with open(self.data_dir / "postgresql.conf", "a", encoding="utf-8") as conf:
             conf.write("\n".join(settings) + "\n")
         tool(self.env, "pg_ctl", "-D", str(self.data_dir), "-l", str(ROOT / "server.log"), "-w", "-t", "60", "start")
