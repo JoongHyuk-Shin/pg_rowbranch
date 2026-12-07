@@ -1,0 +1,20 @@
+Parsed test spec with 2 sessions
+
+starting permutation: h_update c_begin c_update h_rollback c_alter c_rollback
+create_branch
+-------------
+             
+(1 row)
+
+step h_update: BEGIN; UPDATE depot.codes SET n = 77 WHERE id = 1;
+step c_begin: BEGIN; SET CONSTRAINTS ALL IMMEDIATE;
+step c_update: UPDATE depot.codes SET n = 77 WHERE id = 2; <waiting ...>
+step h_rollback: ROLLBACK;
+step c_update: <... completed>
+step c_alter: ALTER TABLE depot.codes ADD COLUMN e int; SELECT 'altered' AS outcome;
+outcome
+-------
+altered
+(1 row)
+
+step c_rollback: ROLLBACK;

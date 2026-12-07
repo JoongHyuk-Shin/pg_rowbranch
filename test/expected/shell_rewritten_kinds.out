@@ -1,0 +1,1215 @@
+\set VERBOSITY sqlstate
+SELECT current_database() AS testdb, current_user AS boot \gset
+\c
+DROP DATABASE IF EXISTS rb_rewritten_kinds;
+NOTICE:  00000
+CREATE DATABASE rb_rewritten_kinds;
+\c rb_rewritten_kinds :"boot"
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE seen (what text);
+CREATE FUNCTION note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO seen VALUES (TG_NAME || ' ' || TG_OP || ' ' || pg_trigger_depth() || ' ' || (SELECT count(*) FROM seen)); IF TG_LEVEL = 'ROW' AND TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NEW; END $$;
+CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+CREATE TABLE teams (id int PRIMARY KEY, name text NOT NULL) \;
+CREATE TABLE members (id int PRIMARY KEY, team_id int REFERENCES teams (id), val text NOT NULL) \;
+CREATE TABLE sized (id int PRIMARY KEY, val text NOT NULL, len int GENERATED ALWAYS AS (length(val)) STORED) \;
+CREATE TABLE counted (id int PRIMARY KEY, val text NOT NULL) \;
+CREATE TRIGGER noted_before BEFORE UPDATE OR DELETE ON counted FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER noted_after AFTER UPDATE OR DELETE ON counted FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER row_before BEFORE UPDATE OR DELETE ON counted FOR EACH ROW EXECUTE FUNCTION note() \;
+CREATE TRIGGER row_after AFTER UPDATE OR DELETE ON counted FOR EACH ROW EXECUTE FUNCTION note() \;
+CREATE TABLE strict (id int PRIMARY KEY, team_id int REFERENCES teams (id)) \;
+CREATE TRIGGER refused AFTER UPDATE ON strict FOR EACH ROW EXECUTE FUNCTION refuse() \;
+INSERT INTO strict VALUES (1, NULL) \;
+INSERT INTO teams VALUES (1, 't1'), (2, 't2'), (3, 't3'), (4, 't4') \;
+INSERT INTO members VALUES (1, 1, 'v1'), (2, 1, 'v2'), (3, 2, 'v3') \;
+INSERT INTO sized SELECT k, 'v' || k FROM generate_series(1, 4) k \;
+INSERT INTO counted SELECT k, 'v' || k FROM generate_series(1, 4) k;
+CREATE TABLE teams_p (id int PRIMARY KEY, name text NOT NULL) \;
+CREATE TABLE members_p (id int PRIMARY KEY, team_id int REFERENCES teams_p (id), val text NOT NULL) \;
+CREATE TABLE sized_p (id int PRIMARY KEY, val text NOT NULL, len int GENERATED ALWAYS AS (length(val)) STORED) \;
+CREATE TABLE counted_p (id int PRIMARY KEY, val text NOT NULL) \;
+CREATE TRIGGER noted_before BEFORE UPDATE OR DELETE ON counted_p FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER noted_after AFTER UPDATE OR DELETE ON counted_p FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER row_before BEFORE UPDATE OR DELETE ON counted_p FOR EACH ROW EXECUTE FUNCTION note() \;
+CREATE TRIGGER row_after AFTER UPDATE OR DELETE ON counted_p FOR EACH ROW EXECUTE FUNCTION note() \;
+CREATE TABLE strict_p (id int PRIMARY KEY, team_id int REFERENCES teams_p (id)) \;
+CREATE TRIGGER refused AFTER UPDATE ON strict_p FOR EACH ROW EXECUTE FUNCTION refuse() \;
+INSERT INTO strict_p VALUES (1, NULL) \;
+INSERT INTO teams_p VALUES (1, 't1'), (2, 't2'), (3, 't3'), (4, 't4') \;
+INSERT INTO members_p VALUES (1, 1, 'v1'), (2, 1, 'v2'), (3, 2, 'v3') \;
+INSERT INTO sized_p SELECT k, 'v' || k FROM generate_series(1, 4) k \;
+INSERT INTO counted_p SELECT k, 'v' || k FROM generate_series(1, 4) k;
+CREATE TABLE loose (id int PRIMARY KEY, team_id int) \; INSERT INTO loose VALUES (1, 99);
+ALTER TABLE loose ADD FOREIGN KEY (team_id) REFERENCES teams NOT VALID;
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['teams', 'members', 'sized', 'counted', 'strict', 'loose']::regclass[]) t;
+SELECT rowbranch.create_branch('f');
+CREATE FUNCTION plan_of(query text) RETURNS SETOF text LANGUAGE plpgsql AS $$ DECLARE line text; BEGIN FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || query LOOP RETURN NEXT regexp_replace(line, '_[0-9]{4,}', '_N', 'g'); END LOOP; END $$;
+\o
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$UPDATE teams SET name = name || '!' WHERE id = 1$q$) AS "QUERY PLAN";
+                                                                            QUERY PLAN                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on data_N teams
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: teams_pkey
+   Conflict Filter: ((NOT teams.rb_dead) AND (teams.id = 1))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_update
+   InitPlan 2
+     ->  CTE Scan on rowbranch_write_target
+   InitPlan 3
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+   InitPlan 4
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
+   InitPlan 5
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
+   ->  Result
+         ->  Append
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Seq Scan on data_N d
+                           Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 6).col1) AND (id = 1))
+                           InitPlan 6
+                             ->  Result
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Result
+                           One-Time Filter: ((InitPlan 7).col1 IS NOT NULL)
+                           InitPlan 7
+                             ->  Result
+                           InitPlan 8
+                             ->  Result
+                           InitPlan 9
+                             ->  Result
+                           InitPlan 10
+                             ->  Result
+                           InitPlan 11
+                             ->  Result
+                           ->  Nested Loop Anti Join
+                                 ->  Append
+                                       ->  Seq Scan on data_N
+                                             Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND (rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                       ->  Bitmap Heap Scan on base_N
+                                             Recheck Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                             Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 10).col1)))
+                                             ->  Bitmap Index Scan on base_N_pkey
+                                                   Index Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                 ->  Materialize
+                                       ->  Seq Scan on data_N d0
+                                             Filter: ((rb_branch = (InitPlan 11).col1) AND (id = 1))
+(48 rows)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$DELETE FROM teams WHERE id = 4$q$) AS "QUERY PLAN";
+                                                                                QUERY PLAN                                                                                
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on data_N teams
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: teams_pkey
+   Conflict Filter: ((NOT teams.rb_dead) AND (teams.id = 4))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_delete
+   InitPlan 2
+     ->  CTE Scan on rowbranch_write_target
+   ->  Subquery Scan on "*SELECT*"
+         ->  Result
+               InitPlan 3
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+               InitPlan 4
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
+               InitPlan 5
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
+               InitPlan 6
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_4
+               InitPlan 7
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_5
+               ->  Append
+                     ->  Result
+                           One-Time Filter: ((InitPlan 7).col1 > 0)
+                           ->  Seq Scan on data_N d
+                                 Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 8).col1) AND (id = 4))
+                                 InitPlan 8
+                                   ->  Result
+                     ->  Result
+                           One-Time Filter: ((InitPlan 7).col1 > 0)
+                           ->  Result
+                                 One-Time Filter: ((InitPlan 9).col1 IS NOT NULL)
+                                 InitPlan 9
+                                   ->  Result
+                                 InitPlan 10
+                                   ->  Result
+                                 InitPlan 11
+                                   ->  Result
+                                 InitPlan 12
+                                   ->  Result
+                                 InitPlan 13
+                                   ->  Result
+                                 ->  Nested Loop Anti Join
+                                       ->  Append
+                                             ->  Seq Scan on data_N
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 11).col1) AND (rb_branch = (InitPlan 10).col1) AND (id = 4))
+                                             ->  Bitmap Heap Scan on base_N
+                                                   Recheck Cond: ((rb_branch = (InitPlan 10).col1) AND (id = 4))
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 11).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 12).col1)))
+                                                   ->  Bitmap Index Scan on base_N_pkey
+                                                         Index Cond: ((rb_branch = (InitPlan 10).col1) AND (id = 4))
+                                       ->  Materialize
+                                             ->  Seq Scan on data_N d0
+                                                   Filter: ((rb_branch = (InitPlan 13).col1) AND (id = 4))
+(53 rows)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$UPDATE members SET val = val || '!' WHERE id = 1$q$) AS "QUERY PLAN";
+                                                                            QUERY PLAN                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on data_N members
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: members_pkey
+   Conflict Filter: ((NOT members.rb_dead) AND (members.id = 1))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_update
+   InitPlan 2
+     ->  CTE Scan on rowbranch_write_target
+   InitPlan 3
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+   InitPlan 4
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
+   InitPlan 5
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
+   ->  Result
+         ->  Append
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Seq Scan on data_N d
+                           Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 6).col1) AND (id = 1))
+                           InitPlan 6
+                             ->  Result
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Result
+                           One-Time Filter: ((InitPlan 7).col1 IS NOT NULL)
+                           InitPlan 7
+                             ->  Result
+                           InitPlan 8
+                             ->  Result
+                           InitPlan 9
+                             ->  Result
+                           InitPlan 10
+                             ->  Result
+                           InitPlan 11
+                             ->  Result
+                           ->  Nested Loop Anti Join
+                                 ->  Append
+                                       ->  Seq Scan on data_N
+                                             Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND (rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                       ->  Bitmap Heap Scan on base_N
+                                             Recheck Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                             Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 10).col1)))
+                                             ->  Bitmap Index Scan on base_N_pkey
+                                                   Index Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                 ->  Materialize
+                                       ->  Seq Scan on data_N d0
+                                             Filter: ((rb_branch = (InitPlan 11).col1) AND (id = 1))
+(48 rows)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$DELETE FROM members WHERE id = 1$q$) AS "QUERY PLAN";
+                                                                                QUERY PLAN                                                                                
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on data_N members
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: members_pkey
+   Conflict Filter: ((NOT members.rb_dead) AND (members.id = 1))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_delete
+   InitPlan 2
+     ->  CTE Scan on rowbranch_write_target
+   ->  Subquery Scan on "*SELECT*"
+         ->  Result
+               InitPlan 3
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+               InitPlan 4
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
+               InitPlan 5
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
+               InitPlan 6
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_4
+               ->  Append
+                     ->  Result
+                           One-Time Filter: ((InitPlan 6).col1 > 0)
+                           ->  Seq Scan on data_N d
+                                 Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 7).col1) AND (id = 1))
+                                 InitPlan 7
+                                   ->  Result
+                     ->  Result
+                           One-Time Filter: ((InitPlan 6).col1 > 0)
+                           ->  Result
+                                 One-Time Filter: ((InitPlan 8).col1 IS NOT NULL)
+                                 InitPlan 8
+                                   ->  Result
+                                 InitPlan 9
+                                   ->  Result
+                                 InitPlan 10
+                                   ->  Result
+                                 InitPlan 11
+                                   ->  Result
+                                 InitPlan 12
+                                   ->  Result
+                                 ->  Nested Loop Anti Join
+                                       ->  Append
+                                             ->  Seq Scan on data_N
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 10).col1) AND (rb_branch = (InitPlan 9).col1) AND (id = 1))
+                                             ->  Bitmap Heap Scan on base_N
+                                                   Recheck Cond: ((rb_branch = (InitPlan 9).col1) AND (id = 1))
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 10).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 11).col1)))
+                                                   ->  Bitmap Index Scan on base_N_pkey
+                                                         Index Cond: ((rb_branch = (InitPlan 9).col1) AND (id = 1))
+                                       ->  Materialize
+                                             ->  Seq Scan on data_N d0
+                                                   Filter: ((rb_branch = (InitPlan 12).col1) AND (id = 1))
+(51 rows)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$UPDATE sized SET val = val || '!' WHERE id = 1$q$) AS "QUERY PLAN";
+                                                                               QUERY PLAN                                                                                
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on data_N sized
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: sized_pkey
+   Conflict Filter: ((NOT sized.rb_dead) AND (sized.id = 1))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_update
+   InitPlan 2
+     ->  CTE Scan on rowbranch_write_target
+   InitPlan 3
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+   InitPlan 4
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
+   InitPlan 5
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
+   ->  Result
+         ->  Append
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Seq Scan on data_N d
+                                 Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 6).col1) AND (id = 1))
+                                 InitPlan 6
+                                   ->  Result
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Result
+                                 One-Time Filter: ((InitPlan 7).col1 IS NOT NULL)
+                                 InitPlan 7
+                                   ->  Result
+                                 InitPlan 8
+                                   ->  Result
+                                 InitPlan 9
+                                   ->  Result
+                                 InitPlan 10
+                                   ->  Result
+                                 InitPlan 11
+                                   ->  Result
+                                 ->  Nested Loop Anti Join
+                                       ->  Append
+                                             ->  Seq Scan on data_N
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND (rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                             ->  Bitmap Heap Scan on base_N
+                                                   Recheck Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 10).col1)))
+                                                   ->  Bitmap Index Scan on base_N_pkey
+                                                         Index Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                       ->  Materialize
+                                             ->  Seq Scan on data_N d0
+                                                   Filter: ((rb_branch = (InitPlan 11).col1) AND (id = 1))
+(50 rows)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$DELETE FROM sized WHERE id = 1$q$) AS "QUERY PLAN";
+                                                                                   QUERY PLAN                                                                                   
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on data_N sized
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: sized_pkey
+   Conflict Filter: ((NOT sized.rb_dead) AND (sized.id = 1))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_delete
+   InitPlan 2
+     ->  CTE Scan on rowbranch_write_target
+   ->  Subquery Scan on "*SELECT*"
+         ->  Result
+               InitPlan 3
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+               InitPlan 4
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
+               InitPlan 5
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
+               InitPlan 6
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_4
+               ->  Append
+                     ->  Result
+                           One-Time Filter: ((InitPlan 6).col1 > 0)
+                           ->  Subquery Scan on "*SELECT* 1"
+                                 ->  Seq Scan on data_N d
+                                       Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 7).col1) AND (id = 1))
+                                       InitPlan 7
+                                         ->  Result
+                     ->  Result
+                           One-Time Filter: ((InitPlan 6).col1 > 0)
+                           ->  Subquery Scan on "*SELECT* 2"
+                                 ->  Result
+                                       One-Time Filter: ((InitPlan 8).col1 IS NOT NULL)
+                                       InitPlan 8
+                                         ->  Result
+                                       InitPlan 9
+                                         ->  Result
+                                       InitPlan 10
+                                         ->  Result
+                                       InitPlan 11
+                                         ->  Result
+                                       InitPlan 12
+                                         ->  Result
+                                       ->  Nested Loop Anti Join
+                                             ->  Append
+                                                   ->  Seq Scan on data_N
+                                                         Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 10).col1) AND (rb_branch = (InitPlan 9).col1) AND (id = 1))
+                                                   ->  Bitmap Heap Scan on base_N
+                                                         Recheck Cond: ((rb_branch = (InitPlan 9).col1) AND (id = 1))
+                                                         Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 10).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 11).col1)))
+                                                         ->  Bitmap Index Scan on base_N_pkey
+                                                               Index Cond: ((rb_branch = (InitPlan 9).col1) AND (id = 1))
+                                             ->  Materialize
+                                                   ->  Seq Scan on data_N d0
+                                                         Filter: ((rb_branch = (InitPlan 12).col1) AND (id = 1))
+(53 rows)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$UPDATE counted SET val = val || '!' WHERE id = 1$q$) AS "QUERY PLAN";
+                           QUERY PLAN                            
+-----------------------------------------------------------------
+ Insert on data_N counted
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: counted_pkey
+   Conflict Filter: ((NOT counted.rb_dead) AND (counted.id = 1))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_update
+   ->  Nested Loop
+         ->  CTE Scan on rowbranch_write_target
+               Filter: (rb_branch > 0)
+         ->  Function Scan on keyed_row counted_1
+               Filter: (id = 1)
+(11 rows)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$DELETE FROM counted WHERE id = 1$q$) AS "QUERY PLAN";
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Insert on data_N counted
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: counted_pkey
+   Conflict Filter: ((NOT counted.rb_dead) AND (counted.id = 1))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_delete
+   ->  Subquery Scan on "*SELECT*"
+         ->  Nested Loop
+               InitPlan 2
+                 ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+               ->  CTE Scan on rowbranch_write_target
+                     Filter: (rb_branch > 0)
+               ->  Function Scan on keyed_row counted_1
+                     Filter: (id = 1)
+(14 rows)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$UPDATE members SET team_id = 2 WHERE id = 1$q$) AS "QUERY PLAN";
+                                                                               QUERY PLAN                                                                                
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on data_N members
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: members_pkey
+   Conflict Filter: ((NOT members.rb_dead) AND (members.id = 1))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_update
+   InitPlan 2
+     ->  CTE Scan on rowbranch_write_target
+   InitPlan 3
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+   InitPlan 4
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
+   InitPlan 5
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
+   ->  Result
+         ->  Append
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Seq Scan on data_N d
+                                 Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 6).col1) AND (id = 1))
+                                 InitPlan 6
+                                   ->  Result
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Result
+                                 One-Time Filter: ((InitPlan 7).col1 IS NOT NULL)
+                                 InitPlan 7
+                                   ->  Result
+                                 InitPlan 8
+                                   ->  Result
+                                 InitPlan 9
+                                   ->  Result
+                                 InitPlan 10
+                                   ->  Result
+                                 InitPlan 11
+                                   ->  Result
+                                 ->  Nested Loop Anti Join
+                                       ->  Append
+                                             ->  Seq Scan on data_N
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND (rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                             ->  Bitmap Heap Scan on base_N
+                                                   Recheck Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 10).col1)))
+                                                   ->  Bitmap Index Scan on base_N_pkey
+                                                         Index Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 1))
+                                       ->  Materialize
+                                             ->  Seq Scan on data_N d0
+                                                   Filter: ((rb_branch = (InitPlan 11).col1) AND (id = 1))
+(50 rows)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$UPDATE teams SET id = 5 WHERE id = 4$q$) AS "QUERY PLAN";
+                                                                                    QUERY PLAN                                                                                    
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on teams
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_update_key
+   CTE rowbranch_moved
+     ->  Insert on data_N teams_1
+           Conflict Resolution: UPDATE
+           Conflict Arbiter Indexes: teams_pkey
+           Conflict Filter: ((NOT teams_1.rb_dead) AND (teams_1.id = 4))
+           InitPlan 2
+             ->  CTE Scan on rowbranch_write_target
+           ->  Subquery Scan on "*SELECT*"
+                 ->  Result
+                       InitPlan 3
+                         ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+                       InitPlan 4
+                         ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
+                       InitPlan 5
+                         ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
+                       InitPlan 6
+                         ->  CTE Scan on rowbranch_write_target rowbranch_write_target_4
+                       InitPlan 7
+                         ->  CTE Scan on rowbranch_write_target rowbranch_write_target_5
+                       ->  Append
+                             ->  Result
+                                   One-Time Filter: ((InitPlan 7).col1 > 0)
+                                   ->  Seq Scan on data_N d
+                                         Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 8).col1) AND (id = 4))
+                                         InitPlan 8
+                                           ->  Result
+                             ->  Result
+                                   One-Time Filter: ((InitPlan 7).col1 > 0)
+                                   ->  Result
+                                         One-Time Filter: ((InitPlan 9).col1 IS NOT NULL)
+                                         InitPlan 9
+                                           ->  Result
+                                         InitPlan 10
+                                           ->  Result
+                                         InitPlan 11
+                                           ->  Result
+                                         InitPlan 12
+                                           ->  Result
+                                         InitPlan 13
+                                           ->  Result
+                                         ->  Nested Loop Anti Join
+                                               ->  Append
+                                                     ->  Seq Scan on data_N
+                                                           Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 11).col1) AND (rb_branch = (InitPlan 10).col1) AND (id = 4))
+                                                     ->  Bitmap Heap Scan on base_N
+                                                           Recheck Cond: ((rb_branch = (InitPlan 10).col1) AND (id = 4))
+                                                           Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 11).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 12).col1)))
+                                                           ->  Bitmap Index Scan on base_N_pkey
+                                                                 Index Cond: ((rb_branch = (InitPlan 10).col1) AND (id = 4))
+                                               ->  Materialize
+                                                     ->  Seq Scan on data_N d0
+                                                           Filter: ((rb_branch = (InitPlan 13).col1) AND (id = 4))
+   ->  CTE Scan on rowbranch_moved
+         Filter: rowbranch_moved_from
+(57 rows)
+
+\c
+SET rowbranch.branch = 'f';
+DELETE FROM teams WHERE id = 1;
+ERROR:  23503
+\c
+SET rowbranch.branch = 'main';
+DELETE FROM teams_p WHERE id = 1;
+ERROR:  23503
+\c
+SET rowbranch.branch = 'main';
+DELETE FROM teams WHERE id = 1;
+ERROR:  23503
+\c
+SET rowbranch.branch = 'main';
+DELETE FROM teams_p WHERE id = 1;
+ERROR:  23503
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+UPDATE members SET team_id = 3 WHERE id = 3;
+\o
+\c
+SET rowbranch.branch = 'f';
+DELETE FROM teams WHERE id = 3;
+ERROR:  23503
+\c
+SET rowbranch.branch = 'main';
+DELETE FROM teams WHERE id = 3 RETURNING id;
+ id 
+----
+  3
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+DELETE FROM members WHERE team_id = 2;
+\o
+\c
+SET rowbranch.branch = 'f';
+DELETE FROM teams WHERE id = 2 RETURNING id;
+ id 
+----
+  2
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE teams SET name = 'one' WHERE id = 1 RETURNING name;
+ name 
+------
+ one
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE sized SET val = 'longer' WHERE id = 2 RETURNING len;
+ len 
+-----
+   6
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE sized SET val = val || '+' WHERE id = 2 RETURNING val, len;
+   val   | len 
+---------+-----
+ longer+ |   7
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT len FROM sized WHERE id = 2;
+ len 
+-----
+   7
+(1 row)
+
+\c
+SELECT len FROM sized WHERE id = 2;
+ len 
+-----
+   2
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$UPDATE sized SET val = 'abcd', len = DEFAULT WHERE id = 3$q$) AS "QUERY PLAN";
+                                                                               QUERY PLAN                                                                                
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on data_N sized
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: sized_pkey
+   Conflict Filter: ((NOT sized.rb_dead) AND (sized.id = 3))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_update
+   InitPlan 2
+     ->  CTE Scan on rowbranch_write_target
+   InitPlan 3
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+   InitPlan 4
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
+   InitPlan 5
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
+   ->  Result
+         ->  Append
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Seq Scan on data_N d
+                                 Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 6).col1) AND (id = 3))
+                                 InitPlan 6
+                                   ->  Result
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Result
+                                 One-Time Filter: ((InitPlan 7).col1 IS NOT NULL)
+                                 InitPlan 7
+                                   ->  Result
+                                 InitPlan 8
+                                   ->  Result
+                                 InitPlan 9
+                                   ->  Result
+                                 InitPlan 10
+                                   ->  Result
+                                 InitPlan 11
+                                   ->  Result
+                                 ->  Nested Loop Anti Join
+                                       ->  Append
+                                             ->  Seq Scan on data_N
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND (rb_branch = (InitPlan 8).col1) AND (id = 3))
+                                             ->  Bitmap Heap Scan on base_N
+                                                   Recheck Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 3))
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 10).col1)))
+                                                   ->  Bitmap Index Scan on base_N_pkey
+                                                         Index Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 3))
+                                       ->  Materialize
+                                             ->  Seq Scan on data_N d0
+                                                   Filter: ((rb_branch = (InitPlan 11).col1) AND (id = 3))
+(50 rows)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE sized SET val = 'abcd', len = DEFAULT WHERE id = 3 RETURNING *;
+ id | val  | len 
+----+------+-----
+  3 | abcd |   4
+(1 row)
+
+\c
+UPDATE sized_p SET val = 'abcd', len = DEFAULT WHERE id = 3 RETURNING *;
+ id | val  | len 
+----+------+-----
+  3 | abcd |   4
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+SELECT plan_of($q$UPDATE sized SET val = 'abcd', len = DEFAULT WHERE id = 3$q$) AS "QUERY PLAN";
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ Insert on data_N sized
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: sized_pkey
+   Conflict Filter: ((NOT sized.rb_dead) AND (sized.id = 3))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_update
+   InitPlan 2
+     ->  CTE Scan on rowbranch_write_target
+   InitPlan 3
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+   InitPlan 4
+     ->  Result
+   InitPlan 5
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
+   InitPlan 6
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
+   ->  Result
+         One-Time Filter: ((InitPlan 5).col1 > 0)
+         ->  Seq Scan on data_N d
+               Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 4).col1) AND (id = 3))
+(20 rows)
+
+\c
+SET rowbranch.branch = 'main';
+UPDATE sized SET val = 'abcd', len = DEFAULT WHERE id = 3 RETURNING *;
+ id | val  | len 
+----+------+-----
+  3 | abcd |   4
+(1 row)
+
+\c
+UPDATE sized_p SET val = 'abcd', len = DEFAULT WHERE id = 3 RETURNING *;
+ id | val  | len 
+----+------+-----
+  3 | abcd |   4
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+\o
+\c
+UPDATE counted_p SET val = val || '!' WHERE id = 2;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after UPDATE 1 3,noted_before UPDATE 1 0,row_after UPDATE 1 2,row_before UPDATE 1 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE counted SET val = val || '!' WHERE id = 2;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after UPDATE 1 3,noted_before UPDATE 1 0,row_after UPDATE 1 2,row_before UPDATE 1 1
+(1 row)
+
+\c
+UPDATE counted SET val = val || '!' WHERE id = 2;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after UPDATE 1 3,noted_before UPDATE 1 0,row_after UPDATE 1 2,row_before UPDATE 1 1
+(1 row)
+
+\c
+UPDATE counted_p SET val = 'x' WHERE id = 99;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after UPDATE 1 1,noted_before UPDATE 1 0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE counted SET val = 'x' WHERE id = 99;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after UPDATE 1 1,noted_before UPDATE 1 0
+(1 row)
+
+\c
+UPDATE counted SET val = 'x' WHERE id = 99;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after UPDATE 1 1,noted_before UPDATE 1 0
+(1 row)
+
+\c
+UPDATE counted_p SET val = 'x' WHERE false;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after UPDATE 1 1,noted_before UPDATE 1 0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE counted SET val = 'x' WHERE false;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after UPDATE 1 1,noted_before UPDATE 1 0
+(1 row)
+
+\c
+UPDATE counted SET val = 'x' WHERE false;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after UPDATE 1 1,noted_before UPDATE 1 0
+(1 row)
+
+\c
+DELETE FROM counted_p WHERE id = 3;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after DELETE 1 3,noted_before DELETE 1 0,row_after DELETE 1 2,row_before DELETE 1 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+DELETE FROM counted WHERE id = 3;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after DELETE 1 3,noted_before DELETE 1 0,row_after DELETE 1 2,row_before DELETE 1 1
+(1 row)
+
+\c
+DELETE FROM counted WHERE id = 3;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after DELETE 1 3,noted_before DELETE 1 0,row_after DELETE 1 2,row_before DELETE 1 1
+(1 row)
+
+\c
+DELETE FROM counted_p WHERE id = 99;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after DELETE 1 1,noted_before DELETE 1 0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+DELETE FROM counted WHERE id = 99;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after DELETE 1 1,noted_before DELETE 1 0
+(1 row)
+
+\c
+DELETE FROM counted WHERE id = 99;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after DELETE 1 1,noted_before DELETE 1 0
+(1 row)
+
+\c
+MERGE INTO counted_p t USING (VALUES (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = t.val || 'm';
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after UPDATE 1 3,noted_before UPDATE 1 0,row_after UPDATE 1 2,row_before UPDATE 1 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+MERGE INTO counted t USING (VALUES (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = t.val || 'm';
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after UPDATE 1 3,noted_before UPDATE 1 0,row_after UPDATE 1 2,row_before UPDATE 1 1
+(1 row)
+
+\c
+MERGE INTO counted t USING (VALUES (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = t.val || 'm';
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after UPDATE 1 3,noted_before UPDATE 1 0,row_after UPDATE 1 2,row_before UPDATE 1 1
+(1 row)
+
+\c
+MERGE INTO counted_p t USING (VALUES (99)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = 'x';
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after UPDATE 1 1,noted_before UPDATE 1 0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+MERGE INTO counted t USING (VALUES (99)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = 'x';
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after UPDATE 1 1,noted_before UPDATE 1 0
+(1 row)
+
+\c
+MERGE INTO counted t USING (VALUES (99)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = 'x';
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                   string_agg                   
+------------------------------------------------
+ noted_after UPDATE 1 1,noted_before UPDATE 1 0
+(1 row)
+
+\c
+MERGE INTO counted_p t USING (VALUES (4)) s(id) ON t.id = s.id WHEN MATCHED THEN DELETE;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after DELETE 1 3,noted_before DELETE 1 0,row_after DELETE 1 2,row_before DELETE 1 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+MERGE INTO counted t USING (VALUES (4)) s(id) ON t.id = s.id WHEN MATCHED THEN DELETE;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after DELETE 1 3,noted_before DELETE 1 0,row_after DELETE 1 2,row_before DELETE 1 1
+(1 row)
+
+\c
+MERGE INTO counted t USING (VALUES (4)) s(id) ON t.id = s.id WHEN MATCHED THEN DELETE;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+                                        string_agg                                         
+-------------------------------------------------------------------------------------------
+ noted_after DELETE 1 3,noted_before DELETE 1 0,row_after DELETE 1 2,row_before DELETE 1 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT plan_of($q$MERGE INTO counted t USING (VALUES (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = 'x'$q$) AS "QUERY PLAN";
+                                                                                QUERY PLAN                                                                                 
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on data_N t
+   Conflict Resolution: UPDATE
+   Conflict Arbiter Indexes: counted_pkey
+   Conflict Filter: ((NOT t.rb_dead) AND EXISTS(SubPlan 12))
+   CTE rowbranch_write_target
+     ->  Function Scan on write_target rowbranch_merge_update
+   InitPlan 2
+     ->  CTE Scan on rowbranch_write_target
+   InitPlan 3
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
+   InitPlan 4
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
+   InitPlan 5
+     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
+   ->  Result
+         ->  Append
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Subquery Scan on "*SELECT* 1"
+                           ->  Seq Scan on data_N d
+                                 Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 13).col1) AND (id = 2))
+                                 InitPlan 13
+                                   ->  Result
+               ->  Result
+                     One-Time Filter: ((InitPlan 4).col1 > 0)
+                     ->  Subquery Scan on "*SELECT* 2"
+                           ->  Result
+                                 One-Time Filter: ((InitPlan 14).col1 IS NOT NULL)
+                                 InitPlan 14
+                                   ->  Result
+                                 InitPlan 15
+                                   ->  Result
+                                 InitPlan 16
+                                   ->  Result
+                                 InitPlan 17
+                                   ->  Result
+                                 InitPlan 18
+                                   ->  Result
+                                 ->  Nested Loop Anti Join
+                                       ->  Append
+                                             ->  Seq Scan on data_N
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 16).col1) AND (rb_branch = (InitPlan 15).col1) AND (id = 2))
+                                             ->  Bitmap Heap Scan on base_N
+                                                   Recheck Cond: ((rb_branch = (InitPlan 15).col1) AND (id = 2))
+                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 16).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 17).col1)))
+                                                   ->  Bitmap Index Scan on base_N_pkey
+                                                         Index Cond: ((rb_branch = (InitPlan 15).col1) AND (id = 2))
+                                       ->  Materialize
+                                             ->  Seq Scan on data_N d0
+                                                   Filter: ((rb_branch = (InitPlan 18).col1) AND (id = 2))
+   SubPlan 12
+     ->  Result
+           One-Time Filter: ((t.id = 2) AND (t.id = 2))
+           ->  Nested Loop Semi Join
+                 ->  Result
+                 ->  Append
+                       ->  Subquery Scan on "*SELECT* 1_1"
+                             ->  Seq Scan on data_N d_2
+                                   Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 6).col1) AND (id = 2))
+                                   InitPlan 6
+                                     ->  Result
+                       ->  Subquery Scan on "*SELECT* 2_1"
+                             ->  Result
+                                   One-Time Filter: ((InitPlan 7).col1 IS NOT NULL)
+                                   InitPlan 7
+                                     ->  Result
+                                   InitPlan 8
+                                     ->  Result
+                                   InitPlan 9
+                                     ->  Result
+                                   InitPlan 10
+                                     ->  Result
+                                   InitPlan 11
+                                     ->  Result
+                                   ->  Nested Loop Anti Join
+                                         ->  Append
+                                               ->  Seq Scan on data_N data_N_1
+                                                     Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND (rb_branch = (InitPlan 8).col1) AND (id = 2))
+                                               ->  Bitmap Heap Scan on base_N base_N_1
+                                                     Recheck Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 2))
+                                                     Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 10).col1)))
+                                                     ->  Bitmap Index Scan on base_N_pkey
+                                                           Index Cond: ((rb_branch = (InitPlan 8).col1) AND (id = 2))
+                                         ->  Materialize
+                                               ->  Seq Scan on data_N d0_1
+                                                     Filter: ((rb_branch = (InitPlan 11).col1) AND (id = 2))
+(86 rows)
+
+\c
+SET rowbranch.branch = 'f';
+TRUNCATE counted;
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('g');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'g';
+UPDATE counted SET val = 'g' WHERE id = 1;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+\o
+\c
+SELECT rowbranch.merge('g');
+ merge 
+-------
+     1
+(1 row)
+
+\c
+WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SELECT val FROM counted WHERE id = 1;
+ val 
+-----
+ g
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE strict SET team_id = 98 WHERE id = 1;
+ERROR:  23503
+\c
+SET rowbranch.branch = 'f';
+UPDATE strict SET team_id = 1 WHERE id = 1;
+ERROR:  P0001
+\c
+SET rowbranch.branch = 'main';
+UPDATE strict_p SET team_id = 98 WHERE id = 1;
+ERROR:  23503
+\c
+SET rowbranch.branch = 'main';
+UPDATE strict_p SET team_id = 1 WHERE id = 1;
+ERROR:  P0001
+\c
+SET rowbranch.branch = 'f';
+WITH w AS (INSERT INTO teams VALUES (60, 't') RETURNING id) UPDATE members SET team_id = w.id FROM w WHERE members.id = 2 RETURNING team_id;
+ team_id 
+---------
+      60
+(1 row)
+
+WITH w AS (INSERT INTO teams VALUES (61, 't') RETURNING id) UPDATE members SET id = 20, team_id = w.id FROM w WHERE members.id = 1 RETURNING members.id, team_id;
+ id | team_id 
+----+---------
+ 20 |      61
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE loose SET team_id = 99 WHERE id = 1 RETURNING id;
+ id 
+----
+  1
+(1 row)
+
+UPDATE loose SET id = 20, team_id = 99 WHERE id = 1 RETURNING id;
+ id 
+----
+ 20
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+UPDATE strict SET team_id = 98 WHERE id = 1;
+ERROR:  23503
+\c
+SET rowbranch.branch = 'main';
+UPDATE strict SET team_id = 1 WHERE id = 1;
+ERROR:  P0001
+\c
+SET rowbranch.branch = 'main';
+UPDATE strict_p SET team_id = 98 WHERE id = 1;
+ERROR:  23503
+\c
+SET rowbranch.branch = 'main';
+UPDATE strict_p SET team_id = 1 WHERE id = 1;
+ERROR:  P0001
+\c
+SET rowbranch.branch = 'main';
+WITH w AS (INSERT INTO teams VALUES (60, 't') RETURNING id) UPDATE members SET team_id = w.id FROM w WHERE members.id = 2 RETURNING team_id;
+ team_id 
+---------
+      60
+(1 row)
+
+WITH w AS (INSERT INTO teams VALUES (61, 't') RETURNING id) UPDATE members SET id = 20, team_id = w.id FROM w WHERE members.id = 1 RETURNING members.id, team_id;
+ id | team_id 
+----+---------
+ 20 |      61
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+UPDATE loose SET team_id = 99 WHERE id = 1 RETURNING id;
+ id 
+----
+  1
+(1 row)
+
+UPDATE loose SET id = 20, team_id = 99 WHERE id = 1 RETURNING id;
+ id 
+----
+ 20
+(1 row)
+
+\c :"testdb" :"boot"
+SET client_min_messages = warning;
+DROP DATABASE rb_rewritten_kinds;

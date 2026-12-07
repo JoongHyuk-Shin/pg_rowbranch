@@ -1,0 +1,829 @@
+\set VERBOSITY sqlstate
+SELECT current_database() AS testdb, current_user AS boot \gset
+\c
+DROP DATABASE IF EXISTS rb_statement_triggers;
+NOTICE:  00000
+DROP ROLE IF EXISTS rb_st_other;
+NOTICE:  00000
+CREATE DATABASE rb_statement_triggers;
+CREATE ROLE rb_st_other LOGIN;
+\c rb_statement_triggers :"boot"
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE seen (n serial, what text);
+CREATE FUNCTION note() RETURNS trigger LANGUAGE plpgsql AS $$ DECLARE found int; BEGIN
+      EXECUTE format('SELECT count(*) FROM %I', TG_TABLE_NAME) INTO found;
+      INSERT INTO seen (what) VALUES (TG_NAME || ' ' || TG_WHEN || ' ' || TG_LEVEL || ' ' || TG_OP || ' ' || found || ' ' || pg_trigger_depth());
+      RETURN NULL; END $$;
+CREATE FUNCTION boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no truncate today'; END $$;
+CREATE FUNCTION refill() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      EXECUTE format('INSERT INTO %I (id, body) VALUES (100, %L)', TG_TABLE_NAME, 'refill'); RETURN NULL; END $$;
+CREATE FUNCTION feed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      EXECUTE format('INSERT INTO %I (id, body) VALUES ($1, %L)', TG_ARGV[0], 'fed') USING NEW.id; RETURN NULL; END $$;
+CREATE TABLE docs (id int PRIMARY KEY, body text NOT NULL, rev int NOT NULL DEFAULT 0) \;
+INSERT INTO docs (id, body) SELECT k, 'b' || k FROM generate_series(1, 4) k \;
+CREATE TABLE tags (id int PRIMARY KEY) \;
+INSERT INTO tags VALUES (1), (2) \;
+CREATE TABLE feeder (id int) \;
+CREATE TRIGGER feed AFTER INSERT ON feeder FOR EACH ROW EXECUTE FUNCTION feed('docs') \;
+CREATE TRIGGER t_after AFTER TRUNCATE ON docs FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER t_off BEFORE TRUNCATE ON docs FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+ALTER TABLE docs DISABLE TRIGGER t_off;
+CREATE TABLE docs_p (id int PRIMARY KEY, body text NOT NULL, rev int NOT NULL DEFAULT 0) \;
+INSERT INTO docs_p (id, body) SELECT k, 'b' || k FROM generate_series(1, 4) k \;
+CREATE TABLE tags_p (id int PRIMARY KEY) \;
+INSERT INTO tags_p VALUES (1), (2) \;
+CREATE TABLE feeder_p (id int) \;
+CREATE TRIGGER feed AFTER INSERT ON feeder_p FOR EACH ROW EXECUTE FUNCTION feed('docs_p') \;
+CREATE TRIGGER t_after AFTER TRUNCATE ON docs_p FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER t_off BEFORE TRUNCATE ON docs_p FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+ALTER TABLE docs_p DISABLE TRIGGER t_off;
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['docs', 'tags']::regclass[]) t;
+SELECT rowbranch.create_branch('f');
+CREATE TRIGGER t_before BEFORE TRUNCATE ON docs FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER t_boom BEFORE TRUNCATE ON docs FOR EACH STATEMENT WHEN (current_setting('rb.boom', true) = 'on') EXECUTE FUNCTION boom() \;
+CREATE TRIGGER t_marked AFTER TRUNCATE ON docs FOR EACH STATEMENT WHEN (current_setting('rb.mark', true) = 'on') EXECUTE FUNCTION note() \;
+CREATE TRIGGER t_refill AFTER TRUNCATE ON docs FOR EACH STATEMENT WHEN (current_setting('rb.refill', true) = 'on') EXECUTE FUNCTION refill() \;
+CREATE TRIGGER s_top AFTER INSERT ON docs FOR EACH STATEMENT WHEN (pg_trigger_depth() < 1) EXECUTE FUNCTION note() \;
+CREATE TRIGGER r_top AFTER INSERT ON docs FOR EACH ROW WHEN (pg_trigger_depth() < 1) EXECUTE FUNCTION note() \;
+CREATE TRIGGER r_top_update AFTER UPDATE ON docs FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION note() \;
+CREATE TRIGGER s_rev BEFORE UPDATE OF rev ON docs FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER s_body AFTER UPDATE OF body ON docs FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER t_tags_before BEFORE TRUNCATE ON tags FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER t_tags_after AFTER TRUNCATE ON tags FOR EACH STATEMENT EXECUTE FUNCTION note();
+CREATE TRIGGER t_before BEFORE TRUNCATE ON docs_p FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER t_boom BEFORE TRUNCATE ON docs_p FOR EACH STATEMENT WHEN (current_setting('rb.boom', true) = 'on') EXECUTE FUNCTION boom() \;
+CREATE TRIGGER t_marked AFTER TRUNCATE ON docs_p FOR EACH STATEMENT WHEN (current_setting('rb.mark', true) = 'on') EXECUTE FUNCTION note() \;
+CREATE TRIGGER t_refill AFTER TRUNCATE ON docs_p FOR EACH STATEMENT WHEN (current_setting('rb.refill', true) = 'on') EXECUTE FUNCTION refill() \;
+CREATE TRIGGER s_top AFTER INSERT ON docs_p FOR EACH STATEMENT WHEN (pg_trigger_depth() < 1) EXECUTE FUNCTION note() \;
+CREATE TRIGGER r_top AFTER INSERT ON docs_p FOR EACH ROW WHEN (pg_trigger_depth() < 1) EXECUTE FUNCTION note() \;
+CREATE TRIGGER r_top_update AFTER UPDATE ON docs_p FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION note() \;
+CREATE TRIGGER s_rev BEFORE UPDATE OF rev ON docs_p FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER s_body AFTER UPDATE OF body ON docs_p FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER t_tags_before BEFORE TRUNCATE ON tags_p FOR EACH STATEMENT EXECUTE FUNCTION note() \;
+CREATE TRIGGER t_tags_after AFTER TRUNCATE ON tags_p FOR EACH STATEMENT EXECUTE FUNCTION note();
+\o
+\c
+SELECT count(*) FROM rowbranch.enabled;
+ count 
+-------
+     2
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO docs (id, body) VALUES (10, 'a');
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                          string_agg                           
+---------------------------------------------------------------
+ r_top AFTER ROW INSERT 5 1 | s_top AFTER STATEMENT INSERT 5 1
+(1 row)
+
+\c
+INSERT INTO docs_p (id, body) VALUES (10, 'a');
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                          string_agg                           
+---------------------------------------------------------------
+ r_top AFTER ROW INSERT 5 1 | s_top AFTER STATEMENT INSERT 5 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+             string_agg             
+------------------------------------
+ 1:b1:0,2:b2:0,3:b3:0,4:b4:0,10:a:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+             string_agg             
+------------------------------------
+ 1:b1:0,2:b2:0,3:b3:0,4:b4:0,10:a:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO feeder VALUES (11);
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+INSERT INTO feeder_p VALUES (11);
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+                 string_agg                  
+---------------------------------------------
+ 1:b1:0,2:b2:0,3:b3:0,4:b4:0,10:a:0,11:fed:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+                 string_agg                  
+---------------------------------------------
+ 1:b1:0,2:b2:0,3:b3:0,4:b4:0,10:a:0,11:fed:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE docs SET rev = rev + 1 WHERE id = 1;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                              string_agg                               
+-----------------------------------------------------------------------
+ s_rev BEFORE STATEMENT UPDATE 6 1 | r_top_update AFTER ROW UPDATE 6 1
+(1 row)
+
+\c
+UPDATE docs_p SET rev = rev + 1 WHERE id = 1;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                              string_agg                               
+-----------------------------------------------------------------------
+ s_rev BEFORE STATEMENT UPDATE 6 1 | r_top_update AFTER ROW UPDATE 6 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+                 string_agg                  
+---------------------------------------------
+ 1:b1:1,2:b2:0,3:b3:0,4:b4:0,10:a:0,11:fed:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+                 string_agg                  
+---------------------------------------------
+ 1:b1:1,2:b2:0,3:b3:0,4:b4:0,10:a:0,11:fed:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE docs SET id = id + 100 WHERE id = 2 \; UPDATE docs SET body = 'none' WHERE id = 999;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                              string_agg                               
+-----------------------------------------------------------------------
+ r_top_update AFTER ROW UPDATE 6 1 | s_body AFTER STATEMENT UPDATE 6 1
+(1 row)
+
+\c
+UPDATE docs_p SET id = id + 100 WHERE id = 2 \; UPDATE docs_p SET body = 'none' WHERE id = 999;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                              string_agg                               
+-----------------------------------------------------------------------
+ r_top_update AFTER ROW UPDATE 6 1 | s_body AFTER STATEMENT UPDATE 6 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+                  string_agg                   
+-----------------------------------------------
+ 1:b1:1,3:b3:0,4:b4:0,10:a:0,11:fed:0,102:b2:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+                  string_agg                   
+-----------------------------------------------
+ 1:b1:1,3:b3:0,4:b4:0,10:a:0,11:fed:0,102:b2:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+MERGE INTO docs t USING (VALUES (3), (50)) s(id) ON t.id = s.id
+  WHEN MATCHED THEN UPDATE SET rev = 9 WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, 'm');
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                                              string_agg                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ s_rev BEFORE STATEMENT UPDATE 6 1 | r_top_update AFTER ROW UPDATE 7 1 | r_top AFTER ROW INSERT 7 1 | s_top AFTER STATEMENT INSERT 7 1
+(1 row)
+
+\c
+MERGE INTO docs_p t USING (VALUES (3), (50)) s(id) ON t.id = s.id
+  WHEN MATCHED THEN UPDATE SET rev = 9 WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, 'm');
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                                              string_agg                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ s_rev BEFORE STATEMENT UPDATE 6 1 | r_top_update AFTER ROW UPDATE 7 1 | r_top AFTER ROW INSERT 7 1 | s_top AFTER STATEMENT INSERT 7 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+                      string_agg                      
+------------------------------------------------------
+ 1:b1:1,3:b3:9,4:b4:0,10:a:0,11:fed:0,50:m:0,102:b2:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+                      string_agg                      
+------------------------------------------------------
+ 1:b1:1,3:b3:9,4:b4:0,10:a:0,11:fed:0,50:m:0,102:b2:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+MERGE INTO docs t USING (VALUES (77)) s(id) ON t.id = s.id
+  WHEN MATCHED THEN UPDATE SET body = 'x';
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+            string_agg             
+-----------------------------------
+ s_body AFTER STATEMENT UPDATE 7 1
+(1 row)
+
+\c
+MERGE INTO docs_p t USING (VALUES (77)) s(id) ON t.id = s.id
+  WHEN MATCHED THEN UPDATE SET body = 'x';
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+            string_agg             
+-----------------------------------
+ s_body AFTER STATEMENT UPDATE 7 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+                      string_agg                      
+------------------------------------------------------
+ 1:b1:1,3:b3:9,4:b4:0,10:a:0,11:fed:0,50:m:0,102:b2:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+                      string_agg                      
+------------------------------------------------------
+ 1:b1:1,3:b3:9,4:b4:0,10:a:0,11:fed:0,50:m:0,102:b2:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO docs (id, body) VALUES (4, 'up') ON CONFLICT (id) DO UPDATE SET rev = 2;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                                string_agg                                                
+----------------------------------------------------------------------------------------------------------
+ s_rev BEFORE STATEMENT UPDATE 7 1 | r_top_update AFTER ROW UPDATE 7 1 | s_top AFTER STATEMENT INSERT 7 1
+(1 row)
+
+\c
+INSERT INTO docs_p (id, body) VALUES (4, 'up') ON CONFLICT (id) DO UPDATE SET rev = 2;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                                string_agg                                                
+----------------------------------------------------------------------------------------------------------
+ s_rev BEFORE STATEMENT UPDATE 7 1 | r_top_update AFTER ROW UPDATE 7 1 | s_top AFTER STATEMENT INSERT 7 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+                      string_agg                      
+------------------------------------------------------
+ 1:b1:1,3:b3:9,4:b4:2,10:a:0,11:fed:0,50:m:0,102:b2:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+                      string_agg                      
+------------------------------------------------------
+ 1:b1:1,3:b3:9,4:b4:2,10:a:0,11:fed:0,50:m:0,102:b2:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+TRUNCATE docs;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                  string_agg                                   
+-------------------------------------------------------------------------------
+ t_before BEFORE STATEMENT TRUNCATE 7 1 | t_after AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+TRUNCATE docs_p;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                  string_agg                                   
+-------------------------------------------------------------------------------
+ t_before BEFORE STATEMENT TRUNCATE 7 1 | t_after AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+INSERT INTO docs_p (id, body) SELECT k, 'b' || k FROM generate_series(1, 4) k;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+INSERT INTO docs (id, body) SELECT k, 'b' || k FROM generate_series(1, 4) k;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+\o
+\c
+\set VERBOSITY default
+SET rowbranch.branch = 'f';
+SET rb.boom = 'on' \; TRUNCATE docs;
+ERROR:  no truncate today
+CONTEXT:  PL/pgSQL function boom() line 1 at RAISE
+\set VERBOSITY sqlstate
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+\set VERBOSITY default
+SET rb.boom = 'on' \; TRUNCATE docs_p;
+ERROR:  no truncate today
+CONTEXT:  PL/pgSQL function boom() line 1 at RAISE
+\set VERBOSITY sqlstate
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+         string_agg          
+-----------------------------
+ 1:b1:0,2:b2:0,3:b3:0,4:b4:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+         string_agg          
+-----------------------------
+ 1:b1:0,2:b2:0,3:b3:0,4:b4:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SET rb.mark = 'on' \; TRUNCATE docs;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                                      string_agg                                                       
+-----------------------------------------------------------------------------------------------------------------------
+ t_before BEFORE STATEMENT TRUNCATE 4 1 | t_after AFTER STATEMENT TRUNCATE 0 1 | t_marked AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+SET rb.mark = 'on' \; TRUNCATE docs_p;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                                      string_agg                                                       
+-----------------------------------------------------------------------------------------------------------------------
+ t_before BEFORE STATEMENT TRUNCATE 4 1 | t_after AFTER STATEMENT TRUNCATE 0 1 | t_marked AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SET rb.refill = 'on' \; TRUNCATE docs \; SELECT count(*) FROM docs;
+ count 
+-------
+     1
+(1 row)
+
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                  string_agg                                   
+-------------------------------------------------------------------------------
+ t_before BEFORE STATEMENT TRUNCATE 0 1 | t_after AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+SET rb.refill = 'on' \; TRUNCATE docs_p \; SELECT count(*) FROM docs_p;
+ count 
+-------
+     1
+(1 row)
+
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                  string_agg                                   
+-------------------------------------------------------------------------------
+ t_before BEFORE STATEMENT TRUNCATE 0 1 | t_after AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+  string_agg  
+--------------
+ 100:refill:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+  string_agg  
+--------------
+ 100:refill:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+TRUNCATE ONLY docs;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                  string_agg                                   
+-------------------------------------------------------------------------------
+ t_before BEFORE STATEMENT TRUNCATE 1 1 | t_after AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+TRUNCATE ONLY docs_p;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                  string_agg                                   
+-------------------------------------------------------------------------------
+ t_before BEFORE STATEMENT TRUNCATE 1 1 | t_after AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO docs (id, body) VALUES (1, 'one') \; TRUNCATE docs, tags;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                                                                                               string_agg                                                                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ r_top AFTER ROW INSERT 1 1 | s_top AFTER STATEMENT INSERT 1 1 | t_before BEFORE STATEMENT TRUNCATE 1 1 | t_tags_before BEFORE STATEMENT TRUNCATE 2 1 | t_after AFTER STATEMENT TRUNCATE 0 1 | t_tags_after AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+INSERT INTO docs_p (id, body) VALUES (1, 'one') \; TRUNCATE docs_p, tags_p;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                                                                                               string_agg                                                                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ r_top AFTER ROW INSERT 1 1 | s_top AFTER STATEMENT INSERT 1 1 | t_before BEFORE STATEMENT TRUNCATE 1 1 | t_tags_before BEFORE STATEMENT TRUNCATE 2 1 | t_after AFTER STATEMENT TRUNCATE 0 1 | t_tags_after AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO docs (id, body) VALUES (1, 'one') \;
+  BEGIN \; SAVEPOINT s \; TRUNCATE docs \; ROLLBACK TO SAVEPOINT s \; COMMIT \; SELECT count(*) FROM docs;
+ count 
+-------
+     1
+(1 row)
+
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                          string_agg                           
+---------------------------------------------------------------
+ r_top AFTER ROW INSERT 1 1 | s_top AFTER STATEMENT INSERT 1 1
+(1 row)
+
+\c
+INSERT INTO docs_p (id, body) VALUES (1, 'one') \;
+  BEGIN \; SAVEPOINT s \; TRUNCATE docs_p \; ROLLBACK TO SAVEPOINT s \; COMMIT \; SELECT count(*) FROM docs_p;
+ count 
+-------
+     1
+(1 row)
+
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                          string_agg                           
+---------------------------------------------------------------
+ r_top AFTER ROW INSERT 1 1 | s_top AFTER STATEMENT INSERT 1 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+ string_agg 
+------------
+ 1:one:0
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+ string_agg 
+------------
+ 1:one:0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+ALTER TABLE docs ENABLE REPLICA TRIGGER t_after;
+ALTER TABLE docs_p ENABLE REPLICA TRIGGER t_after;
+ALTER TRIGGER t_before ON docs RENAME TO t_first;
+ALTER TRIGGER t_before ON docs_p RENAME TO t_first;
+\o
+\c
+SET rowbranch.branch = 'f';
+SET session_replication_role = replica \; TRUNCATE docs;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+              string_agg              
+--------------------------------------
+ t_after AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+SET session_replication_role = replica \; TRUNCATE docs_p;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+              string_agg              
+--------------------------------------
+ t_after AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO docs (id, body) VALUES (1, 'one') \; TRUNCATE docs;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                              string_agg                                               
+-------------------------------------------------------------------------------------------------------
+ r_top AFTER ROW INSERT 1 1 | s_top AFTER STATEMENT INSERT 1 1 | t_first BEFORE STATEMENT TRUNCATE 1 1
+(1 row)
+
+\c
+INSERT INTO docs_p (id, body) VALUES (1, 'one') \; TRUNCATE docs_p;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                              string_agg                                               
+-------------------------------------------------------------------------------------------------------
+ r_top AFTER ROW INSERT 1 1 | s_top AFTER STATEMENT INSERT 1 1 | t_first BEFORE STATEMENT TRUNCATE 1 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+ALTER TABLE docs DISABLE TRIGGER USER;
+ALTER TABLE docs_p DISABLE TRIGGER USER;
+\o
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO docs (id, body) VALUES (1, 'one') \; TRUNCATE docs \; UPDATE docs SET rev = 1;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+INSERT INTO docs_p (id, body) VALUES (1, 'one') \; TRUNCATE docs_p \; UPDATE docs_p SET rev = 1;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs_p;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+ALTER TABLE docs ENABLE TRIGGER USER;
+ALTER TABLE docs_p ENABLE TRIGGER USER;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+INSERT INTO docs (id, body) VALUES (5, 'f5');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+\o
+\c
+SET rowbranch.branch = 'main';
+TRUNCATE docs;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+                                                     string_agg                                                     
+--------------------------------------------------------------------------------------------------------------------
+ t_first BEFORE STATEMENT TRUNCATE 4 1 | t_off BEFORE STATEMENT TRUNCATE 4 1 | t_after AFTER STATEMENT TRUNCATE 0 1
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+ string_agg 
+------------
+ 
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || body || ':' || rev, ',' ORDER BY id) FROM docs;
+ string_agg 
+------------
+ 5:f5:0
+(1 row)
+
+\c
+CREATE FUNCTION named() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO seen (what) VALUES (TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME || ' ' || (TG_RELID = 'docs'::regclass)); RETURN NULL; END $$;
+CREATE TRIGGER t_named AFTER TRUNCATE ON docs FOR EACH STATEMENT EXECUTE FUNCTION named();
+ALTER TABLE docs DISABLE TRIGGER t_first;
+ALTER TABLE docs DISABLE TRIGGER t_after;
+ALTER TABLE docs DISABLE TRIGGER t_off;
+\c
+SET rowbranch.branch = 'f';
+TRUNCATE docs;
+\c
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+    string_agg    
+------------------
+ public.docs true
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+ALTER TABLE docs DISABLE TRIGGER USER;
+ALTER TABLE docs_p DISABLE TRIGGER USER;
+CREATE FUNCTION who() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.seen (what) VALUES (TG_NAME || ' ' || current_user || ' ' || current_setting('search_path')); RETURN NULL; END $$;
+CREATE TRIGGER t_who BEFORE TRUNCATE ON docs FOR EACH STATEMENT EXECUTE FUNCTION who();
+CREATE TRIGGER t_who BEFORE TRUNCATE ON docs_p FOR EACH STATEMENT EXECUTE FUNCTION who();
+GRANT TRUNCATE ON docs, docs_p TO rb_st_other;
+GRANT INSERT ON seen TO rb_st_other;
+GRANT USAGE ON SEQUENCE seen_n_seq TO rb_st_other;
+\o
+\c rb_statement_triggers rb_st_other
+SET rowbranch.branch = 'f';
+SET search_path = public, pg_temp;
+TRUNCATE docs;
+\c rb_statement_triggers :"boot"
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+            string_agg             
+-----------------------------------
+ t_who rb_st_other public, pg_temp
+(1 row)
+
+\c rb_statement_triggers rb_st_other
+SET search_path = public, pg_temp;
+TRUNCATE docs_p;
+\c rb_statement_triggers :"boot"
+WITH gone AS (DELETE FROM seen RETURNING n, what) SELECT string_agg(what, ' | ' ORDER BY n) FROM gone;
+            string_agg             
+-----------------------------------
+ t_who rb_st_other public, pg_temp
+(1 row)
+
+\c :"testdb" :"boot"
+SET client_min_messages = warning;
+DROP DATABASE rb_statement_triggers;
+DROP OWNED BY rb_st_other;
+DROP ROLE rb_st_other;

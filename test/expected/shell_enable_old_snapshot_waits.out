@@ -1,0 +1,747 @@
+Parsed test spec with 3 sessions
+
+starting permutation: r_repeatable h_other r_enable r_commit c_plain
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_other: ALTER TABLE other ADD COLUMN note text; CREATE TABLE third (id int);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable;
+enable
+------
+ok    
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      1|v      
+(1 row)
+
+
+starting permutation: r_repeatable h_temporal r_enable h_commit r_commit c_plain c_again c_overlap c_empty
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_temporal: BEGIN; ALTER TABLE shop ADD CONSTRAINT shop_room_during UNIQUE (room, during WITHOUT OVERLAPS);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+step c_overlap: SELECT sqlstate_of('INSERT INTO shop VALUES (3, ''[1,2)'', ''[2026-01-15,2026-03-01)'', ''x'')') AS overlap;
+overlap
+-------
+23P01  
+(1 row)
+
+step c_empty: SELECT sqlstate_of('INSERT INTO shop VALUES (7, ''[1,2)'', ''empty'', ''m'')') AS empty_range;
+empty_range
+-----------
+      23514
+(1 row)
+
+
+starting permutation: r_repeatable h_temporal_committed r_enable r_commit c_plain c_again c_overlap
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_temporal_committed: ALTER TABLE shop ADD CONSTRAINT shop_room_during UNIQUE (room, during WITHOUT OVERLAPS);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable;
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+step c_overlap: SELECT sqlstate_of('INSERT INTO shop VALUES (3, ''[1,2)'', ''[2026-01-15,2026-03-01)'', ''x'')') AS overlap;
+overlap
+-------
+23P01  
+(1 row)
+
+
+starting permutation: r_repeatable h_attach r_enable h_commit r_commit c_plain c_again
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_attach: BEGIN; ALTER TABLE parts ATTACH PARTITION shop FOR VALUES FROM (0) TO (100);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_repeatable h_inherit r_enable h_commit r_commit c_plain c_again
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_inherit: BEGIN; ALTER TABLE shop INHERIT elder;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_repeatable h_child r_enable h_commit r_commit c_plain c_again
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_child: BEGIN; CREATE TABLE kid () INHERITS (shop);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_repeatable h_typed r_enable h_commit r_commit c_plain c_again
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_typed: BEGIN; ALTER TABLE shop OF shop_t;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_repeatable h_keeper r_enable h_commit r_commit c_plain c_again
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_keeper: BEGIN; CREATE TABLE keeper (s shop);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_repeatable h_spgist r_enable h_commit r_commit c_plain c_again
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_spgist: BEGIN; ALTER TABLE shop ADD CONSTRAINT shop_who EXCLUDE USING spgist (who own_ops WITH ===);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_repeatable h_no_key r_enable h_commit r_commit c_plain c_again
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_no_key: BEGIN; ALTER TABLE shop DROP CONSTRAINT shop_pkey;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_repeatable h_reserved r_enable h_commit r_commit c_plain c_again
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_reserved: BEGIN; ALTER TABLE shop ADD COLUMN rb_dead int;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_repeatable h_branch r_enable h_commit r_commit c_plain c_again
+step r_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_branch: BEGIN; SELECT rowbranch.create_branch('g');
+create_branch
+-------------
+             
+(1 row)
+
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_serializable h_other r_enable r_commit c_plain
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_other: ALTER TABLE other ADD COLUMN note text; CREATE TABLE third (id int);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable;
+enable
+------
+ok    
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      1|v      
+(1 row)
+
+
+starting permutation: r_serializable h_temporal r_enable h_commit r_commit c_plain c_again c_overlap c_empty
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_temporal: BEGIN; ALTER TABLE shop ADD CONSTRAINT shop_room_during UNIQUE (room, during WITHOUT OVERLAPS);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+step c_overlap: SELECT sqlstate_of('INSERT INTO shop VALUES (3, ''[1,2)'', ''[2026-01-15,2026-03-01)'', ''x'')') AS overlap;
+overlap
+-------
+23P01  
+(1 row)
+
+step c_empty: SELECT sqlstate_of('INSERT INTO shop VALUES (7, ''[1,2)'', ''empty'', ''m'')') AS empty_range;
+empty_range
+-----------
+      23514
+(1 row)
+
+
+starting permutation: r_serializable h_temporal_committed r_enable r_commit c_plain c_again c_overlap
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_temporal_committed: ALTER TABLE shop ADD CONSTRAINT shop_room_during UNIQUE (room, during WITHOUT OVERLAPS);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable;
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+step c_overlap: SELECT sqlstate_of('INSERT INTO shop VALUES (3, ''[1,2)'', ''[2026-01-15,2026-03-01)'', ''x'')') AS overlap;
+overlap
+-------
+23P01  
+(1 row)
+
+
+starting permutation: r_serializable h_attach r_enable h_commit r_commit c_plain c_again
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_attach: BEGIN; ALTER TABLE parts ATTACH PARTITION shop FOR VALUES FROM (0) TO (100);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_serializable h_inherit r_enable h_commit r_commit c_plain c_again
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_inherit: BEGIN; ALTER TABLE shop INHERIT elder;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_serializable h_child r_enable h_commit r_commit c_plain c_again
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_child: BEGIN; CREATE TABLE kid () INHERITS (shop);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_serializable h_typed r_enable h_commit r_commit c_plain c_again
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_typed: BEGIN; ALTER TABLE shop OF shop_t;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_serializable h_keeper r_enable h_commit r_commit c_plain c_again
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_keeper: BEGIN; CREATE TABLE keeper (s shop);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_serializable h_spgist r_enable h_commit r_commit c_plain c_again
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_spgist: BEGIN; ALTER TABLE shop ADD CONSTRAINT shop_who EXCLUDE USING spgist (who own_ops WITH ===);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_serializable h_no_key r_enable h_commit r_commit c_plain c_again
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_no_key: BEGIN; ALTER TABLE shop DROP CONSTRAINT shop_pkey;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_serializable h_reserved r_enable h_commit r_commit c_plain c_again
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_reserved: BEGIN; ALTER TABLE shop ADD COLUMN rb_dead int;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+
+
+starting permutation: r_serializable h_branch r_enable h_commit r_commit c_plain c_again
+step r_serializable: BEGIN ISOLATION LEVEL SERIALIZABLE; SELECT 1;
+?column?
+--------
+       1
+(1 row)
+
+step h_branch: BEGIN; SELECT rowbranch.create_branch('g');
+create_branch
+-------------
+             
+(1 row)
+
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+ 40001
+(1 row)
+
+step r_commit: COMMIT;
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_again: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable_again;
+enable_again
+------------
+RB400       
+(1 row)
+

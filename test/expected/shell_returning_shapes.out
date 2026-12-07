@@ -1,0 +1,946 @@
+\set VERBOSITY sqlstate
+\c
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+CREATE SEQUENCE items_s \;
+CREATE TABLE items (id int PRIMARY KEY, val text NOT NULL, n int DEFAULT 7, note text, s bigint DEFAULT nextval('items_s')) \;
+INSERT INTO items SELECT k, 'v' || k, k, NULL FROM generate_series(1, 22) k;
+CREATE SEQUENCE items_f_s \;
+CREATE TABLE items_f (id int PRIMARY KEY, val text NOT NULL, n int DEFAULT 7, note text, s bigint DEFAULT nextval('items_f_s')) \;
+INSERT INTO items_f SELECT k, 'v' || k, k, NULL FROM generate_series(1, 22) k;
+CREATE SEQUENCE items_m_s \;
+CREATE TABLE items_m (id int PRIMARY KEY, val text NOT NULL, n int DEFAULT 7, note text, s bigint DEFAULT nextval('items_m_s')) \;
+INSERT INTO items_m SELECT k, 'v' || k, k, NULL FROM generate_series(1, 22) k;
+SELECT rowbranch.enable('items');
+SELECT rowbranch.create_branch('f');
+CREATE ROLE rb_cols;
+GRANT SELECT (id, val), UPDATE (val) ON items, items_f, items_m TO rb_cols;
+\o
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+UPDATE items SET val = 'own' || id WHERE id BETWEEN 11 AND 20 \; DELETE FROM items WHERE id = 19;
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_f SET val = 'own' || id WHERE id BETWEEN 11 AND 20 \; DELETE FROM items_f WHERE id = 19;
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_f SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING *;
+ id |  val   | n  | note | s  
+----+--------+----+------+----
+  1 | v1!    |  2 |      |  1
+ 11 | own11! | 22 |      | 11
+(2 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+UPDATE items SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING *;
+ id |  val   | n  | note | s  
+----+--------+----+------+----
+ 11 | own11! | 22 |      | 11
+  1 | v1!    |  2 |      |  1
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_m SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING *;
+ id | val  | n  | note | s  
+----+------+----+------+----
+  1 | v1!  |  2 |      |  1
+ 11 | v11! | 22 |      | 11
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING *;
+ id | val  | n  | note | s  
+----+------+----+------+----
+  1 | v1!  |  2 |      |  1
+ 11 | v11! | 22 |      | 11
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+ALTER TABLE items ALTER COLUMN n SET DEFAULT 42;
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+ALTER TABLE items_f ALTER COLUMN n SET DEFAULT 42;
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+ALTER TABLE items_m ALTER COLUMN n SET DEFAULT 42;
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_f SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note;
+ id | n  | note 
+----+----+------
+  2 | 42 | 
+ 12 | 42 | 
+(2 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+UPDATE items SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note;
+ id | n  | note 
+----+----+------
+ 12 | 42 | 
+  2 | 42 | 
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_m SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note;
+ id | n  | note 
+----+----+------
+  2 | 42 | 
+ 12 | 42 | 
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note;
+ id | n  | note 
+----+----+------
+  2 | 42 | 
+ 12 | 42 | 
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_f SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val;
+ id |  val  |  val   | n  |   ?column?   
+----+-------+--------+----+--------------
+  3 | v3    | v3?    |  3 | v3>v3?
+ 13 | own13 | own13? | 13 | own13>own13?
+(2 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+UPDATE items SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val;
+ id |  val  |  val   | n  |   ?column?   
+----+-------+--------+----+--------------
+ 13 | own13 | own13? | 13 | own13>own13?
+  3 | v3    | v3?    |  3 | v3>v3?
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_m SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val;
+ id | val | val  | n  | ?column? 
+----+-----+------+----+----------
+  3 | v3  | v3?  |  3 | v3>v3?
+ 13 | v13 | v13? | 13 | v13>v13?
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val;
+ id | val | val  | n  | ?column? 
+----+-----+------+----+----------
+  3 | v3  | v3?  |  3 | v3>v3?
+ 13 | v13 | v13? | 13 | v13>v13?
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_f AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.*;
+ id | val | n  | note | s  | id |  val  | n  | note | s  | id | val | n  | note | s  
+----+-----+----+------+----+----+-------+----+------+----+----+-----+----+------+----
+  4 | q   |  4 |      |  4 |  4 | v4    |  4 |      |  4 |  4 | q   |  4 |      |  4
+ 14 | q   | 14 |      | 14 | 14 | own14 | 14 |      | 14 | 14 | q   | 14 |      | 14
+(2 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+UPDATE items AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.*;
+ id | val | n  | note | s  | id |  val  | n  | note | s  | id | val | n  | note | s  
+----+-----+----+------+----+----+-------+----+------+----+----+-----+----+------+----
+ 14 | q   | 14 |      | 14 | 14 | own14 | 14 |      | 14 | 14 | q   | 14 |      | 14
+  4 | q   |  4 |      |  4 |  4 | v4    |  4 |      |  4 |  4 | q   |  4 |      |  4
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_m AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.*;
+ id | val | n  | note | s  | id | val | n  | note | s  | id | val | n  | note | s  
+----+-----+----+------+----+----+-----+----+------+----+----+-----+----+------+----
+  4 | q   |  4 |      |  4 |  4 | v4  |  4 |      |  4 |  4 | q   |  4 |      |  4
+ 14 | q   | 14 |      | 14 | 14 | v14 | 14 |      | 14 | 14 | q   | 14 |      | 14
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.*;
+ id | val | n  | note | s  | id | val | n  | note | s  | id | val | n  | note | s  
+----+-----+----+------+----+----+-----+----+------+----+----+-----+----+------+----
+  4 | q   |  4 |      |  4 |  4 | v4  |  4 |      |  4 |  4 | q   |  4 |      |  4
+ 14 | q   | 14 |      | 14 | 14 | v14 | 14 |      | 14 | 14 | q   | 14 |      | 14
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+DELETE FROM items_f WHERE id IN (5, 15) RETURNING old.*, new.val, *;
+ id |  val  | n  | note | s  | val | id |  val  | n  | note | s  
+----+-------+----+------+----+-----+----+-------+----+------+----
+  5 | v5    |  5 |      |  5 |     |  5 | v5    |  5 |      |  5
+ 15 | own15 | 15 |      | 15 |     | 15 | own15 | 15 |      | 15
+(2 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+DELETE FROM items WHERE id IN (5, 15) RETURNING old.*, new.val, *;
+ id |  val  | n  | note | s  | val | id |  val  | n  | note | s  
+----+-------+----+------+----+-----+----+-------+----+------+----
+ 15 | own15 | 15 |      | 15 |     | 15 | own15 | 15 |      | 15
+  5 | v5    |  5 |      |  5 |     |  5 | v5    |  5 |      |  5
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+DELETE FROM items_m WHERE id IN (5, 15) RETURNING old.*, new.val, *;
+ id | val | n  | note | s  | val | id | val | n  | note | s  
+----+-----+----+------+----+-----+----+-----+----+------+----
+  5 | v5  |  5 |      |  5 |     |  5 | v5  |  5 |      |  5
+ 15 | v15 | 15 |      | 15 |     | 15 | v15 | 15 |      | 15
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+DELETE FROM items WHERE id IN (5, 15) RETURNING old.*, new.val, *;
+ id | val | n  | note | s  | val | id | val | n  | note | s  
+----+-----+----+------+----+-----+----+-----+----+------+----
+  5 | v5  |  5 |      |  5 |     |  5 | v5  |  5 |      |  5
+ 15 | v15 | 15 |      | 15 |     | 15 | v15 | 15 |      | 15
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+DELETE FROM items_f AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL;
+ id |  val  | n  | note | s  |  val  | ?column? 
+----+-------+----+------+----+-------+----------
+  6 | v6    |  6 |      |  6 | v6    | t
+ 16 | own16 | 16 |      | 16 | own16 | t
+(2 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+DELETE FROM items AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL;
+ id |  val  | n  | note | s  |  val  | ?column? 
+----+-------+----+------+----+-------+----------
+ 16 | own16 | 16 |      | 16 | own16 | t
+  6 | v6    |  6 |      |  6 | v6    | t
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+DELETE FROM items_m AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL;
+ id | val | n  | note | s  | val | ?column? 
+----+-----+----+------+----+-----+----------
+  6 | v6  |  6 |      |  6 | v6  | t
+ 16 | v16 | 16 |      | 16 | v16 | t
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+DELETE FROM items AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL;
+ id | val | n  | note | s  | val | ?column? 
+----+-----+----+------+----+-----+----------
+  6 | v6  |  6 |      |  6 | v6  | t
+ 16 | v16 | 16 |      | 16 | v16 | t
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_f SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val;
+ id |  val  |  val   
+----+-------+--------
+  7 | v7    | v7#
+  8 | v8    | v8#
+  9 | v9    | v9#
+ 10 | v10   | v10#
+ 17 | own17 | own17#
+ 18 | own18 | own18#
+ 20 | own20 | own20#
+(7 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+UPDATE items SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val;
+ id |  val  |  val   
+----+-------+--------
+ 20 | own20 | own20#
+ 17 | own17 | own17#
+ 18 | own18 | own18#
+  7 | v7    | v7#
+  8 | v8    | v8#
+  9 | v9    | v9#
+ 10 | v10   | v10#
+(7 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_m SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val;
+ id | val | val  
+----+-----+------
+  7 | v7  | v7#
+  8 | v8  | v8#
+  9 | v9  | v9#
+ 10 | v10 | v10#
+ 17 | v17 | v17#
+ 18 | v18 | v18#
+ 19 | v19 | v19#
+ 20 | v20 | v20#
+(8 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val;
+ id | val | val  
+----+-----+------
+  7 | v7  | v7#
+  8 | v8  | v8#
+  9 | v9  | v9#
+ 10 | v10 | v10#
+ 17 | v17 | v17#
+ 18 | v18 | v18#
+ 19 | v19 | v19#
+ 20 | v20 | v20#
+(8 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_f SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val;
+  val   | val 
+--------+-----
+ v1!    | r1
+ own11! | r11
+(2 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+UPDATE items SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val;
+  val   | val 
+--------+-----
+ own11! | r11
+ v1!    | r1
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_m SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val;
+ val  | val 
+------+-----
+ v1!  | r1
+ v11! | r11
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val;
+ val  | val 
+------+-----
+ v1!  | r1
+ v11! | r11
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+PREPARE p AS UPDATE items_f SET (val, n) = ($1, DEFAULT) WHERE id = $2 RETURNING old.val, new.val, n \; EXECUTE p('pp', 2) \; EXECUTE p('pq', 12) \; DEALLOCATE p;
+ val | val | n  
+-----+-----+----
+ v2  | pp  | 42
+(1 row)
+
+  val  | val | n  
+-------+-----+----
+ own12 | pq  | 42
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+PREPARE p AS UPDATE items SET (val, n) = ($1, DEFAULT) WHERE id = $2 RETURNING old.val, new.val, n \; EXECUTE p('pp', 2) \; EXECUTE p('pq', 12) \; DEALLOCATE p;
+ val | val | n  
+-----+-----+----
+ v2  | pp  | 42
+(1 row)
+
+  val  | val | n  
+-------+-----+----
+ own12 | pq  | 42
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+PREPARE p AS UPDATE items_m SET (val, n) = ($1, DEFAULT) WHERE id = $2 RETURNING old.val, new.val, n \; EXECUTE p('pp', 2) \; EXECUTE p('pq', 12) \; DEALLOCATE p;
+ val | val | n  
+-----+-----+----
+ v2  | pp  | 42
+(1 row)
+
+ val | val | n  
+-----+-----+----
+ v12 | pq  | 42
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+PREPARE p AS UPDATE items SET (val, n) = ($1, DEFAULT) WHERE id = $2 RETURNING old.val, new.val, n \; EXECUTE p('pp', 2) \; EXECUTE p('pq', 12) \; DEALLOCATE p;
+ val | val | n  
+-----+-----+----
+ v2  | pp  | 42
+(1 row)
+
+ val | val | n  
+-----+-----+----
+ v12 | pq  | 42
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_f SET (val, n) = (DEFAULT, 1) WHERE id = 3;
+ERROR:  23502
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+UPDATE items SET (val, n) = (DEFAULT, 1) WHERE id = 3;
+ERROR:  23502
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_m SET (val, n) = (DEFAULT, 1) WHERE id = 3;
+ERROR:  23502
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items SET (val, n) = (DEFAULT, 1) WHERE id = 3;
+ERROR:  23502
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_f SET val = 'w' WHERE id = 99 RETURNING old.val;
+ val 
+-----
+(0 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+UPDATE items SET val = 'w' WHERE id = 99 RETURNING old.val;
+ val 
+-----
+(0 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_m SET val = 'w' WHERE id = 99 RETURNING old.val;
+ val 
+-----
+(0 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items SET val = 'w' WHERE id = 99 RETURNING old.val;
+ val 
+-----
+(0 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_f SET val = val || 'W' WHERE id IN (4, 14) RETURNING items_f, old, new;
+    items_f     |      old      |      new       
+----------------+---------------+----------------
+ (4,qW,4,,4)    | (4,q,4,,4)    | (4,qW,4,,4)
+ (14,qW,14,,14) | (14,q,14,,14) | (14,qW,14,,14)
+(2 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+UPDATE items SET val = val || 'W' WHERE id IN (4, 14) RETURNING items, old, new;
+     items      |      old      |      new       
+----------------+---------------+----------------
+ (14,qW,14,,14) | (14,q,14,,14) | (14,qW,14,,14)
+ (4,qW,4,,4)    | (4,q,4,,4)    | (4,qW,4,,4)
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items_m SET val = val || 'W' WHERE id IN (4, 14) RETURNING items_m, old, new;
+    items_m     |      old      |      new       
+----------------+---------------+----------------
+ (4,qW,4,,4)    | (4,q,4,,4)    | (4,qW,4,,4)
+ (14,qW,14,,14) | (14,q,14,,14) | (14,qW,14,,14)
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+UPDATE items SET val = val || 'W' WHERE id IN (4, 14) RETURNING items, old, new;
+     items      |      old      |      new       
+----------------+---------------+----------------
+ (4,qW,4,,4)    | (4,q,4,,4)    | (4,qW,4,,4)
+ (14,qW,14,,14) | (14,q,14,,14) | (14,qW,14,,14)
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items_f SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val;
+  val   | val 
+--------+-----
+ v8#    | p
+ own18# | p
+(2 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val;
+  val   | val 
+--------+-----
+ own18# | p
+ v8#    | p
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items_m SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val;
+ val  | val 
+------+-----
+ v8#  | p
+ v18# | p
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val;
+ val  | val 
+------+-----
+ v8#  | p
+ v18# | p
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items_f SET val = 'p2' WHERE id = 8 RETURNING *;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items SET val = 'p2' WHERE id = 8 RETURNING *;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items_m SET val = 'p2' WHERE id = 8 RETURNING *;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items SET val = 'p2' WHERE id = 8 RETURNING *;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items_f SET val = 'p3' WHERE id = 8 RETURNING old.n;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items SET val = 'p3' WHERE id = 8 RETURNING old.n;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items_m SET val = 'p3' WHERE id = 8 RETURNING old.n;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items SET val = 'p3' WHERE id = 8 RETURNING old.n;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SELECT * FROM items_f ORDER BY id;
+ id |  val   | n  | note | s  
+----+--------+----+------+----
+  1 | r1     |  2 |      |  1
+  2 | pp     | 42 |      |  2
+  3 | v3?    |  3 |      |  3
+  4 | qW     |  4 |      |  4
+  7 | v7#    |  7 |      |  7
+  8 | p      |  8 |      |  8
+  9 | v9#    |  9 |      |  9
+ 10 | v10#   | 10 |      | 10
+ 11 | r11    | 22 |      | 11
+ 12 | pq     | 42 |      | 12
+ 13 | own13? | 13 |      | 13
+ 14 | qW     | 14 |      | 14
+ 17 | own17# | 17 |      | 17
+ 18 | p      | 18 |      | 18
+ 20 | own20# | 20 |      | 20
+ 21 | v21    | 21 |      | 21
+ 22 | v22    | 22 |      | 22
+(17 rows)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+SELECT * FROM items ORDER BY id;
+ id |  val   | n  | note | s  
+----+--------+----+------+----
+  1 | r1     |  2 |      |  1
+  2 | pp     | 42 |      |  2
+  3 | v3?    |  3 |      |  3
+  4 | qW     |  4 |      |  4
+  7 | v7#    |  7 |      |  7
+  8 | p      |  8 |      |  8
+  9 | v9#    |  9 |      |  9
+ 10 | v10#   | 10 |      | 10
+ 11 | r11    | 22 |      | 11
+ 12 | pq     | 42 |      | 12
+ 13 | own13? | 13 |      | 13
+ 14 | qW     | 14 |      | 14
+ 17 | own17# | 17 |      | 17
+ 18 | p      | 18 |      | 18
+ 20 | own20# | 20 |      | 20
+ 21 | v21    | 21 |      | 21
+ 22 | v22    | 22 |      | 22
+(17 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SELECT * FROM items_m ORDER BY id;
+ id | val  | n  | note | s  
+----+------+----+------+----
+  1 | r1   |  2 |      |  1
+  2 | pp   | 42 |      |  2
+  3 | v3?  |  3 |      |  3
+  4 | qW   |  4 |      |  4
+  7 | v7#  |  7 |      |  7
+  8 | p    |  8 |      |  8
+  9 | v9#  |  9 |      |  9
+ 10 | v10# | 10 |      | 10
+ 11 | r11  | 22 |      | 11
+ 12 | pq   | 42 |      | 12
+ 13 | v13? | 13 |      | 13
+ 14 | qW   | 14 |      | 14
+ 17 | v17# | 17 |      | 17
+ 18 | p    | 18 |      | 18
+ 19 | v19# | 19 |      | 19
+ 20 | v20# | 20 |      | 20
+ 21 | v21  | 21 |      | 21
+ 22 | v22  | 22 |      | 22
+(18 rows)
+
+\c
+SET rowbranch.branch = 'main';
+\set VERBOSITY sqlstate
+SELECT * FROM items ORDER BY id;
+ id | val  | n  | note | s  
+----+------+----+------+----
+  1 | r1   |  2 |      |  1
+  2 | pp   | 42 |      |  2
+  3 | v3?  |  3 |      |  3
+  4 | qW   |  4 |      |  4
+  7 | v7#  |  7 |      |  7
+  8 | p    |  8 |      |  8
+  9 | v9#  |  9 |      |  9
+ 10 | v10# | 10 |      | 10
+ 11 | r11  | 22 |      | 11
+ 12 | pq   | 42 |      | 12
+ 13 | v13? | 13 |      | 13
+ 14 | qW   | 14 |      | 14
+ 17 | v17# | 17 |      | 17
+ 18 | p    | 18 |      | 18
+ 19 | v19# | 19 |      | 19
+ 20 | v20# | 20 |      | 20
+ 21 | v21  | 21 |      | 21
+ 22 | v22  | 22 |      | 22
+(18 rows)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT nextval('items_s');
+ nextval 
+---------
+      23
+(1 row)
+
+UPDATE items SET s = DEFAULT WHERE id = 21 RETURNING s;
+ s  
+----
+ 24
+(1 row)
+
+SELECT nextval('items_s');
+ nextval 
+---------
+      25
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT nextval('items_s');
+ nextval 
+---------
+      26
+(1 row)
+
+UPDATE items SET s = DEFAULT WHERE id = 11 RETURNING s;
+ s  
+----
+ 27
+(1 row)
+
+SELECT nextval('items_s');
+ nextval 
+---------
+      28
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+SELECT nextval('items_s');
+ nextval 
+---------
+      29
+(1 row)
+
+UPDATE items SET s = DEFAULT WHERE id = 21 RETURNING s;
+ s  
+----
+ 30
+(1 row)
+
+SELECT nextval('items_s');
+ nextval 
+---------
+      31
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+CREATE FUNCTION pg_temp.plan_shape(statement text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE
+  line text;
+BEGIN
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
+    IF line ~ '^(Insert on|Update on|Delete on) [a-z_]+' THEN
+      RETURN regexp_replace(substring(line FROM '^(?:Insert on|Update on|Delete on) [a-z_]+'), '_[0-9]*$', '');
+    END IF;
+  END LOOP;
+  RETURN '';
+END
+$f$;
+SELECT pg_temp.plan_shape($rb$UPDATE items SET (val, n) = (val, n) WHERE id = 1 RETURNING *$rb$) AS shape;
+     shape      
+----------------
+ Insert on data
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+CREATE FUNCTION pg_temp.plan_shape(statement text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE
+  line text;
+BEGIN
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
+    IF line ~ '^(Insert on|Update on|Delete on) [a-z_]+' THEN
+      RETURN regexp_replace(substring(line FROM '^(?:Insert on|Update on|Delete on) [a-z_]+'), '_[0-9]*$', '');
+    END IF;
+  END LOOP;
+  RETURN '';
+END
+$f$;
+SELECT pg_temp.plan_shape($rb$UPDATE items SET n = DEFAULT WHERE id = 1$rb$) AS shape;
+     shape      
+----------------
+ Insert on data
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+CREATE FUNCTION pg_temp.plan_shape(statement text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE
+  line text;
+BEGIN
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
+    IF line ~ '^(Insert on|Update on|Delete on) [a-z_]+' THEN
+      RETURN regexp_replace(substring(line FROM '^(?:Insert on|Update on|Delete on) [a-z_]+'), '_[0-9]*$', '');
+    END IF;
+  END LOOP;
+  RETURN '';
+END
+$f$;
+SELECT pg_temp.plan_shape($rb$UPDATE items x SET val = 'a' WHERE id = 1 RETURNING x.*, old.*, new.*, old.val || new.val$rb$) AS shape;
+     shape      
+----------------
+ Insert on data
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+CREATE FUNCTION pg_temp.plan_shape(statement text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE
+  line text;
+BEGIN
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
+    IF line ~ '^(Insert on|Update on|Delete on) [a-z_]+' THEN
+      RETURN regexp_replace(substring(line FROM '^(?:Insert on|Update on|Delete on) [a-z_]+'), '_[0-9]*$', '');
+    END IF;
+  END LOOP;
+  RETURN '';
+END
+$f$;
+SELECT pg_temp.plan_shape($rb$DELETE FROM items d WHERE id = 1 RETURNING d.*, old.*, new.val$rb$) AS shape;
+     shape      
+----------------
+ Insert on data
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+CREATE FUNCTION pg_temp.plan_shape(statement text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE
+  line text;
+BEGIN
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
+    IF line ~ '^(Insert on|Update on|Delete on) [a-z_]+' THEN
+      RETURN regexp_replace(substring(line FROM '^(?:Insert on|Update on|Delete on) [a-z_]+'), '_[0-9]*$', '');
+    END IF;
+  END LOOP;
+  RETURN '';
+END
+$f$;
+SELECT pg_temp.plan_shape($rb$UPDATE items SET (val, n) = (SELECT 'a', 1) WHERE id = 1$rb$) AS shape;
+     shape      
+----------------
+ Insert on data
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+CREATE FUNCTION pg_temp.plan_shape(statement text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE
+  line text;
+BEGIN
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
+    IF line ~ '^(Insert on|Update on|Delete on) [a-z_]+' THEN
+      RETURN regexp_replace(substring(line FROM '^(?:Insert on|Update on|Delete on) [a-z_]+'), '_[0-9]*$', '');
+    END IF;
+  END LOOP;
+  RETURN '';
+END
+$f$;
+SELECT pg_temp.plan_shape($rb$UPDATE items SET val = 'a' WHERE id = 1 RETURNING old$rb$) AS shape;
+      shape      
+-----------------
+ Update on items
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+CREATE FUNCTION pg_temp.plan_shape(statement text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE
+  line text;
+BEGIN
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
+    IF line ~ '^(Insert on|Update on|Delete on) [a-z_]+' THEN
+      RETURN regexp_replace(substring(line FROM '^(?:Insert on|Update on|Delete on) [a-z_]+'), '_[0-9]*$', '');
+    END IF;
+  END LOOP;
+  RETURN '';
+END
+$f$;
+SELECT pg_temp.plan_shape($rb$UPDATE items SET val = 'a' WHERE id = 1 RETURNING WITH (OLD AS o) o.val$rb$) AS shape;
+      shape      
+-----------------
+ Update on items
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+\set VERBOSITY sqlstate
+CREATE FUNCTION pg_temp.plan_shape(statement text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE
+  line text;
+BEGIN
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
+    IF line ~ '^(Insert on|Update on|Delete on) [a-z_]+' THEN
+      RETURN regexp_replace(substring(line FROM '^(?:Insert on|Update on|Delete on) [a-z_]+'), '_[0-9]*$', '');
+    END IF;
+  END LOOP;
+  RETURN '';
+END
+$f$;
+SELECT pg_temp.plan_shape($rb$UPDATE items AS old SET val = 'a' WHERE id = 1 RETURNING old.val$rb$) AS shape;
+      shape      
+-----------------
+ Update on items
+(1 row)
+
+\c
+SET client_min_messages = warning;
+DROP TABLE items_f, items_m, items;
+DROP SEQUENCE IF EXISTS items_s, items_f_s, items_m_s;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;
+DROP OWNED BY rb_cols;
+DROP ROLE rb_cols;

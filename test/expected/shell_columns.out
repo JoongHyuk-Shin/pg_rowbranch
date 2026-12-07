@@ -1,0 +1,1008 @@
+\set VERBOSITY sqlstate
+SELECT current_database() AS testdb, current_user AS boot \gset
+\c
+DROP DATABASE IF EXISTS rb_columns;
+NOTICE:  00000
+DROP ROLE IF EXISTS rb_columns_reader;
+NOTICE:  00000
+CREATE DATABASE rb_columns;
+CREATE ROLE rb_columns_reader LOGIN;
+\c rb_columns :"boot"
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE teams (id int PRIMARY KEY, code int NOT NULL UNIQUE, tag int, extra int, name text, UNIQUE (tag, extra));
+CREATE TABLE members (id int PRIMARY KEY, team_id int REFERENCES teams ON DELETE CASCADE, team_code int, t1 int, t2 int, name text,
+          CONSTRAINT members_code_fk FOREIGN KEY (team_code) REFERENCES teams (code) ON DELETE SET NULL,
+          CONSTRAINT members_pair_fk FOREIGN KEY (t1, t2) REFERENCES teams (tag, extra));
+INSERT INTO teams VALUES (1, 10, 1, 1, 'a'), (2, 20, 2, 2, 'b'), (3, 30, 3, 3, 'c');
+INSERT INTO members VALUES (10, 1, 10, 1, 1, 'x'), (20, 2, 20, 2, 2, 'y'), (30, 3, 30, NULL, NULL, 'z');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE p_teams (id int PRIMARY KEY, code int NOT NULL UNIQUE, tag int, extra int, name text, UNIQUE (tag, extra));
+CREATE TABLE p_members (id int PRIMARY KEY, team_id int REFERENCES p_teams ON DELETE CASCADE, team_code int, t1 int, t2 int, name text,
+          CONSTRAINT p_members_code_fk FOREIGN KEY (team_code) REFERENCES p_teams (code) ON DELETE SET NULL,
+          CONSTRAINT p_members_pair_fk FOREIGN KEY (t1, t2) REFERENCES p_teams (tag, extra));
+INSERT INTO p_teams VALUES (1, 10, 1, 1, 'a'), (2, 20, 2, 2, 'b'), (3, 30, 3, 3, 'c');
+INSERT INTO p_members VALUES (10, 1, 10, 1, 1, 'x'), (20, 2, 20, 2, 2, 'y'), (30, 3, 30, NULL, NULL, 'z');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE items (id int PRIMARY KEY, val text NOT NULL, note text, code text UNIQUE, rank int DEFAULT 1);
+INSERT INTO items VALUES (1, 'a', 'n1', 'c1'), (2, 'b', 'n2', 'c2');
+CREATE VIEW before_vals AS SELECT id, val FROM items;
+CREATE VIEW before_notes AS SELECT id, note FROM items;
+CREATE TABLE calc (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, a int NOT NULL, twice int GENERATED ALWAYS AS (a * 2) STORED, b int);
+INSERT INTO calc (a, b) VALUES (10, 1);
+CREATE TABLE authors (id int PRIMARY KEY, name text NOT NULL, born int);
+CREATE TABLE books (id int PRIMARY KEY, author_id int REFERENCES authors (id), title text, pages int);
+INSERT INTO authors VALUES (1, 'ann', 1970);
+INSERT INTO books VALUES (10, 1, 't', 100);
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['items', 'calc', 'authors', 'books', 'teams', 'members']::regclass[]) t;
+CREATE VIEW after_vals AS SELECT id, upper(val) AS val FROM items;
+CREATE VIEW over_after AS SELECT count(*) AS n FROM after_vals;
+GRANT SELECT (id, val) ON items TO rb_columns_reader WITH GRANT OPTION;
+GRANT SELECT ON before_vals TO rb_columns_reader;
+ALTER TABLE items ALTER COLUMN val SET DEFAULT 'dflt';
+ALTER TABLE items ALTER COLUMN rank SET DEFAULT 2;
+COMMENT ON COLUMN items.val IS 'the value';
+CREATE TABLE seen (n int);
+CREATE FUNCTION count_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO seen VALUES (1); RETURN NULL; END $$;
+CREATE TRIGGER count_insert AFTER INSERT ON items FOR EACH STATEMENT EXECUTE FUNCTION count_insert();
+SELECT rowbranch.create_branch('f');
+SELECT rowbranch.create_branch('kf');
+\o
+\c
+SELECT 'after_vals'::regclass::oid;
+  oid  
+-------
+ 17255
+(1 row)
+
+\c
+SELECT 'items'::regclass::oid;
+  oid  
+-------
+ 16983
+(1 row)
+
+\c rb_columns rb_columns_reader
+\set VERBOSITY default
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD COLUMN x int;
+ERROR:  must be owner of table items
+\set VERBOSITY sqlstate
+\c rb_columns :"boot"
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD COLUMN u int PRIMARY KEY;
+ERROR:  0A000
+\c
+BEGIN;
+ALTER TABLE items ADD COLUMN s serial;
+SELECT count(DISTINCT s) FROM items;
+ count 
+-------
+     2
+(1 row)
+
+ROLLBACK;
+\c
+BEGIN;
+ALTER TABLE items ADD COLUMN g int GENERATED ALWAYS AS (id) VIRTUAL;
+SELECT count(*) FILTER (WHERE g = id) = count(*) FROM items;
+ ?column? 
+----------
+ t
+(1 row)
+
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items DROP COLUMN id;
+ERROR:  0A000
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items DROP COLUMN rb_seq;
+ERROR:  42703
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items DROP COLUMN nope;
+ERROR:  42703
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD COLUMN x int, ENABLE ROW LEVEL SECURITY;
+ERROR:  0A000
+\c
+BEGIN;
+ALTER TABLE books DROP COLUMN author_id;
+SELECT count(*) FROM rowbranch.foreign_keys WHERE name = 'books_author_id_fkey';
+ count 
+-------
+     0
+(1 row)
+
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items DROP COLUMN note;
+ERROR:  2BP01
+\c
+SELECT string_agg(attname, ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'items'::regclass AND attnum > 0;
+      string_agg       
+-----------------------
+ id,val,note,code,rank
+(1 row)
+
+SELECT count(*) FROM before_notes;
+ count 
+-------
+     2
+(1 row)
+
+\c
+ALTER TABLE items ADD COLUMN qty int NOT NULL DEFAULT 7;
+\c
+SELECT 'items'::regclass::oid;
+  oid  
+-------
+ 16983
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT id, val, qty FROM items ORDER BY id;
+ id | val | qty 
+----+-----+-----
+  1 | a   |   7
+  2 | b   |   7
+(2 rows)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items (id) VALUES (3) RETURNING val, qty, rank;
+ val  | qty | rank 
+------+-----+------
+ dflt |   7 |    2
+(1 row)
+
+\c
+SELECT count(*) FROM seen;
+ count 
+-------
+     1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items (id, code) VALUES (4, 'c1');
+ERROR:  23505
+\c
+ALTER TABLE items DROP COLUMN note CASCADE;
+\c
+SELECT to_regclass('before_notes') IS NULL;
+ ?column? 
+----------
+ t
+(1 row)
+
+\c
+SELECT 'after_vals'::regclass::oid;
+  oid  
+-------
+ 17255
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(val, ',' ORDER BY id) FROM after_vals;
+ string_agg 
+------------
+ A,B,DFLT
+(1 row)
+
+SELECT n FROM over_after;
+ n 
+---
+ 3
+(1 row)
+
+SELECT string_agg(val, ',' ORDER BY id) FROM before_vals;
+ string_agg 
+------------
+ a,b,dflt
+(1 row)
+
+\c
+SELECT string_agg(attname, ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'items'::regclass AND attnum > 0;
+      string_agg      
+----------------------
+ id,val,code,rank,qty
+(1 row)
+
+\c rb_columns rb_columns_reader
+SET rowbranch.branch = 'f';
+SELECT string_agg(val, ',' ORDER BY id) FROM items;
+ string_agg 
+------------
+ a,b,dflt
+(1 row)
+
+GRANT SELECT (val) ON items TO PUBLIC;
+\c
+SET rowbranch.branch = 'f';
+SELECT qty FROM items;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'f';
+SELECT count(*) FROM before_vals;
+ count 
+-------
+     3
+(1 row)
+
+\c rb_columns :"boot"
+SET rowbranch.branch = 'f';
+INSERT INTO items (id) VALUES (5) RETURNING val, rank;
+ val  | rank 
+------+------
+ dflt |    2
+(1 row)
+
+\c
+SELECT col_description('items'::regclass, 2);
+ col_description 
+-----------------
+ the value
+(1 row)
+
+SELECT count(*) FROM seen;
+ count 
+-------
+     2
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items (id, code) VALUES (6, 'c2');
+ERROR:  23505
+\c
+ALTER TABLE items DROP COLUMN code;
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items (id) VALUES (6);
+SELECT count(*) FROM items;
+ count 
+-------
+     5
+(1 row)
+
+\c
+SELECT string_agg(pk ->> 'id' || ':' || op || ':' || new_row::text, ' ' ORDER BY pk ->> 'id') FROM rowbranch.diff('f');
+                                                                              string_agg                                                                              
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ 3:insert:{"id": 3, "qty": 7, "val": "dflt", "rank": 2} 5:insert:{"id": 5, "qty": 7, "val": "dflt", "rank": 2} 6:insert:{"id": 6, "qty": 7, "val": "dflt", "rank": 2}
+(1 row)
+
+\c
+SELECT rowbranch.merge('f');
+ merge 
+-------
+     3
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+SELECT count(*) FROM items;
+ count 
+-------
+     5
+(1 row)
+
+\c
+ALTER TABLE calc ADD COLUMN c int DEFAULT 3;
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO calc (a) VALUES (20) RETURNING a, twice, c;
+ a  | twice | c 
+----+-------+---
+ 20 |    40 | 3
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO calc (id, a) VALUES (99, 1);
+ERROR:  428C9
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE calc DROP COLUMN a;
+ERROR:  2BP01
+\c
+ALTER TABLE calc DROP COLUMN b;
+\c
+SET rowbranch.branch = 'f';
+UPDATE calc SET a = 5 WHERE a = 20 RETURNING twice, c;
+ twice | c 
+-------+---
+    10 | 3
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO calc (a) VALUES (1) RETURNING id > 1;
+ ?column? 
+----------
+ t
+(1 row)
+
+\c
+SET client_min_messages = warning;
+ALTER TABLE calc DROP COLUMN a CASCADE;
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO calc (c) VALUES (8) RETURNING c;
+ c 
+---
+ 8
+(1 row)
+
+\c
+SELECT count(*) FROM pg_trigger WHERE tgrelid = 'calc'::regclass AND tgname = 'rowbranch_generate';
+ count 
+-------
+     1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO calc (id, c) VALUES (99, 1);
+ERROR:  428C9
+\c
+ALTER TABLE authors ADD COLUMN alive boolean NOT NULL DEFAULT true;
+ALTER TABLE books DROP COLUMN pages;
+ALTER TABLE authors DROP COLUMN born;
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO books VALUES (11, 99, 'x');
+ERROR:  23503
+\c
+SET rowbranch.branch = 'f';
+DELETE FROM authors WHERE id = 1;
+ERROR:  23503
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO books VALUES (12, 1, 'y');
+SELECT string_agg(id || ':' || title, ',' ORDER BY id) FROM books;
+ string_agg 
+------------
+ 10:t,12:y
+(1 row)
+
+\c
+SELECT 'authors'::regclass::oid;
+  oid  
+-------
+ 17474
+(1 row)
+
+\c
+BEGIN;
+ALTER TABLE authors DROP COLUMN alive;
+ROLLBACK;
+\c
+SELECT 'authors'::regclass::oid;
+  oid  
+-------
+ 17474
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT id, name, alive FROM authors;
+ id | name | alive 
+----+------+-------
+  1 | ann  | t
+(1 row)
+
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+ALTER TABLE teams DROP COLUMN code;
+ERROR:  cannot drop column code of table teams because other objects depend on it
+DETAIL:  constraint members_code_fk on table members depends on column code of table teams
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+ALTER TABLE p_teams DROP COLUMN code;
+ERROR:  cannot drop column code of table p_teams because other objects depend on it
+DETAIL:  constraint p_members_code_fk on table p_members depends on column code of table p_teams
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+\set VERBOSITY sqlstate
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE teams DROP COLUMN name CASCADE, DROP COLUMN code;
+ERROR:  2BP01
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE p_teams DROP COLUMN name CASCADE, DROP COLUMN code;
+ERROR:  2BP01
+\c
+ALTER TABLE teams DROP COLUMN code CASCADE;
+NOTICE:  00000
+\c
+ALTER TABLE p_teams DROP COLUMN code CASCADE;
+NOTICE:  00000
+\c
+SET rowbranch.branch = 'kf';
+INSERT INTO members VALUES (40, 1, 999, NULL, NULL, 'o') RETURNING team_code;
+ team_code 
+-----------
+       999
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE members DROP CONSTRAINT members_code_fk;
+ERROR:  42704
+\c
+SET rowbranch.branch = 'kf';
+INSERT INTO members VALUES (41, 99, 1, NULL, NULL, 'o');
+ERROR:  23503
+\c
+SET rowbranch.branch = 'kf';
+INSERT INTO members VALUES (41, 1, 1, 9, 9, 'o');
+ERROR:  23503
+\c
+SET rowbranch.branch = 'kf';
+DELETE FROM teams WHERE id = 3;
+SELECT string_agg(id::text, ',' ORDER BY id) FROM members;
+ string_agg 
+------------
+ 10,20,40
+(1 row)
+
+\c
+ALTER TABLE members DROP COLUMN t2;
+\c
+SET rowbranch.branch = 'kf';
+INSERT INTO members VALUES (42, 1, 5, 77, 'p') RETURNING t1;
+ t1 
+----
+ 77
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE members DROP CONSTRAINT members_pair_fk;
+ERROR:  42704
+\c
+SET rowbranch.branch = 'kf';
+INSERT INTO teams VALUES (8, 1, 1, 'dup');
+ERROR:  23505
+\c
+ALTER TABLE members DROP COLUMN team_id;
+\c
+SET rowbranch.branch = 'kf';
+DELETE FROM teams WHERE id = 1;
+SELECT string_agg(id::text, ',' ORDER BY id) FROM members;
+ string_agg  
+-------------
+ 10,20,40,42
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE members DROP CONSTRAINT members_team_id_fkey;
+ERROR:  42704
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('kl', 'kf');
+\o
+\c
+SET rowbranch.branch = 'kl';
+DELETE FROM teams WHERE id = 2;
+INSERT INTO members VALUES (43, 999, 999, 'q');
+SELECT count(*) FROM members;
+ count 
+-------
+     5
+(1 row)
+
+\c
+SELECT rowbranch.merge('kf');
+ merge 
+-------
+     5
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+SELECT string_agg(id || ':' || coalesce(team_code, 0) || ':' || coalesce(t1, 0), ',' ORDER BY id) FROM members;
+            string_agg            
+----------------------------------
+ 10:10:1,20:20:2,40:999:0,42:5:77
+(1 row)
+
+\c :"testdb" :"boot"
+SET client_min_messages = warning;
+DROP DATABASE IF EXISTS rb_columns_plain;
+CREATE DATABASE rb_columns_plain;
+\c rb_columns_plain :"boot"
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE yards (id int PRIMARY KEY, code int UNIQUE);
+INSERT INTO yards VALUES (1, 10);
+CREATE SCHEMA gone;
+CREATE TABLE gone.yard_notes (id int PRIMARY KEY, ref int REFERENCES yards (code));
+CREATE TABLE gone.yard_towns (id int PRIMARY KEY);
+INSERT INTO gone.yard_towns VALUES (1);
+CREATE TABLE ports (id int PRIMARY KEY, code int UNIQUE);
+INSERT INTO ports VALUES (1, 10), (2, 20);
+CREATE TABLE port_notes (id int PRIMARY KEY, ref int REFERENCES ports (code));
+INSERT INTO port_notes VALUES (1, 10);
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE depots_towns (id int PRIMARY KEY, name text, "Zip" int, part int, UNIQUE ("Zip", part));
+INSERT INTO depots_towns SELECT k, 'town' || k, k, k FROM generate_series(1, 4) k;
+CREATE TABLE depots (id int PRIMARY KEY, code int UNIQUE, tag int UNIQUE, town_id int, zip int, part int);
+INSERT INTO depots SELECT k, k * 10, k * 100, k, k, k FROM generate_series(1, 4) k;
+CREATE TABLE depots_notes (id int PRIMARY KEY, ref int REFERENCES depots (code), "Tag" int REFERENCES depots (tag));
+INSERT INTO depots_notes VALUES (1, 10, 100), (2, 20, 200);
+CREATE TABLE depots_base (id int, ref int);
+CREATE TABLE depots_kid () INHERITS (depots_base);
+CREATE TABLE depots_own (ref int) INHERITS (depots_base);
+ALTER TABLE depots_own ADD FOREIGN KEY (ref) REFERENCES depots (code);
+ALTER TABLE depots_kid ADD FOREIGN KEY (ref) REFERENCES depots (code);
+INSERT INTO depots_kid VALUES (1, 30);
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE p_depots_towns (id int PRIMARY KEY, name text, "Zip" int, part int, UNIQUE ("Zip", part));
+INSERT INTO p_depots_towns SELECT k, 'town' || k, k, k FROM generate_series(1, 4) k;
+CREATE TABLE p_depots (id int PRIMARY KEY, code int UNIQUE, tag int UNIQUE, town_id int, zip int, part int);
+INSERT INTO p_depots SELECT k, k * 10, k * 100, k, k, k FROM generate_series(1, 4) k;
+CREATE TABLE p_depots_notes (id int PRIMARY KEY, ref int REFERENCES p_depots (code), "Tag" int REFERENCES p_depots (tag));
+INSERT INTO p_depots_notes VALUES (1, 10, 100), (2, 20, 200);
+CREATE TABLE p_depots_base (id int, ref int);
+CREATE TABLE p_depots_kid () INHERITS (p_depots_base);
+CREATE TABLE p_depots_own (ref int) INHERITS (p_depots_base);
+ALTER TABLE p_depots_own ADD FOREIGN KEY (ref) REFERENCES p_depots (code);
+ALTER TABLE p_depots_kid ADD FOREIGN KEY (ref) REFERENCES p_depots (code);
+INSERT INTO p_depots_kid VALUES (1, 30);
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['depots', 'yards', 'ports']::regclass[]) t;
+SELECT rowbranch.create_branch('df');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+ALTER TABLE depots ADD CONSTRAINT depots_town_fk FOREIGN KEY (town_id) REFERENCES depots_towns;
+ALTER TABLE depots ADD CONSTRAINT depots_zip_fk FOREIGN KEY (zip, part) REFERENCES depots_towns ("Zip", part);
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+ALTER TABLE p_depots ADD CONSTRAINT p_depots_town_fk FOREIGN KEY (town_id) REFERENCES p_depots_towns;
+ALTER TABLE p_depots ADD CONSTRAINT p_depots_zip_fk FOREIGN KEY (zip, part) REFERENCES p_depots_towns ("Zip", part);
+\o
+\c
+BEGIN \; ALTER TABLE p_depots_notes DROP COLUMN ref \; ROLLBACK;
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+BEGIN \; ALTER TABLE depots_notes DROP COLUMN ref \; ROLLBACK;
+\set SHOW_CONTEXT errors
+\c
+\set VERBOSITY default
+INSERT INTO p_depots_notes VALUES (9, 999, NULL);
+ERROR:  insert or update on table "p_depots_notes" violates foreign key constraint "p_depots_notes_ref_fkey"
+DETAIL:  Key (ref)=(999) is not present in table "p_depots".
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+INSERT INTO depots_notes VALUES (9, 999, NULL);
+ERROR:  insert or update on table "depots_notes" violates foreign key constraint "depots_notes_ref_fkey"
+DETAIL:  Key (ref)=(999) is not present in table "depots" on branch "main".
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+ALTER TABLE p_depots_notes DROP COLUMN ref, DROP CONSTRAINT p_depots_notes_ref_fkey;
+ERROR:  constraint "p_depots_notes_ref_fkey" of relation "p_depots_notes" does not exist
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots_notes DROP COLUMN ref, DROP CONSTRAINT depots_notes_ref_fkey;
+ERROR:  constraint "depots_notes_ref_fkey" of relation "depots_notes" does not exist
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+ALTER TABLE p_depots_notes DROP COLUMN ref, DROP COLUMN "Tag";
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots_notes DROP COLUMN ref, DROP COLUMN "Tag";
+\set SHOW_CONTEXT errors
+\c
+DELETE FROM p_depots WHERE id = 1 RETURNING id;
+ id 
+----
+  1
+(1 row)
+
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'df';
+DELETE FROM depots WHERE id = 1 RETURNING id;
+ id 
+----
+  1
+(1 row)
+
+\set SHOW_CONTEXT errors
+\c
+\set VERBOSITY default
+ALTER TABLE p_depots_notes DROP CONSTRAINT p_depots_notes_ref_fkey;
+ERROR:  constraint "p_depots_notes_ref_fkey" of relation "p_depots_notes" does not exist
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots_notes DROP CONSTRAINT depots_notes_ref_fkey;
+ERROR:  constraint "depots_notes_ref_fkey" of relation "depots_notes" does not exist
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+ALTER TABLE p_depots_notes ADD COLUMN ref int REFERENCES p_depots (code) \; ALTER TABLE p_depots_notes DROP CONSTRAINT p_depots_notes_ref_fkey, DROP COLUMN ref, ADD COLUMN ref int REFERENCES p_depots (code);
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots_notes ADD COLUMN ref int REFERENCES depots (code) \; ALTER TABLE depots_notes DROP CONSTRAINT depots_notes_ref_fkey, DROP COLUMN ref, ADD COLUMN ref int REFERENCES depots (code);
+\set SHOW_CONTEXT errors
+\c
+\set VERBOSITY default
+INSERT INTO p_depots_notes VALUES (9, 999);
+ERROR:  insert or update on table "p_depots_notes" violates foreign key constraint "p_depots_notes_ref_fkey"
+DETAIL:  Key (ref)=(999) is not present in table "p_depots".
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+INSERT INTO depots_notes VALUES (9, 999);
+ERROR:  insert or update on table "depots_notes" violates foreign key constraint "depots_notes_ref_fkey"
+DETAIL:  Key (ref)=(999) is not present in table "depots" on branch "main".
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+BEGIN \; ALTER TABLE ONLY p_depots_base DROP COLUMN ref \; DELETE FROM p_depots WHERE id = 3 \; ROLLBACK;
+ERROR:  update or delete on table "p_depots" violates foreign key constraint "p_depots_kid_ref_fkey" on table "p_depots_kid"
+DETAIL:  Key (code)=(30) is still referenced from table "p_depots_kid".
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+BEGIN \; ALTER TABLE ONLY depots_base DROP COLUMN ref \; DELETE FROM depots WHERE id = 3 \; ROLLBACK;
+ERROR:  update or delete on table "depots" violates foreign key constraint "depots_kid_ref_fkey" on table "depots_kid"
+DETAIL:  Key (code)=(30) is still referenced from table "depots_kid".
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+ALTER TABLE p_depots_base DROP COLUMN ref;
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots_base DROP COLUMN ref;
+\set SHOW_CONTEXT errors
+\c
+\set VERBOSITY default
+INSERT INTO p_depots_own VALUES (1, 999);
+ERROR:  insert or update on table "p_depots_own" violates foreign key constraint "p_depots_own_ref_fkey"
+DETAIL:  Key (ref)=(999) is not present in table "p_depots".
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+INSERT INTO depots_own VALUES (1, 999);
+ERROR:  insert or update on table "depots_own" violates foreign key constraint "depots_own_ref_fkey"
+DETAIL:  Key (ref)=(999) is not present in table "depots" on branch "main".
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+ALTER TABLE p_depots_own DROP COLUMN ref;
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots_own DROP COLUMN ref;
+\set SHOW_CONTEXT errors
+\c
+DELETE FROM p_depots WHERE id = 3 RETURNING id;
+ id 
+----
+  3
+(1 row)
+
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'df';
+DELETE FROM depots WHERE id = 3 RETURNING id;
+ id 
+----
+  3
+(1 row)
+
+\set SHOW_CONTEXT errors
+\c
+\set VERBOSITY default
+ALTER TABLE p_depots DROP COLUMN code;
+ERROR:  cannot drop column code of table p_depots because other objects depend on it
+DETAIL:  constraint p_depots_notes_ref_fkey on table p_depots_notes depends on column code of table p_depots
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots DROP COLUMN code;
+ERROR:  cannot drop column code of table depots because other objects depend on it
+DETAIL:  constraint depots_notes_ref_fkey on table depots_notes depends on column code of table depots
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+ALTER TABLE p_depots DROP COLUMN code CASCADE;
+NOTICE:  00000
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots DROP COLUMN code CASCADE;
+NOTICE:  00000
+\set SHOW_CONTEXT errors
+\c
+INSERT INTO p_depots_notes VALUES (9, 999) RETURNING ref;
+ ref 
+-----
+ 999
+(1 row)
+
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+INSERT INTO depots_notes VALUES (9, 999) RETURNING ref;
+ ref 
+-----
+ 999
+(1 row)
+
+\set SHOW_CONTEXT errors
+\c
+\set VERBOSITY default
+ALTER TABLE p_depots_towns DROP COLUMN name, DROP COLUMN id;
+ERROR:  cannot drop column id of table p_depots_towns because other objects depend on it
+DETAIL:  constraint p_depots_town_fk on table p_depots depends on column id of table p_depots_towns
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots_towns DROP COLUMN name, DROP COLUMN id;
+ERROR:  cannot drop column id of table depots_towns because other objects depend on it
+DETAIL:  constraint depots_town_fk on table depots depends on column id of table depots_towns
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+INSERT INTO p_depots (id, town_id) VALUES (9, 99);
+ERROR:  insert or update on table "p_depots" violates foreign key constraint "p_depots_town_fk"
+DETAIL:  Key (town_id)=(99) is not present in table "p_depots_towns".
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'df';
+INSERT INTO depots (id, town_id) VALUES (9, 99);
+ERROR:  insert or update on table "depots" violates foreign key constraint "depots_town_fk"
+DETAIL:  Key (town_id)=(99) is not present in table "depots_towns".
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+ALTER TABLE p_depots_towns DROP COLUMN part CASCADE, DROP COLUMN "Zip";
+NOTICE:  00000
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots_towns DROP COLUMN part CASCADE, DROP COLUMN "Zip";
+NOTICE:  00000
+\set SHOW_CONTEXT errors
+\c
+INSERT INTO p_depots (id, zip, part) VALUES (9, 99, 99) RETURNING id;
+ id 
+----
+  9
+(1 row)
+
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'df';
+INSERT INTO depots (id, zip, part) VALUES (9, 99, 99) RETURNING id;
+ id 
+----
+  9
+(1 row)
+
+\set SHOW_CONTEXT errors
+\c
+\set VERBOSITY default
+INSERT INTO p_depots (id, town_id) VALUES (10, 99);
+ERROR:  insert or update on table "p_depots" violates foreign key constraint "p_depots_town_fk"
+DETAIL:  Key (town_id)=(99) is not present in table "p_depots_towns".
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'df';
+INSERT INTO depots (id, town_id) VALUES (10, 99);
+ERROR:  insert or update on table "depots" violates foreign key constraint "depots_town_fk"
+DETAIL:  Key (town_id)=(99) is not present in table "depots_towns".
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+ALTER TABLE p_depots DROP COLUMN town_id;
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots DROP COLUMN town_id;
+\set SHOW_CONTEXT errors
+\c
+DELETE FROM p_depots_towns WHERE id = 4 RETURNING id;
+ id 
+----
+  4
+(1 row)
+
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+DELETE FROM depots_towns WHERE id = 4 RETURNING id;
+ id 
+----
+  4
+(1 row)
+
+\set SHOW_CONTEXT errors
+\c
+ALTER TABLE p_depots ADD COLUMN town_id int REFERENCES p_depots_towns;
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots ADD COLUMN town_id int REFERENCES depots_towns;
+\set SHOW_CONTEXT errors
+\c
+\set VERBOSITY default
+INSERT INTO p_depots (id, town_id) VALUES (10, 99);
+ERROR:  insert or update on table "p_depots" violates foreign key constraint "p_depots_town_id_fkey"
+DETAIL:  Key (town_id)=(99) is not present in table "p_depots_towns".
+\set VERBOSITY sqlstate
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'df';
+INSERT INTO depots (id, town_id) VALUES (10, 99);
+ERROR:  insert or update on table "depots" violates foreign key constraint "depots_town_id_fkey"
+DETAIL:  Key (town_id)=(99) is not present in table "depots_towns".
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
+\c
+ALTER TABLE p_depots_towns DROP COLUMN id CASCADE;
+NOTICE:  00000
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+ALTER TABLE depots_towns DROP COLUMN id CASCADE;
+NOTICE:  00000
+\set SHOW_CONTEXT errors
+\c
+INSERT INTO p_depots (id, town_id) VALUES (10, 99) RETURNING id;
+ id 
+----
+ 10
+(1 row)
+
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'df';
+INSERT INTO depots (id, town_id) VALUES (10, 99) RETURNING id;
+ id 
+----
+ 10
+(1 row)
+
+\set SHOW_CONTEXT errors
+\c
+TRUNCATE p_depots_towns \; SELECT count(*) FROM p_depots_towns;
+ count 
+-------
+     0
+(1 row)
+
+\c
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'main';
+TRUNCATE depots_towns \; SELECT count(*) FROM depots_towns;
+ count 
+-------
+     0
+(1 row)
+
+\set SHOW_CONTEXT errors
+\c
+SELECT count(*) FROM rowbranch.foreign_keys k WHERE k.name LIKE 'depots%';
+ count 
+-------
+     0
+(1 row)
+
+\c
+SELECT rowbranch.merge('df');
+ merge 
+-------
+     4
+(1 row)
+
+\c
+SELECT string_agg(id::text, ',' ORDER BY id) FROM depots;
+ string_agg 
+------------
+ 2,4,9,10
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+ALTER TABLE yards ADD COLUMN town_id int REFERENCES gone.yard_towns;
+SET client_min_messages = warning;
+DROP SCHEMA gone CASCADE;
+\o
+\c
+ALTER TABLE yards DROP COLUMN code;
+ALTER TABLE yards DROP COLUMN town_id;
+INSERT INTO yards VALUES (2) RETURNING id;
+ id 
+----
+  2
+(1 row)
+
+SELECT count(*) FROM rowbranch.foreign_keys k WHERE k.name LIKE 'yard%';
+ count 
+-------
+     0
+(1 row)
+
+\c :"testdb" :"boot"
+SET client_min_messages = warning;
+DROP DATABASE rb_columns;
+DROP DATABASE rb_columns_plain;
+DROP OWNED BY rb_columns_reader;
+DROP ROLE rb_columns_reader;

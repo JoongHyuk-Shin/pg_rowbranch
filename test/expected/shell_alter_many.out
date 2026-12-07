@@ -1,0 +1,80 @@
+Parsed test spec with 7 sessions
+
+starting permutation: a_unique_before_column_items a_unique_before_column_plain a_add_drop a_retype_twice_items a_retype_twice_plain o_retype_twice f_code_c f_code_c_again a_fkey_then_check r_begin l_disable_owner w_locks r_commit r_begin l_enable_fkey w_locks r_commit a_give_to_owner ow_items ow_plain a_owners
+step a_unique_before_column_items: ALTER TABLE items ADD CONSTRAINT code_key UNIQUE (code), ADD COLUMN code text;
+step a_unique_before_column_plain: ALTER TABLE plain ADD CONSTRAINT code_key UNIQUE (code), ADD COLUMN code text;
+step a_add_drop: SELECT sqlstate_of('ALTER TABLE items ADD COLUMN y int, DROP COLUMN y') AS on_items, sqlstate_of('ALTER TABLE plain ADD COLUMN y int, DROP COLUMN y') AS on_plain;
+on_items|on_plain
+--------+--------
+   42703|   42703
+(1 row)
+
+step a_retype_twice_items: ALTER TABLE items ALTER COLUMN n TYPE bigint, ALTER COLUMN n TYPE text;
+ERROR:  cannot alter type of column "n" twice
+step a_retype_twice_plain: ALTER TABLE plain ALTER COLUMN n TYPE bigint, ALTER COLUMN n TYPE text;
+ERROR:  cannot alter type of column "n" twice
+step o_retype_twice: ALTER TABLE items ALTER COLUMN n TYPE bigint, ALTER COLUMN n TYPE text;
+ERROR:  must be owner of table items
+step f_code_c: INSERT INTO items (id, val, code) VALUES (10, 'a', 'c');
+step f_code_c_again: INSERT INTO items (id, val, code) VALUES (11, 'b', 'c');
+ERROR:  duplicate key value violates unique constraint "code_key"
+step a_fkey_then_check: 
+  SELECT sqlstate_of('ALTER TABLE items ADD CONSTRAINT n_team FOREIGN KEY (n) REFERENCES teams, ADD CONSTRAINT n_big CHECK (n > 100)') AS on_items,
+         sqlstate_of('ALTER TABLE plain ADD CONSTRAINT n_team FOREIGN KEY (n) REFERENCES plain_teams, ADD CONSTRAINT n_big CHECK (n > 100)') AS on_plain;
+
+on_items|on_plain
+--------+--------
+   23514|   23514
+(1 row)
+
+step r_begin: BEGIN; SELECT count(*) FROM items;
+count
+-----
+    4
+(1 row)
+
+step l_disable_owner: ALTER TABLE items DISABLE TRIGGER USER, OWNER TO CURRENT_USER; <waiting ...>
+step w_locks: 
+  SELECT count(*) FILTER (WHERE l.granted AND l.mode <> 'AccessShareLock') AS held,
+         count(*) FILTER (WHERE NOT l.granted AND l.mode = 'AccessExclusiveLock') AS waiting
+    FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+   WHERE a.application_name LIKE '%/locker' AND l.relation = 'items'::regclass;
+
+held|waiting
+----+-------
+   0|      1
+(1 row)
+
+step r_commit: COMMIT;
+step l_disable_owner: <... completed>
+step r_begin: BEGIN; SELECT count(*) FROM items;
+count
+-----
+    4
+(1 row)
+
+step l_enable_fkey: ALTER TABLE items ENABLE TRIGGER USER, ADD CONSTRAINT lock_fk FOREIGN KEY (n) REFERENCES teams; <waiting ...>
+step w_locks: 
+  SELECT count(*) FILTER (WHERE l.granted AND l.mode <> 'AccessShareLock') AS held,
+         count(*) FILTER (WHERE NOT l.granted AND l.mode = 'AccessExclusiveLock') AS waiting
+    FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+   WHERE a.application_name LIKE '%/locker' AND l.relation = 'items'::regclass;
+
+held|waiting
+----+-------
+   0|      1
+(1 row)
+
+step r_commit: COMMIT;
+step l_enable_fkey: <... completed>
+ERROR:  insert or update on table "items" violates foreign key constraint "lock_fk"
+step a_give_to_owner: ALTER TABLE items OWNER TO rb_many_owner; ALTER TABLE plain OWNER TO rb_many_owner;
+step ow_items: ALTER TABLE items OWNER TO rb_many_heir, DISABLE TRIGGER USER;
+step ow_plain: ALTER TABLE plain OWNER TO rb_many_heir, DISABLE TRIGGER USER;
+step a_owners: SELECT relname, relowner::regrole FROM pg_class WHERE oid IN ('items'::regclass, 'plain'::regclass) ORDER BY relname;
+relname|relowner    
+-------+------------
+items  |rb_many_heir
+plain  |rb_many_heir
+(2 rows)
+

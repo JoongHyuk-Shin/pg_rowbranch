@@ -1,0 +1,92 @@
+Parsed test spec with 5 sessions
+
+starting permutation: savepoint_create later_commit read_tmp rollback_to_read abort
+step savepoint_create: BEGIN; SET LOCAL rowbranch.branch = 'tmp'; SAVEPOINT s; SELECT count(*) AS created FROM rowbranch.create_branch('tmp');
+created
+-------
+      1
+(1 row)
+
+step later_commit: SELECT txid_current() > 0 AS committed;
+committed
+---------
+t        
+(1 row)
+
+step read_tmp: SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS rows FROM items;
+rows       
+-----------
+1=a 2=b 3=M
+(1 row)
+
+step rollback_to_read: ROLLBACK TO s; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS rows FROM items;
+ERROR:  branch "tmp" does not exist
+step abort: ROLLBACK; RESET rowbranch.branch;
+
+starting permutation: set_tmp begin_create later_commit read_tmp next_read abort
+step set_tmp: SET rowbranch.branch = 'tmp';
+step begin_create: BEGIN; SELECT count(*) AS created FROM rowbranch.create_branch('tmp');
+created
+-------
+      1
+(1 row)
+
+step later_commit: SELECT txid_current() > 0 AS committed;
+committed
+---------
+t        
+(1 row)
+
+step read_tmp: SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS rows FROM items;
+rows       
+-----------
+1=a 2=b 3=M
+(1 row)
+
+step next_read: ROLLBACK; BEGIN; SELECT count(*) AS created FROM rowbranch.create_branch('other'); SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS rows FROM items;
+created
+-------
+      1
+(1 row)
+
+ERROR:  branch "tmp" does not exist
+step abort: ROLLBACK; RESET rowbranch.branch;
+
+starting permutation: hold rc_first rr_first merge_beside rc_again rr_again release
+step hold: BEGIN; SELECT txid_current() > 0 AS holding;
+holding
+-------
+t      
+(1 row)
+
+step rc_first: BEGIN; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS rows FROM items;
+rows       
+-----------
+1=F 2=b 3=c
+(1 row)
+
+step rr_first: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS rows FROM items;
+rows       
+-----------
+1=F 2=b 3=c
+(1 row)
+
+step merge_beside: SELECT rowbranch.merge('f') IS NOT NULL AS merged;
+merged
+------
+t     
+(1 row)
+
+step rc_again: SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS rows FROM items; COMMIT;
+rows       
+-----------
+1=F 2=b 3=M
+(1 row)
+
+step rr_again: SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS rows FROM items; COMMIT;
+rows       
+-----------
+1=F 2=b 3=c
+(1 row)
+
+step release: COMMIT;

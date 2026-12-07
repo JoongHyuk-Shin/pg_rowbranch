@@ -1,0 +1,81 @@
+Parsed test spec with 3 sessions
+
+starting permutation: h_insert m_onto_inserted h_commit h_code m_after_update h_commit h_move m_after_move h_commit moved_rows h_other m_after_rollback h_rollback
+enable
+------
+      
+      
+      
+      
+      
+      
+(6 rows)
+
+create_branch
+-------------
+             
+             
+(2 rows)
+
+create_branch
+-------------
+             
+(1 row)
+
+create_branch
+-------------
+             
+(1 row)
+
+?column?
+--------
+t       
+(1 row)
+
+?column?
+--------
+t       
+(1 row)
+
+create_branch
+-------------
+             
+(1 row)
+
+step h_insert: BEGIN; INSERT INTO owner VALUES (30);
+step m_onto_inserted: UPDATE owner SET note = 'id=30' WHERE id = 6; <waiting ...>
+step h_commit: COMMIT;
+step m_onto_inserted: <... completed>
+ERROR:  duplicate key value violates unique constraint "owner_pkey"
+step h_code: BEGIN; UPDATE keyed SET code = 1000, note = 'x' WHERE id = 11;
+step m_after_update: UPDATE keyed SET note = 'id=111' WHERE id = 11 RETURNING id, code; <waiting ...>
+step h_commit: COMMIT;
+step m_after_update: <... completed>
+ id|code
+---+----
+111|1000
+(1 row)
+
+step h_move: BEGIN; UPDATE keyed SET note = 'id=112' WHERE id = 12;
+step m_after_move: UPDATE keyed SET code = 5 WHERE id = 12 RETURNING id; <waiting ...>
+step h_commit: COMMIT;
+step m_after_move: <... completed>
+id
+--
+(0 rows)
+
+step moved_rows: SELECT id, code FROM keyed WHERE id IN (12, 112) ORDER BY id;
+ id|code
+---+----
+112| 120
+(1 row)
+
+step h_other: BEGIN; UPDATE keyed SET code = 2000, note = 'x' WHERE id = 80;
+step m_after_rollback: UPDATE keyed SET note = 'id=81' WHERE id = 80 RETURNING id, code; <waiting ...>
+step h_rollback: ROLLBACK;
+step m_after_rollback: <... completed>
+id|code
+--+----
+81|  90
+(1 row)
+

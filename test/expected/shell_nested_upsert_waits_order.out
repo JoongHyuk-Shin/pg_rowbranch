@@ -1,0 +1,113 @@
+Parsed test spec with 3 sessions
+
+starting permutation: first_main_tt51 second_main_tt51 first_commit row_main_tt51 second_triggers
+step first_main_tt51: SET rowbranch.branch = 'main'; BEGIN; WITH up AS (INSERT INTO tt AS u VALUES (51, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up;
+count
+-----
+    1
+(1 row)
+
+step second_main_tt51: SET rowbranch.branch = 'main'; WITH up AS (INSERT INTO tt AS u VALUES (51, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) AS returned FROM up; <waiting ...>
+step first_commit: COMMIT;
+step second_main_tt51: <... completed>
+returned
+--------
+       1
+(1 row)
+
+step row_main_tt51: SET rowbranch.branch = 'main'; SELECT coalesce(string_agg(id || ':' || note, ','), 'none') AS row FROM tt WHERE id = 51;
+row       
+----------
+51:upupn51
+(1 row)
+
+step second_triggers: SELECT coalesce(string_agg(line, ' | ' ORDER BY n) FILTER (WHERE who = 'second'), '') AS second_triggers FROM log;
+second_triggers                                                                                                                                  
+-------------------------------------------------------------------------------------------------------------------------------------------------
+ru AFTER UPDATE ROW 51 was 51:upn51 now 51:upupn51 | su AFTER UPDATE STATEMENT was 51:upn51 now 51:upupn51 | si AFTER INSERT STATEMENT was - now 
+(1 row)
+
+
+starting permutation: first_f_tt152 second_f_tt152 first_commit row_f_tt152 second_triggers
+step first_f_tt152: SET rowbranch.branch = 'f'; BEGIN; WITH up AS (INSERT INTO tt AS u VALUES (152, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up;
+count
+-----
+    1
+(1 row)
+
+step second_f_tt152: SET rowbranch.branch = 'f'; WITH up AS (INSERT INTO tt AS u VALUES (152, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) AS returned FROM up; <waiting ...>
+step first_commit: COMMIT;
+step second_f_tt152: <... completed>
+returned
+--------
+       1
+(1 row)
+
+step row_f_tt152: SET rowbranch.branch = 'f'; SELECT coalesce(string_agg(id || ':' || note, ','), 'none') AS row FROM tt WHERE id = 152;
+row     
+--------
+152:upup
+(1 row)
+
+step second_triggers: SELECT coalesce(string_agg(line, ' | ' ORDER BY n) FILTER (WHERE who = 'second'), '') AS second_triggers FROM log;
+second_triggers                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------
+ru AFTER UPDATE ROW 152 was 152:up now 152:upup | su AFTER UPDATE STATEMENT was 152:up now 152:upup | si AFTER INSERT STATEMENT was - now 
+(1 row)
+
+
+starting permutation: first_f_st52 second_f_st52 first_commit row_f_st52 second_triggers
+step first_f_st52: SET rowbranch.branch = 'f'; BEGIN; WITH up AS (INSERT INTO st AS u VALUES (52, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) FROM up;
+count
+-----
+    1
+(1 row)
+
+step second_f_st52: SET rowbranch.branch = 'f'; WITH up AS (INSERT INTO st AS u VALUES (52, 'up') ON CONFLICT (id) DO UPDATE SET note = excluded.note || u.note RETURNING id) SELECT count(*) AS returned FROM up; <waiting ...>
+step first_commit: COMMIT;
+step second_f_st52: <... completed>
+returned
+--------
+       1
+(1 row)
+
+step row_f_st52: SET rowbranch.branch = 'f'; SELECT coalesce(string_agg(id || ':' || note, ','), 'none') AS row FROM st WHERE id = 52;
+row       
+----------
+52:upupn52
+(1 row)
+
+step second_triggers: SELECT coalesce(string_agg(line, ' | ' ORDER BY n) FILTER (WHERE who = 'second'), '') AS second_triggers FROM log;
+second_triggers                                                                                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+b BEFORE INSERT STATEMENT was - now - | b BEFORE UPDATE STATEMENT was - now - | a AFTER UPDATE STATEMENT was - now - | a AFTER INSERT STATEMENT was - now -
+(1 row)
+
+
+starting permutation: first_main_tt153_nothing second_main_tt153_nothing first_commit row_main_tt153 second_triggers
+step first_main_tt153_nothing: SET rowbranch.branch = 'main'; BEGIN; WITH up AS (INSERT INTO tt AS u VALUES (153, 'up') ON CONFLICT (id) DO NOTHING RETURNING id) SELECT count(*) FROM up;
+count
+-----
+    1
+(1 row)
+
+step second_main_tt153_nothing: SET rowbranch.branch = 'main'; WITH up AS (INSERT INTO tt AS u VALUES (153, 'up') ON CONFLICT (id) DO NOTHING RETURNING id) SELECT count(*) AS returned FROM up; <waiting ...>
+step first_commit: COMMIT;
+step second_main_tt153_nothing: <... completed>
+returned
+--------
+       0
+(1 row)
+
+step row_main_tt153: SET rowbranch.branch = 'main'; SELECT coalesce(string_agg(id || ':' || note, ','), 'none') AS row FROM tt WHERE id = 153;
+row   
+------
+153:up
+(1 row)
+
+step second_triggers: SELECT coalesce(string_agg(line, ' | ' ORDER BY n) FILTER (WHERE who = 'second'), '') AS second_triggers FROM log;
+second_triggers                     
+------------------------------------
+si AFTER INSERT STATEMENT was - now 
+(1 row)
+

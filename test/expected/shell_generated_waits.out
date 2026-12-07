@@ -1,0 +1,31 @@
+Parsed test spec with 2 sessions
+
+starting permutation: h_lots r_lots h_commit h_picks r_picks h_commit
+create_branch
+-------------
+             
+(1 row)
+
+create_branch
+-------------
+             
+(1 row)
+
+step h_lots: BEGIN; UPDATE lots SET a = a + 30 WHERE id = 4;
+step r_lots: UPDATE lots SET a = a + 30 WHERE id = 4 RETURNING a; <waiting ...>
+step h_commit: COMMIT;
+step r_lots: <... completed>
+ a
+--
+64
+(1 row)
+
+step h_picks: BEGIN; UPDATE picks SET b = b + 1 WHERE id = 1;
+step r_picks: UPDATE picks SET b = b + 1 WHERE id = 1 RETURNING b; <waiting ...>
+step h_commit: COMMIT;
+step r_picks: <... completed>
+   b
+----
+1022
+(1 row)
+

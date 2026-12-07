@@ -1,0 +1,103 @@
+Parsed test spec with 3 sessions
+
+starting permutation: delete_twin150 insert_twin150 delete_commit after_twin150
+step delete_twin150: SET rowbranch.branch = 'main'; BEGIN; DELETE FROM twin WHERE id = 150; DO $$ BEGIN PERFORM pg_advisory_xact_lock(1); END $$;
+step insert_twin150: SET rowbranch.branch = 'main'; INSERT INTO twin SELECT 150, 3, 'new' FROM pg_advisory_xact_lock(1) RETURNING id, qty, note; <waiting ...>
+step delete_commit: COMMIT;
+step insert_twin150: <... completed>
+ id|qty|note
+---+---+----
+150|  3|new 
+(1 row)
+
+step after_twin150: SET rowbranch.branch = 'main'; SELECT id, qty, note FROM twin WHERE id = 150;
+ id|qty|note
+---+---+----
+150|  3|new 
+(1 row)
+
+
+starting permutation: delete_shop150 insert_shop150 delete_commit after_shop150
+step delete_shop150: SET rowbranch.branch = 'main'; BEGIN; DELETE FROM shop WHERE id = 150; DO $$ BEGIN PERFORM pg_advisory_xact_lock(1); END $$;
+step insert_shop150: SET rowbranch.branch = 'main'; INSERT INTO shop SELECT 150, 3, 'new' FROM pg_advisory_xact_lock(1) RETURNING id, qty, note; <waiting ...>
+step delete_commit: COMMIT;
+step insert_shop150: <... completed>
+ id|qty|note
+---+---+----
+150|  3|new 
+(1 row)
+
+step after_shop150: SET rowbranch.branch = 'main'; SELECT id, qty, note FROM shop WHERE id = 150;
+ id|qty|note
+---+---+----
+150|  3|new 
+(1 row)
+
+
+starting permutation: delete_twin250 insert_twin250 delete_commit after_twin250
+step delete_twin250: SET rowbranch.branch = 'main'; BEGIN; DELETE FROM twin WHERE id = 250; DO $$ BEGIN PERFORM pg_advisory_xact_lock(1); END $$;
+step insert_twin250: SET rowbranch.branch = 'main'; INSERT INTO twin SELECT 250, 3, 'new' FROM pg_advisory_xact_lock(1) RETURNING id, qty, note; <waiting ...>
+step delete_commit: COMMIT;
+step insert_twin250: <... completed>
+ id|qty|note
+---+---+----
+250|  3|new 
+(1 row)
+
+step after_twin250: SET rowbranch.branch = 'main'; SELECT id, qty, note FROM twin WHERE id = 250;
+ id|qty|note
+---+---+----
+250|  3|new 
+(1 row)
+
+
+starting permutation: delete_shop250 insert_shop250 delete_commit after_shop250
+step delete_shop250: SET rowbranch.branch = 'f'; BEGIN; DELETE FROM shop WHERE id = 250; DO $$ BEGIN PERFORM pg_advisory_xact_lock(1); END $$;
+step insert_shop250: SET rowbranch.branch = 'f'; INSERT INTO shop SELECT 250, 3, 'new' FROM pg_advisory_xact_lock(1) RETURNING id, qty, note; <waiting ...>
+step delete_commit: COMMIT;
+step insert_shop250: <... completed>
+ id|qty|note
+---+---+----
+250|  3|new 
+(1 row)
+
+step after_shop250: SET rowbranch.branch = 'f'; SELECT id, qty, note FROM shop WHERE id = 250;
+ id|qty|note
+---+---+----
+250|  3|new 
+(1 row)
+
+
+starting permutation: delete_twin350 insert_twin350 delete_commit after_twin350
+step delete_twin350: SET rowbranch.branch = 'main'; BEGIN; DELETE FROM twin WHERE id = 350; DO $$ BEGIN PERFORM pg_advisory_xact_lock(1); END $$;
+step insert_twin350: SET rowbranch.branch = 'main'; INSERT INTO twin SELECT 350, 3, 'new' FROM pg_advisory_xact_lock(1) RETURNING id, qty, note; <waiting ...>
+step delete_commit: COMMIT;
+step insert_twin350: <... completed>
+ id|qty|note
+---+---+----
+350|  3|new 
+(1 row)
+
+step after_twin350: SET rowbranch.branch = 'main'; SELECT id, qty, note FROM twin WHERE id = 350;
+ id|qty|note
+---+---+----
+350|  3|new 
+(1 row)
+
+
+starting permutation: delete_shop350 insert_shop350 delete_commit after_shop350
+step delete_shop350: SET rowbranch.branch = 'f'; BEGIN; DELETE FROM shop WHERE id = 350; DO $$ BEGIN PERFORM pg_advisory_xact_lock(1); END $$;
+step insert_shop350: SET rowbranch.branch = 'f'; INSERT INTO shop SELECT 350, 3, 'new' FROM pg_advisory_xact_lock(1) RETURNING id, qty, note; <waiting ...>
+step delete_commit: COMMIT;
+step insert_shop350: <... completed>
+ id|qty|note
+---+---+----
+350|  3|new 
+(1 row)
+
+step after_shop350: SET rowbranch.branch = 'f'; SELECT id, qty, note FROM shop WHERE id = 350;
+ id|qty|note
+---+---+----
+350|  3|new 
+(1 row)
+

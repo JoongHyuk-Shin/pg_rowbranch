@@ -1,0 +1,17 @@
+Parsed test spec with 2 sessions
+
+starting permutation: a_drop d_delete a_commit
+create_branch
+-------------
+             
+(1 row)
+
+step a_drop: BEGIN; ALTER TABLE port_notes DROP COLUMN ref;
+step d_delete: DELETE FROM ports WHERE id = 1 RETURNING id; <waiting ...>
+step a_commit: COMMIT;
+step d_delete: <... completed>
+id
+--
+ 1
+(1 row)
+

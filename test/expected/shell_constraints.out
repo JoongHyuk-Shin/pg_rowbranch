@@ -1,0 +1,600 @@
+\set VERBOSITY sqlstate
+\set SHOW_CONTEXT never
+SELECT current_database() AS testdb, current_user AS boot \gset
+\c
+DROP DATABASE IF EXISTS rb_constraints;
+NOTICE:  00000
+DROP ROLE IF EXISTS rb_co_owner;
+NOTICE:  00000
+DROP ROLE IF EXISTS rb_co_other;
+NOTICE:  00000
+CREATE DATABASE rb_constraints;
+CREATE ROLE rb_co_owner LOGIN;
+CREATE ROLE rb_co_other LOGIN;
+\c rb_constraints :"boot"
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+GRANT CREATE ON SCHEMA public TO rb_co_owner;
+CREATE TABLE items (id int PRIMARY KEY, val text NOT NULL, n int, code text CONSTRAINT items_code_key UNIQUE, CONSTRAINT early CHECK (n <> 13));
+INSERT INTO items VALUES (1, 'a', -1, 'c1'), (2, 'b', 2, 'c2');
+CREATE FUNCTION is_small(int) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT $1 < 100';
+CREATE FUNCTION small_lt(int, int) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT $1 < $2';
+CREATE OPERATOR <<< (LEFTARG = int, RIGHTARG = int, FUNCTION = small_lt);
+CREATE DOMAIN small AS int CHECK (VALUE < 100);
+SET ROLE rb_co_owner;
+CREATE TABLE owned (id int PRIMARY KEY, n int, t text);
+INSERT INTO owned VALUES (1, 1, 'a'), (2, 2, 'b');
+RESET ROLE;
+CREATE TABLE holed (id int PRIMARY KEY, gone text, n int);
+ALTER TABLE holed DROP COLUMN gone;
+INSERT INTO holed VALUES (1, -1);
+CREATE TABLE pending (id int PRIMARY KEY, n int, s text);
+INSERT INTO pending VALUES (1, -1, 'a'), (2, 2, 'b'), (3, -3, 'c');
+CREATE TABLE nn (id int PRIMARY KEY, a text, b int NOT NULL, c int);
+INSERT INTO nn VALUES (1, NULL, 1, 1), (2, 'b', 2, 2), (3, 'c', 3, NULL);
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['items', 'owned', 'holed', 'pending', 'nn']::regclass[]) t;
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+UPDATE items SET n = 5 WHERE id = 1;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'main';
+UPDATE items SET n = 7 WHERE id = 1;
+\o
+\c
+SET rowbranch.branch = 'f';
+SELECT n FROM items WHERE id = 1;
+ n 
+---
+ 5
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+SELECT n FROM items WHERE id = 1;
+ n 
+---
+ 7
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CONSTRAINT n_positive CHECK (n > 0);
+ERROR:  23514
+\c
+SET rowbranch.branch = 'main';
+SELECT op FROM rowbranch.diff('f') WHERE tbl = 'items'::regclass;
+   op   
+--------
+ update
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+UPDATE holed SET n = 5 WHERE id = 1;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'main';
+UPDATE holed SET n = 7 WHERE id = 1;
+\o
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE holed ADD CHECK (n > 0);
+ERROR:  23514
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE holed ADD CHECK (n > -10);
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO holed VALUES (2, -20);
+ERROR:  23514
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CONSTRAINT qualified CHECK (items.n > -50);
+\c
+SET rowbranch.branch = 'f';
+UPDATE items SET n = -60 WHERE id = 2;
+ERROR:  23514
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CHECK (NOT rb_dead);
+ERROR:  42703
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CHECK (items IS NOT NULL);
+ERROR:  0A000
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CHECK (n < 1000);
+ALTER TABLE items ADD CHECK (n < 2000);
+SELECT conname FROM pg_constraint WHERE contype = 'c' AND conrelid = (SELECT data_rel FROM rowbranch.enabled WHERE user_rel = 'items'::regclass) ORDER BY 1;
+    conname     
+----------------
+ early
+ items_n_check
+ items_n_check1
+ qualified
+(4 rows)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items DROP CONSTRAINT early;
+SET rowbranch.branch = 'f';
+INSERT INTO items VALUES (13, 'x', 13) RETURNING n;
+ n  
+----
+ 13
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+BEGIN;
+ALTER TABLE items ADD CONSTRAINT gone CHECK (n < 50);
+ROLLBACK;
+SET rowbranch.branch = 'f';
+UPDATE items SET n = 60 WHERE id = 2 RETURNING n;
+ n  
+----
+ 60
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items VALUES (20, 'y', 1, 'c2');
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+DROP INDEX items_code_key;
+ERROR:  2BP01
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items DROP CONSTRAINT items_code_key;
+SET rowbranch.branch = 'f';
+INSERT INTO items VALUES (20, 'y', 1, 'c2') RETURNING id;
+ id 
+----
+ 20
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CONSTRAINT items_n_check UNIQUE (val);
+ERROR:  42710
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CONSTRAINT items_val_key UNIQUE (val);
+ALTER TABLE items ADD CONSTRAINT items_val_key CHECK (n > -10);
+ERROR:  42710
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items VALUES (21, 'a', 1) ON CONFLICT ON CONSTRAINT items_val_key DO UPDATE SET n = 100 RETURNING id, n;
+ id |  n  
+----+-----
+  1 | 100
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items VALUES (2, 'q', 1) ON CONFLICT ON CONSTRAINT items_pkey DO NOTHING RETURNING id;
+ id 
+----
+(0 rows)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items VALUES (22, 'z', 1) ON CONFLICT ON CONSTRAINT items_code_key DO NOTHING;
+ERROR:  42704
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CONSTRAINT ne CHECK (n > 5000) NOT ENFORCED;
+\c
+SET rowbranch.branch = 'f';
+UPDATE items SET n = 4 WHERE id = 2 RETURNING n;
+ n 
+---
+ 4
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD PRIMARY KEY (val);
+ERROR:  0A000
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CONSTRAINT ex EXCLUDE USING brin (val WITH =);
+ERROR:  0A000
+\c
+SET rowbranch.branch = 'main';
+CREATE UNIQUE INDEX loose ON items (val, id);
+ALTER TABLE items ADD CONSTRAINT loose UNIQUE USING INDEX loose;
+ALTER TABLE items DROP CONSTRAINT loose;
+SELECT 'dropped';
+ ?column? 
+----------
+ dropped
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+DROP INDEX loose;
+ERROR:  42704
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CONSTRAINT d UNIQUE USING INDEX items_val_key DEFERRABLE;
+ERROR:  0A000
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ALTER CONSTRAINT items_val_key DEFERRABLE;
+ERROR:  42809
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items RENAME CONSTRAINT items_val_not_null TO renamed;
+ALTER TABLE items RENAME CONSTRAINT renamed TO items_val_not_null;
+SELECT 'done';
+ ?column? 
+----------
+ done
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items VALUES (31, NULL, 1);
+ERROR:  23502
+\c
+\set VERBOSITY terse
+SET rowbranch.branch = 'f';
+INSERT INTO items VALUES (29, 'r29', 1);
+ALTER TABLE items RENAME CONSTRAINT items_n_check TO n_small;
+INSERT INTO items VALUES (30, 'r30', 1500);
+ERROR:  new row for relation "items" violates check constraint "n_small"
+\set VERBOSITY sqlstate
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items RENAME CONSTRAINT n_small TO items_pkey;
+ERROR:  42710
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items RENAME CONSTRAINT items_n_check TO other;
+ERROR:  42704
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items RENAME CONSTRAINT items_val_key TO owned;
+ERROR:  42P07
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items RENAME CONSTRAINT items_pkey TO n_small;
+ERROR:  42710
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CONSTRAINT items_n_check CHECK (n < 3000);
+ALTER TABLE items DROP CONSTRAINT items_n_check;
+SELECT 'done';
+ ?column? 
+----------
+ done
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE nn ADD CONSTRAINT nn_a NOT NULL a NOT VALID;
+UPDATE nn SET a = 'a' WHERE id = 1;
+SELECT 'done';
+ ?column? 
+----------
+ done
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE nn VALIDATE CONSTRAINT nn_a;
+ERROR:  23502
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'main';
+UPDATE nn SET c = 3 WHERE id = 3;
+\o
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE nn ADD CONSTRAINT nn_c NOT NULL c;
+ERROR:  23502
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE nn ADD COLUMN e int DEFAULT 0;
+ALTER TABLE nn ADD NOT NULL e;
+ALTER TABLE nn ADD COLUMN d int DEFAULT 1, ADD NOT NULL d;
+SELECT string_agg(conname, ' ' ORDER BY conname) FROM pg_constraint WHERE conrelid = (SELECT data_rel FROM rowbranch.enabled WHERE user_rel = 'nn'::regclass) AND conname ~ '_[de]_';
+         string_agg          
+-----------------------------
+ nn_d_not_null nn_e_not_null
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'main';
+ALTER TABLE nn DROP CONSTRAINT nn_b_not_null;
+UPDATE nn SET b = NULL WHERE id = 2;
+SELECT rowbranch.create_branch('g');
+\o
+\c
+SET rowbranch.branch = 'main';
+UPDATE nn SET b = 5 WHERE id = 2 RETURNING b;
+ b 
+---
+ 5
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'main';
+SELECT rowbranch.drop_branch('g');
+\o
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items DROP CONSTRAINT items_pkey;
+ERROR:  0A000
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CHECK (n > -10), ENABLE ROW LEVEL SECURITY;
+ERROR:  0A000
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CHECK (is_small(n));
+ERROR:  23514
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+UPDATE items SET n = 99 WHERE id = 1;
+\o
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CHECK (length(val) < 10);
+ALTER TABLE items ADD CHECK (is_small(n));
+ALTER TABLE items ADD CHECK (n <<< 100);
+ALTER TABLE items ADD CHECK (n::small IS NOT NULL);
+SELECT 'done';
+ ?column? 
+----------
+ done
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items VALUES (31, 'r31', 150);
+ERROR:  23514
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ADD CONSTRAINT cast_ok CHECK (n::bigint < 5000 AND val <> '');
+SELECT 'done';
+ ?column? 
+----------
+ done
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+ALTER TABLE items ADD CONSTRAINT a_not_77 CHECK (n <> 77);
+REVOKE EXECUTE ON FUNCTION is_small(int) FROM PUBLIC;
+GRANT INSERT ON items TO rb_co_other;
+CREATE TABLE plain_items (id int PRIMARY KEY, val text NOT NULL, n int, CONSTRAINT a_not_77 CHECK (n <> 77), CHECK (is_small(n)));
+GRANT INSERT ON plain_items TO rb_co_other;
+\o
+\c rb_constraints rb_co_other
+SET rowbranch.branch = 'main';
+INSERT INTO items VALUES (40, 'r40', 77);
+ERROR:  42501
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items VALUES (40, 'r40', 77);
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO plain_items VALUES (40, 'r40', 77);
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE owned ADD CHECK (n > 0);
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items DROP CONSTRAINT cast_ok;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE owned ADD CHECK (n > 0) NOT VALID;
+ERROR:  42501
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE owned RENAME CONSTRAINT owned_pkey TO x;
+ERROR:  42501
+\c rb_constraints rb_co_owner
+SET rowbranch.branch = 'main';
+ALTER TABLE owned ADD CONSTRAINT owned_t_key UNIQUE (t);
+SET rowbranch.branch = 'f';
+INSERT INTO owned VALUES (3, 3, 'a');
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE owned DROP CONSTRAINT owned_t_key;
+SET rowbranch.branch = 'f';
+INSERT INTO owned VALUES (3, 3, 'a') RETURNING id;
+ id 
+----
+  3
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE owned ADD CONSTRAINT owned_n_excl EXCLUDE (n WITH =);
+SET rowbranch.branch = 'f';
+INSERT INTO owned VALUES (5, 1, 'e');
+ERROR:  23P01
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE owned DROP CONSTRAINT owned_n_excl;
+SET rowbranch.branch = 'f';
+INSERT INTO owned VALUES (5, 1, 'e') RETURNING id;
+ id 
+----
+  5
+(1 row)
+
+\c rb_constraints :"boot"
+SET rowbranch.branch = 'main';
+ALTER TABLE owned ADD CONSTRAINT owned_n CHECK (n > 0);
+\c rb_constraints rb_co_owner
+SET rowbranch.branch = 'main';
+ALTER TABLE owned DROP CONSTRAINT owned_n;
+SET rowbranch.branch = 'f';
+INSERT INTO owned VALUES (4, -4, 'd') RETURNING n;
+ n  
+----
+ -4
+(1 row)
+
+\c rb_constraints :"boot"
+SET rowbranch.branch = 'main';
+ALTER TABLE pending ADD CONSTRAINT pending_pos CHECK (n >= 0) NOT VALID;
+SELECT 'done';
+ ?column? 
+----------
+ done
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+DELETE FROM pending WHERE id = 1 RETURNING id;
+ id 
+----
+  1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+DELETE FROM pending WHERE id = 3 RETURNING id;
+ id 
+----
+  3
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+UPDATE pending SET n = 3 WHERE id = 3 RETURNING id;
+ id 
+----
+  3
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+DELETE FROM pending WHERE id = 1;
+\o
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE pending VALIDATE CONSTRAINT pending_pos;
+ERROR:  23514
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'main';
+SELECT rowbranch.drop_branch('f');
+\o
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE nn VALIDATE CONSTRAINT nn_a;
+SELECT convalidated FROM pg_constraint WHERE conname = 'nn_a';
+ convalidated 
+--------------
+ t
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE pending VALIDATE CONSTRAINT pending_pos;
+ALTER TABLE pending VALIDATE CONSTRAINT pending_pos;
+SELECT convalidated FROM pg_constraint WHERE conname = 'pending_pos';
+ convalidated 
+--------------
+ t
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE pending ADD CONSTRAINT pending_small CHECK (n < 100) NOT VALID;
+BEGIN;
+ALTER TABLE pending VALIDATE CONSTRAINT pending_small;
+SELECT count(*), string_agg(DISTINCT l.mode, ',') FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE l.pid = pg_backend_pid() AND (c.relname = 'pending' OR (c.relnamespace = 'rowbranch'::regnamespace AND c.relkind = 'r' AND c.relname ~ '^(data|base)_[0-9]+$'));
+ count |        string_agg        
+-------+--------------------------
+     3 | ShareUpdateExclusiveLock
+(1 row)
+
+COMMIT;
+\c
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TABLE plain_pending (id int PRIMARY KEY, n int, s text);
+ALTER TABLE plain_pending ADD CONSTRAINT pending_pos CHECK (n >= 0);
+ALTER TABLE plain_pending ADD CONSTRAINT pending_small CHECK (n < 100);
+CREATE TABLE pending_copy (LIKE pending INCLUDING CONSTRAINTS);
+CREATE TABLE plain_copy (LIKE plain_pending INCLUDING CONSTRAINTS);
+\o
+\c
+SELECT string_agg(conname || ' ' || convalidated || ' ' || pg_get_constraintdef(oid), ', ' ORDER BY conname) FROM pg_constraint WHERE conrelid = 'pending_copy'::regclass AND contype = 'c';
+                               string_agg                                
+-------------------------------------------------------------------------
+ pending_pos true CHECK ((n >= 0)), pending_small true CHECK ((n < 100))
+(1 row)
+
+\c
+SELECT string_agg(conname || ' ' || convalidated || ' ' || pg_get_constraintdef(oid), ', ' ORDER BY conname) FROM pg_constraint WHERE conrelid = 'plain_copy'::regclass AND contype = 'c';
+                               string_agg                                
+-------------------------------------------------------------------------
+ pending_pos true CHECK ((n >= 0)), pending_small true CHECK ((n < 100))
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+ALTER TABLE pending ADD CONSTRAINT pending_wide CHECK (n > -100 OR s = 'x') NOT VALID;
+ALTER TABLE plain_pending ADD CONSTRAINT pending_wide CHECK (n > -100 OR s = 'x') NOT VALID;
+ALTER TABLE pending ADD CONSTRAINT pending_ne CHECK (n > 1000) NOT ENFORCED;
+ALTER TABLE plain_pending ADD CONSTRAINT pending_ne CHECK (n > 1000) NOT ENFORCED;
+SELECT rowbranch.disable('pending');
+\o
+\c
+SELECT string_agg(conname || ' ' || convalidated || ' ' || pg_get_constraintdef(oid), ', ' ORDER BY conname) FROM pg_constraint WHERE conrelid = 'pending'::regclass AND contype = 'c';
+                                                                                                 string_agg                                                                                                 
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ pending_ne false CHECK ((n > 1000)) NOT ENFORCED, pending_pos true CHECK ((n >= 0)), pending_small true CHECK ((n < 100)), pending_wide false CHECK (((n > '-100'::integer) OR (s = 'x'::text))) NOT VALID
+(1 row)
+
+\c
+SELECT string_agg(conname || ' ' || convalidated || ' ' || pg_get_constraintdef(oid), ', ' ORDER BY conname) FROM pg_constraint WHERE conrelid = 'plain_pending'::regclass AND contype = 'c';
+                                                                                                 string_agg                                                                                                 
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ pending_ne false CHECK ((n > 1000)) NOT ENFORCED, pending_pos true CHECK ((n >= 0)), pending_small true CHECK ((n < 100)), pending_wide false CHECK (((n > '-100'::integer) OR (s = 'x'::text))) NOT VALID
+(1 row)
+
+\c :"testdb" :"boot"
+SET client_min_messages = warning;
+DROP DATABASE rb_constraints;
+DROP OWNED BY rb_co_owner, rb_co_other;
+DROP ROLE rb_co_owner, rb_co_other;

@@ -1,0 +1,38 @@
+Parsed test spec with 2 sessions
+
+starting permutation: o_create_begin d_refused o_commit o_drop o_delete_begin d_disable o_commit d_ids
+step o_create_begin: BEGIN; SELECT rowbranch.create_branch('race');
+create_branch
+-------------
+             
+(1 row)
+
+step d_refused: SELECT disable_state('parent'); <waiting ...>
+step o_commit: COMMIT;
+step d_refused: <... completed>
+disable_state
+-------------
+RB400        
+(1 row)
+
+step o_drop: SELECT rowbranch.drop_branch('race');
+drop_branch
+-----------
+           
+(1 row)
+
+step o_delete_begin: BEGIN; DELETE FROM parent WHERE id = 2;
+step d_disable: SELECT rowbranch.disable('parent'); <waiting ...>
+step o_commit: COMMIT;
+step d_disable: <... completed>
+disable
+-------
+       
+(1 row)
+
+step d_ids: SELECT id FROM parent;
+id
+--
+ 1
+(1 row)
+

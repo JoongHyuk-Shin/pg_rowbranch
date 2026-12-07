@@ -1,0 +1,37 @@
+Parsed test spec with 2 sessions
+
+starting permutation: f_hold1 f_whole_row_in_set f_field_notation f_old_from_main w_update3 f_whole_row_waits w_commit f_n3
+step f_hold1: UPDATE items SET n = 1 WHERE id = 1;
+step f_whole_row_in_set: UPDATE items s SET c = ROW(to_jsonb(s)::text, 0) WHERE id = 1 RETURNING (c).a;
+a                                         
+------------------------------------------
+{"c": {"a": "x", "b": 1}, "n": 1, "id": 1}
+(1 row)
+
+step f_field_notation: UPDATE items s SET n = 2 WHERE id = 1 RETURNING s.label;
+label
+-----
+   20
+(1 row)
+
+step f_old_from_main: UPDATE items SET n = 5 WHERE id = 2 RETURNING old;
+old          
+-------------
+(2,"(y,2)",0)
+(1 row)
+
+step w_update3: BEGIN; UPDATE items SET n = n + 1 WHERE id = 3;
+step f_whole_row_waits: UPDATE items s SET n = n + 10 WHERE id = 3 RETURNING s; <waiting ...>
+step w_commit: COMMIT;
+step f_whole_row_waits: <... completed>
+s             
+--------------
+(3,"(z,3)",11)
+(1 row)
+
+step f_n3: SELECT n FROM items WHERE id = 3;
+ n
+--
+11
+(1 row)
+

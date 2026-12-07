@@ -1,0 +1,233 @@
+Parsed test spec with 4 sessions
+
+starting permutation: w_f_begin m_merge w_commit main f
+step w_f_begin: SET rowbranch.branch = 'f'; BEGIN; UPDATE items SET val = 'F' WHERE id = 1;
+step m_merge: SET rowbranch.branch = 'main'; SELECT rowbranch.merge('f'); <waiting ...>
+step w_commit: COMMIT;
+step m_merge: <... completed>
+merge
+-----
+    1
+(1 row)
+
+step main: SET rowbranch.branch = 'main'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS main FROM items;
+main       
+-----------
+1=F 2=b 3=c
+(1 row)
+
+step f: SET rowbranch.branch = 'f'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS f FROM items;
+f          
+-----------
+1=F 2=b 3=c
+(1 row)
+
+
+starting permutation: r_f_1 m_merge_begin w_f_late m_commit main f diff_f
+step r_f_1: SET rowbranch.branch = 'f'; UPDATE items SET val = 'F' WHERE id = 1;
+step m_merge_begin: SET rowbranch.branch = 'main'; BEGIN; SELECT rowbranch.merge('f');
+merge
+-----
+    1
+(1 row)
+
+step w_f_late: SET rowbranch.branch = 'f'; UPDATE items SET val = 'late' WHERE id = 2; <waiting ...>
+step m_commit: COMMIT;
+step w_f_late: <... completed>
+step main: SET rowbranch.branch = 'main'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS main FROM items;
+main       
+-----------
+1=F 2=b 3=c
+(1 row)
+
+step f: SET rowbranch.branch = 'f'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS f FROM items;
+f             
+--------------
+1=F 2=late 3=c
+(1 row)
+
+step diff_f: SELECT coalesce(string_agg(pk->>'id' || ':' || op, ' ' ORDER BY pk->>'id'), '-') AS diff_f FROM rowbranch.diff('f');
+diff_f  
+--------
+2:update
+(1 row)
+
+
+starting permutation: r_f_1 m_merge_begin w_main_insert m_commit main f diff_f
+step r_f_1: SET rowbranch.branch = 'f'; UPDATE items SET val = 'F' WHERE id = 1;
+step m_merge_begin: SET rowbranch.branch = 'main'; BEGIN; SELECT rowbranch.merge('f');
+merge
+-----
+    1
+(1 row)
+
+step w_main_insert: SET rowbranch.branch = 'main'; INSERT INTO items VALUES (4, 'main-late'); <waiting ...>
+step m_commit: COMMIT;
+step w_main_insert: <... completed>
+step main: SET rowbranch.branch = 'main'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS main FROM items;
+main                   
+-----------------------
+1=F 2=b 3=c 4=main-late
+(1 row)
+
+step f: SET rowbranch.branch = 'f'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS f FROM items;
+f          
+-----------
+1=F 2=b 3=c
+(1 row)
+
+step diff_f: SELECT coalesce(string_agg(pk->>'id' || ':' || op, ' ' ORDER BY pk->>'id'), '-') AS diff_f FROM rowbranch.diff('f');
+diff_f
+------
+-     
+(1 row)
+
+
+starting permutation: w_main_begin_3 r_f_1 m_merge w_commit main f
+step w_main_begin_3: SET rowbranch.branch = 'main'; BEGIN; UPDATE items SET val = 'M' WHERE id = 3;
+step r_f_1: SET rowbranch.branch = 'f'; UPDATE items SET val = 'F' WHERE id = 1;
+step m_merge: SET rowbranch.branch = 'main'; SELECT rowbranch.merge('f'); <waiting ...>
+step w_commit: COMMIT;
+step m_merge: <... completed>
+merge
+-----
+    1
+(1 row)
+
+step main: SET rowbranch.branch = 'main'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS main FROM items;
+main       
+-----------
+1=F 2=b 3=M
+(1 row)
+
+step f: SET rowbranch.branch = 'f'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS f FROM items;
+f          
+-----------
+1=F 2=b 3=M
+(1 row)
+
+
+starting permutation: r_f_1 w_main_begin_1 m_merge_state w_commit main f conflicts_f
+step r_f_1: SET rowbranch.branch = 'f'; UPDATE items SET val = 'F' WHERE id = 1;
+step w_main_begin_1: SET rowbranch.branch = 'main'; BEGIN; UPDATE items SET val = 'M' WHERE id = 1;
+step m_merge_state: SET rowbranch.branch = 'main'; SELECT merge_state('f'); <waiting ...>
+step w_commit: COMMIT;
+step m_merge_state: <... completed>
+merge_state
+-----------
+RB409      
+(1 row)
+
+step main: SET rowbranch.branch = 'main'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS main FROM items;
+main       
+-----------
+1=M 2=b 3=c
+(1 row)
+
+step f: SET rowbranch.branch = 'f'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS f FROM items;
+f          
+-----------
+1=F 2=b 3=c
+(1 row)
+
+step conflicts_f: SELECT coalesce(string_agg(pk->>'id', ' ' ORDER BY pk->>'id'), '-') AS conflicts_f FROM rowbranch.conflicts('f');
+conflicts_f
+-----------
+          1
+(1 row)
+
+
+starting permutation: r_f_1 r_main_3 m_merge_begin t_create_h m_commit r_main_late f h diff_h
+step r_f_1: SET rowbranch.branch = 'f'; UPDATE items SET val = 'F' WHERE id = 1;
+step r_main_3: SET rowbranch.branch = 'main'; UPDATE items SET val = 'M' WHERE id = 3;
+step m_merge_begin: SET rowbranch.branch = 'main'; BEGIN; SELECT rowbranch.merge('f');
+merge
+-----
+    1
+(1 row)
+
+step t_create_h: SET rowbranch.branch = 'main'; SELECT rowbranch.create_branch('h', 'f');
+create_branch
+-------------
+             
+(1 row)
+
+step m_commit: COMMIT;
+step r_main_late: SET rowbranch.branch = 'main'; UPDATE items SET val = 'late' WHERE id = 2;
+step f: SET rowbranch.branch = 'f'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS f FROM items;
+f          
+-----------
+1=F 2=b 3=M
+(1 row)
+
+step h: SET rowbranch.branch = 'h'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS h FROM items;
+h          
+-----------
+1=F 2=b 3=c
+(1 row)
+
+step diff_h: SELECT coalesce(string_agg(pk->>'id' || ':' || op, ' ' ORDER BY pk->>'id'), '-') AS diff_h FROM rowbranch.diff('h');
+diff_h
+------
+-     
+(1 row)
+
+
+starting permutation: r_f_1 r_main_3 w_create_h_begin t_merge w_commit r_main_late f h r_merge_h h r_drop_all layers
+step r_f_1: SET rowbranch.branch = 'f'; UPDATE items SET val = 'F' WHERE id = 1;
+step r_main_3: SET rowbranch.branch = 'main'; UPDATE items SET val = 'M' WHERE id = 3;
+step w_create_h_begin: SET rowbranch.branch = 'main'; BEGIN; SELECT rowbranch.create_branch('h', 'f');
+create_branch
+-------------
+             
+(1 row)
+
+step t_merge: SET rowbranch.branch = 'main'; SELECT rowbranch.merge('f');
+merge
+-----
+    1
+(1 row)
+
+step w_commit: COMMIT;
+step r_main_late: SET rowbranch.branch = 'main'; UPDATE items SET val = 'late' WHERE id = 2;
+step f: SET rowbranch.branch = 'f'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS f FROM items;
+f          
+-----------
+1=F 2=b 3=M
+(1 row)
+
+step h: SET rowbranch.branch = 'h'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS h FROM items;
+h          
+-----------
+1=F 2=b 3=c
+(1 row)
+
+step r_merge_h: SET rowbranch.branch = 'main'; SELECT rowbranch.merge('h') AS merge_h;
+merge_h
+-------
+      0
+(1 row)
+
+step h: SET rowbranch.branch = 'h'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS h FROM items;
+h          
+-----------
+1=F 2=b 3=M
+(1 row)
+
+step r_drop_all: SET rowbranch.branch = 'main'; SELECT rowbranch.drop_branch('h'); SELECT rowbranch.drop_branch('f');
+drop_branch
+-----------
+           
+(1 row)
+
+drop_branch
+-----------
+           
+(1 row)
+
+step layers: SELECT count(*) AS layers, layer_rows() AS layer_of_rows FROM rowbranch.branch_list;
+layers|layer_of_rows
+------+-------------
+     1|            1
+(1 row)
+

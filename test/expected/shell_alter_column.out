@@ -1,0 +1,741 @@
+\set VERBOSITY sqlstate
+SELECT current_database() AS testdb, current_user AS boot \gset
+\c
+DROP DATABASE IF EXISTS rb_alter_column;
+NOTICE:  00000
+DROP DATABASE IF EXISTS rb_alter_column_index;
+NOTICE:  00000
+DROP ROLE IF EXISTS rb_ac_reader;
+NOTICE:  00000
+DROP ROLE IF EXISTS rb_ac_owner;
+NOTICE:  00000
+CREATE DATABASE rb_alter_column;
+CREATE ROLE rb_ac_reader LOGIN;
+CREATE ROLE rb_ac_owner LOGIN;
+\c rb_alter_column :"boot"
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+GRANT CREATE ON SCHEMA public TO rb_ac_owner;
+CREATE TABLE items (id int PRIMARY KEY, val text NOT NULL, n int, code text UNIQUE, tag text DEFAULT 'none', len int GENERATED ALWAYS AS (length(val)) STORED, note text);
+INSERT INTO items (id, val, n, code) VALUES (1, 'a', 10, 'c1'), (2, 'bb', 20, 'c2');
+CREATE VIEW before_n AS SELECT id, n FROM items;
+CREATE VIEW before_val AS SELECT id, val FROM items;
+CREATE TABLE authors (id int PRIMARY KEY, name text);
+CREATE TABLE books (id int PRIMARY KEY, author_id int REFERENCES authors (id), title text);
+INSERT INTO authors VALUES (1, 'ann');
+INSERT INTO books VALUES (10, 1, 't');
+CREATE TABLE kinds (k text PRIMARY KEY);
+INSERT INTO kinds VALUES ('a');
+CREATE TABLE tagged (id int PRIMARY KEY, kind text REFERENCES kinds (k));
+INSERT INTO tagged VALUES (1, 'a');
+CREATE TABLE nn (id int PRIMARY KEY, n int);
+INSERT INTO nn VALUES (1, 1), (2, NULL);
+CREATE TABLE seen (n int);
+GRANT ALL ON seen TO rb_ac_owner;
+CREATE FUNCTION who_converts(int) RETURNS text LANGUAGE plpgsql AS $$ BEGIN INSERT INTO seen VALUES (-1); RETURN current_user || $1; END $$;
+SET ROLE rb_ac_owner;
+CREATE TABLE owned (id int PRIMARY KEY, n int, t text NOT NULL);
+INSERT INTO owned VALUES (1, 1, 'a'), (2, 2, 'b');
+RESET ROLE;
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['items', 'authors', 'books', 'tagged', 'nn', 'owned']::regclass[]) t;
+CREATE VIEW after_tag AS SELECT id, tag FROM items;
+GRANT SELECT (id, note) ON items TO rb_ac_reader;
+ALTER TABLE items ALTER COLUMN note SET DEFAULT 'dflt';
+COMMENT ON COLUMN items.note IS 'the note';
+CREATE FUNCTION count_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO seen VALUES (1); RETURN NULL; END $$;
+CREATE TRIGGER count_insert AFTER INSERT ON items FOR EACH STATEMENT EXECUTE FUNCTION count_insert();
+SELECT rowbranch.create_branch('f');
+\o
+\c rb_alter_column rb_ac_reader
+\set VERBOSITY default
+SET rowbranch.branch = 'main';
+ALTER TABLE items ALTER COLUMN n SET NOT NULL;
+ERROR:  must be owner of table items
+\set VERBOSITY sqlstate
+\c rb_alter_column :"boot"
+ALTER TABLE nn ALTER COLUMN id TYPE bigint;
+\c
+SET rowbranch.branch = 'f';
+SELECT pg_typeof(id) FROM nn WHERE id = 1;
+ pg_typeof 
+-----------
+ bigint
+(1 row)
+
+\c
+ALTER TABLE books ALTER COLUMN author_id TYPE bigint;
+\c
+SET rowbranch.branch = 'f';
+SELECT pg_typeof(author_id) FROM books;
+ pg_typeof 
+-----------
+ bigint
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE tagged ALTER COLUMN kind TYPE varchar(10);
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ALTER COLUMN n TYPE bigint;
+ERROR:  0A000
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ALTER COLUMN tag TYPE varchar(10);
+ERROR:  0A000
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ALTER COLUMN n SET STATISTICS 100;
+\c
+SELECT a.attstattarget FROM pg_attribute a JOIN rowbranch.enabled e ON e.data_rel = a.attrelid WHERE e.user_rel = 'items'::regclass AND a.attname = 'n';
+ attstattarget 
+---------------
+           100
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ALTER COLUMN note SET STORAGE EXTERNAL;
+\c
+SELECT string_agg(a.attstorage::text, ',' ORDER BY a.attrelid = e.base_rel) FROM pg_attribute a JOIN rowbranch.enabled e ON a.attrelid IN (e.data_rel, e.base_rel) WHERE e.user_rel = 'items'::regclass AND a.attname = 'note';
+ string_agg 
+------------
+ e,e
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ALTER COLUMN n SET NOT NULL, ENABLE ROW LEVEL SECURITY;
+ERROR:  0A000
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ALTER COLUMN rb_seq DROP NOT NULL;
+ERROR:  42703
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE items ALTER COLUMN nope TYPE bigint;
+ERROR:  42703
+\c
+SELECT string_agg(format('%s:%s', attname, format_type(atttypid, atttypmod)), ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'items'::regclass AND attnum > 0;
+                               string_agg                               
+------------------------------------------------------------------------
+ id:integer,val:text,n:integer,code:text,tag:text,len:integer,note:text
+(1 row)
+
+SELECT count(*) FROM before_n;
+ count 
+-------
+     2
+(1 row)
+
+\c
+SELECT 'items'::regclass::oid AS items_oid \gset
+\c
+BEGIN;
+ALTER TABLE items ALTER COLUMN note TYPE varchar(10);
+ROLLBACK;
+\c
+SELECT 'items'::regclass::oid = :items_oid AS same_oid;
+ same_oid 
+----------
+ t
+(1 row)
+
+\c
+SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'items'::regclass AND attname = 'note';
+ format_type 
+-------------
+ text
+(1 row)
+
+\c
+ALTER TABLE items ALTER COLUMN note TYPE varchar(10);
+\c
+SET rowbranch.branch = 'f';
+SELECT pg_typeof(note) FROM items LIMIT 1;
+     pg_typeof     
+-------------------
+ character varying
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items (id, val) VALUES (3, 'ccc') RETURNING note, len;
+ note | len 
+------+-----
+ dflt |   3
+(1 row)
+
+\c rb_alter_column rb_ac_reader
+SET rowbranch.branch = 'f';
+SELECT string_agg(note, ',' ORDER BY id) FROM items;
+ string_agg 
+------------
+ dflt
+(1 row)
+
+\c rb_alter_column :"boot"
+SELECT col_description('items'::regclass, 7);
+ col_description 
+-----------------
+ the note
+(1 row)
+
+SELECT count(*) FROM seen;
+ count 
+-------
+     1
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id || ':' || n, ',' ORDER BY id) FROM before_n;
+ string_agg 
+------------
+ 1:10,2:20
+(1 row)
+
+SELECT string_agg(val, ',' ORDER BY id) FROM before_val;
+ string_agg 
+------------
+ a,bb,ccc
+(1 row)
+
+SELECT count(*) FROM after_tag;
+ count 
+-------
+     3
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE items SET note = 'eleven char' WHERE id = 1;
+ERROR:  22001
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO items (id, val, code) VALUES (4, 'd', 'c1');
+ERROR:  23505
+\c
+ALTER TABLE items ALTER COLUMN note TYPE varchar(20);
+\c
+SET rowbranch.branch = 'f';
+UPDATE items SET note = 'eleven char' WHERE id = 1 RETURNING note;
+    note     
+-------------
+ eleven char
+(1 row)
+
+\c
+ALTER TABLE items ALTER COLUMN note TYPE varchar(20) COLLATE "POSIX";
+\c
+SET rowbranch.branch = 'f';
+SELECT pg_collation_for(note) FROM items WHERE id = 1;
+ pg_collation_for 
+------------------
+ "POSIX"
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'main';
+UPDATE nn SET n = 2 WHERE id = 2;
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+UPDATE nn SET n = 3 WHERE id = 2;
+\o
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE nn ALTER COLUMN n SET NOT NULL;
+ERROR:  23502
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+UPDATE nn SET n = 2 WHERE id = 2;
+\o
+\c
+SELECT count(*) FROM rowbranch.diff('f') WHERE tbl = 'nn'::regclass;
+ count 
+-------
+     1
+(1 row)
+
+SELECT rowbranch.merge('f') > 0;
+ ?column? 
+----------
+ t
+(1 row)
+
+ALTER TABLE nn ALTER COLUMN n SET NOT NULL;
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO nn VALUES (3, NULL);
+ERROR:  23502
+\c
+ALTER TABLE nn ALTER COLUMN n DROP NOT NULL;
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+INSERT INTO nn VALUES (5, NULL);
+DELETE FROM nn WHERE id = 5;
+\o
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE nn ALTER COLUMN n SET NOT NULL;
+\c
+SET rowbranch.branch = 'f';
+SELECT count(*) FROM nn WHERE n IS NULL;
+ count 
+-------
+     0
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+SELECT count(*) FROM nn WHERE n IS NULL;
+ count 
+-------
+     0
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('g');
+\o
+\c rb_alter_column rb_ac_owner
+ALTER TABLE owned ALTER COLUMN n SET NOT NULL;
+ALTER TABLE owned ALTER COLUMN t DROP NOT NULL;
+ALTER TABLE owned ALTER COLUMN n TYPE bigint;
+ALTER TABLE owned ALTER COLUMN t TYPE varchar(5);
+\c
+ALTER TABLE owned ALTER COLUMN n TYPE text USING public.who_converts(n::int);
+\c
+SET rowbranch.branch = 'g';
+SELECT string_agg(n, ',' ORDER BY id) FROM owned;
+        string_agg         
+---------------------------
+ rb_ac_owner1,rb_ac_owner2
+(1 row)
+
+\c
+SET rowbranch.branch = 'g';
+INSERT INTO owned VALUES (3, 'x', NULL) RETURNING id;
+ id 
+----
+  3
+(1 row)
+
+\c
+SET rowbranch.branch = 'g';
+INSERT INTO owned VALUES (4, NULL, 'y');
+ERROR:  23502
+\c
+ALTER TABLE owned ADD CONSTRAINT owned_t_nn NOT NULL t NOT VALID;
+\c
+SET rowbranch.branch = 'g';
+DELETE FROM owned WHERE id = 3 RETURNING id;
+ id 
+----
+  3
+(1 row)
+
+\c
+ALTER TABLE owned VALIDATE CONSTRAINT owned_t_nn;
+\c rb_alter_column :"boot"
+SELECT string_agg(DISTINCT relowner::regrole::text, ',') FROM pg_class WHERE oid IN (SELECT user_rel FROM rowbranch.enabled WHERE user_rel = 'owned'::regclass UNION ALL SELECT data_rel FROM rowbranch.enabled WHERE user_rel = 'owned'::regclass UNION ALL SELECT base_rel FROM rowbranch.enabled WHERE user_rel = 'owned'::regclass);
+ string_agg  
+-------------
+ rb_ac_owner
+(1 row)
+
+\c :"testdb" :"boot"
+CREATE DATABASE rb_alter_column_index;
+\c rb_alter_column_index :"boot"
+SET client_min_messages = warning;
+\o /dev/null
+CREATE EXTENSION pg_rowbranch;
+GRANT CREATE ON SCHEMA public TO rb_ac_owner;
+CREATE FUNCTION costly(int) RETURNS boolean LANGUAGE plpgsql IMMUTABLE COST 10000 AS $$ BEGIN RETURN $1 <> 0; END $$;
+CREATE TABLE shop (id int PRIMARY KEY, qty int NOT NULL, price int NOT NULL, code text NOT NULL, kind int NOT NULL, total int GENERATED ALWAYS AS (qty * price) STORED, third numeric(12,2) GENERATED ALWAYS AS (price / 3.0) VIRTUAL NOT NULL);
+CREATE UNIQUE INDEX shop_code_low ON shop (lower(code));
+CREATE UNIQUE INDEX shop_kind_once ON shop (price) WHERE kind > 0;
+INSERT INTO shop (id, qty, price, code, kind) SELECT k, k, k * 100, 'C' || k, k % 2 FROM generate_series(1, 6) k;
+CREATE TABLE meets (id int PRIMARY KEY, a numeric NOT NULL, b int NOT NULL, c text NOT NULL, g numeric GENERATED ALWAYS AS (a * 2) STORED UNIQUE);
+CREATE UNIQUE INDEX meets_c ON meets (upper(c));
+CREATE TABLE flagged (id int PRIMARY KEY, code text, kind int);
+CREATE UNIQUE INDEX flagged_code ON flagged (code) WHERE kind > 0;
+INSERT INTO flagged VALUES (1, 'x', 1), (2, 'y', 0);
+INSERT INTO meets (id, a, b, c) VALUES (1, 1, 1, 'x1'), (2, 2, 1, 'y2');
+CREATE TABLE late (id int PRIMARY KEY, a numeric CONSTRAINT late_a UNIQUE DEFERRABLE);
+INSERT INTO late VALUES (1, 1), (2, 2);
+CREATE TABLE late_main (id int PRIMARY KEY, a numeric CONSTRAINT late_main_a UNIQUE DEFERRABLE);
+INSERT INTO late_main VALUES (1, 1);
+CREATE TABLE apart (id int PRIMARY KEY, a numeric, g numeric GENERATED ALWAYS AS (a * 2) STORED, CONSTRAINT apart_g EXCLUDE (g WITH =));
+INSERT INTO apart (id, a) VALUES (1, 1), (2, 2);
+CREATE TABLE made_key (a numeric, n text, id numeric GENERATED ALWAYS AS (a * 2) STORED PRIMARY KEY);
+INSERT INTO made_key VALUES (1, 'a'), (2, 'b');
+CREATE TABLE given_key (id numeric PRIMARY KEY, n text);
+INSERT INTO given_key VALUES (1, 'a'), (2, 'b');
+CREATE TABLE ratio (id int PRIMARY KEY, n int NOT NULL);
+CREATE UNIQUE INDEX ratio_n ON ratio ((100 / n)) WHERE costly(n);
+INSERT INTO ratio VALUES (1, 0), (2, 1), (3, 2);
+CREATE TABLE pairs (id int PRIMARY KEY, a int, b int);
+CREATE UNIQUE INDEX pairs_same ON pairs ((a = b), id);
+INSERT INTO pairs VALUES (1, 1, 10), (2, 2, 20);
+CREATE TABLE gone (id int PRIMARY KEY, code text);
+CREATE UNIQUE INDEX gone_code ON gone (upper(code));
+INSERT INTO gone VALUES (1, 'a1'), (2, 'b2');
+SET ROLE rb_ac_owner;
+CREATE FUNCTION norm(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE NOTICE 'norm as %', current_user; RETURN lower(t); END $$;
+CREATE TABLE normed (id int PRIMARY KEY, code text);
+CREATE UNIQUE INDEX normed_code ON normed (norm(code));
+INSERT INTO normed VALUES (1, 'A'), (2, NULL);
+RESET ROLE;
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['shop', 'meets', 'late', 'late_main', 'apart', 'made_key', 'given_key', 'ratio', 'pairs', 'gone', 'normed', 'flagged']::regclass[]) t;
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SELECT count(*) FROM rowbranch.enabled;
+ count 
+-------
+    12
+(1 row)
+
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SET rowbranch.branch = 'f';
+INSERT INTO shop (id, qty, price, code, kind) VALUES (20, 2, 2050, 'f20', 1);
+INSERT INTO meets (id, a, b, c) VALUES (3, 1.1, 0, 'x3');
+INSERT INTO late VALUES (3, 1.1);
+INSERT INTO apart (id, a) VALUES (3, 1.1);
+INSERT INTO made_key VALUES (1.1, 'f');
+INSERT INTO given_key VALUES (1.1, 'f');
+INSERT INTO flagged VALUES (3, 'x', 0);
+INSERT INTO normed VALUES (3, NULL);
+\o
+\c
+SET client_min_messages = warning;
+\o /dev/null
+UPDATE shop SET price = 111 WHERE id = 1;
+INSERT INTO late_main VALUES (2, 1.1);
+UPDATE gone SET code = 'c3' WHERE id = 1;
+SET rowbranch.branch = 'f';
+UPDATE gone SET code = 'd4' WHERE id = 1;
+\o
+\c
+ALTER TABLE shop ALTER COLUMN code TYPE varchar(20);
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop (id, qty, price, code, kind) VALUES (7, 7, 7000, 'c1', 0);
+ERROR:  23505
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop (id, qty, price, code, kind) VALUES (21, 1, 10010, 'c2', 0);
+ERROR:  23505
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop (id, qty, price, code, kind) VALUES (21, 1, 10010, 'F20', 0);
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop (id, qty, price, code, kind) VALUES (7, 7, 7000, 'F20', 0) RETURNING pg_typeof(code);
+     pg_typeof     
+-------------------
+ character varying
+(1 row)
+
+\c
+ALTER TABLE shop ALTER COLUMN kind TYPE bigint;
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop (id, qty, price, code, kind) VALUES (21, 1, 100, 'f21', 5000000000);
+ERROR:  23505
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop (id, qty, price, code, kind) VALUES (21, 1, 2050, 'f21', 5000000000);
+ERROR:  23505
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop (id, qty, price, code, kind) VALUES (21, 1, 100, 'f21', 0) RETURNING pg_typeof(kind);
+ pg_typeof 
+-----------
+ bigint
+(1 row)
+
+\c
+ALTER TABLE shop ALTER COLUMN total TYPE bigint;
+\c
+SET rowbranch.branch = 'f';
+SELECT total, pg_typeof(total) FROM shop WHERE id IN (1, 20) ORDER BY id;
+ total | pg_typeof 
+-------+-----------
+   100 | bigint
+  4100 | bigint
+(2 rows)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE shop SET total = 1 WHERE id = 1;
+ERROR:  428C9
+\c
+SET rowbranch.branch = 'f';
+UPDATE shop SET qty = 3 WHERE id = 20 RETURNING total, pg_typeof(total);
+ total | pg_typeof 
+-------+-----------
+  6150 | bigint
+(1 row)
+
+\c
+ALTER TABLE shop ALTER COLUMN third TYPE numeric(12,5);
+\c
+SET rowbranch.branch = 'f';
+SELECT third FROM shop WHERE id IN (1, 2) ORDER BY id;
+  third   
+----------
+ 33.33333
+ 66.66667
+(2 rows)
+
+\c
+SET rowbranch.branch = 'main';
+SELECT third FROM shop WHERE id = 1;
+  third   
+----------
+ 37.00000
+(1 row)
+
+\c
+ALTER TABLE shop ALTER COLUMN third TYPE text COLLATE "C";
+\c
+SET rowbranch.branch = 'f';
+SELECT left(third, 9), pg_collation_for(third) FROM shop WHERE id = 1;
+   left    | pg_collation_for 
+-----------+------------------
+ 33.333333 | "C"
+(1 row)
+
+\c
+SELECT string_agg(pk ->> 'id', ',' ORDER BY pk ->> 'id') FROM rowbranch.diff('f') WHERE tbl = 'shop'::regclass;
+ string_agg 
+------------
+ 20,21
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE shop ALTER COLUMN total TYPE int USING 3;
+ERROR:  42611
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE shop ALTER COLUMN third TYPE int USING 3;
+ERROR:  42611
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE shop ALTER COLUMN total TYPE date;
+ERROR:  42804
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE shop ALTER COLUMN qty TYPE bigint;
+ERROR:  0A000
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE shop ALTER COLUMN price TYPE bigint;
+ERROR:  0A000
+\c
+SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'meets'::regclass AND attnum > 0 AND NOT attisdropped;
+                   string_agg                    
+-------------------------------------------------
+ id:integer,a:numeric,b:integer,c:text,g:numeric
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE meets ALTER COLUMN c TYPE varchar(1) USING left(c, 1);
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE flagged ALTER COLUMN kind TYPE bigint USING kind + 1;
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE meets ALTER COLUMN g TYPE int;
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE gone ALTER COLUMN code TYPE text USING CASE code WHEN 'a1' THEN 'b2' ELSE code END;
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE late ALTER COLUMN a TYPE int;
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE late_main ALTER COLUMN a TYPE int;
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE apart ALTER COLUMN g TYPE int;
+ERROR:  23P01
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE made_key ALTER COLUMN id TYPE int;
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE given_key ALTER COLUMN id TYPE int;
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE made_key ALTER COLUMN id TYPE int USING 3;
+ERROR:  42611
+\c
+SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'meets'::regclass AND attnum > 0 AND NOT attisdropped;
+                   string_agg                    
+-------------------------------------------------
+ id:integer,a:numeric,b:integer,c:text,g:numeric
+(1 row)
+
+\c
+SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'late'::regclass AND attnum > 0 AND NOT attisdropped;
+      string_agg      
+----------------------
+ id:integer,a:numeric
+(1 row)
+
+\c
+SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'apart'::regclass AND attnum > 0 AND NOT attisdropped;
+           string_agg           
+--------------------------------
+ id:integer,a:numeric,g:numeric
+(1 row)
+
+\c
+SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'made_key'::regclass AND attnum > 0 AND NOT attisdropped;
+         string_agg          
+-----------------------------
+ a:numeric,n:text,id:numeric
+(1 row)
+
+\c
+SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'given_key'::regclass AND attnum > 0 AND NOT attisdropped;
+    string_agg     
+-------------------
+ id:numeric,n:text
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(id::text, ',' ORDER BY id) FROM made_key;
+ string_agg 
+------------
+ 2,2.2,4
+(1 row)
+
+SELECT string_agg(c, ',' ORDER BY id) FROM meets;
+ string_agg 
+------------
+ x1,y2,x3
+(1 row)
+
+\c
+ALTER TABLE made_key ALTER COLUMN id TYPE numeric(10,1);
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO made_key VALUES (1, 'x');
+ERROR:  23505
+\c
+SET rowbranch.branch = 'f';
+UPDATE made_key SET a = 7 WHERE id = 2 RETURNING id;
+  id  
+------
+ 14.0
+(1 row)
+
+SELECT string_agg(id::text, ',' ORDER BY id) FROM made_key;
+  string_agg  
+--------------
+ 2.2,4.0,14.0
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
+ALTER TABLE ratio ALTER COLUMN n TYPE smallint;
+\c
+SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'ratio'::regclass AND attnum > 0 AND NOT attisdropped;
+      string_agg       
+-----------------------
+ id:integer,n:smallint
+(1 row)
+
+\c
+SET ROLE rb_ac_owner;
+CREATE OR REPLACE FUNCTION norm(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN IF current_user <> 'rb_ac_owner' THEN RAISE NOTICE 'norm as %', current_user; END IF; RETURN lower(t); END $$;
+RESET ROLE;
+ALTER TABLE normed ALTER COLUMN code TYPE varchar(9);
+\c
+SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'normed'::regclass AND attnum > 0 AND NOT attisdropped;
+              string_agg              
+--------------------------------------
+ id:integer,code:character varying(9)
+(1 row)
+
+\c
+ALTER TABLE pairs ALTER COLUMN a TYPE text USING b, ALTER COLUMN b TYPE text USING a, ADD COLUMN z int DEFAULT 1;
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(concat_ws(':', a, b, z), ',' ORDER BY id) FROM pairs;
+  string_agg   
+---------------
+ 10:1:1,20:2:1
+(1 row)
+
+\c
+ALTER TABLE pairs ALTER COLUMN a TYPE int USING b::int, ALTER COLUMN b TYPE int USING a::int;
+\c
+SET rowbranch.branch = 'f';
+SELECT string_agg(concat_ws(':', a, b, pg_typeof(a)), ',' ORDER BY id) FROM pairs;
+        string_agg         
+---------------------------
+ 1:10:integer,2:20:integer
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE gone SET code = 'c3' WHERE id = 1;
+\c
+SET client_min_messages = warning;
+DELETE FROM shop WHERE id = 7;
+SELECT rowbranch.merge('f') > 0;
+ ?column? 
+----------
+ t
+(1 row)
+
+SELECT string_agg(concat_ws(':', id, code, kind, total), ',' ORDER BY id) FROM shop WHERE id > 6;
+         string_agg         
+----------------------------
+ 20:f20:1:6150,21:f21:0:100
+(1 row)
+
+SELECT string_agg(id::text, ',' ORDER BY id) FROM made_key;
+  string_agg  
+--------------
+ 2.2,4.0,14.0
+(1 row)
+
+\c :"testdb" :"boot"
+SET client_min_messages = warning;
+DROP DATABASE rb_alter_column;
+DROP DATABASE rb_alter_column_index;
+DROP OWNED BY rb_ac_reader, rb_ac_owner;
+DROP ROLE rb_ac_reader, rb_ac_owner;

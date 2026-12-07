@@ -1,0 +1,32 @@
+Parsed test spec with 4 sessions
+
+starting permutation: sh_update s_upsert sh_commit ph_update p_upsert ph_commit s_same
+create_branch
+-------------
+             
+(1 row)
+
+step sh_update: BEGIN; UPDATE tu_shop SET code = code + 1 WHERE id = 4;
+step s_upsert: WITH a AS (INSERT INTO tu_shop VALUES (1130, 130, 'w1', 1) ON CONFLICT (id) DO NOTHING RETURNING id), b AS (INSERT INTO tu_shop VALUES (4, 0, 'x', 2) ON CONFLICT (id) DO UPDATE SET code = tu_shop.code + 10 RETURNING id) SELECT (SELECT count(*) FROM a) AS a, (SELECT count(*) FROM b) AS b; <waiting ...>
+step sh_commit: COMMIT;
+step s_upsert: <... completed>
+a|b
+-+-
+1|1
+(1 row)
+
+step ph_update: BEGIN; UPDATE tu_f SET code = code + 1 WHERE id = 4;
+step p_upsert: WITH a AS (INSERT INTO tu_f VALUES (1130, 130, 'w1', 1) ON CONFLICT (id) DO NOTHING RETURNING id), b AS (INSERT INTO tu_f VALUES (4, 0, 'x', 2) ON CONFLICT (id) DO UPDATE SET code = tu_f.code + 10 RETURNING id) SELECT (SELECT count(*) FROM a) AS a, (SELECT count(*) FROM b) AS b; <waiting ...>
+step ph_commit: COMMIT;
+step p_upsert: <... completed>
+a|b
+-+-
+1|1
+(1 row)
+
+step s_same: SELECT (SELECT string_agg(id || ':' || code, ',' ORDER BY id) FROM tu_shop WHERE id IN (4, 1130)) AS on_f, (SELECT string_agg(id || ':' || code, ',' ORDER BY id) FROM tu_f WHERE id IN (4, 1130)) AS plain;
+on_f         |plain        
+-------------+-------------
+4:51,1130:130|4:51,1130:130
+(1 row)
+

@@ -1,0 +1,172 @@
+Parsed test spec with 3 sessions
+
+starting permutation: h_temporal r_enable h_commit c_plain c_overlap c_empty
+step h_temporal: BEGIN; ALTER TABLE shop ADD CONSTRAINT shop_room_during UNIQUE (room, during WITHOUT OVERLAPS);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+RB400 
+(1 row)
+
+step c_plain: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, (SELECT relkind FROM pg_class WHERE oid = 'shop'::regclass) AS relkind;
+enabled|relkind
+-------+-------
+      0|r      
+(1 row)
+
+step c_overlap: SELECT sqlstate_of('INSERT INTO shop VALUES (3, ''[1,2)'', ''[2026-01-15,2026-03-01)'', ''x'')') AS overlap;
+overlap
+-------
+23P01  
+(1 row)
+
+step c_empty: SELECT sqlstate_of('INSERT INTO shop VALUES (7, ''[1,2)'', ''empty'', ''m'')') AS empty_range;
+empty_range
+-----------
+      23514
+(1 row)
+
+
+starting permutation: h_attach r_enable h_commit
+step h_attach: BEGIN; ALTER TABLE parts ATTACH PARTITION shop FOR VALUES FROM (0) TO (100);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+RB400 
+(1 row)
+
+
+starting permutation: h_inherit r_enable h_commit
+step h_inherit: BEGIN; ALTER TABLE shop INHERIT elder;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+RB400 
+(1 row)
+
+
+starting permutation: h_child r_enable h_commit
+step h_child: BEGIN; CREATE TABLE kid () INHERITS (shop);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+RB400 
+(1 row)
+
+
+starting permutation: h_typed r_enable h_commit
+step h_typed: BEGIN; ALTER TABLE shop OF shop_t;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+RB400 
+(1 row)
+
+
+starting permutation: h_keeper r_enable h_commit
+step h_keeper: BEGIN; CREATE TABLE keeper (s shop);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+RB400 
+(1 row)
+
+
+starting permutation: h_spgist r_enable h_commit
+step h_spgist: BEGIN; ALTER TABLE shop ADD CONSTRAINT shop_who EXCLUDE USING spgist (who own_ops WITH ===);
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+RB400 
+(1 row)
+
+
+starting permutation: h_no_key r_enable h_commit
+step h_no_key: BEGIN; ALTER TABLE shop DROP CONSTRAINT shop_pkey;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+RB400 
+(1 row)
+
+
+starting permutation: h_reserved r_enable h_commit
+step h_reserved: BEGIN; ALTER TABLE shop ADD COLUMN rb_dead int;
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+RB400 
+(1 row)
+
+
+starting permutation: h_branch r_enable h_commit
+step h_branch: BEGIN; SELECT rowbranch.create_branch('g');
+create_branch
+-------------
+             
+(1 row)
+
+step r_enable: SELECT sqlstate_of('SELECT rowbranch.enable(''shop'')') AS enable; <waiting ...>
+step h_commit: COMMIT;
+step r_enable: <... completed>
+enable
+------
+RB400 
+(1 row)
+
+
+starting permutation: h_enable r_unique h_commit c_unique
+step h_enable: BEGIN; SELECT rowbranch.enable('shop');
+enable
+------
+      
+(1 row)
+
+step r_unique: SELECT sqlstate_of('ALTER TABLE shop ADD CONSTRAINT shop_who UNIQUE (who)') AS add_unique; <waiting ...>
+step h_commit: COMMIT;
+step r_unique: <... completed>
+add_unique
+----------
+ok        
+(1 row)
+
+step c_unique: SELECT (SELECT count(*) FROM rowbranch.enabled) AS enabled, sqlstate_of('INSERT INTO shop VALUES (3, ''[3,4)'', NULL, ''a'')') AS same_who;
+enabled|same_who
+-------+--------
+      1|   23505
+(1 row)
+
+
+starting permutation: h_enable r_temporal h_commit
+step h_enable: BEGIN; SELECT rowbranch.enable('shop');
+enable
+------
+      
+(1 row)
+
+step r_temporal: SELECT sqlstate_of('ALTER TABLE shop ADD CONSTRAINT shop_room_during UNIQUE (room, during WITHOUT OVERLAPS)') AS add_without_overlaps; <waiting ...>
+step h_commit: COMMIT;
+step r_temporal: <... completed>
+add_without_overlaps
+--------------------
+0A000               
+(1 row)
+

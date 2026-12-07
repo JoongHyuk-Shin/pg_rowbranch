@@ -1,0 +1,24 @@
+Parsed test spec with 3 sessions
+
+starting permutation: d_plain c_plain d_commit d_enabled c_enabled d_commit comments
+create_branch
+-------------
+             
+(1 row)
+
+step d_plain: BEGIN; DROP INDEX items_p_n;
+step c_plain: COMMENT ON INDEX items_p_n IS 'dropped meanwhile'; <waiting ...>
+step d_commit: COMMIT;
+step c_plain: <... completed>
+ERROR:  relation "items_p_n" does not exist
+step d_enabled: BEGIN; DROP INDEX items_n;
+step c_enabled: COMMENT ON INDEX items_n IS 'dropped meanwhile'; <waiting ...>
+step d_commit: COMMIT;
+step c_enabled: <... completed>
+ERROR:  relation "items_n" does not exist
+step comments: SELECT count(*) AS comments FROM pg_description WHERE description = 'dropped meanwhile';
+comments
+--------
+       0
+(1 row)
+

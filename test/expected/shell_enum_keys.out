@@ -1,0 +1,748 @@
+\set VERBOSITY sqlstate
+SELECT current_database() AS testdb, current_user AS boot \gset
+\c
+DROP DATABASE IF EXISTS rb_enum_keys;
+NOTICE:  00000
+CREATE DATABASE rb_enum_keys;
+\c rb_enum_keys :"boot"
+SET client_min_messages = warning;
+\o /dev/null
+CREATE TYPE mark AS ENUM ('10', '20', '30', '40', '50', '60', '70');
+CREATE FUNCTION mark_num(m mark) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT (m::text)::int';
+CREATE CAST (mark AS int) WITH FUNCTION mark_num(mark) AS IMPLICIT;
+CREATE TYPE pair AS (a int, b int);
+CREATE FUNCTION pair_num(p pair) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT p.a * 10 + p.b';
+CREATE CAST (pair AS int) WITH FUNCTION pair_num(pair) AS IMPLICIT;
+CREATE TYPE tone AS ENUM ('a1', 'a2', 'b1', 'b2');
+CREATE FUNCTION tone_num(t tone) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT ascii(t::text)';
+CREATE CAST (tone AS int) WITH FUNCTION tone_num(tone) AS IMPLICIT;
+CREATE DOMAIN dtone AS tone;
+CREATE TABLE shop (id mark PRIMARY KEY, u mark UNIQUE, note text) \;
+        CREATE TABLE shop_kid (k int PRIMARY KEY, m mark REFERENCES shop (id)) \;
+        CREATE TABLE shop_cas (k int PRIMARY KEY, m mark REFERENCES shop (id) ON DELETE CASCADE) \;
+        CREATE TABLE shop_pair (id pair PRIMARY KEY, note text) \;
+        CREATE TABLE shop_ex (id mark PRIMARY KEY, r int4range, m mark, s int4range, EXCLUDE USING gist (r WITH &&)) \;
+        CREATE UNIQUE INDEX shop_ex_m ON shop_ex ((coalesce(m, '70'))) \;
+        CREATE TABLE shop_dom (id dtone PRIMARY KEY, note text, alt dtone) \;
+        CREATE UNIQUE INDEX shop_dom_alt ON shop_dom ((coalesce(alt, id))) \;
+        INSERT INTO shop VALUES ('10', '10', 'a'), ('20', '20', 'b') \;
+        INSERT INTO shop_pair VALUES ((1, 0), 'a'), ((2, 0), 'b') \;
+        INSERT INTO shop_ex VALUES ('10', '[1,5)', '10'), ('20', '[5,9)', NULL) \;
+        INSERT INTO shop_dom VALUES ('a1', 'a'), ('a2', 'c'), ('b1', 'b'), ('b2', 'd');
+CREATE TABLE twin (id mark PRIMARY KEY, u mark UNIQUE, note text) \;
+        CREATE TABLE twin_kid (k int PRIMARY KEY, m mark REFERENCES twin (id)) \;
+        CREATE TABLE twin_cas (k int PRIMARY KEY, m mark REFERENCES twin (id) ON DELETE CASCADE) \;
+        CREATE TABLE twin_pair (id pair PRIMARY KEY, note text) \;
+        CREATE TABLE twin_ex (id mark PRIMARY KEY, r int4range, m mark, s int4range, EXCLUDE USING gist (r WITH &&)) \;
+        CREATE UNIQUE INDEX twin_ex_m ON twin_ex ((coalesce(m, '70'))) \;
+        CREATE TABLE twin_dom (id dtone PRIMARY KEY, note text, alt dtone) \;
+        CREATE UNIQUE INDEX twin_dom_alt ON twin_dom ((coalesce(alt, id))) \;
+        INSERT INTO twin VALUES ('10', '10', 'a'), ('20', '20', 'b') \;
+        INSERT INTO twin_pair VALUES ((1, 0), 'a'), ((2, 0), 'b') \;
+        INSERT INTO twin_ex VALUES ('10', '[1,5)', '10'), ('20', '[5,9)', NULL) \;
+        INSERT INTO twin_dom VALUES ('a1', 'a'), ('a2', 'c'), ('b1', 'b'), ('b2', 'd');
+CREATE EXTENSION pg_rowbranch;
+SELECT rowbranch.enable('shop');
+SELECT rowbranch.enable('shop_kid');
+SELECT rowbranch.enable('shop_cas');
+SELECT rowbranch.enable('shop_pair');
+SELECT rowbranch.enable('shop_ex');
+SELECT rowbranch.enable('shop_dom');
+SELECT rowbranch.create_branch('f');
+\o
+\c
+SELECT count(*) FROM rowbranch.enabled;
+ count 
+-------
+     6
+(1 row)
+
+\c
+SELECT 1 FROM twin a JOIN twin b ON a.id = b.id;
+ERROR:  42725
+\c
+SELECT 1 FROM twin_pair a JOIN twin_pair b ON a.id = b.id;
+ERROR:  42725
+\c
+CREATE TABLE twin_eq (m mark, EXCLUDE USING btree (m WITH =));
+ERROR:  42725
+\c
+INSERT INTO twin VALUES ('30', '30', 'c') RETURNING id, u;
+ id | u  
+----+----
+ 30 | 30
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop VALUES ('30', '30', 'c') RETURNING id, u;
+ id | u  
+----+----
+ 30 | 30
+(1 row)
+
+\c
+INSERT INTO twin VALUES ('40', '40', 'd') RETURNING id, u;
+ id | u  
+----+----
+ 40 | 40
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop VALUES ('40', '40', 'd') RETURNING id, u;
+ id | u  
+----+----
+ 40 | 40
+(1 row)
+
+\c
+INSERT INTO twin VALUES ('10', '60', 'dup');
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop VALUES ('10', '60', 'dup');
+ERROR:  23505
+\c
+INSERT INTO twin VALUES ('50', '20', 'dup');
+ERROR:  23505
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop VALUES ('50', '20', 'dup');
+ERROR:  23505
+\c
+UPDATE twin SET u = '50' WHERE note = 'c' RETURNING id, u;
+ id | u  
+----+----
+ 30 | 50
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+UPDATE shop SET u = '50' WHERE note = 'c' RETURNING id, u;
+ id | u  
+----+----
+ 30 | 50
+(1 row)
+
+\c
+UPDATE twin SET u = '10' WHERE note = 'c';
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+UPDATE shop SET u = '10' WHERE note = 'c';
+ERROR:  23505
+\c
+UPDATE twin SET note = 'B' WHERE id = '20';
+ERROR:  42725
+\c
+SET rowbranch.branch = 'main';
+UPDATE shop SET note = 'B' WHERE id = '20';
+ERROR:  42725
+\c
+INSERT INTO twin VALUES ('30', '60', 'x') ON CONFLICT (id) DO UPDATE SET note = 'up' RETURNING id, u, note;
+ id | u  | note 
+----+----+------
+ 30 | 50 | up
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop VALUES ('30', '60', 'x') ON CONFLICT (id) DO UPDATE SET note = 'up' RETURNING id, u, note;
+ id | u  | note 
+----+----+------
+ 30 | 50 | up
+(1 row)
+
+\c
+INSERT INTO twin VALUES ('60', '40', 'y') ON CONFLICT (u) DO UPDATE SET note = 'upf' RETURNING id, u, note;
+ id | u  | note 
+----+----+------
+ 40 | 40 | upf
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop VALUES ('60', '40', 'y') ON CONFLICT (u) DO UPDATE SET note = 'upf' RETURNING id, u, note;
+ id | u  | note 
+----+----+------
+ 40 | 40 | upf
+(1 row)
+
+\c
+INSERT INTO twin VALUES ('70', '50', 'z') ON CONFLICT DO NOTHING RETURNING id;
+ id 
+----
+(0 rows)
+
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop VALUES ('70', '50', 'z') ON CONFLICT DO NOTHING RETURNING id;
+ id 
+----
+(0 rows)
+
+\c
+SELECT id + 1, u + 1 FROM twin WHERE note = 'b';
+ ?column? | ?column? 
+----------+----------
+       21 |       21
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+SELECT id + 1, u + 1 FROM shop WHERE note = 'b';
+ ?column? | ?column? 
+----------+----------
+       21 |       21
+(1 row)
+
+\c
+UPDATE twin t SET note = 'j' FROM (VALUES ('up')) v(n) WHERE t.note = v.n RETURNING t.id, t.note;
+ id | note 
+----+------
+ 30 | j
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+UPDATE shop t SET note = 'j' FROM (VALUES ('up')) v(n) WHERE t.note = v.n RETURNING t.id, t.note;
+ id | note 
+----+------
+ 30 | j
+(1 row)
+
+\c
+UPDATE twin SET note = 'o' WHERE note = 'j' RETURNING old.note, new.note, old.id;
+ note | note | id 
+------+------+----
+ j    | o    | 30
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+UPDATE shop SET note = 'o' WHERE note = 'j' RETURNING old.note, new.note, old.id;
+ note | note | id 
+------+------+----
+ j    | o    | 30
+(1 row)
+
+\c
+MERGE INTO twin t USING (VALUES ('o', 'mm')) v(n, m) ON t.note = v.n WHEN MATCHED THEN UPDATE SET note = v.m RETURNING t.id;
+ id 
+----
+ 30
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+MERGE INTO shop t USING (VALUES ('o', 'mm')) v(n, m) ON t.note = v.n WHEN MATCHED THEN UPDATE SET note = v.m RETURNING t.id;
+ id 
+----
+ 30
+(1 row)
+
+\c
+INSERT INTO twin_pair VALUES ((3, 0), 'c') RETURNING id;
+  id   
+-------
+ (3,0)
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop_pair VALUES ((3, 0), 'c') RETURNING id;
+  id   
+-------
+ (3,0)
+(1 row)
+
+\c
+INSERT INTO twin_pair VALUES ((4, 0), 'd') RETURNING id;
+  id   
+-------
+ (4,0)
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop_pair VALUES ((4, 0), 'd') RETURNING id;
+  id   
+-------
+ (4,0)
+(1 row)
+
+\c
+INSERT INTO twin_pair VALUES ((1, 0), 'dup');
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop_pair VALUES ((1, 0), 'dup');
+ERROR:  23505
+\c
+INSERT INTO twin_pair VALUES ((2, 0), 'x') ON CONFLICT (id) DO UPDATE SET note = 'up' RETURNING id, note;
+  id   | note 
+-------+------
+ (2,0) | up
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop_pair VALUES ((2, 0), 'x') ON CONFLICT (id) DO UPDATE SET note = 'up' RETURNING id, note;
+  id   | note 
+-------+------
+ (2,0) | up
+(1 row)
+
+\c
+UPDATE twin_pair SET id = (5, 0) WHERE note = 'a' RETURNING id;
+  id   
+-------
+ (5,0)
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+UPDATE shop_pair SET id = (5, 0) WHERE note = 'a' RETURNING id;
+  id   
+-------
+ (5,0)
+(1 row)
+
+\c
+DELETE FROM twin_pair USING (VALUES ('c')) v(n) WHERE twin_pair.note = v.n RETURNING twin_pair.id;
+  id   
+-------
+ (3,0)
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+DELETE FROM shop_pair USING (VALUES ('c')) v(n) WHERE shop_pair.note = v.n RETURNING shop_pair.id;
+  id   
+-------
+ (3,0)
+(1 row)
+
+\c
+INSERT INTO twin_ex VALUES ('30', '[10,12)', '30') RETURNING id;
+ id 
+----
+ 30
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop_ex VALUES ('30', '[10,12)', '30') RETURNING id;
+ id 
+----
+ 30
+(1 row)
+
+\c
+INSERT INTO twin_ex VALUES ('40', '[12,14)', '40', '[1,3)') RETURNING id;
+ id 
+----
+ 40
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop_ex VALUES ('40', '[12,14)', '40', '[1,3)') RETURNING id;
+ id 
+----
+ 40
+(1 row)
+
+\c
+INSERT INTO twin_ex VALUES ('45', '[50,51)', '45', '[2,4)') RETURNING id;
+ERROR:  22P02
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop_ex VALUES ('45', '[50,51)', '45', '[2,4)') RETURNING id;
+ERROR:  22P02
+\c
+INSERT INTO twin_ex VALUES ('50', '[4,6)', '50');
+ERROR:  23P01
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop_ex VALUES ('50', '[4,6)', '50');
+ERROR:  23P01
+\c
+INSERT INTO twin_ex VALUES ('50', '[13,15)', '50');
+ERROR:  23P01
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop_ex VALUES ('50', '[13,15)', '50');
+ERROR:  23P01
+\c
+INSERT INTO twin_ex VALUES ('50', '[20,21)', '10');
+ERROR:  23505
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop_ex VALUES ('50', '[20,21)', '10');
+ERROR:  23505
+\c
+INSERT INTO twin_ex VALUES ('50', '[20,21)', NULL);
+ERROR:  23505
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop_ex VALUES ('50', '[20,21)', NULL);
+ERROR:  23505
+\c
+INSERT INTO twin_ex VALUES ('60', '[30,31)', '40') ON CONFLICT ((coalesce(m, '70'))) DO UPDATE SET r = '[31,32)' RETURNING id, r;
+ id |    r    
+----+---------
+ 40 | [31,32)
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop_ex VALUES ('60', '[30,31)', '40') ON CONFLICT ((coalesce(m, '70'))) DO UPDATE SET r = '[31,32)' RETURNING id, r;
+ id |    r    
+----+---------
+ 40 | [31,32)
+(1 row)
+
+\c
+INSERT INTO twin_ex VALUES ('60', '[30,31)', '10') ON CONFLICT ((coalesce(m, '70'))) DO UPDATE SET r = excluded.r RETURNING id, r;
+ id |    r    
+----+---------
+ 10 | [30,31)
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop_ex VALUES ('60', '[30,31)', '10') ON CONFLICT ((coalesce(m, '70'))) DO UPDATE SET r = excluded.r RETURNING id, r;
+ id |    r    
+----+---------
+ 10 | [30,31)
+(1 row)
+
+\c
+INSERT INTO twin_ex VALUES ('70', '[31,33)', '60') ON CONFLICT DO NOTHING RETURNING id;
+ id 
+----
+(0 rows)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop_ex VALUES ('70', '[31,33)', '60') ON CONFLICT DO NOTHING RETURNING id;
+ id 
+----
+(0 rows)
+
+\c
+INSERT INTO twin_ex VALUES ('70', '[40,41)', '60') ON CONFLICT DO NOTHING RETURNING id;
+ id 
+----
+ 70
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop_ex VALUES ('70', '[40,41)', '60') ON CONFLICT DO NOTHING RETURNING id;
+ id 
+----
+ 70
+(1 row)
+
+\c
+ALTER TABLE twin_ex ADD CONSTRAINT twin_ex_s EXCLUDE USING gist (s WITH &&);
+\c
+SET rowbranch.branch = 'main';
+ALTER TABLE shop_ex ADD CONSTRAINT shop_ex_s EXCLUDE USING gist (s WITH &&);
+\c
+INSERT INTO twin_dom VALUES ('a1', 'dup');
+ERROR:  23505
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop_dom VALUES ('a1', 'dup');
+ERROR:  23505
+\c
+INSERT INTO twin_dom VALUES ('a1', 'y') ON CONFLICT (id) DO UPDATE SET note = 'upf' RETURNING id, note;
+ id | note 
+----+------
+ a1 | upf
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop_dom VALUES ('a1', 'y') ON CONFLICT (id) DO UPDATE SET note = 'upf' RETURNING id, note;
+ id | note 
+----+------
+ a1 | upf
+(1 row)
+
+\c
+UPDATE twin_dom t SET note = 'j' FROM (VALUES ('upf')) v(n) WHERE t.note = v.n RETURNING t.id, t.note;
+ id | note 
+----+------
+ a1 | j
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE shop_dom t SET note = 'j' FROM (VALUES ('upf')) v(n) WHERE t.note = v.n RETURNING t.id, t.note;
+ id | note 
+----+------
+ a1 | j
+(1 row)
+
+\c
+UPDATE twin_dom SET note = 'o' WHERE note = 'c' RETURNING old.note, new.note, old.id;
+ note | note | id 
+------+------+----
+ c    | o    | a2
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+UPDATE shop_dom SET note = 'o' WHERE note = 'c' RETURNING old.note, new.note, old.id;
+ note | note | id 
+------+------+----
+ c    | o    | a2
+(1 row)
+
+\c
+MERGE INTO twin_dom t USING (VALUES ('o', 'mm')) v(n, m) ON t.note = v.n WHEN MATCHED THEN UPDATE SET note = v.m RETURNING t.id;
+ id 
+----
+ a2
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+MERGE INTO shop_dom t USING (VALUES ('o', 'mm')) v(n, m) ON t.note = v.n WHEN MATCHED THEN UPDATE SET note = v.m RETURNING t.id;
+ id 
+----
+ a2
+(1 row)
+
+\c
+INSERT INTO twin_dom VALUES ('a2', 'w') ON CONFLICT ((coalesce(alt, id))) DO UPDATE SET note = 'ex' RETURNING id, note;
+ id | note 
+----+------
+ a2 | ex
+(1 row)
+
+\c
+SET rowbranch.branch = 'f';
+INSERT INTO shop_dom VALUES ('a2', 'w') ON CONFLICT ((coalesce(alt, id))) DO UPDATE SET note = 'ex' RETURNING id, note;
+ id | note 
+----+------
+ a2 | ex
+(1 row)
+
+\c
+INSERT INTO twin_dom VALUES ('b1', 'w') ON CONFLICT ((coalesce(alt, id))) DO UPDATE SET note = 'exm' RETURNING id, note;
+ id | note 
+----+------
+ b1 | exm
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop_dom VALUES ('b1', 'w') ON CONFLICT ((coalesce(alt, id))) DO UPDATE SET note = 'exm' RETURNING id, note;
+ id | note 
+----+------
+ b1 | exm
+(1 row)
+
+\c
+INSERT INTO twin_dom VALUES ('b2', 'x') ON CONFLICT (id) DO UPDATE SET note = 'up' RETURNING id, note;
+ id | note 
+----+------
+ b2 | up
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+INSERT INTO shop_dom VALUES ('b2', 'x') ON CONFLICT (id) DO UPDATE SET note = 'up' RETURNING id, note;
+ id | note 
+----+------
+ b2 | up
+(1 row)
+
+\c
+UPDATE twin_dom t SET note = 'jm' FROM (VALUES ('up')) v(n) WHERE t.note = v.n RETURNING t.id, t.note;
+ id | note 
+----+------
+ b2 | jm
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+UPDATE shop_dom t SET note = 'jm' FROM (VALUES ('up')) v(n) WHERE t.note = v.n RETURNING t.id, t.note;
+ id | note 
+----+------
+ b2 | jm
+(1 row)
+
+\c
+UPDATE twin_dom SET note = 'om' WHERE note = 'jm' RETURNING old.note, new.note, old.id;
+ note | note | id 
+------+------+----
+ jm   | om   | b2
+(1 row)
+
+\c
+SET rowbranch.branch = 'main';
+UPDATE shop_dom SET note = 'om' WHERE note = 'jm' RETURNING old.note, new.note, old.id;
+ note | note | id 
+------+------+----
+ jm   | om   | b2
+(1 row)
+
+\c
+SELECT note FROM twin_dom WHERE id = 'b1' ORDER BY note;
+ERROR:  22P02
+\c
+SET rowbranch.branch = 'main';
+SELECT note FROM shop_dom WHERE id = 'b1' ORDER BY note;
+ERROR:  22P02
+\c
+SET rowbranch.branch = 'f';
+CREATE FUNCTION pg_temp.rowbranch_lines(q text) RETURNS int LANGUAGE plpgsql AS $$ DECLARE l text; n int := 0; BEGIN FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP IF l LIKE '%rowbranch.%' THEN n := n + 1; END IF; END LOOP; RETURN n; END $$;
+SELECT pg_temp.rowbranch_lines('SELECT * FROM shop') + pg_temp.rowbranch_lines('SELECT * FROM shop_pair') AS rowbranch_lines;
+ rowbranch_lines 
+-----------------
+               0
+(1 row)
+
+\c
+SELECT rowbranch.merge('f');
+ merge 
+-------
+     6
+(1 row)
+
+\c
+SELECT string_agg(to_jsonb(r)::text, ' ' ORDER BY to_jsonb(r)::text) FROM shop r;
+                                                                       string_agg                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"u": "10", "id": "10", "note": "a"} {"u": "20", "id": "20", "note": "b"} {"u": "40", "id": "40", "note": "upf"} {"u": "50", "id": "30", "note": "mm"}
+(1 row)
+
+\c
+SELECT string_agg(to_jsonb(r)::text, ' ' ORDER BY to_jsonb(r)::text) FROM twin r;
+                                                                       string_agg                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"u": "10", "id": "10", "note": "a"} {"u": "20", "id": "20", "note": "b"} {"u": "40", "id": "40", "note": "upf"} {"u": "50", "id": "30", "note": "mm"}
+(1 row)
+
+\c
+SELECT string_agg(to_jsonb(r)::text, ' ' ORDER BY to_jsonb(r)::text) FROM shop_pair r;
+                                                     string_agg                                                     
+--------------------------------------------------------------------------------------------------------------------
+ {"id": {"a": 2, "b": 0}, "note": "up"} {"id": {"a": 4, "b": 0}, "note": "d"} {"id": {"a": 5, "b": 0}, "note": "a"}
+(1 row)
+
+\c
+SELECT string_agg(to_jsonb(r)::text, ' ' ORDER BY to_jsonb(r)::text) FROM twin_pair r;
+                                                     string_agg                                                     
+--------------------------------------------------------------------------------------------------------------------
+ {"id": {"a": 2, "b": 0}, "note": "up"} {"id": {"a": 4, "b": 0}, "note": "d"} {"id": {"a": 5, "b": 0}, "note": "a"}
+(1 row)
+
+\c
+SELECT string_agg(to_jsonb(r)::text, ' ' ORDER BY to_jsonb(r)::text) FROM shop_ex r;
+                   string_agg                    
+-------------------------------------------------
+ "[10,12)" "[30,31)" "[31,32)" "[40,41)" "[5,9)"
+(1 row)
+
+\c
+SELECT string_agg(to_jsonb(r)::text, ' ' ORDER BY to_jsonb(r)::text) FROM twin_ex r;
+                   string_agg                    
+-------------------------------------------------
+ "[10,12)" "[30,31)" "[31,32)" "[40,41)" "[5,9)"
+(1 row)
+
+\c
+SELECT string_agg(to_jsonb(r)::text, ' ' ORDER BY to_jsonb(r)::text) FROM shop_dom r;
+                                                                           string_agg                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"id": "a1", "alt": null, "note": "j"} {"id": "a2", "alt": null, "note": "ex"} {"id": "b1", "alt": null, "note": "exm"} {"id": "b2", "alt": null, "note": "om"}
+(1 row)
+
+\c
+SELECT string_agg(to_jsonb(r)::text, ' ' ORDER BY to_jsonb(r)::text) FROM twin_dom r;
+                                                                           string_agg                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {"id": "a1", "alt": null, "note": "j"} {"id": "a2", "alt": null, "note": "ex"} {"id": "b1", "alt": null, "note": "exm"} {"id": "b2", "alt": null, "note": "om"}
+(1 row)
+
+\c
+INSERT INTO twin_kid VALUES (1, '10');
+ERROR:  42725
+\c
+SET client_min_messages = warning;
+\o /dev/null
+SELECT rowbranch.create_branch('g');
+SET rowbranch.branch = 'g';
+INSERT INTO shop VALUES ('70', '70', 'g');
+\o
+\c
+INSERT INTO shop_kid VALUES (1, '10') RETURNING k;
+ k 
+---
+ 1
+(1 row)
+
+\c
+INSERT INTO shop_kid VALUES (2, '70') RETURNING k;
+ERROR:  23503
+\c
+SET rowbranch.branch = 'g';
+INSERT INTO shop_kid VALUES (3, '70') RETURNING k;
+ k 
+---
+ 3
+(1 row)
+
+\c
+DELETE FROM shop WHERE note = 'a';
+ERROR:  23503
+\c
+UPDATE shop SET id = '60' WHERE note = 'a';
+ERROR:  23503
+\c
+INSERT INTO shop_cas VALUES (1, '20'), (2, '40') RETURNING k;
+ k 
+---
+ 1
+ 2
+(2 rows)
+
+\c
+DELETE FROM shop WHERE note = 'b' RETURNING id;
+ id 
+----
+ 20
+(1 row)
+
+\c
+SELECT string_agg(k || ':' || m, ' ' ORDER BY k) FROM shop_cas;
+ string_agg 
+------------
+ 2:40
+(1 row)
+
+\c
+SELECT rowbranch.merge('g');
+ merge 
+-------
+     2
+(1 row)
+
+\c
+SELECT string_agg(k || ':' || m, ' ' ORDER BY k) FROM shop_kid;
+ string_agg 
+------------
+ 1:10 3:70
+(1 row)
+
+\c :"testdb" :"boot"
+SET client_min_messages = warning;
+DROP DATABASE rb_enum_keys;

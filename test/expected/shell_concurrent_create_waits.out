@@ -1,0 +1,44 @@
+Parsed test spec with 3 sessions
+
+starting permutation: c_begin w_update c_commit on_f1 w_rr c_f3 w_rr_update w_commit on_f3
+enable
+------
+      
+(1 row)
+
+step c_begin: BEGIN; SELECT rowbranch.create_branch('f1');
+create_branch
+-------------
+             
+(1 row)
+
+step w_update: UPDATE items SET val = 'B' WHERE id = 2; <waiting ...>
+step c_commit: COMMIT;
+step w_update: <... completed>
+step on_f1: SET rowbranch.branch = 'f1'; SELECT string_agg(id || ':' || val, ' ' ORDER BY id) AS f1 FROM items;
+f1     
+-------
+1:a 2:b
+(1 row)
+
+step w_rr: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM items;
+count
+-----
+    2
+(1 row)
+
+step c_f3: SELECT rowbranch.create_branch('f3');
+create_branch
+-------------
+             
+(1 row)
+
+step w_rr_update: UPDATE items SET val = 'A' WHERE id = 1;
+ERROR:  could not serialize access due to concurrent update
+step w_commit: COMMIT;
+step on_f3: SET rowbranch.branch = 'f3'; SELECT string_agg(id || ':' || val, ' ' ORDER BY id) AS f3 FROM items;
+f3     
+-------
+1:a 2:B
+(1 row)
+

@@ -1,0 +1,17 @@
+Parsed test spec with 2 sessions
+
+starting permutation: m_update f_update m_commit m_diff
+create_branch
+-------------
+             
+(1 row)
+
+step m_update: BEGIN; UPDATE items SET val = 'M1' WHERE id = 1;
+step f_update: UPDATE items SET val = 'F1' WHERE id = 1;
+step m_commit: COMMIT;
+step m_diff: SELECT string_agg(pk->>'id' || ' ' || op || ' ' || coalesce(old_row->>'val', '-') || '>' || coalesce(new_row->>'val', '-'), ', ' ORDER BY (pk->>'id')::int) AS diff FROM rowbranch.diff('f');
+diff         
+-------------
+1 update a>F1
+(1 row)
+

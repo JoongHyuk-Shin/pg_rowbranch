@@ -1,0 +1,118 @@
+Parsed test spec with 4 sessions
+
+starting permutation: h_f_insert o_f_insert h_commit f h_f_delete o_main_update h_commit main f h_main_update o_f_update h_commit main f o_create_g h_g_upsert o_g_upsert_2 h_commit h_g_delete o_g_upsert_3 h_commit g main h_g_nothing t_g_update h_commit g h_coded_update o_move_onto_updated h_commit h_coded_delete o_move_onto_deleted h_commit coded
+create_branch
+-------------
+             
+(1 row)
+
+step h_f_insert: SET rowbranch.branch = 'f'; BEGIN; INSERT INTO items VALUES (2,'A');
+step o_f_insert: SET rowbranch.branch = 'f'; INSERT INTO items VALUES (2,'B'); <waiting ...>
+step h_commit: COMMIT;
+step o_f_insert: <... completed>
+ERROR:  duplicate key value violates unique constraint "items_pkey"
+step f: SET rowbranch.branch = 'f'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS f FROM items;
+f          
+-----------
+1=a 2=A 3=c
+(1 row)
+
+step h_f_delete: SET rowbranch.branch = 'f'; BEGIN; DELETE FROM items WHERE id = 3;
+step o_main_update: RESET rowbranch.branch; UPDATE items SET val = 'C' WHERE id = 3;
+step h_commit: COMMIT;
+step main: SET rowbranch.branch = 'main'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS main FROM items;
+main       
+-----------
+1=a 2=b 3=C
+(1 row)
+
+step f: SET rowbranch.branch = 'f'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS f FROM items;
+f      
+-------
+1=a 2=A
+(1 row)
+
+step h_main_update: RESET rowbranch.branch; BEGIN; UPDATE items SET val = 'M1' WHERE id = 1;
+step o_f_update: SET rowbranch.branch = 'f'; UPDATE items SET val = 'F1' WHERE id = 1;
+step h_commit: COMMIT;
+step main: SET rowbranch.branch = 'main'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS main FROM items;
+main        
+------------
+1=M1 2=b 3=C
+(1 row)
+
+step f: SET rowbranch.branch = 'f'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS f FROM items;
+f       
+--------
+1=F1 2=A
+(1 row)
+
+step o_create_g: RESET rowbranch.branch; SELECT rowbranch.create_branch('g');
+create_branch
+-------------
+             
+(1 row)
+
+step h_g_upsert: SET rowbranch.branch = 'g'; BEGIN; INSERT INTO items VALUES (2, 'A') ON CONFLICT (id) DO UPDATE SET val = items.val || '+' || excluded.val;
+step o_g_upsert_2: SET rowbranch.branch = 'g'; INSERT INTO items VALUES (2, 'B') ON CONFLICT (id) DO UPDATE SET val = items.val || '+' || excluded.val RETURNING val; <waiting ...>
+step h_commit: COMMIT;
+step o_g_upsert_2: <... completed>
+val  
+-----
+b+A+B
+(1 row)
+
+step h_g_delete: SET rowbranch.branch = 'g'; BEGIN; DELETE FROM items WHERE id = 3;
+step o_g_upsert_3: SET rowbranch.branch = 'g'; INSERT INTO items VALUES (3, 'B') ON CONFLICT (id) DO UPDATE SET val = items.val || '+' || excluded.val RETURNING val; <waiting ...>
+step h_commit: COMMIT;
+step o_g_upsert_3: <... completed>
+val
+---
+B  
+(1 row)
+
+step g: SET rowbranch.branch = 'g'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS g FROM items;
+g               
+----------------
+1=M1 2=b+A+B 3=B
+(1 row)
+
+step main: SET rowbranch.branch = 'main'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS main FROM items;
+main        
+------------
+1=M1 2=b 3=C
+(1 row)
+
+step h_g_nothing: SET rowbranch.branch = 'g'; BEGIN; INSERT INTO items VALUES (2, 'N') ON CONFLICT DO NOTHING;
+step t_g_update: SET rowbranch.branch = 'g'; UPDATE items SET val = 'U' WHERE id = 2;
+step h_commit: COMMIT;
+step g: SET rowbranch.branch = 'g'; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS g FROM items;
+g           
+------------
+1=M1 2=U 3=B
+(1 row)
+
+step h_coded_update: RESET rowbranch.branch; BEGIN; UPDATE coded SET val = val || '+A' WHERE id = 2;
+step o_move_onto_updated: RESET rowbranch.branch; INSERT INTO coded AS t (a, val) VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET a = 9, val = t.val || '+B' RETURNING id, val; <waiting ...>
+step h_commit: COMMIT;
+step o_move_onto_updated: <... completed>
+id|val  
+--+-----
+18|a+A+B
+(1 row)
+
+step h_coded_delete: RESET rowbranch.branch; BEGIN; DELETE FROM coded WHERE id = 6;
+step o_move_onto_deleted: RESET rowbranch.branch; INSERT INTO coded AS t (a, val) VALUES (2, 'x') ON CONFLICT (id) DO UPDATE SET a = 3, val = t.val || '+B' RETURNING id, val; <waiting ...>
+step h_commit: COMMIT;
+step o_move_onto_deleted: <... completed>
+id|val
+--+---
+ 6|b+B
+(1 row)
+
+step coded: RESET rowbranch.branch; SELECT string_agg(id || '=' || val, ' ' ORDER BY id) AS coded FROM coded;
+coded         
+--------------
+6=b+B 18=a+A+B
+(1 row)
+

@@ -109,7 +109,7 @@ is_inserted_without_conflict_clause(QueryDesc *queryDesc)
 
 		standard_ExecutorStart(attempt, estate->es_top_eflags);
 		standard_ExecutorRun(attempt, ForwardScanDirection, 0);
-		standard_ExecutorFinish(attempt);
+		ExecutorFinish(attempt);
 		estate->es_processed += attempt->estate->es_processed;
 		standard_ExecutorEnd(attempt);
 		FreeQueryDesc(attempt);

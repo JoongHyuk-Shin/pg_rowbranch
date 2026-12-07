@@ -1,0 +1,18 @@
+Parsed test spec with 3 sessions
+
+starting permutation: h_truncate m_insert m_count h_commit f_rows
+step h_truncate: BEGIN; TRUNCATE items;
+step m_insert: INSERT INTO items VALUES (9, 'i');
+step m_count: SELECT count(*) FROM items;
+count
+-----
+    4
+(1 row)
+
+step h_commit: COMMIT;
+step f_rows: SELECT string_agg(id || '=' || val, ',' ORDER BY id) AS f_rows FROM items;
+f_rows
+------
+      
+(1 row)
+

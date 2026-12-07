@@ -1,0 +1,31 @@
+Parsed test spec with 4 sessions
+
+starting permutation: lg_limit wg_update lg_commit
+create_branch
+-------------
+             
+(1 row)
+
+step lg_limit: BEGIN; SELECT id FROM items ORDER BY id LIMIT 1 FOR UPDATE;
+id
+--
+ 1
+(1 row)
+
+step wg_update: UPDATE items SET val = 'g2' WHERE id = 2;
+step lg_commit: COMMIT;
+
+starting permutation: lh_join wh_update lh_commit
+create_branch
+-------------
+             
+(1 row)
+
+step lh_join: BEGIN; SELECT i.id FROM items i JOIN other o ON o.k = i.id WHERE i.id = 5 FOR UPDATE OF i;
+id
+--
+ 5
+(1 row)
+
+step wh_update: UPDATE items SET val = 'h2' WHERE id = 2;
+step lh_commit: COMMIT;

@@ -1,0 +1,20 @@
+Parsed test spec with 4 sessions
+
+starting permutation: h_update b_build m_insert f_insert h_commit
+step h_update: BEGIN; UPDATE uc SET n = 100 WHERE id = 9;
+step b_build: CREATE UNIQUE INDEX CONCURRENTLY uc_code ON uc (code); <waiting ...>
+step m_insert: INSERT INTO uc VALUES (50, 'c50', 50) RETURNING id;
+id
+--
+50
+(1 row)
+
+step f_insert: INSERT INTO uc VALUES (51, 'c5', 0) RETURNING id;
+id
+--
+51
+(1 row)
+
+step h_commit: COMMIT;
+step b_build: <... completed>
+ERROR:  could not create unique index "uc_code"

@@ -1,4 +1,8 @@
+import queue
+import shutil
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -83,15 +87,16 @@ def check_inherited_rows_from_two_sessions(cluster: "rb.Cluster") -> None:
                     print(f"pair {number} ({what}): " + ("as the plain table" if not different else "DIFFERENT")
                           + (f"; not compared: {', '.join(skipped)}" if skipped else ""))
                     differences += [f"{what}: {key}: plain table {brief(plain[key])}, branch {brief(enabled[key])}" for key in different]
-        for end in ("COMMIT", "ROLLBACK"):
-            number += 1
-            branch = fresh(cluster, number, kind)
-            plain = three(cluster, "main", f"twin{kind}", end)
-            enabled = three(cluster, branch, f"items{kind}", end)
-            what = f"{table}: three sessions on row 22 (two updates of the range behind one); first ends with {end}"
-            different = [key for key in plain if plain[key] != enabled[key]]
-            print(f"pair {number} ({what}): " + ("as the plain table" if not different else "DIFFERENT"))
-            differences += [f"{what}: {key}: plain table {brief(plain[key])}, branch {brief(enabled[key])}" for key in different]
+        for schedule in SCHEDULES:
+            for end in ("COMMIT", "ROLLBACK"):
+                number += 1
+                branch = fresh(cluster, number, kind)
+                plain = three(cluster, "main", f"twin{kind}", end, schedule)
+                enabled = three(cluster, branch, f"items{kind}", end, schedule)
+                what = f"{table}: three sessions on row 22 (two updates of the range behind one), {schedule}; first ends with {end}"
+                different = [key for key in plain if plain[key] != enabled[key]]
+                print(f"pair {number} ({what}): " + ("as the plain table" if not different else "DIFFERENT"))
+                differences += [f"{what}: {key}: plain table {brief(plain[key])}, branch {brief(enabled[key])}" for key in different]
     for line in differences[:12]:
         print(f"  {line}")
     rb.expect(not differences, f"{len(differences)} answers of the later session, or rows afterwards, differ from the plain table's in "
@@ -142,21 +147,20 @@ def release(cluster: "rb.Cluster", sessions: tuple, tag: str) -> None:
     rb.expect(holder.returncode == 0, f"the session {tag} failed: {errors[-500:]}")
 
 
-def wait_to_lock(cluster: "rb.Cluster", tag: str, waiter) -> bool:
-    waiting = f"SELECT count(*) FROM pg_stat_activity WHERE application_name = '{tag}' AND wait_event_type = 'Lock';"
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and waiter.poll() is None:
-        if cluster.ok(waiting) != [["0"]]:
-            time.sleep(0.5)
-            return True
+def settle(cluster: "rb.Cluster", waiter: subprocess.Popen, tag: str, blockers: list[str], stop: "Held | None" = None) -> None:
+    names = ", ".join(f"'{name}'" for name in blockers)
+    blocked = (f"SELECT count(*) FROM pg_stat_activity w, pg_stat_activity b WHERE w.application_name = '{tag}' "
+               f"AND b.application_name IN ({names}) AND b.pid = ANY (pg_blocking_pids(w.pid));")
+    deadline = time.monotonic() + 60
+    while waiter.poll() is None and not (stop is not None and stop.is_at_stop()) and cluster.ok(blocked) == [["0"]]:
+        rb.expect(time.monotonic() < deadline, f"the session {tag} neither ended nor waited for one of {', '.join(blockers)} in 60 s")
         time.sleep(0.05)
-    return False
 
 
 def raced(cluster: "rb.Cluster", branch: str, first: str, second: str, read: str, end: str) -> dict:
     sessions, tag = hold(cluster, branch, first, end)
     waiter = cluster.background(gaps.tagged(f"second-{tag}", f"\\set VERBOSITY sqlstate\n{second}"), branch)
-    wait_to_lock(cluster, f"second-{tag}", waiter)
+    settle(cluster, waiter, f"second-{tag}", [tag])
     ended = waiter.poll() is not None
     release(cluster, sessions, tag)
     output, errors = waiter.communicate(timeout=60)
@@ -165,15 +169,15 @@ def raced(cluster: "rb.Cluster", branch: str, first: str, second: str, read: str
             AFTER: cluster.ok(read, branch)}
 
 
-def three(cluster: "rb.Cluster", branch: str, table: str, end: str) -> dict:
+def three(cluster: "rb.Cluster", branch: str, table: str, end: str, schedule: str) -> dict:
     sessions, tag = hold(cluster, branch, RANGE_A.replace("{t}", table), end)
     late = f"\\set VERBOSITY sqlstate\n{RANGE_B.replace('{t}', table)}\n\\echo tag :ROW_COUNT\n"
     second = cluster.background(gaps.tagged(f"second-{tag}", late), branch)
-    wait_to_lock(cluster, f"second-{tag}", second)
+    settle(cluster, second, f"second-{tag}", [tag])
     third = cluster.background(gaps.tagged(f"third-{tag}", late), branch)
-    wait_to_lock(cluster, f"third-{tag}", third)
+    settle(cluster, third, f"third-{tag}", [tag, f"second-{tag}"])
     ended = [second.poll() is not None, third.poll() is not None]
-    release(cluster, sessions, tag)
+    SCHEDULES[schedule](cluster, sessions, tag, second, third)
     printed = []
     for waiter in (second, third):
         output, errors = waiter.communicate(timeout=60)
@@ -181,6 +185,109 @@ def three(cluster: "rb.Cluster", branch: str, table: str, end: str) -> dict:
         printed.append([line for line in output.splitlines() if line] + ([code.group(1)] if code else []))
     return {"second and third ended before the first ended": ended, "second and third printed": printed,
             AFTER: cluster.ok(READ.replace("{t}", table), branch)}
+
+
+def third_after_second(cluster: "rb.Cluster", sessions: tuple, tag: str, second: subprocess.Popen, third: subprocess.Popen) -> None:
+    held = Held(cluster, f"third-{tag}", third)
+    release(cluster, sessions, tag)
+    settle(cluster, second, f"second-{tag}", [f"third-{tag}"])
+    held.free()
+
+
+def second_after_third(cluster: "rb.Cluster", sessions: tuple, tag: str, second: subprocess.Popen, third: subprocess.Popen) -> None:
+    held = Held(cluster, f"second-{tag}", second)
+    release(cluster, sessions, tag)
+    settle(cluster, third, f"third-{tag}", [f"second-{tag}"])
+    held.free()
+
+
+def third_stopped_at_insert(cluster: "rb.Cluster", sessions: tuple, tag: str, second: subprocess.Popen, third: subprocess.Popen) -> None:
+    held_second = Held(cluster, f"second-{tag}", second)
+    held_third = Held(cluster, f"third-{tag}", third, SPECULATIVE_INSERT)
+    release(cluster, sessions, tag)
+    settle(cluster, third, f"third-{tag}", [f"second-{tag}"], held_third)
+    held_second.free()
+    settle(cluster, second, f"second-{tag}", [f"third-{tag}"])
+    settle(cluster, third, f"third-{tag}", [f"second-{tag}"], held_third)
+    held_third.free()
+
+
+class Held:
+    def __init__(self, cluster: "rb.Cluster", tag: str, session: subprocess.Popen, stop_at: str | None = None) -> None:
+        rb.expect(shutil.which("gdb") is not None, "gdb is needed to hold a session at a fixed point of a schedule")
+        pids = cluster.ok(f"SELECT pid FROM pg_stat_activity WHERE application_name = '{tag}';")
+        self.tag = tag
+        self.gdb: subprocess.Popen | None = None
+        if session.poll() is not None or not pids:
+            return
+        self.results: "queue.Queue[str]" = queue.Queue()
+        self.stopped = threading.Event()
+        self.reason = ""
+        self.exited = threading.Event()
+        self.gdb = subprocess.Popen(["gdb", "-q", "-nx", "--interpreter=mi3"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True)
+        threading.Thread(target=self.read, daemon=True).start()
+        for command in ("-gdb-set mi-async on", "-gdb-set non-stop on", "-gdb-set confirm off",
+                        "-interpreter-exec console \"handle all nostop noprint pass\""):
+            self.ask(command)
+        self.ask(f"-target-attach {pids[0][0]}")
+        self.wait_for_stop()
+        if stop_at is not None:
+            self.ask(f"-break-insert {stop_at}")
+            self.stopped.clear()
+            self.ask("-exec-continue --all")
+
+    def read(self) -> None:
+        for line in self.gdb.stdout:
+            if line.startswith("^"):
+                self.results.put(line.rstrip())
+            elif line.startswith("=thread-group-exited") or line.startswith('*stopped,reason="exited'):
+                self.exited.set()
+            elif line.startswith("*stopped"):
+                self.reason = line
+                self.stopped.set()
+        self.exited.set()
+
+    def ask(self, command: str, strict: bool = True) -> str:
+        self.gdb.stdin.write(command + "\n")
+        self.gdb.stdin.flush()
+        answer = self.results.get(timeout=60)
+        rb.expect(not strict or not answer.startswith("^error"), f"gdb on the session {self.tag} refused `{command}`: {answer}")
+        return answer
+
+    def wait_for_stop(self) -> None:
+        deadline = time.monotonic() + 60
+        while not self.stopped.wait(0.05) and not self.exited.is_set():
+            rb.expect(time.monotonic() < deadline, f"gdb did not stop the session {self.tag} in 60 s")
+
+    def wait_for_exit(self) -> None:
+        rb.expect(self.exited.wait(60), f"the session {self.tag} neither stopped nor exited in 60 s")
+
+    def is_at_stop(self) -> bool:
+        return self.gdb is not None and self.stopped.is_set() and 'reason="breakpoint-hit"' in self.reason
+
+    def free(self) -> None:
+        if self.gdb is None:
+            return
+        if not self.exited.is_set() and not self.stopped.is_set():
+            if self.ask("-exec-interrupt --all", strict=False).startswith("^error"):
+                self.wait_for_exit()
+            else:
+                self.wait_for_stop()
+        if not self.exited.is_set() and self.ask("-target-detach", strict=False).startswith("^error"):
+            self.wait_for_exit()
+        self.gdb.stdin.write("-gdb-exit\n")
+        self.gdb.stdin.flush()
+        self.gdb.wait(timeout=60)
+
+
+SPECULATIVE_INSERT = "heapam_tuple_insert_speculative"
+SCHEDULES = {
+    "the third held until the second has ended": third_after_second,
+    "the second held until the third has ended": second_after_third,
+    "the second held until the third is about to insert its first new row version, then the third held there until the second has ended":
+        third_stopped_at_insert,
+}
 
 
 CHECKS = {"inherited_rows_from_two_sessions": check_inherited_rows_from_two_sessions}
