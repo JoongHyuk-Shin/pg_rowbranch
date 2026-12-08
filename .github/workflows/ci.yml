@@ -8,16 +8,26 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
-      PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
+      PG_COMMIT: 94641eda4c6293fa43b44ff8c7433b510f4bcfa5
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install PostgreSQL 18
+      - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql-common
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y postgresql-18 postgresql-server-dev-18 libipc-run-perl
+          sudo apt-get install -y bison flex pkg-config libicu-dev libreadline-dev zlib1g-dev libipc-run-perl valgrind gdb
+          echo "PG_PREFIX=$HOME/pg18" >> "$GITHUB_ENV"
+          echo "PG_CONFIG=$HOME/pg18/bin/pg_config" >> "$GITHUB_ENV"
+
+      - name: Build PostgreSQL 18 with assertions
+        run: |
+          git init -q "$HOME/pg18-src"
+          cd "$HOME/pg18-src"
+          git fetch -q --depth 1 https://github.com/postgres/postgres.git "$PG_COMMIT"
+          git checkout -q FETCH_HEAD
+          ./configure -q --prefix="$PG_PREFIX" --enable-debug --enable-cassert --enable-tap-tests
+          make -s -j"$(nproc)"
+          make -s install
 
       - name: Build
         run: make PG_CONFIG="$PG_CONFIG"
@@ -26,7 +36,7 @@ jobs:
         run: test/run.sh
 
       - name: Install
-        run: sudo make PG_CONFIG="$PG_CONFIG" install
+        run: make PG_CONFIG="$PG_CONFIG" install
 
       - name: Keep the output of failed tests
         if: failure()

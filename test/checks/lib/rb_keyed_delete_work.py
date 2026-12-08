@@ -61,7 +61,8 @@ def check_keyed_delete_work(cluster: "rb.Cluster") -> None:
 def instructions(cluster: "rb.Cluster", database: str, name: str, table: str) -> int:
     out = cluster.root / f"callgrind-{name}.out"
     script = "".join(f"DELETE FROM {table} WHERE id = {key};\n\n" for key in range(FIRST_KEY, FIRST_KEY + SLICE))
-    done = subprocess.run(["valgrind", "--tool=callgrind", "--toggle-collect=exec_simple_query", f"--callgrind-out-file={out}",
+    done = subprocess.run(["valgrind", "--tool=callgrind", "--toggle-collect=exec_simple_query",
+                           "--toggle-collect=exec_simple_query.lto_priv.?", f"--callgrind-out-file={out}",
                            "postgres", "--single", "-j", "-D", str(cluster.data_dir), database],
                           input=script, env=cluster.env, capture_output=True, text=True, timeout=1200)
     text = done.stdout + done.stderr
