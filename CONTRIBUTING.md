@@ -59,3 +59,4 @@ A Python check runs with `python3 -I test/checks/lib/rb.py <check>` (or the libr
 
 - Add a test for the change, and run `test/run.sh` before you open the pull request.
 - Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for a change a user can see.
+- Do not edit the install script of a released version. To change SQL objects, raise `default_version` in `pg_rowbranch.control` and put the change in `pg_rowbranch--<old>--<new>.sql`, listed under `DATA` in the `Makefile`. CI (`.github/release-compat.sh`) fails when the last release's install script has changed, and otherwise installs the last release and runs `ALTER EXTENSION pg_rowbranch UPDATE`.

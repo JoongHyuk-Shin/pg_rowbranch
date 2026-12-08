@@ -11,6 +11,8 @@ jobs:
       PG_COMMIT: 94641eda4c6293fa43b44ff8c7433b510f4bcfa5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install build tools
         run: |
@@ -42,6 +44,9 @@ jobs:
 
       - name: Install
         run: make PG_CONFIG="$PG_CONFIG" install
+
+      - name: Check the upgrade from the last release
+        run: bash .github/release-compat.sh
 
       - name: Keep the output of failed tests
         if: failure()
