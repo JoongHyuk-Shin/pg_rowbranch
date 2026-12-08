@@ -39,7 +39,7 @@ CREATE TRIGGER assign BEFORE INSERT OR UPDATE ON broken_late FOR EACH ROW EXECUT
 \c
 CREATE TRIGGER assign BEFORE INSERT OR UPDATE ON broken_plain FOR EACH ROW EXECUTE FUNCTION assign();
 \c
-SELECT rowbranch.enable(t) FROM unnest(ARRAY['shop', 'kids', 'slots', 'later', 'broken', 'broken_late', 'broken_plain']::regclass[]) t \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['shop', 'kids', 'slots', 'later', 'broken', 'broken_late', 'broken_plain']::regclass[]) t \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT rowbranch.create_branch('f');
 \c
 SELECT count(*) FROM rowbranch.enabled;
@@ -63,7 +63,7 @@ UPDATE kids SET note = CASE id WHEN 2 THEN 'pid=99' ELSE 'x' END WHERE id IN (2,
 \c
 SET rowbranch.branch = 'main';
 SET enable_seqscan = off; SET enable_bitmapscan = off; SET enable_indexscan = on;
-UPDATE kids SET note = CASE id WHEN 1 THEN 'pid=7' WHEN 2 THEN 'src=8' ELSE 'late=9' END WHERE id < 4 RETURNING id, pid, gen, late \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE kids SET note = CASE id WHEN 1 THEN 'pid=7' WHEN 2 THEN 'src=8' ELSE 'late=9' END WHERE id < 4 RETURNING id, pid, gen, late \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 UPDATE kids SET note = 'pid=99' WHERE id = 1;
@@ -113,7 +113,7 @@ UPDATE kids SET note = CASE id WHEN 2 THEN 'pid=99' ELSE 'x' END WHERE id IN (2,
 \c
 SET rowbranch.branch = 'f';
 SET enable_seqscan = off; SET enable_bitmapscan = off; SET enable_indexscan = on;
-UPDATE kids SET note = CASE id WHEN 1 THEN 'pid=7' WHEN 2 THEN 'src=8' ELSE 'late=9' END WHERE id < 4 RETURNING id, pid, gen, late \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE kids SET note = CASE id WHEN 1 THEN 'pid=7' WHEN 2 THEN 'src=8' ELSE 'late=9' END WHERE id < 4 RETURNING id, pid, gen, late \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 UPDATE kids SET note = 'pid=99' WHERE id = 1;
@@ -146,7 +146,7 @@ SELECT n, coalesce(current_setting('rowbranch.checked_' || data_rel::oid, true),
 \c
 SET rowbranch.branch = 'f';
 SET enable_seqscan = off; SET enable_bitmapscan = off; SET enable_indexscan = on;
-UPDATE broken SET note = CASE id WHEN 1 THEN 'pid=2' ELSE 'x' END WHERE id < 3 RETURNING id, pid, was \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE broken SET note = CASE id WHEN 1 THEN 'pid=2' ELSE 'x' END WHERE id < 3 RETURNING id, pid, was \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 INSERT INTO broken (id) VALUES (3) ON CONFLICT (id) DO UPDATE SET note = 'x' RETURNING was;
@@ -165,7 +165,7 @@ DELETE FROM broken WHERE id = 6;
 \c
 SET rowbranch.branch = 'f';
 SET enable_seqscan = off; SET enable_bitmapscan = off; SET enable_indexscan = on;
-UPDATE broken_late SET note = CASE id WHEN 1 THEN 'pid=2' ELSE 'x' END WHERE id < 3 RETURNING id, pid, was \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE broken_late SET note = CASE id WHEN 1 THEN 'pid=2' ELSE 'x' END WHERE id < 3 RETURNING id, pid, was \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 INSERT INTO broken_late (id) VALUES (3) ON CONFLICT (id) DO UPDATE SET note = 'x' RETURNING was;
@@ -184,7 +184,7 @@ DELETE FROM broken_late WHERE id = 6;
 \c
 SET rowbranch.branch = 'f';
 SET enable_seqscan = off; SET enable_bitmapscan = off; SET enable_indexscan = on;
-UPDATE broken_plain SET note = CASE id WHEN 1 THEN 'pid=2' ELSE 'x' END WHERE id < 3 RETURNING id, pid, was \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE broken_plain SET note = CASE id WHEN 1 THEN 'pid=2' ELSE 'x' END WHERE id < 3 RETURNING id, pid, was \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 INSERT INTO broken_plain (id) VALUES (3) ON CONFLICT (id) DO UPDATE SET note = 'x' RETURNING was;
@@ -243,8 +243,8 @@ CREATE TRIGGER assign BEFORE UPDATE ON made FOR EACH ROW EXECUTE FUNCTION assign
 \c
 CREATE TRIGGER assign BEFORE UPDATE ON owner FOR EACH ROW EXECUTE FUNCTION assign();
 \c
-SELECT rowbranch.enable(t) FROM unnest(ARRAY['keyed', 'parts', 'made', 'owner', 'fixed', 'follows']::regclass[]) t \g (tuples_only format=unaligned) | LC_ALL=C sort
-SELECT rowbranch.create_branch(b) FROM unnest(ARRAY['k', 'other']) b \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['keyed', 'parts', 'made', 'owner', 'fixed', 'follows']::regclass[]) t \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+SELECT rowbranch.create_branch(b) FROM unnest(ARRAY['k', 'other']) b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 UPDATE keyed SET note = 'id=2' WHERE id = 3;
@@ -280,12 +280,13 @@ DELETE FROM keyed WHERE id = 6;
 UPDATE keyed SET note = 'id=6' WHERE id = 7 RETURNING id, code;
 \c
 SET rowbranch.branch = 'main';
-UPDATE keyed SET note = CASE id WHEN 8 THEN 'id=80' ELSE 'id=8' END WHERE id IN (8, 9) RETURNING id, code \g (tuples_only format=unaligned) | LC_ALL=C sort
+SET enable_seqscan = off; SET enable_bitmapscan = off; SET enable_indexscan = on;
+UPDATE keyed SET note = CASE id WHEN 8 THEN 'id=80' ELSE 'id=8' END WHERE id IN (8, 9) RETURNING id, code \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SET enable_indexscan = off;
 SET enable_bitmapscan = off;
-UPDATE keyed SET note = CASE id WHEN 80 THEN 'id=9' ELSE 'id=80' END WHERE id IN (8, 80) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE keyed SET note = CASE id WHEN 80 THEN 'id=9' ELSE 'id=80' END WHERE id IN (8, 80) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 UPDATE keyed SET note = 'id=90' WHERE id IN (10, 11);
@@ -319,7 +320,7 @@ SELECT what FROM said ORDER BY n;
 \c
 SET rowbranch.branch = 'main';
 SET enable_seqscan = off; SET enable_bitmapscan = off; SET enable_indexscan = on;
-UPDATE keyed SET note = CASE id WHEN 1 THEN 'id=16' ELSE 'id=1' END WHERE id < 3 RETURNING id, code \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE keyed SET note = CASE id WHEN 1 THEN 'id=16' ELSE 'id=1' END WHERE id < 3 RETURNING id, code \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 UPDATE keyed SET note = 'id=2' WHERE id = 1 RETURNING code;
 UPDATE keyed SET note = 'id=1' WHERE id = 16 RETURNING code;
 \c
@@ -397,12 +398,13 @@ DELETE FROM keyed WHERE id = 6;
 UPDATE keyed SET note = 'id=6' WHERE id = 7 RETURNING id, code;
 \c
 SET rowbranch.branch = 'k';
-UPDATE keyed SET note = CASE id WHEN 8 THEN 'id=80' ELSE 'id=8' END WHERE id IN (8, 9) RETURNING id, code \g (tuples_only format=unaligned) | LC_ALL=C sort
+SET enable_seqscan = off; SET enable_bitmapscan = off; SET enable_indexscan = on;
+UPDATE keyed SET note = CASE id WHEN 8 THEN 'id=80' ELSE 'id=8' END WHERE id IN (8, 9) RETURNING id, code \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'k';
 SET enable_indexscan = off;
 SET enable_bitmapscan = off;
-UPDATE keyed SET note = CASE id WHEN 80 THEN 'id=9' ELSE 'id=80' END WHERE id IN (8, 80) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE keyed SET note = CASE id WHEN 80 THEN 'id=9' ELSE 'id=80' END WHERE id IN (8, 80) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'k';
 UPDATE keyed SET note = 'id=90' WHERE id IN (10, 11);
@@ -436,7 +438,7 @@ SELECT what FROM said ORDER BY n;
 \c
 SET rowbranch.branch = 'k';
 SET enable_seqscan = off; SET enable_bitmapscan = off; SET enable_indexscan = on;
-UPDATE keyed SET note = CASE id WHEN 1 THEN 'id=16' ELSE 'id=1' END WHERE id < 3 RETURNING id, code \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE keyed SET note = CASE id WHEN 1 THEN 'id=16' ELSE 'id=1' END WHERE id < 3 RETURNING id, code \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 UPDATE keyed SET note = 'id=2' WHERE id = 1 RETURNING code;
 UPDATE keyed SET note = 'id=1' WHERE id = 16 RETURNING code;
 \c
@@ -545,7 +547,7 @@ CREATE TABLE coded_pairs (id int PRIMARY KEY, pid int, pcode int, FOREIGN KEY (p
 INSERT INTO coded_pairs VALUES (1, 3, 30);
 CREATE TABLE coded_follows (id int PRIMARY KEY, pcode int REFERENCES coded (code) ON UPDATE CASCADE);
 INSERT INTO coded_follows VALUES (1, 40);
-SELECT rowbranch.enable(t) FROM unnest(ARRAY['coded', 'paired', 'coded_kids', 'coded_pairs', 'coded_follows']::regclass[]) t \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['coded', 'paired', 'coded_kids', 'coded_pairs', 'coded_follows']::regclass[]) t \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT rowbranch.create_branch('u');
 \c
 SET rowbranch.branch = 'main';

@@ -54,10 +54,10 @@ SET client_min_messages = warning;
 INSERT INTO odd (id, "Select", "x""y") VALUES (20, 'new', 20) RETURNING *;
 \c
 SET client_min_messages = warning;
-UPDATE odd_on_main SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE odd_on_main SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-UPDATE odd SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE odd SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO odd_on_main (id, "a b") VALUES (3, 1) ON CONFLICT (id) DO UPDATE SET "a b" = EXCLUDED."a b" + odd_on_main."a b" RETURNING id, "a b";
@@ -85,11 +85,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO odd (id, "Select", "x""y") VALUES (30, 'new', 30) RETURNING *;
 \c
 SET client_min_messages = warning;
-UPDATE odd_on_f SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE odd_on_f SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE odd SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE odd SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO odd_on_f (id, "a b") VALUES (3, 1) ON CONFLICT (id) DO UPDATE SET "a b" = EXCLUDED."a b" + odd_on_f."a b" RETURNING id, "a b";
@@ -120,11 +120,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO odd (id, "Select", "x""y") VALUES (40, 'new', 40) RETURNING *;
 \c
 SET client_min_messages = warning;
-UPDATE odd_on_g SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE odd_on_g SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE odd SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE odd SET "a b" = "a b" + "order", "ünï" = upper("ünï") WHERE "ID" IN (1, 2) RETURNING id, "a b", "ünï" \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO odd_on_g (id, "a b") VALUES (3, 1) ON CONFLICT (id) DO UPDATE SET "a b" = EXCLUDED."a b" + odd_on_g."a b" RETURNING id, "a b";

@@ -73,10 +73,10 @@ UPDATE calc SET id = 30 WHERE id = 3 RETURNING id, twice, next;
 SELECT string_agg(id || ':' || twice || ':' || next, ' ' ORDER BY id) FROM calc;
 \c
 SET rowbranch.branch = 'f2';
-UPDATE calc SET a = a + 1 RETURNING twice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE calc SET a = a + 1 RETURNING twice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f2';
-INSERT INTO calc (id, a) VALUES (1, 50), (7, 70) ON CONFLICT (id) DO UPDATE SET a = EXCLUDED.a RETURNING id, twice, next \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO calc (id, a) VALUES (1, 50), (7, 70) ON CONFLICT (id) DO UPDATE SET a = EXCLUDED.a RETURNING id, twice, next \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f2';
 COPY calc (id, a) FROM STDIN;
@@ -174,7 +174,7 @@ SET rowbranch.branch = 'f';
 INSERT INTO calc (id, a, next) VALUES (90, 1, NULL);
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO calc (id, a, twice) VALUES (90, 1, DEFAULT), (91, 2, DEFAULT) RETURNING twice \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO calc (id, a, twice) VALUES (90, 1, DEFAULT), (91, 2, DEFAULT) RETURNING twice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 INSERT INTO calc (id, a, twice) VALUES (92, 1, DEFAULT), (93, 2, 4);
@@ -223,7 +223,7 @@ SET rowbranch.branch = 'f';
 INSERT INTO tickets (id, body) OVERRIDING SYSTEM VALUE VALUES (500, 'sys') RETURNING id;
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO tickets (id, body) OVERRIDING USER VALUE VALUES (501, 'u1'), (DEFAULT, 'u2') RETURNING id < 500 \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO tickets (id, body) OVERRIDING USER VALUE VALUES (501, 'u1'), (DEFAULT, 'u2') RETURNING id < 500 \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 INSERT INTO tickets (id, body) OVERRIDING USER VALUE SELECT 502, 'u3' RETURNING id < 500;

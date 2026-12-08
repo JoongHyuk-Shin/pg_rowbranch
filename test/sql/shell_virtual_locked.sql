@@ -287,12 +287,12 @@ INSERT INTO shop VALUES (7, 1, 'u') ON CONFLICT (id) DO UPDATE SET note = 'w' WH
 ROLLBACK;
 \c
 BEGIN;
-MERGE INTO twin USING (VALUES (8), (200)) v(id) ON twin.id = v.id WHEN MATCHED THEN UPDATE SET qty = qty + 1 WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), twin.id, twin.twice, twin.label \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO twin USING (VALUES (8), (200)) v(id) ON twin.id = v.id WHEN MATCHED THEN UPDATE SET qty = qty + 1 WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), twin.id, twin.twice, twin.label \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 BEGIN;
-MERGE INTO shop USING (VALUES (8), (200)) v(id) ON shop.id = v.id WHEN MATCHED THEN UPDATE SET qty = qty + 1 WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), shop.id, shop.twice, shop.label \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO shop USING (VALUES (8), (200)) v(id) ON shop.id = v.id WHEN MATCHED THEN UPDATE SET qty = qty + 1 WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), shop.id, shop.twice, shop.label \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 ROLLBACK;
 \c
 BEGIN;
@@ -939,12 +939,12 @@ INSERT INTO shop VALUES (7, 1, 'u') ON CONFLICT (id) DO UPDATE SET note = 'w' WH
 ROLLBACK;
 \c
 BEGIN;
-MERGE INTO twin USING (VALUES (8), (200)) v(id) ON twin.id = v.id WHEN MATCHED THEN UPDATE SET qty = qty + 1 WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), twin.id, twin.twice, twin.label \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO twin USING (VALUES (8), (200)) v(id) ON twin.id = v.id WHEN MATCHED THEN UPDATE SET qty = qty + 1 WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), twin.id, twin.twice, twin.label \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 BEGIN;
-MERGE INTO shop USING (VALUES (8), (200)) v(id) ON shop.id = v.id WHEN MATCHED THEN UPDATE SET qty = qty + 1 WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), shop.id, shop.twice, shop.label \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO shop USING (VALUES (8), (200)) v(id) ON shop.id = v.id WHEN MATCHED THEN UPDATE SET qty = qty + 1 WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), shop.id, shop.twice, shop.label \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 ROLLBACK;
 \c
 BEGIN;

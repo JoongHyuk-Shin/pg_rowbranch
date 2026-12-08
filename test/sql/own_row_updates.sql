@@ -55,10 +55,14 @@ SET rowbranch.branch = 'f';
 DELETE FROM shop_log; UPDATE shop SET qty = 2 WHERE id = 2 RETURNING id; SELECT line FROM shop_log ORDER BY seq;
 \c
 SET client_min_messages = warning;
-DELETE FROM twin_log; INSERT INTO twin (id, qty) VALUES (65, 1), (66, 4), (67, 8) RETURNING id; SELECT line FROM twin_log ORDER BY line;
+DELETE FROM twin_log;
+INSERT INTO twin (id, qty) VALUES (65, 1), (66, 4), (67, 8) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+SELECT line FROM twin_log ORDER BY line;
 \c
 SET client_min_messages = warning;
-DELETE FROM shop_log; INSERT INTO shop (id, qty) VALUES (65, 1), (66, 4), (67, 8) RETURNING id; SELECT line FROM shop_log ORDER BY line;
+DELETE FROM shop_log;
+INSERT INTO shop (id, qty) VALUES (65, 1), (66, 4), (67, 8) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+SELECT line FROM shop_log ORDER BY line;
 \c
 SET client_min_messages = warning;
 DELETE FROM twin_log; INSERT INTO twin VALUES (1, 0) ON CONFLICT (id) DO UPDATE SET qty = 0 RETURNING id; SELECT line FROM twin_log ORDER BY seq;

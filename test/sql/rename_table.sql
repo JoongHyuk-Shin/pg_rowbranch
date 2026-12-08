@@ -109,10 +109,10 @@ SET client_min_messages = warning;
 INSERT INTO tasks VALUES (10, 'new', 1) RETURNING id;
 \c
 SET client_min_messages = warning;
-UPDATE tasks_on_main SET val = val || '!' WHERE id IN (1, 10) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks_on_main SET val = val || '!' WHERE id IN (1, 10) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-UPDATE tasks SET val = val || '!' WHERE id IN (1, 10) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks SET val = val || '!' WHERE id IN (1, 10) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO tasks_on_main VALUES (10, 'x', 1) ON CONFLICT (id) DO UPDATE SET n = 99 RETURNING id, n;
@@ -139,10 +139,10 @@ SET client_min_messages = warning;
 SELECT id FROM tasks WHERE id = 7 FOR UPDATE;
 \c
 SET client_min_messages = warning;
-UPDATE tasks_on_main t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks_on_main t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-UPDATE tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT id, val, n FROM tasks_on_f ORDER BY id;
@@ -166,11 +166,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO tasks VALUES (20, 'new', 1) RETURNING id;
 \c
 SET client_min_messages = warning;
-UPDATE tasks_on_f SET val = val || '!' WHERE id IN (1, 20) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks_on_f SET val = val || '!' WHERE id IN (1, 20) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE tasks SET val = val || '!' WHERE id IN (1, 20) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks SET val = val || '!' WHERE id IN (1, 20) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO tasks_on_f VALUES (20, 'x', 1) ON CONFLICT (id) DO UPDATE SET n = 99 RETURNING id, n;
@@ -201,11 +201,11 @@ SET rowbranch.branch = 'f';
 SELECT id FROM tasks WHERE id = 7 FOR UPDATE;
 \c
 SET client_min_messages = warning;
-UPDATE tasks_on_f t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks_on_f t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT id, val, n FROM tasks_on_g ORDER BY id;
@@ -229,11 +229,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO tasks VALUES (30, 'new', 1) RETURNING id;
 \c
 SET client_min_messages = warning;
-UPDATE tasks_on_g SET val = val || '!' WHERE id IN (1, 30) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks_on_g SET val = val || '!' WHERE id IN (1, 30) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE tasks SET val = val || '!' WHERE id IN (1, 30) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks SET val = val || '!' WHERE id IN (1, 30) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO tasks_on_g VALUES (30, 'x', 1) ON CONFLICT (id) DO UPDATE SET n = 99 RETURNING id, n;
@@ -264,11 +264,11 @@ SET rowbranch.branch = 'g';
 SELECT id FROM tasks WHERE id = 7 FOR UPDATE;
 \c
 SET client_min_messages = warning;
-UPDATE tasks_on_g t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks_on_g t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 \o /dev/null
@@ -331,10 +331,10 @@ SET client_min_messages = warning;
 INSERT INTO other.tasks VALUES (40, 'new', 1) RETURNING id;
 \c
 SET client_min_messages = warning;
-UPDATE other.tasks_on_main SET val = val || '!' WHERE id IN (1, 40) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks_on_main SET val = val || '!' WHERE id IN (1, 40) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-UPDATE other.tasks SET val = val || '!' WHERE id IN (1, 40) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks SET val = val || '!' WHERE id IN (1, 40) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO other.tasks_on_main VALUES (40, 'x', 1) ON CONFLICT (id) DO UPDATE SET n = 99 RETURNING id, n;
@@ -361,10 +361,10 @@ SET client_min_messages = warning;
 SELECT id FROM other.tasks WHERE id = 7 FOR UPDATE;
 \c
 SET client_min_messages = warning;
-UPDATE other.tasks_on_main t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks_on_main t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-UPDATE other.tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT count(*) FROM tasks_on_main;
@@ -400,11 +400,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO other.tasks VALUES (50, 'new', 1) RETURNING id;
 \c
 SET client_min_messages = warning;
-UPDATE other.tasks_on_f SET val = val || '!' WHERE id IN (1, 50) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks_on_f SET val = val || '!' WHERE id IN (1, 50) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE other.tasks SET val = val || '!' WHERE id IN (1, 50) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks SET val = val || '!' WHERE id IN (1, 50) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO other.tasks_on_f VALUES (50, 'x', 1) ON CONFLICT (id) DO UPDATE SET n = 99 RETURNING id, n;
@@ -435,11 +435,11 @@ SET rowbranch.branch = 'f';
 SELECT id FROM other.tasks WHERE id = 7 FOR UPDATE;
 \c
 SET client_min_messages = warning;
-UPDATE other.tasks_on_f t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks_on_f t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE other.tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT count(*) FROM tasks_on_f;
@@ -477,11 +477,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO other.tasks VALUES (60, 'new', 1) RETURNING id;
 \c
 SET client_min_messages = warning;
-UPDATE other.tasks_on_g SET val = val || '!' WHERE id IN (1, 60) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks_on_g SET val = val || '!' WHERE id IN (1, 60) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE other.tasks SET val = val || '!' WHERE id IN (1, 60) RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks SET val = val || '!' WHERE id IN (1, 60) RETURNING id, val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO other.tasks_on_g VALUES (60, 'x', 1) ON CONFLICT (id) DO UPDATE SET n = 99 RETURNING id, n;
@@ -512,11 +512,11 @@ SET rowbranch.branch = 'g';
 SELECT id FROM other.tasks WHERE id = 7 FOR UPDATE;
 \c
 SET client_min_messages = warning;
-UPDATE other.tasks_on_g t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks_on_g t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE other.tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.tasks t SET n = t.n + 1 FROM (VALUES (4), (5)) s(id) WHERE t.id = s.id RETURNING t.id, t.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT count(*) FROM tasks_on_g;
@@ -628,11 +628,11 @@ SELECT rowbranch.create_branch('k', 'f');
 \o
 \c
 SET client_min_messages = warning;
-UPDATE jobs_on_k SET val = 'k' WHERE id IN (1, 20) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE jobs_on_k SET val = 'k' WHERE id IN (1, 20) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
-UPDATE jobs SET val = 'k' WHERE id IN (1, 20) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE jobs SET val = 'k' WHERE id IN (1, 20) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO jobs_on_k VALUES (70, 'neg', -1);

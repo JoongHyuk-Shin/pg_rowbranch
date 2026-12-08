@@ -35,115 +35,115 @@ UPDATE items_f SET val = 'own' || id WHERE id BETWEEN 11 AND 20 OR id BETWEEN 41
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.id IN (2, 12) RETURNING t.id, t.val, g.label, label, g \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_f t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.id IN (2, 12) RETURNING t.id, t.val, g.label, label, g \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.id IN (2, 12) RETURNING t.id, t.val, g.label, label, g \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.id IN (2, 12) RETURNING t.id, t.val, g.label, label, g \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.id IN (2, 12) RETURNING t.id, t.val, g.label, label, g \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_m t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.id IN (2, 12) RETURNING t.id, t.val, g.label, label, g \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.id IN (2, 12) RETURNING t.id, t.val, g.label, label, g \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.id IN (2, 12) RETURNING t.id, t.val, g.label, label, g \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f t SET n = n + 1 FROM groups g WHERE t.grp = g.grp AND t.id IN (3, 13) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_f t SET n = n + 1 FROM groups g WHERE t.grp = g.grp AND t.id IN (3, 13) RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items t SET n = n + 1 FROM groups g WHERE t.grp = g.grp AND t.id IN (3, 13) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items t SET n = n + 1 FROM groups g WHERE t.grp = g.grp AND t.id IN (3, 13) RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m t SET n = n + 1 FROM groups g WHERE t.grp = g.grp AND t.id IN (3, 13) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_m t SET n = n + 1 FROM groups g WHERE t.grp = g.grp AND t.id IN (3, 13) RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items t SET n = n + 1 FROM groups g WHERE t.grp = g.grp AND t.id IN (3, 13) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items t SET n = n + 1 FROM groups g WHERE t.grp = g.grp AND t.id IN (3, 13) RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM items_f t USING groups g WHERE t.grp = g.grp AND t.id IN (4, 14) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items_f t USING groups g WHERE t.grp = g.grp AND t.id IN (4, 14) RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-DELETE FROM items t USING groups g WHERE t.grp = g.grp AND t.id IN (4, 14) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items t USING groups g WHERE t.grp = g.grp AND t.id IN (4, 14) RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM items_m t USING groups g WHERE t.grp = g.grp AND t.id IN (4, 14) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items_m t USING groups g WHERE t.grp = g.grp AND t.id IN (4, 14) RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM items t USING groups g WHERE t.grp = g.grp AND t.id IN (4, 14) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items t USING groups g WHERE t.grp = g.grp AND t.id IN (4, 14) RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f t SET grp = 2 FROM groups g WHERE t.grp = g.grp AND t.id IN (5, 15) RETURNING g.label, g.*, t.grp, length(g.label) + t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_f t SET grp = 2 FROM groups g WHERE t.grp = g.grp AND t.id IN (5, 15) RETURNING g.label, g.*, t.grp, length(g.label) + t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items t SET grp = 2 FROM groups g WHERE t.grp = g.grp AND t.id IN (5, 15) RETURNING g.label, g.*, t.grp, length(g.label) + t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items t SET grp = 2 FROM groups g WHERE t.grp = g.grp AND t.id IN (5, 15) RETURNING g.label, g.*, t.grp, length(g.label) + t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m t SET grp = 2 FROM groups g WHERE t.grp = g.grp AND t.id IN (5, 15) RETURNING g.label, g.*, t.grp, length(g.label) + t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_m t SET grp = 2 FROM groups g WHERE t.grp = g.grp AND t.id IN (5, 15) RETURNING g.label, g.*, t.grp, length(g.label) + t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items t SET grp = 2 FROM groups g WHERE t.grp = g.grp AND t.id IN (5, 15) RETURNING g.label, g.*, t.grp, length(g.label) + t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items t SET grp = 2 FROM groups g WHERE t.grp = g.grp AND t.id IN (5, 15) RETURNING g.label, g.*, t.grp, length(g.label) + t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f SET (val, n) = (SELECT g.label, g.grp * 100 FROM groups g WHERE g.grp = items_f.grp) WHERE id IN (6, 16) RETURNING val, n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_f SET (val, n) = (SELECT g.label, g.grp * 100 FROM groups g WHERE g.grp = items_f.grp) WHERE id IN (6, 16) RETURNING val, n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items SET (val, n) = (SELECT g.label, g.grp * 100 FROM groups g WHERE g.grp = items.grp) WHERE id IN (6, 16) RETURNING val, n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET (val, n) = (SELECT g.label, g.grp * 100 FROM groups g WHERE g.grp = items.grp) WHERE id IN (6, 16) RETURNING val, n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m SET (val, n) = (SELECT g.label, g.grp * 100 FROM groups g WHERE g.grp = items_m.grp) WHERE id IN (6, 16) RETURNING val, n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_m SET (val, n) = (SELECT g.label, g.grp * 100 FROM groups g WHERE g.grp = items_m.grp) WHERE id IN (6, 16) RETURNING val, n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items SET (val, n) = (SELECT g.label, g.grp * 100 FROM groups g WHERE g.grp = items.grp) WHERE id IN (6, 16) RETURNING val, n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET (val, n) = (SELECT g.label, g.grp * 100 FROM groups g WHERE g.grp = items.grp) WHERE id IN (6, 16) RETURNING val, n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f t SET (val, n) = (SELECT p.tag || '!', length(p.tag)), grp = 3 FROM pairs p WHERE t.id = p.id AND p.tag = 'b' AND t.id IN (7, 17) RETURNING t.val, t.n, t.grp, p.tag \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_f t SET (val, n) = (SELECT p.tag || '!', length(p.tag)), grp = 3 FROM pairs p WHERE t.id = p.id AND p.tag = 'b' AND t.id IN (7, 17) RETURNING t.val, t.n, t.grp, p.tag \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items t SET (val, n) = (SELECT p.tag || '!', length(p.tag)), grp = 3 FROM pairs p WHERE t.id = p.id AND p.tag = 'b' AND t.id IN (7, 17) RETURNING t.val, t.n, t.grp, p.tag \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items t SET (val, n) = (SELECT p.tag || '!', length(p.tag)), grp = 3 FROM pairs p WHERE t.id = p.id AND p.tag = 'b' AND t.id IN (7, 17) RETURNING t.val, t.n, t.grp, p.tag \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m t SET (val, n) = (SELECT p.tag || '!', length(p.tag)), grp = 3 FROM pairs p WHERE t.id = p.id AND p.tag = 'b' AND t.id IN (7, 17) RETURNING t.val, t.n, t.grp, p.tag \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_m t SET (val, n) = (SELECT p.tag || '!', length(p.tag)), grp = 3 FROM pairs p WHERE t.id = p.id AND p.tag = 'b' AND t.id IN (7, 17) RETURNING t.val, t.n, t.grp, p.tag \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items t SET (val, n) = (SELECT p.tag || '!', length(p.tag)), grp = 3 FROM pairs p WHERE t.id = p.id AND p.tag = 'b' AND t.id IN (7, 17) RETURNING t.val, t.n, t.grp, p.tag \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items t SET (val, n) = (SELECT p.tag || '!', length(p.tag)), grp = 3 FROM pairs p WHERE t.id = p.id AND p.tag = 'b' AND t.id IN (7, 17) RETURNING t.val, t.n, t.grp, p.tag \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f SET (n, grp) = (SELECT id, id FROM picks WHERE id < 0) WHERE id IN (8, 18) RETURNING val, n, grp \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_f SET (n, grp) = (SELECT id, id FROM picks WHERE id < 0) WHERE id IN (8, 18) RETURNING val, n, grp \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items SET (n, grp) = (SELECT id, id FROM picks WHERE id < 0) WHERE id IN (8, 18) RETURNING val, n, grp \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET (n, grp) = (SELECT id, id FROM picks WHERE id < 0) WHERE id IN (8, 18) RETURNING val, n, grp \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m SET (n, grp) = (SELECT id, id FROM picks WHERE id < 0) WHERE id IN (8, 18) RETURNING val, n, grp \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_m SET (n, grp) = (SELECT id, id FROM picks WHERE id < 0) WHERE id IN (8, 18) RETURNING val, n, grp \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items SET (n, grp) = (SELECT id, id FROM picks WHERE id < 0) WHERE id IN (8, 18) RETURNING val, n, grp \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET (n, grp) = (SELECT id, id FROM picks WHERE id < 0) WHERE id IN (8, 18) RETURNING val, n, grp \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
@@ -163,27 +163,27 @@ UPDATE items SET (n, grp) = (SELECT id, id FROM picks WHERE id < 3) WHERE id IN 
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-WITH noted AS (INSERT INTO seen_keys VALUES (10) RETURNING k) UPDATE items_f SET val = val || '+w' WHERE id IN (10, 20) RETURNING val, (SELECT count(*) FROM noted) \g (tuples_only format=unaligned) | LC_ALL=C sort
+WITH noted AS (INSERT INTO seen_keys VALUES (10) RETURNING k) UPDATE items_f SET val = val || '+w' WHERE id IN (10, 20) RETURNING val, (SELECT count(*) FROM noted) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-WITH noted AS (INSERT INTO seen_keys VALUES (10) RETURNING k) UPDATE items SET val = val || '+w' WHERE id IN (10, 20) RETURNING val, (SELECT count(*) FROM noted) \g (tuples_only format=unaligned) | LC_ALL=C sort
+WITH noted AS (INSERT INTO seen_keys VALUES (10) RETURNING k) UPDATE items SET val = val || '+w' WHERE id IN (10, 20) RETURNING val, (SELECT count(*) FROM noted) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-WITH noted AS (INSERT INTO seen_keys VALUES (10) RETURNING k) UPDATE items_m SET val = val || '+w' WHERE id IN (10, 20) RETURNING val, (SELECT count(*) FROM noted) \g (tuples_only format=unaligned) | LC_ALL=C sort
+WITH noted AS (INSERT INTO seen_keys VALUES (10) RETURNING k) UPDATE items_m SET val = val || '+w' WHERE id IN (10, 20) RETURNING val, (SELECT count(*) FROM noted) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-WITH noted AS (INSERT INTO seen_keys VALUES (10) RETURNING k) UPDATE items SET val = val || '+w' WHERE id IN (10, 20) RETURNING val, (SELECT count(*) FROM noted) \g (tuples_only format=unaligned) | LC_ALL=C sort
+WITH noted AS (INSERT INTO seen_keys VALUES (10) RETURNING k) UPDATE items SET val = val || '+w' WHERE id IN (10, 20) RETURNING val, (SELECT count(*) FROM noted) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-SET ROLE rb_cols \; UPDATE items_f t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.val IN ('v22', 'own48') RETURNING t.val, g.label \g (tuples_only format=unaligned) | LC_ALL=C sort
+SET ROLE rb_cols \; UPDATE items_f t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.val IN ('v22', 'own48') RETURNING t.val, g.label \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-SET ROLE rb_cols \; UPDATE items t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.val IN ('v22', 'own48') RETURNING t.val, g.label \g (tuples_only format=unaligned) | LC_ALL=C sort
+SET ROLE rb_cols \; UPDATE items t SET val = t.val || '+r' FROM groups g WHERE t.grp = g.grp AND t.val IN ('v22', 'own48') RETURNING t.val, g.label \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
@@ -267,19 +267,19 @@ WITH noted AS (INSERT INTO seen_keys VALUES (25)) DELETE FROM items WHERE id IN 
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-WITH m AS (INSERT INTO marks VALUES (26, 1) ON CONFLICT (id) DO UPDATE SET hits = marks.hits + 1 RETURNING id) UPDATE items_f SET val = val || '+m' WHERE id IN (26, 56) RETURNING val, (SELECT count(*) FROM m) \g (tuples_only format=unaligned) | LC_ALL=C sort
+WITH m AS (INSERT INTO marks VALUES (26, 1) ON CONFLICT (id) DO UPDATE SET hits = marks.hits + 1 RETURNING id) UPDATE items_f SET val = val || '+m' WHERE id IN (26, 56) RETURNING val, (SELECT count(*) FROM m) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-WITH m AS (INSERT INTO marks VALUES (26, 1) ON CONFLICT (id) DO UPDATE SET hits = marks.hits + 1 RETURNING id) UPDATE items SET val = val || '+m' WHERE id IN (26, 56) RETURNING val, (SELECT count(*) FROM m) \g (tuples_only format=unaligned) | LC_ALL=C sort
+WITH m AS (INSERT INTO marks VALUES (26, 1) ON CONFLICT (id) DO UPDATE SET hits = marks.hits + 1 RETURNING id) UPDATE items SET val = val || '+m' WHERE id IN (26, 56) RETURNING val, (SELECT count(*) FROM m) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-WITH m AS (INSERT INTO marks VALUES (26, 1) ON CONFLICT (id) DO UPDATE SET hits = marks.hits + 1 RETURNING id) UPDATE items_m SET val = val || '+m' WHERE id IN (26, 56) RETURNING val, (SELECT count(*) FROM m) \g (tuples_only format=unaligned) | LC_ALL=C sort
+WITH m AS (INSERT INTO marks VALUES (26, 1) ON CONFLICT (id) DO UPDATE SET hits = marks.hits + 1 RETURNING id) UPDATE items_m SET val = val || '+m' WHERE id IN (26, 56) RETURNING val, (SELECT count(*) FROM m) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-WITH m AS (INSERT INTO marks VALUES (26, 1) ON CONFLICT (id) DO UPDATE SET hits = marks.hits + 1 RETURNING id) UPDATE items SET val = val || '+m' WHERE id IN (26, 56) RETURNING val, (SELECT count(*) FROM m) \g (tuples_only format=unaligned) | LC_ALL=C sort
+WITH m AS (INSERT INTO marks VALUES (26, 1) ON CONFLICT (id) DO UPDATE SET hits = marks.hits + 1 RETURNING id) UPDATE items SET val = val || '+m' WHERE id IN (26, 56) RETURNING val, (SELECT count(*) FROM m) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 \set QUIET off
 SET rowbranch.branch = 'main';

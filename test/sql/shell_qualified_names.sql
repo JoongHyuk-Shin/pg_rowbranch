@@ -201,28 +201,28 @@ SELECT * FROM public.items ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.items_f SET n = public.items_f.n + 2 WHERE public.items_f.id IN (6, 43) RETURNING public.items_f.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items_f SET n = public.items_f.n + 2 WHERE public.items_f.id IN (6, 43) RETURNING public.items_f.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items_f ORDER BY 1;
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE public.items SET n = public.items.n + 2 WHERE public.items.id IN (6, 43) RETURNING public.items.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items SET n = public.items.n + 2 WHERE public.items.id IN (6, 43) RETURNING public.items.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 SELECT * FROM public.items ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.items_m SET n = public.items_m.n + 2 WHERE public.items_m.id IN (6, 43) RETURNING public.items_m.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items_m SET n = public.items_m.n + 2 WHERE public.items_m.id IN (6, 43) RETURNING public.items_m.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items_m ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.items SET n = public.items.n + 2 WHERE public.items.id IN (6, 43) RETURNING public.items.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items SET n = public.items.n + 2 WHERE public.items.id IN (6, 43) RETURNING public.items.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items ORDER BY 1;
@@ -285,28 +285,28 @@ SELECT * FROM public.items ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.items_f SET val = public.items_f.val || 'd' WHERE public.items_f.id IN (SELECT p.id FROM picks p WHERE p.id = public.items_f.n AND p.id IN (9, 46)) RETURNING public.items_f.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items_f SET val = public.items_f.val || 'd' WHERE public.items_f.id IN (SELECT p.id FROM picks p WHERE p.id = public.items_f.n AND p.id IN (9, 46)) RETURNING public.items_f.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items_f ORDER BY 1;
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE public.items SET val = public.items.val || 'd' WHERE public.items.id IN (SELECT p.id FROM picks p WHERE p.id = public.items.n AND p.id IN (9, 46)) RETURNING public.items.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items SET val = public.items.val || 'd' WHERE public.items.id IN (SELECT p.id FROM picks p WHERE p.id = public.items.n AND p.id IN (9, 46)) RETURNING public.items.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 SELECT * FROM public.items ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.items_m SET val = public.items_m.val || 'd' WHERE public.items_m.id IN (SELECT p.id FROM picks p WHERE p.id = public.items_m.n AND p.id IN (9, 46)) RETURNING public.items_m.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items_m SET val = public.items_m.val || 'd' WHERE public.items_m.id IN (SELECT p.id FROM picks p WHERE p.id = public.items_m.n AND p.id IN (9, 46)) RETURNING public.items_m.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items_m ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.items SET val = public.items.val || 'd' WHERE public.items.id IN (SELECT p.id FROM picks p WHERE p.id = public.items.n AND p.id IN (9, 46)) RETURNING public.items.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items SET val = public.items.val || 'd' WHERE public.items.id IN (SELECT p.id FROM picks p WHERE p.id = public.items.n AND p.id IN (9, 46)) RETURNING public.items.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items ORDER BY 1;
@@ -397,28 +397,28 @@ SELECT * FROM public.items ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-INSERT INTO public.items_f VALUES (13, 'x', 5), (14, 'y', 5), (80, 'z', 5) ON CONFLICT (id) DO UPDATE SET n = public.items_f.n + EXCLUDED.n, val = public.items_f.val || EXCLUDED.val WHERE public.items_f.id <> 14 RETURNING public.items_f.id, public.items_f.n, public.items_f.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO public.items_f VALUES (13, 'x', 5), (14, 'y', 5), (80, 'z', 5) ON CONFLICT (id) DO UPDATE SET n = public.items_f.n + EXCLUDED.n, val = public.items_f.val || EXCLUDED.val WHERE public.items_f.id <> 14 RETURNING public.items_f.id, public.items_f.n, public.items_f.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items_f ORDER BY 1;
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-INSERT INTO public.items VALUES (13, 'x', 5), (14, 'y', 5), (80, 'z', 5) ON CONFLICT (id) DO UPDATE SET n = public.items.n + EXCLUDED.n, val = public.items.val || EXCLUDED.val WHERE public.items.id <> 14 RETURNING public.items.id, public.items.n, public.items.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO public.items VALUES (13, 'x', 5), (14, 'y', 5), (80, 'z', 5) ON CONFLICT (id) DO UPDATE SET n = public.items.n + EXCLUDED.n, val = public.items.val || EXCLUDED.val WHERE public.items.id <> 14 RETURNING public.items.id, public.items.n, public.items.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 SELECT * FROM public.items ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-INSERT INTO public.items_m VALUES (13, 'x', 5), (14, 'y', 5), (80, 'z', 5) ON CONFLICT (id) DO UPDATE SET n = public.items_m.n + EXCLUDED.n, val = public.items_m.val || EXCLUDED.val WHERE public.items_m.id <> 14 RETURNING public.items_m.id, public.items_m.n, public.items_m.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO public.items_m VALUES (13, 'x', 5), (14, 'y', 5), (80, 'z', 5) ON CONFLICT (id) DO UPDATE SET n = public.items_m.n + EXCLUDED.n, val = public.items_m.val || EXCLUDED.val WHERE public.items_m.id <> 14 RETURNING public.items_m.id, public.items_m.n, public.items_m.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items_m ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-INSERT INTO public.items VALUES (13, 'x', 5), (14, 'y', 5), (80, 'z', 5) ON CONFLICT (id) DO UPDATE SET n = public.items.n + EXCLUDED.n, val = public.items.val || EXCLUDED.val WHERE public.items.id <> 14 RETURNING public.items.id, public.items.n, public.items.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO public.items VALUES (13, 'x', 5), (14, 'y', 5), (80, 'z', 5) ON CONFLICT (id) DO UPDATE SET n = public.items.n + EXCLUDED.n, val = public.items.val || EXCLUDED.val WHERE public.items.id <> 14 RETURNING public.items.id, public.items.n, public.items.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items ORDER BY 1;
@@ -817,28 +817,28 @@ SELECT * FROM public.items ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.items_f SET n = 0 FROM other.items WHERE other.items.id = public.items_f.id AND other.items.id IN (30, 51) RETURNING public.items_f.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items_f SET n = 0 FROM other.items WHERE other.items.id = public.items_f.id AND other.items.id IN (30, 51) RETURNING public.items_f.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items_f ORDER BY 1;
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE public.items SET n = 0 FROM other.items WHERE other.items.id = public.items.id AND other.items.id IN (30, 51) RETURNING public.items.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items SET n = 0 FROM other.items WHERE other.items.id = public.items.id AND other.items.id IN (30, 51) RETURNING public.items.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 SELECT * FROM public.items ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.items_m SET n = 0 FROM other.items WHERE other.items.id = public.items_m.id AND other.items.id IN (30, 51) RETURNING public.items_m.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items_m SET n = 0 FROM other.items WHERE other.items.id = public.items_m.id AND other.items.id IN (30, 51) RETURNING public.items_m.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items_m ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.items SET n = 0 FROM other.items WHERE other.items.id = public.items.id AND other.items.id IN (30, 51) RETURNING public.items.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.items SET n = 0 FROM other.items WHERE other.items.id = public.items.id AND other.items.id IN (30, 51) RETURNING public.items.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.items ORDER BY 1;
@@ -1103,28 +1103,28 @@ SELECT * FROM public.iv ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.iv_f SET n = public.iv_f.n + 1 WHERE public.iv_f.id IN (36, 52) RETURNING public.iv_f.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.iv_f SET n = public.iv_f.n + 1 WHERE public.iv_f.id IN (36, 52) RETURNING public.iv_f.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.iv_f ORDER BY 1;
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE public.iv SET n = public.iv.n + 1 WHERE public.iv.id IN (36, 52) RETURNING public.iv.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.iv SET n = public.iv.n + 1 WHERE public.iv.id IN (36, 52) RETURNING public.iv.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 SELECT * FROM public.iv ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.iv_m SET n = public.iv_m.n + 1 WHERE public.iv_m.id IN (36, 52) RETURNING public.iv_m.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.iv_m SET n = public.iv_m.n + 1 WHERE public.iv_m.id IN (36, 52) RETURNING public.iv_m.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.iv_m ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE public.iv SET n = public.iv.n + 1 WHERE public.iv.id IN (36, 52) RETURNING public.iv.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE public.iv SET n = public.iv.n + 1 WHERE public.iv.id IN (36, 52) RETURNING public.iv.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM public.iv ORDER BY 1;
@@ -1215,56 +1215,56 @@ SELECT * FROM other.goods ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE other.goods_f SET n = p.id FROM picks p WHERE other.goods_f.id = p.id AND p.id IN (4, 42) RETURNING other.goods_f.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.goods_f SET n = p.id FROM picks p WHERE other.goods_f.id = p.id AND p.id IN (4, 42) RETURNING other.goods_f.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM other.goods_f ORDER BY 1;
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE other.goods SET n = p.id FROM picks p WHERE other.goods.id = p.id AND p.id IN (4, 42) RETURNING other.goods.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.goods SET n = p.id FROM picks p WHERE other.goods.id = p.id AND p.id IN (4, 42) RETURNING other.goods.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 SELECT * FROM other.goods ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE other.goods_m SET n = p.id FROM picks p WHERE other.goods_m.id = p.id AND p.id IN (4, 42) RETURNING other.goods_m.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.goods_m SET n = p.id FROM picks p WHERE other.goods_m.id = p.id AND p.id IN (4, 42) RETURNING other.goods_m.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM other.goods_m ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE other.goods SET n = p.id FROM picks p WHERE other.goods.id = p.id AND p.id IN (4, 42) RETURNING other.goods.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE other.goods SET n = p.id FROM picks p WHERE other.goods.id = p.id AND p.id IN (4, 42) RETURNING other.goods.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM other.goods ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM other.goods_f WHERE other.goods_f.id IN (5, 43) RETURNING other.goods_f.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM other.goods_f WHERE other.goods_f.id IN (5, 43) RETURNING other.goods_f.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM other.goods_f ORDER BY 1;
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-DELETE FROM other.goods WHERE other.goods.id IN (5, 43) RETURNING other.goods.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM other.goods WHERE other.goods.id IN (5, 43) RETURNING other.goods.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 SELECT * FROM other.goods ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM other.goods_m WHERE other.goods_m.id IN (5, 43) RETURNING other.goods_m.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM other.goods_m WHERE other.goods_m.id IN (5, 43) RETURNING other.goods_m.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM other.goods_m ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM other.goods WHERE other.goods.id IN (5, 43) RETURNING other.goods.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM other.goods WHERE other.goods.id IN (5, 43) RETURNING other.goods.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM other.goods ORDER BY 1;
@@ -1426,56 +1426,56 @@ SELECT * FROM shelf.boxes ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE shelf.boxes_f SET n = p.id FROM picks p WHERE shelf.boxes_f.id = p.id AND p.id IN (4, 42) RETURNING shelf.boxes_f.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shelf.boxes_f SET n = p.id FROM picks p WHERE shelf.boxes_f.id = p.id AND p.id IN (4, 42) RETURNING shelf.boxes_f.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM shelf.boxes_f ORDER BY 1;
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE shelf.boxes SET n = p.id FROM picks p WHERE shelf.boxes.id = p.id AND p.id IN (4, 42) RETURNING shelf.boxes.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shelf.boxes SET n = p.id FROM picks p WHERE shelf.boxes.id = p.id AND p.id IN (4, 42) RETURNING shelf.boxes.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 SELECT * FROM shelf.boxes ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE shelf.boxes_m SET n = p.id FROM picks p WHERE shelf.boxes_m.id = p.id AND p.id IN (4, 42) RETURNING shelf.boxes_m.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shelf.boxes_m SET n = p.id FROM picks p WHERE shelf.boxes_m.id = p.id AND p.id IN (4, 42) RETURNING shelf.boxes_m.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM shelf.boxes_m ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE shelf.boxes SET n = p.id FROM picks p WHERE shelf.boxes.id = p.id AND p.id IN (4, 42) RETURNING shelf.boxes.n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shelf.boxes SET n = p.id FROM picks p WHERE shelf.boxes.id = p.id AND p.id IN (4, 42) RETURNING shelf.boxes.n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM shelf.boxes ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM shelf.boxes_f WHERE shelf.boxes_f.id IN (5, 43) RETURNING shelf.boxes_f.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM shelf.boxes_f WHERE shelf.boxes_f.id IN (5, 43) RETURNING shelf.boxes_f.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM shelf.boxes_f ORDER BY 1;
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-DELETE FROM shelf.boxes WHERE shelf.boxes.id IN (5, 43) RETURNING shelf.boxes.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM shelf.boxes WHERE shelf.boxes.id IN (5, 43) RETURNING shelf.boxes.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 SELECT * FROM shelf.boxes ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM shelf.boxes_m WHERE shelf.boxes_m.id IN (5, 43) RETURNING shelf.boxes_m.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM shelf.boxes_m WHERE shelf.boxes_m.id IN (5, 43) RETURNING shelf.boxes_m.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM shelf.boxes_m ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM shelf.boxes WHERE shelf.boxes.id IN (5, 43) RETURNING shelf.boxes.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM shelf.boxes WHERE shelf.boxes.id IN (5, 43) RETURNING shelf.boxes.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM shelf.boxes ORDER BY 1;
@@ -1637,56 +1637,56 @@ SELECT * FROM "Odd Schema"."Odd Items" ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE "Odd Schema"."Odd Items_f" SET n = p.id FROM picks p WHERE "Odd Schema"."Odd Items_f".id = p.id AND p.id IN (4, 42) RETURNING "Odd Schema"."Odd Items_f".n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE "Odd Schema"."Odd Items_f" SET n = p.id FROM picks p WHERE "Odd Schema"."Odd Items_f".id = p.id AND p.id IN (4, 42) RETURNING "Odd Schema"."Odd Items_f".n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM "Odd Schema"."Odd Items_f" ORDER BY 1;
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE "Odd Schema"."Odd Items" SET n = p.id FROM picks p WHERE "Odd Schema"."Odd Items".id = p.id AND p.id IN (4, 42) RETURNING "Odd Schema"."Odd Items".n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE "Odd Schema"."Odd Items" SET n = p.id FROM picks p WHERE "Odd Schema"."Odd Items".id = p.id AND p.id IN (4, 42) RETURNING "Odd Schema"."Odd Items".n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 SELECT * FROM "Odd Schema"."Odd Items" ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE "Odd Schema"."Odd Items_m" SET n = p.id FROM picks p WHERE "Odd Schema"."Odd Items_m".id = p.id AND p.id IN (4, 42) RETURNING "Odd Schema"."Odd Items_m".n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE "Odd Schema"."Odd Items_m" SET n = p.id FROM picks p WHERE "Odd Schema"."Odd Items_m".id = p.id AND p.id IN (4, 42) RETURNING "Odd Schema"."Odd Items_m".n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM "Odd Schema"."Odd Items_m" ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE "Odd Schema"."Odd Items" SET n = p.id FROM picks p WHERE "Odd Schema"."Odd Items".id = p.id AND p.id IN (4, 42) RETURNING "Odd Schema"."Odd Items".n \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE "Odd Schema"."Odd Items" SET n = p.id FROM picks p WHERE "Odd Schema"."Odd Items".id = p.id AND p.id IN (4, 42) RETURNING "Odd Schema"."Odd Items".n \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM "Odd Schema"."Odd Items" ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM "Odd Schema"."Odd Items_f" WHERE "Odd Schema"."Odd Items_f".id IN (5, 43) RETURNING "Odd Schema"."Odd Items_f".val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM "Odd Schema"."Odd Items_f" WHERE "Odd Schema"."Odd Items_f".id IN (5, 43) RETURNING "Odd Schema"."Odd Items_f".val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM "Odd Schema"."Odd Items_f" ORDER BY 1;
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-DELETE FROM "Odd Schema"."Odd Items" WHERE "Odd Schema"."Odd Items".id IN (5, 43) RETURNING "Odd Schema"."Odd Items".val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM "Odd Schema"."Odd Items" WHERE "Odd Schema"."Odd Items".id IN (5, 43) RETURNING "Odd Schema"."Odd Items".val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
 SELECT * FROM "Odd Schema"."Odd Items" ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM "Odd Schema"."Odd Items_m" WHERE "Odd Schema"."Odd Items_m".id IN (5, 43) RETURNING "Odd Schema"."Odd Items_m".val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM "Odd Schema"."Odd Items_m" WHERE "Odd Schema"."Odd Items_m".id IN (5, 43) RETURNING "Odd Schema"."Odd Items_m".val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM "Odd Schema"."Odd Items_m" ORDER BY 1;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM "Odd Schema"."Odd Items" WHERE "Odd Schema"."Odd Items".id IN (5, 43) RETURNING "Odd Schema"."Odd Items".val \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM "Odd Schema"."Odd Items" WHERE "Odd Schema"."Odd Items".id IN (5, 43) RETURNING "Odd Schema"."Odd Items".val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 SELECT * FROM "Odd Schema"."Odd Items" ORDER BY 1;

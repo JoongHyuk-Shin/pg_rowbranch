@@ -143,18 +143,18 @@ SET rowbranch.branch = 'g';
 INSERT INTO items (id, body) VALUES (10, 'new on g') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE items_on_f SET body = body || '+' WHERE id IN (1, 2, 10) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_on_f SET body = body || '+' WHERE id IN (1, 2, 10) RETURNING id, rev \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE items SET body = body || '+' WHERE id IN (1, 2, 10) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET body = body || '+' WHERE id IN (1, 2, 10) RETURNING id, rev \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-DELETE FROM items_on_g WHERE id IN (3, 10) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items_on_g WHERE id IN (3, 10) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-DELETE FROM items WHERE id IN (3, 10) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items WHERE id IN (3, 10) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT to_jsonb(r) FROM items_on_main r ORDER BY id;

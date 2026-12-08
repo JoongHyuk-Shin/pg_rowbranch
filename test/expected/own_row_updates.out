@@ -162,14 +162,13 @@ DELETE FROM shop_log; UPDATE shop SET qty = 2 WHERE id = 2 RETURNING id; SELECT 
 
 \c
 SET client_min_messages = warning;
-DELETE FROM twin_log; INSERT INTO twin (id, qty) VALUES (65, 1), (66, 4), (67, 8) RETURNING id; SELECT line FROM twin_log ORDER BY line;
- id 
-----
- 65
- 66
- 67
-(3 rows)
-
+DELETE FROM twin_log;
+INSERT INTO twin (id, qty) VALUES (65, 1), (66, 4), (67, 8) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id
+65
+66
+67
+SELECT line FROM twin_log ORDER BY line;
     line     
 -------------
  INSERT 65 1
@@ -184,14 +183,13 @@ DELETE FROM twin_log; INSERT INTO twin (id, qty) VALUES (65, 1), (66, 4), (67, 8
 
 \c
 SET client_min_messages = warning;
-DELETE FROM shop_log; INSERT INTO shop (id, qty) VALUES (65, 1), (66, 4), (67, 8) RETURNING id; SELECT line FROM shop_log ORDER BY line;
- id 
-----
- 65
- 66
- 67
-(3 rows)
-
+DELETE FROM shop_log;
+INSERT INTO shop (id, qty) VALUES (65, 1), (66, 4), (67, 8) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id
+65
+66
+67
+SELECT line FROM shop_log ORDER BY line;
     line     
 -------------
  INSERT 65 1

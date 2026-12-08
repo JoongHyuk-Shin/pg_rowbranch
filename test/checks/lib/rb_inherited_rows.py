@@ -4,6 +4,7 @@ import subprocess
 import sys
 import threading
 import time
+import typing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -88,17 +89,19 @@ def check_inherited_rows_from_two_sessions(cluster: "rb.Cluster") -> None:
                     print(f"pair {number} ({what}): " + ("as the plain table" if not different else "DIFFERENT")
                           + (f"; not compared: {', '.join(skipped)}" if skipped else ""))
                     differences += [f"{what}: {key}: plain table {brief(plain[key])}, branch {brief(enabled[key])}" for key in different]
-        for schedule in SCHEDULES:
-            for end in ("COMMIT", "ROLLBACK"):
+        for schedule, (run, wanted) in SCHEDULES.items():
+            for end, order in wanted.items():
                 number += 1
                 branch = fresh(cluster, number, kind)
-                plain = three(cluster, "main", f"twin{kind}", end, schedule)
-                enabled = three(cluster, branch, f"items{kind}", end, schedule)
+                plain = three(cluster, "main", f"twin{kind}", end, run)
+                enabled = three(cluster, branch, f"items{kind}", end, run)
                 what = f"{table}: three sessions on row 22 (two updates of the range behind one), {schedule}; first ends with {end}"
                 different = [key for key in plain if key != ORDER and plain[key] != enabled[key]]
                 print(f"pair {number} ({what}): " + ("as the plain table" if not different else "DIFFERENT")
                       + f"; held schedule went: plain {', '.join(plain[ORDER])}, branch {', '.join(enabled[ORDER])}")
                 differences += [f"{what}: {key}: plain table {brief(plain[key])}, branch {brief(enabled[key])}" for key in different]
+                if enabled[ORDER] != order:
+                    differences.append(f"{what}: the branch went {', '.join(enabled[ORDER])}, not {', '.join(order)}")
     for line in differences[:12]:
         print(f"  {line}")
     rb.expect(not differences, f"{len(differences)} answers of the later session, or rows afterwards, differ from the plain table's in "
@@ -178,7 +181,7 @@ def raced(cluster: "rb.Cluster", branch: str, first: str, second: str, read: str
             AFTER: cluster.ok(read, branch)}
 
 
-def three(cluster: "rb.Cluster", branch: str, table: str, end: str, schedule: str) -> dict:
+def three(cluster: "rb.Cluster", branch: str, table: str, end: str, schedule: "Schedule") -> dict:
     sessions, tag = hold(cluster, branch, RANGE_A.replace("{t}", table), end)
     late = f"\\set VERBOSITY sqlstate\n{RANGE_B.replace('{t}', table)}\n\\echo tag :ROW_COUNT\n"
     second = cluster.background(gaps.tagged(f"second-{tag}", late), branch)
@@ -186,7 +189,7 @@ def three(cluster: "rb.Cluster", branch: str, table: str, end: str, schedule: st
     third = cluster.background(gaps.tagged(f"third-{tag}", late), branch)
     settle(cluster, third, f"third-{tag}", [tag, f"second-{tag}"])
     ended = [second.poll() is not None, third.poll() is not None]
-    order = SCHEDULES[schedule](cluster, sessions, tag, second, third)
+    order = schedule(cluster, sessions, tag, second, third)
     printed = []
     for waiter in (second, third):
         output, errors = waiter.communicate(timeout=60)
@@ -246,15 +249,24 @@ class Held:
         self.gdb = subprocess.Popen(["gdb", "-q", "-nx", "--interpreter=mi3"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True)
         threading.Thread(target=self.read, daemon=True).start()
-        for command in ("-gdb-set mi-async on", "-gdb-set non-stop on", "-gdb-set confirm off",
-                        "-interpreter-exec console \"handle all nostop noprint pass\""):
-            self.ask(command)
-        self.ask(f"-target-attach {pids[0][0]}")
-        self.wait_for_stop()
-        if stop_at is not None:
-            self.ask(f"-break-insert {stop_at}")
-            self.stopped.clear()
-            self.ask("-exec-continue --all")
+        try:
+            for command in ("-gdb-set mi-async on", "-gdb-set non-stop on", "-gdb-set confirm off",
+                            "-interpreter-exec console \"handle all nostop noprint pass\""):
+                self.ask(command)
+            self.ask(f"-target-attach {pids[0][0]}")
+            self.wait_for_stop()
+            if stop_at is not None:
+                self.ask(f"-break-insert {stop_at}")
+                self.stopped.clear()
+                self.ask("-exec-continue --all")
+        except BaseException:
+            try:
+                self.free()
+            finally:
+                if self.gdb is not None:
+                    self.gdb.kill()
+                    self.gdb = None
+            raise
 
     def read(self) -> None:
         for line in self.gdb.stdout:
@@ -302,11 +314,14 @@ class Held:
 
 
 SPECULATIVE_INSERT = "heapam_tuple_insert_speculative"
-SCHEDULES = {
-    "the third held until the second has ended": third_after_second,
-    "the second held until the third has ended": second_after_third,
+Schedule = typing.Callable[["rb.Cluster", tuple, str, subprocess.Popen, subprocess.Popen], list[str]]
+SCHEDULES: dict[str, tuple[Schedule, dict[str, list[str]]]] = {
+    "the third held until the second has ended":
+        (third_after_second, {"COMMIT": ["second ended"], "ROLLBACK": ["second ended"]}),
+    "the second held until the third has ended":
+        (second_after_third, {"COMMIT": ["third ended"], "ROLLBACK": ["third ended"]}),
     "the second held until the third is about to insert its first new row version, then the third held there until the second has ended":
-        third_stopped_at_insert,
+        (third_stopped_at_insert, {"COMMIT": ["third stopped", "second waited for third", "third stopped"]}),
 }
 
 

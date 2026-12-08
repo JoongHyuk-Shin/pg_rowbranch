@@ -310,9 +310,9 @@ CREATE TABLE branched_w (LIKE branched INCLUDING ALL) \;
   INSERT INTO branched_w (id, code, email, twice) VALUES (8, 'h', 'h', 1) \;
   SELECT count(*) FROM branched_w;
 \c
-SELECT count(*) FROM plainside_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'plainside_all'::regclass \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT count(*) FROM plainside_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'plainside_all'::regclass \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
-SELECT count(*) FROM branched_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'branched_all'::regclass \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT count(*) FROM branched_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'branched_all'::regclass \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 \o /dev/null
@@ -338,7 +338,7 @@ CREATE TABLE plainside_st_all (LIKE plainside_st INCLUDING ALL) \;
   SELECT 'ident', attname, attidentity, pg_get_serial_sequence('plainside_st_all', attname)::regclass FROM pg_attribute
     WHERE attrelid = 'plainside_st_all'::regclass AND attidentity <> '' ORDER BY 2 \;
   SELECT 'stat', stxname, stxkind::text, coalesce(obj_description(oid, 'pg_statistic_ext'), '-') FROM pg_statistic_ext
-    WHERE stxrelid = 'plainside_st_all'::regclass ORDER BY 2;
+    WHERE stxrelid = 'plainside_st_all'::regclass ORDER BY 2 \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SELECT 'col', a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attgenerated, a.attcollation::regcollation,
                coalesce(pg_get_expr(d.adbin, d.adrelid), '-'), coalesce(col_description(a.attrelid, a.attnum), '-')
@@ -355,7 +355,7 @@ CREATE TABLE branched_st_all (LIKE branched_st INCLUDING ALL) \;
   SELECT 'ident', attname, attidentity, pg_get_serial_sequence('branched_st_all', attname)::regclass FROM pg_attribute
     WHERE attrelid = 'branched_st_all'::regclass AND attidentity <> '' ORDER BY 2 \;
   SELECT 'stat', stxname, stxkind::text, coalesce(obj_description(oid, 'pg_statistic_ext'), '-') FROM pg_statistic_ext
-    WHERE stxrelid = 'branched_st_all'::regclass ORDER BY 2;
+    WHERE stxrelid = 'branched_st_all'::regclass ORDER BY 2 \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SELECT 'col', a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attgenerated, a.attcollation::regcollation,
                coalesce(pg_get_expr(d.adbin, d.adrelid), '-'), coalesce(col_description(a.attrelid, a.attnum), '-')

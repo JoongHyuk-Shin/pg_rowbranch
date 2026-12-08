@@ -473,11 +473,11 @@ SELECT rowbranch.create_branch('k', 'f');
 \o
 \c
 SET client_min_messages = warning;
-DELETE FROM owners_on_k WHERE id IN (1, 2) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM owners_on_k WHERE id IN (1, 2) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
-DELETE FROM owners WHERE id IN (1, 2) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM owners WHERE id IN (1, 2) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT (SELECT count(*) FROM owners_on_k), (SELECT count(*) FROM pets_on_k), (SELECT count(*) FROM toys_on_k WHERE pet_id IS NULL), (SELECT count(*) FROM tags_on_k WHERE owner_id = 6);

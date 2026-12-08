@@ -33,10 +33,10 @@ SELECT rowbranch.create_branch('f');
 \o
 \c
 SET client_min_messages = warning;
-SELECT id, code, note FROM twin_all() \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT id, code, note FROM twin_all() \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-SELECT id, code, note FROM shop_all() \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT id, code, note FROM shop_all() \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT twin_total();
@@ -58,11 +58,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO shop VALUES (1004, 10040, 'f') RETURNING id;
 \c
 SET client_min_messages = warning;
-SELECT id, note FROM twin_all() WHERE id IN (1, 1004) \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT id, note FROM twin_all() WHERE id IN (1, 1004) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-SELECT id, note FROM shop_all() WHERE id IN (1, 1004) \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT id, note FROM shop_all() WHERE id IN (1, 1004) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT x.id, x.note FROM twin_one(2) x;

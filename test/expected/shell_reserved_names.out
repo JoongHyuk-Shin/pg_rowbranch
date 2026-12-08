@@ -768,12 +768,14 @@ INSERT INTO twin (id, code, v_seq) VALUES (41, 215, 6) ON CONFLICT (code) DO UPD
 
 \c
 SET rowbranch.branch = 'main';
-MERGE INTO shop t USING (VALUES (21), (51)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO shop t USING (VALUES (21), (51)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|e
 21|20
 51|-1
 \c
 SET rowbranch.branch = 'main';
-MERGE INTO twin t USING (VALUES (21), (51)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO twin t USING (VALUES (21), (51)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|e
 21|20
 51|-1
 \c
@@ -1004,12 +1006,14 @@ INSERT INTO twin (id, code, v_seq) VALUES (45, 255, 6) ON CONFLICT (code) DO UPD
 
 \c
 SET rowbranch.branch = 'f';
-MERGE INTO shop t USING (VALUES (25), (55)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO shop t USING (VALUES (25), (55)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|e
 25|24
 55|-1
 \c
 SET rowbranch.branch = 'main';
-MERGE INTO twin t USING (VALUES (25), (55)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO twin t USING (VALUES (25), (55)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|e
 25|24
 55|-1
 \c
@@ -6328,12 +6332,14 @@ SET rowbranch.branch = 'main';
 DELETE FROM twin_layer WHERE layer = 2;
 \c
 SET rowbranch.branch = 'main';
-INSERT INTO shop_order (id, code) VALUES (11, 1), (11, 11), (21, 21) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO shop_order (id, code) VALUES (11, 1), (11, 11), (21, 21) ON CONFLICT DO NOTHING RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|code|rowbranch_order
 11|11|7
 21|21|7
 \c
 SET rowbranch.branch = 'main';
-INSERT INTO twin_order (id, code) VALUES (11, 1), (11, 11), (21, 21) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO twin_order (id, code) VALUES (11, 1), (11, 11), (21, 21) ON CONFLICT DO NOTHING RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|code|rowbranch_order
 11|11|7
 21|21|7
 \c
@@ -6382,12 +6388,14 @@ SET rowbranch.branch = 'main';
 DELETE FROM twin_layer WHERE layer = 4;
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO shop_order (id, code) VALUES (13, 1), (13, 13), (23, 23) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO shop_order (id, code) VALUES (13, 1), (13, 13), (23, 23) ON CONFLICT DO NOTHING RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|code|rowbranch_order
 13|13|7
 23|23|7
 \c
 SET rowbranch.branch = 'main';
-INSERT INTO twin_order (id, code) VALUES (13, 1), (13, 13), (23, 23) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO twin_order (id, code) VALUES (13, 1), (13, 13), (23, 23) ON CONFLICT DO NOTHING RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|code|rowbranch_order
 13|13|7
 23|23|7
 \c

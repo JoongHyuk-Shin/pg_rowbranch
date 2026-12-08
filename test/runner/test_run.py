@@ -211,6 +211,8 @@ def servers_run_without_autovacuum(tree: Path) -> None:
     assert " off\n" in shown, shown
     expect(*sandbox(tree, ["settings"]), 0)
     expect(*sandbox(tree, ["--outside"]), 0)
+    write(tree, "test/t/settings_tap.pl", TAP.replace("SELECT 1", "SHOW autovacuum").replace("{answer}", "off"))
+    expect(*sandbox(tree, ["settings_tap"]), 0)
 
 
 @case

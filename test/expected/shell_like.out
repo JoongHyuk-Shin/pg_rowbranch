@@ -888,11 +888,13 @@ CREATE TABLE branched_w (LIKE branched INCLUDING ALL) \;
 
 ERROR:  23505
 \c
-SELECT count(*) FROM plainside_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'plainside_all'::regclass \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT count(*) FROM plainside_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'plainside_all'::regclass \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+count
 0
 0
 \c
-SELECT count(*) FROM branched_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'branched_all'::regclass \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT count(*) FROM branched_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'branched_all'::regclass \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+count
 0
 0
 \c
@@ -920,32 +922,20 @@ CREATE TABLE plainside_st_all (LIKE plainside_st INCLUDING ALL) \;
   SELECT 'ident', attname, attidentity, pg_get_serial_sequence('plainside_st_all', attname)::regclass FROM pg_attribute
     WHERE attrelid = 'plainside_st_all'::regclass AND attidentity <> '' ORDER BY 2 \;
   SELECT 'stat', stxname, stxkind::text, coalesce(obj_description(oid, 'pg_statistic_ext'), '-') FROM pg_statistic_ext
-    WHERE stxrelid = 'plainside_st_all'::regclass ORDER BY 2;
- id | ticket | late 
-----+--------+------
-  1 |    100 |    7
-  2 |    105 |   10
-(2 rows)
-
- id | ticket | late 
-----+--------+------
-  3 |      1 |   13
-(1 row)
-
- ?column? | attname | attidentity |   pg_get_serial_sequence    
-----------+---------+-------------+-----------------------------
- ident    | id      | a           | plainside_st_all_id_seq
- ident    | late    | a           | plainside_st_all_late_seq
- ident    | ticket  | a           | plainside_st_all_ticket_seq
-(3 rows)
-
- ?column? |            stxname             |  stxkind  | coalesce 
-----------+--------------------------------+-----------+----------
- stat     | plainside_st_all_grp_expr_stat | {d,f,m,e} | -
- stat     | plainside_st_all_id_n_stat     | {m}       | -
- stat     | plainside_st_all_n_grp_stat    | {d,f}     | pairs
-(3 rows)
-
+    WHERE stxrelid = 'plainside_st_all'::regclass ORDER BY 2 \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|ticket|late
+1|100|7
+2|105|10
+3|1|13
+?column?|attname|attidentity|pg_get_serial_sequence
+?column?|stxname|stxkind|coalesce
+ident|id|a|plainside_st_all_id_seq
+ident|late|a|plainside_st_all_late_seq
+ident|ticket|a|plainside_st_all_ticket_seq
+id|ticket|late
+stat|plainside_st_all_grp_expr_stat|{d,f,m,e}|-
+stat|plainside_st_all_id_n_stat|{m}|-
+stat|plainside_st_all_n_grp_stat|{d,f}|pairs
 \c
 SELECT 'col', a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attgenerated, a.attcollation::regcollation,
                coalesce(pg_get_expr(d.adbin, d.adrelid), '-'), coalesce(col_description(a.attrelid, a.attnum), '-')
@@ -984,32 +974,20 @@ CREATE TABLE branched_st_all (LIKE branched_st INCLUDING ALL) \;
   SELECT 'ident', attname, attidentity, pg_get_serial_sequence('branched_st_all', attname)::regclass FROM pg_attribute
     WHERE attrelid = 'branched_st_all'::regclass AND attidentity <> '' ORDER BY 2 \;
   SELECT 'stat', stxname, stxkind::text, coalesce(obj_description(oid, 'pg_statistic_ext'), '-') FROM pg_statistic_ext
-    WHERE stxrelid = 'branched_st_all'::regclass ORDER BY 2;
- id | ticket | late 
-----+--------+------
-  1 |    100 |    7
-  2 |    105 |   10
-(2 rows)
-
- id | ticket | late 
-----+--------+------
-  3 |      1 |   13
-(1 row)
-
- ?column? | attname | attidentity |   pg_get_serial_sequence   
-----------+---------+-------------+----------------------------
- ident    | id      | a           | branched_st_all_id_seq
- ident    | late    | a           | branched_st_all_late_seq
- ident    | ticket  | a           | branched_st_all_ticket_seq
-(3 rows)
-
- ?column? |            stxname            |  stxkind  | coalesce 
-----------+-------------------------------+-----------+----------
- stat     | branched_st_all_grp_expr_stat | {d,f,m,e} | -
- stat     | branched_st_all_id_n_stat     | {m}       | -
- stat     | branched_st_all_n_grp_stat    | {d,f}     | pairs
-(3 rows)
-
+    WHERE stxrelid = 'branched_st_all'::regclass ORDER BY 2 \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|ticket|late
+1|100|7
+2|105|10
+3|1|13
+?column?|attname|attidentity|pg_get_serial_sequence
+?column?|stxname|stxkind|coalesce
+ident|id|a|branched_st_all_id_seq
+ident|late|a|branched_st_all_late_seq
+ident|ticket|a|branched_st_all_ticket_seq
+id|ticket|late
+stat|branched_st_all_grp_expr_stat|{d,f,m,e}|-
+stat|branched_st_all_id_n_stat|{m}|-
+stat|branched_st_all_n_grp_stat|{d,f}|pairs
 \c
 SELECT 'col', a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attgenerated, a.attcollation::regcollation,
                coalesce(pg_get_expr(d.adbin, d.adrelid), '-'), coalesce(col_description(a.attrelid, a.attnum), '-')

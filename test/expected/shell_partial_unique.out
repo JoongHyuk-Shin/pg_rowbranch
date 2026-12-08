@@ -255,7 +255,8 @@ INSERT INTO rates VALUES (4, 0) ON CONFLICT ((100 / per)) WHERE per <> 0 DO NOTH
 
 \c
 SET rowbranch.branch = 's';
-INSERT INTO rates VALUES (5, 0), (6, 1) ON CONFLICT ((100 / per)) WHERE per <> 0 DO UPDATE SET per = 10 RETURNING id, per \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO rates VALUES (5, 0), (6, 1) ON CONFLICT ((100 / per)) WHERE per <> 0 DO UPDATE SET per = 10 RETURNING id, per \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|per
 1|10
 5|0
 \c :"testdb" :"boot"

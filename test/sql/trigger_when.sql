@@ -93,10 +93,10 @@ SET client_min_messages = warning;
 UPDATE items SET note = 'n' WHERE id = 3 RETURNING rev;
 \c
 SET client_min_messages = warning;
-INSERT INTO items_on_main (id, body) VALUES (50, 'small main'), (150, 'big main') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO items_on_main (id, body) VALUES (50, 'small main'), (150, 'big main') RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-INSERT INTO items (id, body) VALUES (50, 'small main'), (150, 'big main') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO items (id, body) VALUES (50, 'small main'), (150, 'big main') RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 UPDATE items_on_f SET body = body WHERE id = 1 RETURNING rev;
@@ -120,11 +120,11 @@ SET rowbranch.branch = 'f';
 UPDATE items SET note = 'n' WHERE id = 3 RETURNING rev;
 \c
 SET client_min_messages = warning;
-INSERT INTO items_on_f (id, body) VALUES (50, 'small f'), (150, 'big f') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO items_on_f (id, body) VALUES (50, 'small f'), (150, 'big f') RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO items (id, body) VALUES (50, 'small f'), (150, 'big f') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO items (id, body) VALUES (50, 'small f'), (150, 'big f') RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 UPDATE items_on_g SET body = body WHERE id = 1 RETURNING rev;
@@ -148,32 +148,32 @@ SET rowbranch.branch = 'g';
 UPDATE items SET note = 'n' WHERE id = 3 RETURNING rev;
 \c
 SET client_min_messages = warning;
-INSERT INTO items_on_g (id, body) VALUES (50, 'small g'), (150, 'big g') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO items_on_g (id, body) VALUES (50, 'small g'), (150, 'big g') RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-INSERT INTO items (id, body) VALUES (50, 'small g'), (150, 'big g') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO items (id, body) VALUES (50, 'small g'), (150, 'big g') RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-UPDATE items_on_f SET body = CASE WHEN id % 2 = 0 THEN body || '+' ELSE body END, note = 'both' WHERE id <= 6 RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
-\c
-SET client_min_messages = warning;
-SET rowbranch.branch = 'f';
-UPDATE items SET body = CASE WHEN id % 2 = 0 THEN body || '+' ELSE body END, note = 'both' WHERE id <= 6 RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
-\c
-SET client_min_messages = warning;
-DELETE FROM items_on_f WHERE id IN (1, 2, 4) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_on_f SET body = CASE WHEN id % 2 = 0 THEN body || '+' ELSE body END, note = 'both' WHERE id <= 6 RETURNING id, rev \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-DELETE FROM items WHERE id IN (1, 2, 4) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET body = CASE WHEN id % 2 = 0 THEN body || '+' ELSE body END, note = 'both' WHERE id <= 6 RETURNING id, rev \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-DELETE FROM items_on_g WHERE id IN (2, 5, 150) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items_on_f WHERE id IN (1, 2, 4) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+\c
+SET client_min_messages = warning;
+SET rowbranch.branch = 'f';
+DELETE FROM items WHERE id IN (1, 2, 4) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+\c
+SET client_min_messages = warning;
+DELETE FROM items_on_g WHERE id IN (2, 5, 150) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-DELETE FROM items WHERE id IN (2, 5, 150) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items WHERE id IN (2, 5, 150) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO items_on_g (id, body) VALUES (2, 'again') RETURNING rev;
@@ -560,11 +560,11 @@ SELECT rowbranch.create_branch('m', 'main');
 \o
 \c
 SET client_min_messages = warning;
-UPDATE items_on_m SET body = body || '-m', note = 'm' WHERE id IN (5, 7) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_on_m SET body = body || '-m', note = 'm' WHERE id IN (5, 7) RETURNING id, rev \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
-UPDATE items SET body = body || '-m', note = 'm' WHERE id IN (5, 7) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET body = body || '-m', note = 'm' WHERE id IN (5, 7) RETURNING id, rev \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 DELETE FROM items_on_m WHERE id = 2 RETURNING id;

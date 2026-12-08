@@ -58,7 +58,8 @@ def main() -> int:
         if not missed:
             toy_passes.add(name)
     for name in COST:
-        mismatches += report(f"toy fails {name} on its time target", judge(name, TOY, timing=True), expect_pass=False, reason="(target:")
+        mismatches += report(f"toy fails {name} on its time target", judge(name, TOY, timing=True), expect_pass=False, reason="(target:",
+                             reason_in_verdict=True)
     source = (TOY / SCRIPT).read_text()
     for title, name, caught_by, old, new in FAULTS:
         count = source.count(old)
@@ -94,12 +95,14 @@ def judge(name: str, impl: Path, timing: bool = False) -> subprocess.CompletedPr
     return subprocess.run(["bash", str(RUN), name], cwd=ROOT, env=env, capture_output=True, text=True, timeout=1800)
 
 
-def report(label: str, done: subprocess.CompletedProcess, expect_pass: bool, reason: str | None = None) -> int:
+def report(label: str, done: subprocess.CompletedProcess, expect_pass: bool, reason: str | None = None,
+           reason_in_verdict: bool = False) -> int:
     verdict = next((line for line in done.stdout.splitlines() if line.startswith(("PASS ", "FAIL "))), "(no verdict line)")
     judged = done.returncode in (0, 1)
-    ok = judged and (done.returncode == 0) == expect_pass and (reason is None or reason in done.stdout)
+    shown = verdict if reason_in_verdict else done.stdout
+    ok = judged and (done.returncode == 0) == expect_pass and (reason is None or reason in shown)
     print(f"{'ok  ' if ok else 'MISS'} {label}: exit {done.returncode}, {verdict[:300]}")
-    if judged and reason is not None and reason not in done.stdout:
+    if judged and reason is not None and reason not in shown:
         print(f"     the output does not show {reason!r}, so it failed for another reason: {done.stdout[-1200:]}")
     if not judged:
         print(f"     judge did not decide (exit {done.returncode}): {done.stdout[-1200:]}{done.stderr[-600:]}")

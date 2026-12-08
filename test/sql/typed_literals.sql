@@ -189,12 +189,12 @@ UPDATE typed SET (id, during, d) = (117, '[1,2)', '2027-03-04') WHERE id = 16 RE
 \c
 SET datestyle = 'ISO, MDY';
 SET client_min_messages = warning;
-UPDATE plain_f SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE plain_f SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET datestyle = 'ISO, MDY';
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE typed SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE typed SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET datestyle = 'ISO, MDY';
 SET client_min_messages = warning;
@@ -425,11 +425,11 @@ UPDATE typed_m SET (id, during, d) = (117, '[1,2)', '2027-03-04') WHERE id = 16 
 \c
 SET datestyle = 'ISO, MDY';
 SET client_min_messages = warning;
-UPDATE plain_m SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE plain_m SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET datestyle = 'ISO, MDY';
 SET client_min_messages = warning;
-UPDATE typed_m SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE typed_m SET id = id + 200, d = '2027-05-05', num = '2.5' WHERE id IN (17, 18) RETURNING id, d, num \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET datestyle = 'ISO, MDY';
 SET client_min_messages = warning;

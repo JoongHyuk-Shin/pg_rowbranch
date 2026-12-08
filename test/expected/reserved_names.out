@@ -150,12 +150,14 @@ INSERT INTO shop_rb_branch (id, rb_branch) VALUES (1001, 8) RETURNING id, rb_bra
 
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_branch SET rb_branch = rb_branch + 1 WHERE id <= 2 RETURNING id, rb_branch \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin_rb_branch SET rb_branch = rb_branch + 1 WHERE id <= 2 RETURNING id, rb_branch \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_branch
 1|3
 2|5
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_branch SET rb_branch = rb_branch + 1 WHERE id <= 2 RETURNING id, rb_branch \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop_rb_branch SET rb_branch = rb_branch + 1 WHERE id <= 2 RETURNING id, rb_branch \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_branch
 1|3
 2|5
 \c
@@ -292,12 +294,14 @@ INSERT INTO shop_rb_seq (id, rb_seq) VALUES (1001, 8) RETURNING id, rb_seq;
 
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_seq SET rb_seq = rb_seq + 1 WHERE id <= 2 RETURNING id, rb_seq \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin_rb_seq SET rb_seq = rb_seq + 1 WHERE id <= 2 RETURNING id, rb_seq \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_seq
 1|3
 2|5
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_seq SET rb_seq = rb_seq + 1 WHERE id <= 2 RETURNING id, rb_seq \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop_rb_seq SET rb_seq = rb_seq + 1 WHERE id <= 2 RETURNING id, rb_seq \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_seq
 1|3
 2|5
 \c
@@ -434,12 +438,14 @@ INSERT INTO shop_rb_dead (id, rb_dead) VALUES (1001, 8) RETURNING id, rb_dead;
 
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_dead SET rb_dead = rb_dead + 1 WHERE id <= 2 RETURNING id, rb_dead \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin_rb_dead SET rb_dead = rb_dead + 1 WHERE id <= 2 RETURNING id, rb_dead \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_dead
 1|3
 2|5
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_dead SET rb_dead = rb_dead + 1 WHERE id <= 2 RETURNING id, rb_dead \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop_rb_dead SET rb_dead = rb_dead + 1 WHERE id <= 2 RETURNING id, rb_dead \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_dead
 1|3
 2|5
 \c
@@ -576,12 +582,14 @@ INSERT INTO shop_rb_until (id, rb_until) VALUES (1001, 8) RETURNING id, rb_until
 
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_until SET rb_until = rb_until + 1 WHERE id <= 2 RETURNING id, rb_until \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin_rb_until SET rb_until = rb_until + 1 WHERE id <= 2 RETURNING id, rb_until \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_until
 1|3
 2|5
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_until SET rb_until = rb_until + 1 WHERE id <= 2 RETURNING id, rb_until \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop_rb_until SET rb_until = rb_until + 1 WHERE id <= 2 RETURNING id, rb_until \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_until
 1|3
 2|5
 \c
@@ -718,12 +726,14 @@ INSERT INTO shop_rb_new (id, rb_new) VALUES (1001, 8) RETURNING id, rb_new;
 
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_new SET rb_new = rb_new + 1 WHERE id <= 2 RETURNING id, rb_new \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin_rb_new SET rb_new = rb_new + 1 WHERE id <= 2 RETURNING id, rb_new \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_new
 1|3
 2|5
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_new SET rb_new = rb_new + 1 WHERE id <= 2 RETURNING id, rb_new \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop_rb_new SET rb_new = rb_new + 1 WHERE id <= 2 RETURNING id, rb_new \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_new
 1|3
 2|5
 \c
@@ -860,12 +870,14 @@ INSERT INTO shop_rb_old (id, rb_old) VALUES (1001, 8) RETURNING id, rb_old;
 
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_old SET rb_old = rb_old + 1 WHERE id <= 2 RETURNING id, rb_old \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin_rb_old SET rb_old = rb_old + 1 WHERE id <= 2 RETURNING id, rb_old \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_old
 1|3
 2|5
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_old SET rb_old = rb_old + 1 WHERE id <= 2 RETURNING id, rb_old \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop_rb_old SET rb_old = rb_old + 1 WHERE id <= 2 RETURNING id, rb_old \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_old
 1|3
 2|5
 \c
@@ -1003,12 +1015,14 @@ INSERT INTO shop_rb_key (id, rb_key) VALUES (1001, 8) RETURNING id, rb_key;
 
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_key SET rb_key = rb_key + 1 WHERE id <= 2 RETURNING id, rb_key \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin_rb_key SET rb_key = rb_key + 1 WHERE id <= 2 RETURNING id, rb_key \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_key
 1|3
 2|5
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_key SET rb_key = rb_key + 1 WHERE id <= 2 RETURNING id, rb_key \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop_rb_key SET rb_key = rb_key + 1 WHERE id <= 2 RETURNING id, rb_key \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|rb_key
 1|3
 2|5
 \c

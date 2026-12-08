@@ -70,12 +70,14 @@ UPDATE parts SET name = NULL WHERE id = 3 RETURNING id;
 
 \c
 SET client_min_messages = warning;
-UPDATE parts_on_main SET note = NULL WHERE id IN (4, 8) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE parts_on_main SET note = NULL WHERE id IN (4, 8) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id
 4
 8
 \c
 SET client_min_messages = warning;
-UPDATE parts SET note = NULL WHERE id IN (4, 8) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE parts SET note = NULL WHERE id IN (4, 8) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id
 4
 8
 \c
@@ -242,12 +244,14 @@ INSERT INTO parts VALUES (50, 'g', 5, NULL);
 ERROR:  23502
 \c
 SET client_min_messages = warning;
-UPDATE parts_on_main SET note = 'filled' WHERE note IS NULL RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE parts_on_main SET note = 'filled' WHERE note IS NULL RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id
 4
 8
 \c
 SET client_min_messages = warning;
-UPDATE parts SET note = 'filled' WHERE note IS NULL RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE parts SET note = 'filled' WHERE note IS NULL RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id
 4
 8
 \c

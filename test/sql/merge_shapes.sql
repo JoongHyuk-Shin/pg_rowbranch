@@ -62,16 +62,16 @@ SET rowbranch.branch = 'f';
 DELETE FROM jobs WHERE id = 3 RETURNING id;
 \c
 SET client_min_messages = warning;
-MERGE INTO jobs_on_main t USING (VALUES (1, 'm1'), (20, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs_on_main t USING (VALUES (1, 'm1'), (20, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-MERGE INTO jobs t USING (VALUES (1, 'm1'), (20, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs t USING (VALUES (1, 'm1'), (20, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-MERGE INTO jobs_on_main t USING (VALUES (2), (3), (20)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs_on_main t USING (VALUES (2), (3), (20)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-MERGE INTO jobs t USING (VALUES (2), (3), (20)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs t USING (VALUES (2), (3), (20)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 MERGE INTO jobs_on_main t USING (SELECT id, n FROM jobs_on_main WHERE n > 100) s ON t.id = s.id + 4 WHEN MATCHED THEN DO NOTHING WHEN NOT MATCHED THEN INSERT VALUES (s.id + 4, 'self', s.n);
@@ -110,18 +110,18 @@ SET client_min_messages = warning;
 SELECT id, val, n FROM jobs ORDER BY id;
 \c
 SET client_min_messages = warning;
-MERGE INTO jobs_on_f t USING (VALUES (1, 'm1'), (30, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs_on_f t USING (VALUES (1, 'm1'), (30, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-MERGE INTO jobs t USING (VALUES (1, 'm1'), (30, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs t USING (VALUES (1, 'm1'), (30, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-MERGE INTO jobs_on_f t USING (VALUES (2), (3), (30)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs_on_f t USING (VALUES (2), (3), (30)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-MERGE INTO jobs t USING (VALUES (2), (3), (30)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs t USING (VALUES (2), (3), (30)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 MERGE INTO jobs_on_f t USING (SELECT id, n FROM jobs_on_f WHERE n > 100) s ON t.id = s.id + 4 WHEN MATCHED THEN DO NOTHING WHEN NOT MATCHED THEN INSERT VALUES (s.id + 4, 'self', s.n);
@@ -166,18 +166,18 @@ SET rowbranch.branch = 'f';
 SELECT id, val, n FROM jobs ORDER BY id;
 \c
 SET client_min_messages = warning;
-MERGE INTO jobs_on_g t USING (VALUES (1, 'm1'), (40, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs_on_g t USING (VALUES (1, 'm1'), (40, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-MERGE INTO jobs t USING (VALUES (1, 'm1'), (40, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs t USING (VALUES (1, 'm1'), (40, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-MERGE INTO jobs_on_g t USING (VALUES (2), (3), (40)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs_on_g t USING (VALUES (2), (3), (40)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-MERGE INTO jobs t USING (VALUES (2), (3), (40)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs t USING (VALUES (2), (3), (40)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 MERGE INTO jobs_on_g t USING (SELECT id, n FROM jobs_on_g WHERE n > 100) s ON t.id = s.id + 4 WHEN MATCHED THEN DO NOTHING WHEN NOT MATCHED THEN INSERT VALUES (s.id + 4, 'self', s.n);
@@ -276,18 +276,18 @@ SELECT rowbranch.create_branch('m', 'main');
 \o
 \c
 SET client_min_messages = warning;
-MERGE INTO jobs_on_m t USING (VALUES (1, 'm1'), (50, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs_on_m t USING (VALUES (1, 'm1'), (50, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
-MERGE INTO jobs t USING (VALUES (1, 'm1'), (50, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs t USING (VALUES (1, 'm1'), (50, 'm-new')) s(id, val) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = s.val WHEN NOT MATCHED THEN INSERT (id, val, n) VALUES (s.id, s.val, 0) RETURNING merge_action(), t.id, t.val \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-MERGE INTO jobs_on_m t USING (VALUES (2), (3), (50)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs_on_m t USING (VALUES (2), (3), (50)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
-MERGE INTO jobs t USING (VALUES (2), (3), (50)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO jobs t USING (VALUES (2), (3), (50)) s(id) ON t.id = s.id WHEN MATCHED AND t.n >= 3 THEN DELETE WHEN MATCHED THEN UPDATE SET n = t.n + 100 WHEN NOT MATCHED BY SOURCE AND t.id >= 7 THEN UPDATE SET val = 'unsourced' RETURNING merge_action(), old.val, new.val, t.id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM jobs_on_m b FULL JOIN jobs_on_base_of_m o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;

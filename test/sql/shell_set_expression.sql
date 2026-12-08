@@ -26,7 +26,7 @@ CREATE TABLE d (a int, b int, g int GENERATED ALWAYS AS (a) STORED, PRIMARY KEY 
 INSERT INTO d (a, b) VALUES (1, 1), (2, 2);
 CREATE TABLE o (id int PRIMARY KEY, a text, g text GENERATED ALWAYS AS (a) STORED CONSTRAINT o_g UNIQUE);
 INSERT INTO o (id, a) VALUES (1, 'pa'), (2, 'pb');
-SELECT rowbranch.enable(t) FROM unnest('{u,x,r,p,k,d,o}'::regclass[]) t \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT rowbranch.enable(t) FROM unnest('{u,x,r,p,k,d,o}'::regclass[]) t \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT rowbranch.create_branch('f');
 GRANT USAGE ON SCHEMA rowbranch TO rb_se_owner;
 UPDATE o SET a = 'zz' WHERE id = 2;

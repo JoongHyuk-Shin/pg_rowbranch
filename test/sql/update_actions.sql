@@ -99,11 +99,11 @@ SET rowbranch.branch = 'f';
 UPDATE clubs SET id = 30 WHERE id = 3 RETURNING id;
 \c
 SET client_min_messages = warning;
-SELECT 'players', id, club_id, NULL::int FROM players_on_f UNION ALL SELECT 'kits', id, club_id, NULL FROM kits_on_f UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts_on_f UNION ALL SELECT 'caps', id, club_id, zone FROM caps_on_f \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'players', id, club_id, NULL::int FROM players_on_f UNION ALL SELECT 'kits', id, club_id, NULL FROM kits_on_f UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts_on_f UNION ALL SELECT 'caps', id, club_id, zone FROM caps_on_f \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-SELECT 'players', id, club_id, NULL::int FROM players UNION ALL SELECT 'kits', id, club_id, NULL FROM kits UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts UNION ALL SELECT 'caps', id, club_id, zone FROM caps \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'players', id, club_id, NULL::int FROM players UNION ALL SELECT 'kits', id, club_id, NULL FROM kits UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts UNION ALL SELECT 'caps', id, club_id, zone FROM caps \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 UPDATE clubs_on_main SET id = 40 WHERE id = 4 RETURNING id;
@@ -119,18 +119,18 @@ SET rowbranch.branch = 'g';
 DELETE FROM clubs WHERE id = 5 RETURNING id;
 \c
 SET client_min_messages = warning;
-SELECT 'players', id, club_id, NULL::int FROM players_on_g UNION ALL SELECT 'kits', id, club_id, NULL FROM kits_on_g UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts_on_g UNION ALL SELECT 'caps', id, club_id, zone FROM caps_on_g \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'players', id, club_id, NULL::int FROM players_on_g UNION ALL SELECT 'kits', id, club_id, NULL FROM kits_on_g UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts_on_g UNION ALL SELECT 'caps', id, club_id, zone FROM caps_on_g \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-SELECT 'players', id, club_id, NULL::int FROM players UNION ALL SELECT 'kits', id, club_id, NULL FROM kits UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts UNION ALL SELECT 'caps', id, club_id, zone FROM caps \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'players', id, club_id, NULL::int FROM players UNION ALL SELECT 'kits', id, club_id, NULL FROM kits UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts UNION ALL SELECT 'caps', id, club_id, zone FROM caps \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-UPDATE clubs_on_g SET id = id + 100 WHERE id IN (1, 2) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE clubs_on_g SET id = id + 100 WHERE id IN (1, 2) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE clubs SET id = id + 100 WHERE id IN (1, 2) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE clubs SET id = id + 100 WHERE id IN (1, 2) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 DELETE FROM clubs_on_g WHERE id = 6;
@@ -188,10 +188,10 @@ SET client_min_messages = warning;
 DELETE FROM clubs WHERE id = 2 RETURNING id;
 \c
 SET client_min_messages = warning;
-SELECT 'players', id, club_id, NULL::int FROM players_on_main UNION ALL SELECT 'kits', id, club_id, NULL FROM kits_on_main UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts_on_main UNION ALL SELECT 'caps', id, club_id, zone FROM caps_on_main \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'players', id, club_id, NULL::int FROM players_on_main UNION ALL SELECT 'kits', id, club_id, NULL FROM kits_on_main UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts_on_main UNION ALL SELECT 'caps', id, club_id, zone FROM caps_on_main \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-SELECT 'players', id, club_id, NULL::int FROM players UNION ALL SELECT 'kits', id, club_id, NULL FROM kits UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts UNION ALL SELECT 'caps', id, club_id, zone FROM caps \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'players', id, club_id, NULL::int FROM players UNION ALL SELECT 'kits', id, club_id, NULL FROM kits UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts UNION ALL SELECT 'caps', id, club_id, zone FROM caps \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT to_jsonb(r) FROM clubs_on_main r ORDER BY id;
@@ -379,11 +379,11 @@ SELECT rowbranch.create_branch('k', 'f');
 \o
 \c
 SET client_min_messages = warning;
-UPDATE clubs_on_k SET id = id + 200 WHERE id IN (1, 2) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE clubs_on_k SET id = id + 200 WHERE id IN (1, 2) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
-UPDATE clubs SET id = id + 200 WHERE id IN (1, 2) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE clubs SET id = id + 200 WHERE id IN (1, 2) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 DELETE FROM clubs_on_k WHERE id = 31;
@@ -407,11 +407,11 @@ SET rowbranch.branch = 'k';
 DELETE FROM clubs WHERE id = 31 RETURNING id;
 \c
 SET client_min_messages = warning;
-SELECT 'players', id, club_id, NULL::int FROM players_on_k UNION ALL SELECT 'kits', id, club_id, NULL FROM kits_on_k UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts_on_k UNION ALL SELECT 'caps', id, club_id, zone FROM caps_on_k \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'players', id, club_id, NULL::int FROM players_on_k UNION ALL SELECT 'kits', id, club_id, NULL FROM kits_on_k UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts_on_k UNION ALL SELECT 'caps', id, club_id, zone FROM caps_on_k \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
-SELECT 'players', id, club_id, NULL::int FROM players UNION ALL SELECT 'kits', id, club_id, NULL FROM kits UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts UNION ALL SELECT 'caps', id, club_id, zone FROM caps \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'players', id, club_id, NULL::int FROM players UNION ALL SELECT 'kits', id, club_id, NULL FROM kits UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts UNION ALL SELECT 'caps', id, club_id, zone FROM caps \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT to_jsonb(r) FROM clubs_on_main r ORDER BY id;
@@ -678,11 +678,11 @@ SET rowbranch.branch = 'm';
 DELETE FROM clubs WHERE id = 5 RETURNING id;
 \c
 SET client_min_messages = warning;
-SELECT 'players', id, club_id, NULL::int FROM players_on_m UNION ALL SELECT 'kits', id, club_id, NULL FROM kits_on_m UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts_on_m UNION ALL SELECT 'caps', id, club_id, zone FROM caps_on_m \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'players', id, club_id, NULL::int FROM players_on_m UNION ALL SELECT 'kits', id, club_id, NULL FROM kits_on_m UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts_on_m UNION ALL SELECT 'caps', id, club_id, zone FROM caps_on_m \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
-SELECT 'players', id, club_id, NULL::int FROM players UNION ALL SELECT 'kits', id, club_id, NULL FROM kits UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts UNION ALL SELECT 'caps', id, club_id, zone FROM caps \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'players', id, club_id, NULL::int FROM players UNION ALL SELECT 'kits', id, club_id, NULL FROM kits UNION ALL SELECT 'shirts', id, club_id, zone FROM shirts UNION ALL SELECT 'caps', id, club_id, zone FROM caps \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM clubs_on_m b FULL JOIN clubs_on_base_of_m o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;

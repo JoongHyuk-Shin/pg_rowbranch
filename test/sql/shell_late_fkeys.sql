@@ -442,7 +442,7 @@ SET rowbranch.branch = 'nv';
 UPDATE loads SET note = 'x' WHERE id = 6;
 \c
 SET rowbranch.branch = 'nv';
-UPDATE loads SET note = 'x' WHERE id IN (1, 2, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE loads SET note = 'x' WHERE id IN (1, 2, 7) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'nv';
 INSERT INTO loads VALUES (8, 1, NULL);

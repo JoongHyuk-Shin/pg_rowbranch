@@ -122,10 +122,10 @@ MERGE INTO items_f USING (VALUES (5)) v(k) ON id = k WHEN MATCHED THEN UPDATE SE
 SET rowbranch.branch = 'f';
 MERGE INTO items USING (VALUES (5)) v(k) ON id = k WHEN MATCHED THEN UPDATE SET body = 'm' RETURNING rev, note;
 \c
-MERGE INTO items_f USING (VALUES (6), (7)) v(k) ON id = k WHEN MATCHED AND k = 6 THEN UPDATE SET note = 'm6' WHEN MATCHED THEN UPDATE SET code = 'm7' RETURNING id, rev, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO items_f USING (VALUES (6), (7)) v(k) ON id = k WHEN MATCHED AND k = 6 THEN UPDATE SET note = 'm6' WHEN MATCHED THEN UPDATE SET code = 'm7' RETURNING id, rev, note \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
-MERGE INTO items USING (VALUES (6), (7)) v(k) ON id = k WHEN MATCHED AND k = 6 THEN UPDATE SET note = 'm6' WHEN MATCHED THEN UPDATE SET code = 'm7' RETURNING id, rev, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO items USING (VALUES (6), (7)) v(k) ON id = k WHEN MATCHED AND k = 6 THEN UPDATE SET note = 'm6' WHEN MATCHED THEN UPDATE SET code = 'm7' RETURNING id, rev, note \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 UPDATE items_f SET id = id + 100 WHERE id = 8 RETURNING id, rev, note;
 \c
@@ -137,15 +137,15 @@ UPDATE items_f t SET body = t.body || '?' FROM (VALUES (9)) v(k) WHERE t.id = v.
 SET rowbranch.branch = 'f';
 UPDATE items t SET body = t.body || '?' FROM (VALUES (9)) v(k) WHERE t.id = v.k RETURNING t.rev, t.note;
 \c
-INSERT INTO items_f (id, code, body) VALUES (20, 'c20', 'bb'), (21, 'c21', 'bbbb') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO items_f (id, code, body) VALUES (20, 'c20', 'bb'), (21, 'c21', 'bbbb') RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO items (id, code, body) VALUES (20, 'c20', 'bb'), (21, 'c21', 'bbbb') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO items (id, code, body) VALUES (20, 'c20', 'bb'), (21, 'c21', 'bbbb') RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
-DELETE FROM items_f WHERE id IN (2, 4, 20) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items_f WHERE id IN (2, 4, 20) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'f';
-DELETE FROM items WHERE id IN (2, 4, 20) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items WHERE id IN (2, 4, 20) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 UPDATE gens_f SET note = 'x' WHERE id = 1 RETURNING g;
 \c

@@ -1219,11 +1219,11 @@ SELECT rowbranch.create_branch('m', 'main');
 \o
 \c
 SET client_min_messages = warning;
-UPDATE orders_on_m SET qty = qty + 2, n = n + 2 WHERE id IN (1, 3) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE orders_on_m SET qty = qty + 2, n = n + 2 WHERE id IN (1, 3) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
-UPDATE orders SET qty = qty + 2, n = n + 2 WHERE id IN (1, 3) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE orders SET qty = qty + 2, n = n + 2 WHERE id IN (1, 3) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO orders_on_m VALUES (400, 4, 'm@x', 4) RETURNING id;

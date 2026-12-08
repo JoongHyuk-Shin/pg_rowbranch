@@ -118,11 +118,11 @@ SET rowbranch.branch = 'f';
 UPDATE members SET name = 'stray on f' WHERE id = 30 RETURNING id;
 \c
 SET client_min_messages = warning;
-DELETE FROM members_on_f WHERE id IN (30, 40) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM members_on_f WHERE id IN (30, 40) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-DELETE FROM members WHERE id IN (30, 40) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM members WHERE id IN (30, 40) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 \o /dev/null

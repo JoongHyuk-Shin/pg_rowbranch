@@ -121,13 +121,15 @@ SET SESSION AUTHORIZATION bob; DELETE FROM shop_late WHERE id = 3 RETURNING id;
 
 \c
 SET client_min_messages = warning;
-SET SESSION AUTHORIZATION bob; DELETE FROM twin_late WHERE id IN (4, 5) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+SET SESSION AUTHORIZATION bob; DELETE FROM twin_late WHERE id IN (4, 5) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id
 4
 5
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-SET SESSION AUTHORIZATION bob; DELETE FROM shop_late WHERE id IN (4, 5) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+SET SESSION AUTHORIZATION bob; DELETE FROM shop_late WHERE id IN (4, 5) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id
 4
 5
 \c

@@ -65,10 +65,10 @@ SET client_min_messages = warning;
 CREATE TABLE shop_copy (LIKE shop INCLUDING ALL);
 \c
 SET client_min_messages = warning;
-INSERT INTO twin_copy (val) VALUES ('a'), ('b') RETURNING id, ticket \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO twin_copy (val) VALUES ('a'), ('b') RETURNING id, ticket \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-INSERT INTO shop_copy (val) VALUES ('a'), ('b') RETURNING id, ticket \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO shop_copy (val) VALUES ('a'), ('b') RETURNING id, ticket \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO twin_copy (val, ticket) VALUES ('c', 1);

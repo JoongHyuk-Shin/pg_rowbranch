@@ -122,10 +122,10 @@ SET client_min_messages = warning;
 ALTER SEQUENCE tickets_notes_id_seq RESTART WITH 300 INCREMENT BY 5;
 \c
 SET client_min_messages = warning;
-INSERT INTO plain_notes (body) VALUES ('restarted'), ('by five') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO plain_notes (body) VALUES ('restarted'), ('by five') RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-INSERT INTO tickets_notes (body) VALUES ('restarted'), ('by five') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO tickets_notes (body) VALUES ('restarted'), ('by five') RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT sequencename, start_value, increment_by FROM pg_sequences WHERE schemaname = 'public' AND sequencename = 'plain_notes_id_seq';

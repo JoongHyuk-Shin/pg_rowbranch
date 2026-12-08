@@ -29,7 +29,7 @@ SELECT rowbranch.enable('boxed');
 \c
 SELECT relkind::text || ' ' || relnamespace::regnamespace FROM pg_class WHERE relname = 'boxed';
 \c
-SELECT rowbranch.enable(t) FROM unnest(ARRAY['partial', 'expr', 'hashed', 'soft']::regclass[]) t \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['partial', 'expr', 'hashed', 'soft']::regclass[]) t \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 \o /dev/null
@@ -98,7 +98,7 @@ INSERT INTO rooms VALUES (3, '[5,6)') ON CONFLICT DO NOTHING RETURNING id;
 SELECT count(*) FROM rooms;
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO rooms VALUES (4, '[30,40)'), (5, '[35,36)'), (6, '[50,51)') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO rooms VALUES (4, '[30,40)'), (5, '[35,36)'), (6, '[50,51)') ON CONFLICT DO NOTHING RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET rowbranch.branch = 'main';
 INSERT INTO rooms VALUES (7, '[35,36)') ON CONFLICT DO NOTHING RETURNING id;

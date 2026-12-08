@@ -286,7 +286,7 @@ ALTER TABLE people VALIDATE CONSTRAINT people_city_fk;
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'p';
-UPDATE people SET name = 'still stray' WHERE id = 3 RETURNING id; DELETE FROM people WHERE id IN (3, 4) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE people SET name = 'still stray' WHERE id = 3 RETURNING id; DELETE FROM people WHERE id IN (3, 4) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'main';

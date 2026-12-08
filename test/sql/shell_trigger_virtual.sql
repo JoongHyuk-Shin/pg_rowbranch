@@ -219,13 +219,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-UPDATE twin SET note = 'bump' WHERE id IN (16, 44) RETURNING id, qty, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin SET note = 'bump' WHERE id IN (16, 44) RETURNING id, qty, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 BEGIN;
-UPDATE shop SET note = 'bump' WHERE id IN (16, 44) RETURNING id, qty, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop SET note = 'bump' WHERE id IN (16, 44) RETURNING id, qty, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -241,13 +241,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-DELETE FROM twin WHERE id IN (18, 47) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM twin WHERE id IN (18, 47) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 BEGIN;
-DELETE FROM shop WHERE id IN (18, 47) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM shop WHERE id IN (18, 47) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -318,13 +318,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-INSERT INTO twin VALUES (54, 1, 'x'), (305, 2, 'z') ON CONFLICT (id) DO UPDATE SET (qty) = (SELECT 6) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO twin VALUES (54, 1, 'x'), (305, 2, 'z') ON CONFLICT (id) DO UPDATE SET (qty) = (SELECT 6) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO shop VALUES (54, 1, 'x'), (305, 2, 'z') ON CONFLICT (id) DO UPDATE SET (qty) = (SELECT 6) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO shop VALUES (54, 1, 'x'), (305, 2, 'z') ON CONFLICT (id) DO UPDATE SET (qty) = (SELECT 6) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -340,13 +340,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-MERGE INTO twin USING (VALUES (21), (49), (302)) v(id) ON twin.id = v.id WHEN MATCHED AND twin.id = 21 THEN UPDATE SET qty = qty + 1 WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), twin.id, twin.twice, twin.thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO twin USING (VALUES (21), (49), (302)) v(id) ON twin.id = v.id WHEN MATCHED AND twin.id = 21 THEN UPDATE SET qty = qty + 1 WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), twin.id, twin.twice, twin.thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 BEGIN;
-MERGE INTO shop USING (VALUES (21), (49), (302)) v(id) ON shop.id = v.id WHEN MATCHED AND shop.id = 21 THEN UPDATE SET qty = qty + 1 WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), shop.id, shop.twice, shop.thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO shop USING (VALUES (21), (49), (302)) v(id) ON shop.id = v.id WHEN MATCHED AND shop.id = 21 THEN UPDATE SET qty = qty + 1 WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), shop.id, shop.twice, shop.thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -395,13 +395,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-UPDATE twin SET id = id + 1000 WHERE id IN (24, 51) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin SET id = id + 1000 WHERE id IN (24, 51) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 BEGIN;
-UPDATE shop SET id = id + 1000 WHERE id IN (24, 51) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop SET id = id + 1000 WHERE id IN (24, 51) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -417,13 +417,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-UPDATE twin_v SET qty = qty + 1 WHERE id IN (25, 52) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin_v SET qty = qty + 1 WHERE id IN (25, 52) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 BEGIN;
-UPDATE shop_v SET qty = qty + 1 WHERE id IN (25, 52) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop_v SET qty = qty + 1 WHERE id IN (25, 52) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -494,13 +494,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-UPDATE twin_kid SET qty = qty + 1 WHERE id IN (7, 57) RETURNING twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin_kid SET qty = qty + 1 WHERE id IN (7, 57) RETURNING twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_kid_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 BEGIN;
-UPDATE shop_kid SET qty = qty + 1 WHERE id IN (7, 57) RETURNING twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop_kid SET qty = qty + 1 WHERE id IN (7, 57) RETURNING twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_kid_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -593,13 +593,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-UPDATE twin SET note = 'bump' WHERE id IN (16, 44) RETURNING id, qty, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin SET note = 'bump' WHERE id IN (16, 44) RETURNING id, qty, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 BEGIN;
-UPDATE shop SET note = 'bump' WHERE id IN (16, 44) RETURNING id, qty, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop SET note = 'bump' WHERE id IN (16, 44) RETURNING id, qty, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -615,13 +615,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-DELETE FROM twin WHERE id IN (18, 47) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM twin WHERE id IN (18, 47) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 BEGIN;
-DELETE FROM shop WHERE id IN (18, 47) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM shop WHERE id IN (18, 47) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -692,13 +692,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-INSERT INTO twin VALUES (54, 1, 'x'), (305, 2, 'z') ON CONFLICT (id) DO UPDATE SET (qty) = (SELECT 6) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO twin VALUES (54, 1, 'x'), (305, 2, 'z') ON CONFLICT (id) DO UPDATE SET (qty) = (SELECT 6) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO shop VALUES (54, 1, 'x'), (305, 2, 'z') ON CONFLICT (id) DO UPDATE SET (qty) = (SELECT 6) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO shop VALUES (54, 1, 'x'), (305, 2, 'z') ON CONFLICT (id) DO UPDATE SET (qty) = (SELECT 6) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -714,13 +714,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-MERGE INTO twin USING (VALUES (21), (49), (302)) v(id) ON twin.id = v.id WHEN MATCHED AND twin.id = 21 THEN UPDATE SET qty = qty + 1 WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), twin.id, twin.twice, twin.thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO twin USING (VALUES (21), (49), (302)) v(id) ON twin.id = v.id WHEN MATCHED AND twin.id = 21 THEN UPDATE SET qty = qty + 1 WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), twin.id, twin.twice, twin.thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 BEGIN;
-MERGE INTO shop USING (VALUES (21), (49), (302)) v(id) ON shop.id = v.id WHEN MATCHED AND shop.id = 21 THEN UPDATE SET qty = qty + 1 WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), shop.id, shop.twice, shop.thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO shop USING (VALUES (21), (49), (302)) v(id) ON shop.id = v.id WHEN MATCHED AND shop.id = 21 THEN UPDATE SET qty = qty + 1 WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (v.id, 3, 'm') RETURNING merge_action(), shop.id, shop.twice, shop.thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -769,13 +769,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-UPDATE twin SET id = id + 1000 WHERE id IN (24, 51) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin SET id = id + 1000 WHERE id IN (24, 51) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 BEGIN;
-UPDATE shop SET id = id + 1000 WHERE id IN (24, 51) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop SET id = id + 1000 WHERE id IN (24, 51) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -791,13 +791,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-UPDATE twin_v SET qty = qty + 1 WHERE id IN (25, 52) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin_v SET qty = qty + 1 WHERE id IN (25, 52) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 BEGIN;
-UPDATE shop_v SET qty = qty + 1 WHERE id IN (25, 52) RETURNING id, twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop_v SET qty = qty + 1 WHERE id IN (25, 52) RETURNING id, twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
@@ -868,13 +868,13 @@ SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM s
 ROLLBACK;
 \c
 BEGIN;
-UPDATE twin_kid SET qty = qty + 1 WHERE id IN (7, 57) RETURNING twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE twin_kid SET qty = qty + 1 WHERE id IN (7, 57) RETURNING twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM twin_kid_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 BEGIN;
-UPDATE shop_kid SET qty = qty + 1 WHERE id IN (7, 57) RETURNING twice, thrice \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shop_kid SET qty = qty + 1 WHERE id IN (7, 57) RETURNING twice, thrice \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 SELECT ev, old_qty, new_qty, old_twice, new_twice, old_thrice, new_thrice FROM shop_kid_log ORDER BY ev, 2, 3, 4, 5, 6, 7;
 ROLLBACK;
 \c

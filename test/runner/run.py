@@ -321,7 +321,8 @@ class Runner:
         if built.returncode != 0:
             return f"make install failed:\n{built.stdout[-3000:]}{built.stderr[-3000:]}"
         (self.run_dir / "where.conf").write_text(f"extension_control_path = '$system:{ext}{share}'\n"
-                                                 f"dynamic_library_path = '$libdir:{ext}{lib}'\n")
+                                                 f"dynamic_library_path = '$libdir:{ext}{lib}'\n"
+                                                 "autovacuum = off\n")
         self.installed = True
         return ""
 
@@ -359,7 +360,7 @@ class Runner:
         extra = ROOT / "rowbranch.conf"
         if with_extension_settings and extra.exists():
             conf += extra.read_text().rstrip("\n") + "\n"
-        return conf + f"fsync = off\nautovacuum = off\nlisten_addresses = ''\nunix_socket_directories = '{self.socket}'\n"
+        return conf + f"fsync = off\nlisten_addresses = ''\nunix_socket_directories = '{self.socket}'\n"
 
     def outside(self, names: dict[str, str]) -> int:
         suite = [name for name in suite_names() if names.get(name) in OUTSIDE_FORMS]

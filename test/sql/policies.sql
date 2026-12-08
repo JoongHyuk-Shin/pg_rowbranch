@@ -87,11 +87,11 @@ SELECT id FROM items ORDER BY id;
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-UPDATE items_on_main SET body = body || '-main' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_on_main SET body = body || '-main' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-UPDATE items SET body = body || '-main' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET body = body || '-main' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -185,12 +185,12 @@ SELECT id FROM items ORDER BY id;
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-UPDATE items_on_f SET body = body || '-f' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_on_f SET body = body || '-f' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
 SET SESSION AUTHORIZATION bob;
-UPDATE items SET body = body || '-f' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET body = body || '-f' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -275,12 +275,12 @@ SELECT count(*) FROM items;
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-DELETE FROM items_on_g RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items_on_g RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
 SET SESSION AUTHORIZATION bob;
-DELETE FROM items RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
@@ -592,12 +592,12 @@ SELECT rowbranch.create_branch('m', 'main');
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-UPDATE items_on_m SET body = body || '-m' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_on_m SET body = body || '-m' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
 SET SESSION AUTHORIZATION bob;
-UPDATE items SET body = body || '-m' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET body = body || '-m' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;

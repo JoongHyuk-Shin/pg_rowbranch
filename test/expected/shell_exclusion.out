@@ -37,7 +37,8 @@ SELECT relkind::text || ' ' || relnamespace::regnamespace FROM pg_class WHERE re
 (1 row)
 
 \c
-SELECT rowbranch.enable(t) FROM unnest(ARRAY['partial', 'expr', 'hashed', 'soft']::regclass[]) t \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['partial', 'expr', 'hashed', 'soft']::regclass[]) t \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+enable
 
 
 
@@ -161,7 +162,8 @@ SELECT count(*) FROM rooms;
 
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO rooms VALUES (4, '[30,40)'), (5, '[35,36)'), (6, '[50,51)') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO rooms VALUES (4, '[30,40)'), (5, '[35,36)'), (6, '[50,51)') ON CONFLICT DO NOTHING RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id
 4
 6
 \c

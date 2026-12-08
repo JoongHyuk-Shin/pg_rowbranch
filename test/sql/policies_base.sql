@@ -143,11 +143,11 @@ SELECT id FROM items ORDER BY id;
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-UPDATE items_on_main SET body = body || '-main' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_on_main SET body = body || '-main' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-UPDATE items SET body = body || '-main' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET body = body || '-main' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -298,12 +298,12 @@ SELECT id FROM items WHERE pg_temp.seen(body) ORDER BY id;
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
 CREATE FUNCTION pg_temp.seen(text) RETURNS boolean LANGUAGE plpgsql COST 0.0001 AS $$ BEGIN IF $1 LIKE 'c%' OR $1 LIKE 'd%' THEN RAISE EXCEPTION 'a hidden row' USING ERRCODE = 'P0999'; END IF; RETURN true; END $$;
-UPDATE items_on_main SET body = body WHERE pg_temp.seen(body) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_on_main SET body = body WHERE pg_temp.seen(body) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
 CREATE FUNCTION pg_temp.seen(text) RETURNS boolean LANGUAGE plpgsql COST 0.0001 AS $$ BEGIN IF $1 LIKE 'c%' OR $1 LIKE 'd%' THEN RAISE EXCEPTION 'a hidden row' USING ERRCODE = 'P0999'; END IF; RETURN true; END $$;
-UPDATE items SET body = body WHERE pg_temp.seen(body) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET body = body WHERE pg_temp.seen(body) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -328,12 +328,12 @@ SELECT id FROM peek ORDER BY id;
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
 CREATE TEMP VIEW peek AS SELECT id, owner, body FROM items_on_main;
-UPDATE peek SET body = body || '~' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE peek SET body = body || '~' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
 CREATE TEMP VIEW peek AS SELECT id, owner, body FROM items;
-UPDATE peek SET body = body || '~' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE peek SET body = body || '~' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -415,12 +415,12 @@ SELECT id FROM items ORDER BY id;
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-UPDATE items_on_f SET body = body || '-f' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_on_f SET body = body || '-f' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
 SET SESSION AUTHORIZATION bob;
-UPDATE items SET body = body || '-f' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET body = body || '-f' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -589,13 +589,13 @@ SELECT id FROM items WHERE pg_temp.seen(body) ORDER BY id;
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
 CREATE FUNCTION pg_temp.seen(text) RETURNS boolean LANGUAGE plpgsql COST 0.0001 AS $$ BEGIN IF $1 LIKE 'c%' OR $1 LIKE 'd%' THEN RAISE EXCEPTION 'a hidden row' USING ERRCODE = 'P0999'; END IF; RETURN true; END $$;
-UPDATE items_on_f SET body = body WHERE pg_temp.seen(body) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_on_f SET body = body WHERE pg_temp.seen(body) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
 SET SESSION AUTHORIZATION bob;
 CREATE FUNCTION pg_temp.seen(text) RETURNS boolean LANGUAGE plpgsql COST 0.0001 AS $$ BEGIN IF $1 LIKE 'c%' OR $1 LIKE 'd%' THEN RAISE EXCEPTION 'a hidden row' USING ERRCODE = 'P0999'; END IF; RETURN true; END $$;
-UPDATE items SET body = body WHERE pg_temp.seen(body) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET body = body WHERE pg_temp.seen(body) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -622,13 +622,13 @@ SELECT id FROM peek ORDER BY id;
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
 CREATE TEMP VIEW peek AS SELECT id, owner, body FROM items_on_f;
-UPDATE peek SET body = body || '~' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE peek SET body = body || '~' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
 SET SESSION AUTHORIZATION bob;
 CREATE TEMP VIEW peek AS SELECT id, owner, body FROM items;
-UPDATE peek SET body = body || '~' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE peek SET body = body || '~' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -699,12 +699,12 @@ SELECT count(*) FROM items;
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-DELETE FROM items_on_g RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items_on_g RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
 SET SESSION AUTHORIZATION bob;
-DELETE FROM items RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM items RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
@@ -1108,12 +1108,12 @@ SELECT rowbranch.create_branch('m', 'main');
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-UPDATE items_on_m SET body = body || '-m' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items_on_m SET body = body || '-m' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
 SET SESSION AUTHORIZATION bob;
-UPDATE items SET body = body || '-m' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE items SET body = body || '-m' RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;

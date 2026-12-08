@@ -25,17 +25,17 @@ SELECT rowbranch.create_branch('f');
 \o
 \c
 SET client_min_messages = warning;
-INSERT INTO twin (id, code, amount, low) VALUES (1320, 13200, 1, 'l12'), (1321, 13201, 1, 'NEW2') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO twin (id, code, amount, low) VALUES (1320, 13200, 1, 'l12'), (1321, 13201, 1, 'NEW2') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO shop (id, code, amount, low) VALUES (1320, 13200, 1, 'l12'), (1321, 13201, 1, 'NEW2') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO shop (id, code, amount, low) VALUES (1320, 13200, 1, 'l12'), (1321, 13201, 1, 'NEW2') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-INSERT INTO twin (id, code, amount, low) VALUES (30, 300, 1, 'l30'), (31, 301, 1, 'L1') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'y', rowbranch_seen = twin.rowbranch_seen + 1 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO twin (id, code, amount, low) VALUES (30, 300, 1, 'l30'), (31, 301, 1, 'L1') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'y', rowbranch_seen = twin.rowbranch_seen + 1 RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-INSERT INTO shop (id, code, amount, low) VALUES (30, 300, 1, 'l30'), (31, 301, 1, 'L1') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'y', rowbranch_seen = shop.rowbranch_seen + 1 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO shop (id, code, amount, low) VALUES (30, 300, 1, 'l30'), (31, 301, 1, 'L1') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'y', rowbranch_seen = shop.rowbranch_seen + 1 RETURNING * \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 INSERT INTO twin (id, code, amount, rowbranch_seen, low) VALUES (1322, 30, 1, 9, 'other') ON CONFLICT (code) DO UPDATE SET rowbranch_seen = excluded.rowbranch_seen RETURNING id, rowbranch_seen;

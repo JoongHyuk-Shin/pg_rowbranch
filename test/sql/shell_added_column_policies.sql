@@ -982,7 +982,7 @@ GRANT SELECT (id, a, b, c, zebra), INSERT (id, a, b, c, zebra), UPDATE (id, a, b
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE enabled_again SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE enabled_again SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -990,7 +990,7 @@ UPDATE enabled_again SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE enabled_again SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE enabled_again SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE enabled_again SET c = t2.id FROM enabled_again t2 WHERE t2.id = enabled_again.id + 1 AND enabled_again.id = 9 AND t2.zebra > 3 RETURNING enabled_again.id, enabled_again.c, t2.zebra;
 \echo -- 7
@@ -1000,7 +1000,7 @@ UPDATE enabled_again SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE enabled_again SET b = (SELECT max(b) FROM enabled_again WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE enabled_again SET b = 'sub' WHERE id IN (SELECT id FROM enabled_again WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again SET b = 'sub' WHERE id IN (SELECT id FROM enabled_again WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM enabled_again WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1022,9 +1022,9 @@ INSERT INTO enabled_again (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTH
 \echo -- 20
 INSERT INTO enabled_again (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO enabled_again (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = enabled_again.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO enabled_again (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = enabled_again.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO enabled_again x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO enabled_again x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO enabled_again x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1048,7 +1048,7 @@ SELECT count(*), sum(zebra) FROM enabled_again;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE enabled_again_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE enabled_again_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1056,7 +1056,7 @@ UPDATE enabled_again_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE enabled_again_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE enabled_again_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE enabled_again_main SET c = t2.id FROM enabled_again_main t2 WHERE t2.id = enabled_again_main.id + 1 AND enabled_again_main.id = 9 AND t2.zebra > 3 RETURNING enabled_again_main.id, enabled_again_main.c, t2.zebra;
 \echo -- 7
@@ -1066,7 +1066,7 @@ UPDATE enabled_again_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE enabled_again_main SET b = (SELECT max(b) FROM enabled_again_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE enabled_again_main SET b = 'sub' WHERE id IN (SELECT id FROM enabled_again_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_main SET b = 'sub' WHERE id IN (SELECT id FROM enabled_again_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM enabled_again_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1088,9 +1088,9 @@ INSERT INTO enabled_again_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO
 \echo -- 20
 INSERT INTO enabled_again_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO enabled_again_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = enabled_again_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO enabled_again_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = enabled_again_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO enabled_again_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO enabled_again_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO enabled_again_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1120,7 +1120,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM enabled_again_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE enabled_again SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE enabled_again SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1128,7 +1128,7 @@ UPDATE enabled_again SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE enabled_again SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE enabled_again SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE enabled_again SET c = t2.id FROM enabled_again t2 WHERE t2.id = enabled_again.id + 1 AND enabled_again.id = 9 AND t2.zebra > 3 RETURNING enabled_again.id, enabled_again.c, t2.zebra;
 \echo -- 7
@@ -1138,7 +1138,7 @@ UPDATE enabled_again SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE enabled_again SET b = (SELECT max(b) FROM enabled_again WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE enabled_again SET b = 'sub' WHERE id IN (SELECT id FROM enabled_again WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again SET b = 'sub' WHERE id IN (SELECT id FROM enabled_again WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM enabled_again WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1160,9 +1160,9 @@ INSERT INTO enabled_again (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTH
 \echo -- 20
 INSERT INTO enabled_again (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO enabled_again (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = enabled_again.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO enabled_again (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = enabled_again.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO enabled_again x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO enabled_again x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO enabled_again x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1186,7 +1186,7 @@ SELECT count(*), sum(zebra) FROM enabled_again;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE enabled_again_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE enabled_again_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1194,7 +1194,7 @@ UPDATE enabled_again_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE enabled_again_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE enabled_again_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE enabled_again_f SET c = t2.id FROM enabled_again_f t2 WHERE t2.id = enabled_again_f.id + 1 AND enabled_again_f.id = 9 AND t2.zebra > 3 RETURNING enabled_again_f.id, enabled_again_f.c, t2.zebra;
 \echo -- 7
@@ -1204,7 +1204,7 @@ UPDATE enabled_again_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE enabled_again_f SET b = (SELECT max(b) FROM enabled_again_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE enabled_again_f SET b = 'sub' WHERE id IN (SELECT id FROM enabled_again_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_f SET b = 'sub' WHERE id IN (SELECT id FROM enabled_again_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM enabled_again_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1226,9 +1226,9 @@ INSERT INTO enabled_again_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NO
 \echo -- 20
 INSERT INTO enabled_again_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO enabled_again_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = enabled_again_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO enabled_again_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = enabled_again_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO enabled_again_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO enabled_again_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO enabled_again_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1258,7 +1258,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM enabled_again_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE gap_enabled_again SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE gap_enabled_again SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1266,7 +1266,7 @@ UPDATE gap_enabled_again SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE gap_enabled_again SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE gap_enabled_again SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE gap_enabled_again SET c = t2.id FROM gap_enabled_again t2 WHERE t2.id = gap_enabled_again.id + 1 AND gap_enabled_again.id = 9 AND t2.zebra > 3 RETURNING gap_enabled_again.id, gap_enabled_again.c, t2.zebra;
 \echo -- 7
@@ -1276,7 +1276,7 @@ UPDATE gap_enabled_again SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE gap_enabled_again SET b = (SELECT max(b) FROM gap_enabled_again WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE gap_enabled_again SET b = 'sub' WHERE id IN (SELECT id FROM gap_enabled_again WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again SET b = 'sub' WHERE id IN (SELECT id FROM gap_enabled_again WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM gap_enabled_again WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1298,9 +1298,9 @@ INSERT INTO gap_enabled_again (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO 
 \echo -- 20
 INSERT INTO gap_enabled_again (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO gap_enabled_again (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = gap_enabled_again.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO gap_enabled_again (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = gap_enabled_again.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO gap_enabled_again x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO gap_enabled_again x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO gap_enabled_again x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1324,7 +1324,7 @@ SELECT count(*), sum(zebra) FROM gap_enabled_again;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE gap_enabled_again_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE gap_enabled_again_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1332,7 +1332,7 @@ UPDATE gap_enabled_again_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE gap_enabled_again_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE gap_enabled_again_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE gap_enabled_again_main SET c = t2.id FROM gap_enabled_again_main t2 WHERE t2.id = gap_enabled_again_main.id + 1 AND gap_enabled_again_main.id = 9 AND t2.zebra > 3 RETURNING gap_enabled_again_main.id, gap_enabled_again_main.c, t2.zebra;
 \echo -- 7
@@ -1342,7 +1342,7 @@ UPDATE gap_enabled_again_main SET id = id + 1000 WHERE id = 11 RETURNING id, zeb
 \echo -- 9
 UPDATE gap_enabled_again_main SET b = (SELECT max(b) FROM gap_enabled_again_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE gap_enabled_again_main SET b = 'sub' WHERE id IN (SELECT id FROM gap_enabled_again_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_main SET b = 'sub' WHERE id IN (SELECT id FROM gap_enabled_again_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM gap_enabled_again_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1364,9 +1364,9 @@ INSERT INTO gap_enabled_again_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id
 \echo -- 20
 INSERT INTO gap_enabled_again_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO gap_enabled_again_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = gap_enabled_again_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO gap_enabled_again_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = gap_enabled_again_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO gap_enabled_again_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO gap_enabled_again_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO gap_enabled_again_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1396,7 +1396,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM gap_enabled_again_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE gap_enabled_again SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE gap_enabled_again SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1404,7 +1404,7 @@ UPDATE gap_enabled_again SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE gap_enabled_again SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE gap_enabled_again SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE gap_enabled_again SET c = t2.id FROM gap_enabled_again t2 WHERE t2.id = gap_enabled_again.id + 1 AND gap_enabled_again.id = 9 AND t2.zebra > 3 RETURNING gap_enabled_again.id, gap_enabled_again.c, t2.zebra;
 \echo -- 7
@@ -1414,7 +1414,7 @@ UPDATE gap_enabled_again SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE gap_enabled_again SET b = (SELECT max(b) FROM gap_enabled_again WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE gap_enabled_again SET b = 'sub' WHERE id IN (SELECT id FROM gap_enabled_again WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again SET b = 'sub' WHERE id IN (SELECT id FROM gap_enabled_again WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM gap_enabled_again WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1436,9 +1436,9 @@ INSERT INTO gap_enabled_again (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO 
 \echo -- 20
 INSERT INTO gap_enabled_again (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO gap_enabled_again (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = gap_enabled_again.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO gap_enabled_again (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = gap_enabled_again.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO gap_enabled_again x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO gap_enabled_again x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO gap_enabled_again x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1462,7 +1462,7 @@ SELECT count(*), sum(zebra) FROM gap_enabled_again;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE gap_enabled_again_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE gap_enabled_again_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1470,7 +1470,7 @@ UPDATE gap_enabled_again_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE gap_enabled_again_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE gap_enabled_again_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE gap_enabled_again_f SET c = t2.id FROM gap_enabled_again_f t2 WHERE t2.id = gap_enabled_again_f.id + 1 AND gap_enabled_again_f.id = 9 AND t2.zebra > 3 RETURNING gap_enabled_again_f.id, gap_enabled_again_f.c, t2.zebra;
 \echo -- 7
@@ -1480,7 +1480,7 @@ UPDATE gap_enabled_again_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE gap_enabled_again_f SET b = (SELECT max(b) FROM gap_enabled_again_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE gap_enabled_again_f SET b = 'sub' WHERE id IN (SELECT id FROM gap_enabled_again_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_f SET b = 'sub' WHERE id IN (SELECT id FROM gap_enabled_again_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM gap_enabled_again_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1502,9 +1502,9 @@ INSERT INTO gap_enabled_again_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) D
 \echo -- 20
 INSERT INTO gap_enabled_again_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO gap_enabled_again_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = gap_enabled_again_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO gap_enabled_again_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = gap_enabled_again_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO gap_enabled_again_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO gap_enabled_again_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO gap_enabled_again_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1534,7 +1534,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM gap_enabled_again_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE added SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE added SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1542,7 +1542,7 @@ UPDATE added SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE added SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE added SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE added SET c = t2.id FROM added t2 WHERE t2.id = added.id + 1 AND added.id = 9 AND t2.zebra > 3 RETURNING added.id, added.c, t2.zebra;
 \echo -- 7
@@ -1552,7 +1552,7 @@ UPDATE added SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE added SET b = (SELECT max(b) FROM added WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE added SET b = 'sub' WHERE id IN (SELECT id FROM added WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added SET b = 'sub' WHERE id IN (SELECT id FROM added WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM added WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1574,9 +1574,9 @@ INSERT INTO added (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO added (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO added (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = added.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO added (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = added.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO added x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO added x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO added x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1600,7 +1600,7 @@ SELECT count(*), sum(zebra) FROM added;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE added_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE added_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1608,7 +1608,7 @@ UPDATE added_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE added_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE added_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE added_main SET c = t2.id FROM added_main t2 WHERE t2.id = added_main.id + 1 AND added_main.id = 9 AND t2.zebra > 3 RETURNING added_main.id, added_main.c, t2.zebra;
 \echo -- 7
@@ -1618,7 +1618,7 @@ UPDATE added_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE added_main SET b = (SELECT max(b) FROM added_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE added_main SET b = 'sub' WHERE id IN (SELECT id FROM added_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_main SET b = 'sub' WHERE id IN (SELECT id FROM added_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM added_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1640,9 +1640,9 @@ INSERT INTO added_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING
 \echo -- 20
 INSERT INTO added_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO added_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = added_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO added_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = added_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO added_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO added_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO added_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1672,7 +1672,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM added_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE added SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE added SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1680,7 +1680,7 @@ UPDATE added SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE added SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE added SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE added SET c = t2.id FROM added t2 WHERE t2.id = added.id + 1 AND added.id = 9 AND t2.zebra > 3 RETURNING added.id, added.c, t2.zebra;
 \echo -- 7
@@ -1690,7 +1690,7 @@ UPDATE added SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE added SET b = (SELECT max(b) FROM added WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE added SET b = 'sub' WHERE id IN (SELECT id FROM added WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added SET b = 'sub' WHERE id IN (SELECT id FROM added WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM added WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1712,9 +1712,9 @@ INSERT INTO added (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO added (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO added (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = added.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO added (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = added.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO added x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO added x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO added x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1738,7 +1738,7 @@ SELECT count(*), sum(zebra) FROM added;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE added_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE added_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1746,7 +1746,7 @@ UPDATE added_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE added_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE added_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE added_f SET c = t2.id FROM added_f t2 WHERE t2.id = added_f.id + 1 AND added_f.id = 9 AND t2.zebra > 3 RETURNING added_f.id, added_f.c, t2.zebra;
 \echo -- 7
@@ -1756,7 +1756,7 @@ UPDATE added_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE added_f SET b = (SELECT max(b) FROM added_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE added_f SET b = 'sub' WHERE id IN (SELECT id FROM added_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_f SET b = 'sub' WHERE id IN (SELECT id FROM added_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM added_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1778,9 +1778,9 @@ INSERT INTO added_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO added_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO added_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = added_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO added_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = added_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO added_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO added_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO added_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1810,7 +1810,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM added_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE after_gap SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE after_gap SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1818,7 +1818,7 @@ UPDATE after_gap SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE after_gap SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE after_gap SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE after_gap SET c = t2.id FROM after_gap t2 WHERE t2.id = after_gap.id + 1 AND after_gap.id = 9 AND t2.zebra > 3 RETURNING after_gap.id, after_gap.c, t2.zebra;
 \echo -- 7
@@ -1828,7 +1828,7 @@ UPDATE after_gap SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE after_gap SET b = (SELECT max(b) FROM after_gap WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE after_gap SET b = 'sub' WHERE id IN (SELECT id FROM after_gap WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap SET b = 'sub' WHERE id IN (SELECT id FROM after_gap WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM after_gap WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1850,9 +1850,9 @@ INSERT INTO after_gap (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO after_gap (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO after_gap (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_gap.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO after_gap (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_gap.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO after_gap x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO after_gap x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO after_gap x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1876,7 +1876,7 @@ SELECT count(*), sum(zebra) FROM after_gap;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE after_gap_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE after_gap_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1884,7 +1884,7 @@ UPDATE after_gap_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE after_gap_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE after_gap_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE after_gap_main SET c = t2.id FROM after_gap_main t2 WHERE t2.id = after_gap_main.id + 1 AND after_gap_main.id = 9 AND t2.zebra > 3 RETURNING after_gap_main.id, after_gap_main.c, t2.zebra;
 \echo -- 7
@@ -1894,7 +1894,7 @@ UPDATE after_gap_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE after_gap_main SET b = (SELECT max(b) FROM after_gap_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE after_gap_main SET b = 'sub' WHERE id IN (SELECT id FROM after_gap_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_main SET b = 'sub' WHERE id IN (SELECT id FROM after_gap_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM after_gap_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1916,9 +1916,9 @@ INSERT INTO after_gap_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOT
 \echo -- 20
 INSERT INTO after_gap_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO after_gap_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_gap_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO after_gap_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_gap_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO after_gap_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO after_gap_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO after_gap_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -1948,7 +1948,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM after_gap_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE after_gap SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE after_gap SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -1956,7 +1956,7 @@ UPDATE after_gap SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE after_gap SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE after_gap SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE after_gap SET c = t2.id FROM after_gap t2 WHERE t2.id = after_gap.id + 1 AND after_gap.id = 9 AND t2.zebra > 3 RETURNING after_gap.id, after_gap.c, t2.zebra;
 \echo -- 7
@@ -1966,7 +1966,7 @@ UPDATE after_gap SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE after_gap SET b = (SELECT max(b) FROM after_gap WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE after_gap SET b = 'sub' WHERE id IN (SELECT id FROM after_gap WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap SET b = 'sub' WHERE id IN (SELECT id FROM after_gap WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM after_gap WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -1988,9 +1988,9 @@ INSERT INTO after_gap (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO after_gap (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO after_gap (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_gap.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO after_gap (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_gap.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO after_gap x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO after_gap x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO after_gap x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2014,7 +2014,7 @@ SELECT count(*), sum(zebra) FROM after_gap;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE after_gap_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE after_gap_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2022,7 +2022,7 @@ UPDATE after_gap_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE after_gap_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE after_gap_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE after_gap_f SET c = t2.id FROM after_gap_f t2 WHERE t2.id = after_gap_f.id + 1 AND after_gap_f.id = 9 AND t2.zebra > 3 RETURNING after_gap_f.id, after_gap_f.c, t2.zebra;
 \echo -- 7
@@ -2032,7 +2032,7 @@ UPDATE after_gap_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE after_gap_f SET b = (SELECT max(b) FROM after_gap_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE after_gap_f SET b = 'sub' WHERE id IN (SELECT id FROM after_gap_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_f SET b = 'sub' WHERE id IN (SELECT id FROM after_gap_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM after_gap_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2054,9 +2054,9 @@ INSERT INTO after_gap_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHIN
 \echo -- 20
 INSERT INTO after_gap_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO after_gap_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_gap_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO after_gap_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_gap_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO after_gap_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO after_gap_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO after_gap_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2086,7 +2086,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM after_gap_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE after_drop SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE after_drop SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2094,7 +2094,7 @@ UPDATE after_drop SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE after_drop SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE after_drop SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE after_drop SET c = t2.id FROM after_drop t2 WHERE t2.id = after_drop.id + 1 AND after_drop.id = 9 AND t2.zebra > 3 RETURNING after_drop.id, after_drop.c, t2.zebra;
 \echo -- 7
@@ -2104,7 +2104,7 @@ UPDATE after_drop SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE after_drop SET b = (SELECT max(b) FROM after_drop WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE after_drop SET b = 'sub' WHERE id IN (SELECT id FROM after_drop WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop SET b = 'sub' WHERE id IN (SELECT id FROM after_drop WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM after_drop WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2126,9 +2126,9 @@ INSERT INTO after_drop (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING
 \echo -- 20
 INSERT INTO after_drop (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO after_drop (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_drop.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO after_drop (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_drop.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO after_drop x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO after_drop x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO after_drop x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2152,7 +2152,7 @@ SELECT count(*), sum(zebra) FROM after_drop;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE after_drop_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE after_drop_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2160,7 +2160,7 @@ UPDATE after_drop_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE after_drop_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE after_drop_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE after_drop_main SET c = t2.id FROM after_drop_main t2 WHERE t2.id = after_drop_main.id + 1 AND after_drop_main.id = 9 AND t2.zebra > 3 RETURNING after_drop_main.id, after_drop_main.c, t2.zebra;
 \echo -- 7
@@ -2170,7 +2170,7 @@ UPDATE after_drop_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE after_drop_main SET b = (SELECT max(b) FROM after_drop_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE after_drop_main SET b = 'sub' WHERE id IN (SELECT id FROM after_drop_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_main SET b = 'sub' WHERE id IN (SELECT id FROM after_drop_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM after_drop_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2192,9 +2192,9 @@ INSERT INTO after_drop_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NO
 \echo -- 20
 INSERT INTO after_drop_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO after_drop_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_drop_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO after_drop_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_drop_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO after_drop_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO after_drop_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO after_drop_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2224,7 +2224,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM after_drop_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE after_drop SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE after_drop SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2232,7 +2232,7 @@ UPDATE after_drop SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE after_drop SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE after_drop SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE after_drop SET c = t2.id FROM after_drop t2 WHERE t2.id = after_drop.id + 1 AND after_drop.id = 9 AND t2.zebra > 3 RETURNING after_drop.id, after_drop.c, t2.zebra;
 \echo -- 7
@@ -2242,7 +2242,7 @@ UPDATE after_drop SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE after_drop SET b = (SELECT max(b) FROM after_drop WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE after_drop SET b = 'sub' WHERE id IN (SELECT id FROM after_drop WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop SET b = 'sub' WHERE id IN (SELECT id FROM after_drop WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM after_drop WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2264,9 +2264,9 @@ INSERT INTO after_drop (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING
 \echo -- 20
 INSERT INTO after_drop (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO after_drop (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_drop.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO after_drop (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_drop.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO after_drop x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO after_drop x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO after_drop x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2290,7 +2290,7 @@ SELECT count(*), sum(zebra) FROM after_drop;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE after_drop_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE after_drop_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2298,7 +2298,7 @@ UPDATE after_drop_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE after_drop_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE after_drop_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE after_drop_f SET c = t2.id FROM after_drop_f t2 WHERE t2.id = after_drop_f.id + 1 AND after_drop_f.id = 9 AND t2.zebra > 3 RETURNING after_drop_f.id, after_drop_f.c, t2.zebra;
 \echo -- 7
@@ -2308,7 +2308,7 @@ UPDATE after_drop_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE after_drop_f SET b = (SELECT max(b) FROM after_drop_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE after_drop_f SET b = 'sub' WHERE id IN (SELECT id FROM after_drop_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_f SET b = 'sub' WHERE id IN (SELECT id FROM after_drop_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM after_drop_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2330,9 +2330,9 @@ INSERT INTO after_drop_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHI
 \echo -- 20
 INSERT INTO after_drop_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO after_drop_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_drop_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO after_drop_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = after_drop_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO after_drop_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO after_drop_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO after_drop_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2362,7 +2362,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM after_drop_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE volatile SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE volatile SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2370,7 +2370,7 @@ UPDATE volatile SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE volatile SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE volatile SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE volatile SET c = t2.id FROM volatile t2 WHERE t2.id = volatile.id + 1 AND volatile.id = 9 AND t2.zebra > 3 RETURNING volatile.id, volatile.c, t2.zebra;
 \echo -- 7
@@ -2380,7 +2380,7 @@ UPDATE volatile SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE volatile SET b = (SELECT max(b) FROM volatile WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE volatile SET b = 'sub' WHERE id IN (SELECT id FROM volatile WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile SET b = 'sub' WHERE id IN (SELECT id FROM volatile WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM volatile WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2402,9 +2402,9 @@ INSERT INTO volatile (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO volatile (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO volatile (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = volatile.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO volatile (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = volatile.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO volatile x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO volatile x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO volatile x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2428,7 +2428,7 @@ SELECT count(*), sum(zebra) FROM volatile;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE volatile_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE volatile_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2436,7 +2436,7 @@ UPDATE volatile_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE volatile_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE volatile_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE volatile_main SET c = t2.id FROM volatile_main t2 WHERE t2.id = volatile_main.id + 1 AND volatile_main.id = 9 AND t2.zebra > 3 RETURNING volatile_main.id, volatile_main.c, t2.zebra;
 \echo -- 7
@@ -2446,7 +2446,7 @@ UPDATE volatile_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE volatile_main SET b = (SELECT max(b) FROM volatile_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE volatile_main SET b = 'sub' WHERE id IN (SELECT id FROM volatile_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_main SET b = 'sub' WHERE id IN (SELECT id FROM volatile_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM volatile_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2468,9 +2468,9 @@ INSERT INTO volatile_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTH
 \echo -- 20
 INSERT INTO volatile_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO volatile_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = volatile_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO volatile_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = volatile_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO volatile_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO volatile_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO volatile_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2500,7 +2500,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM volatile_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE volatile SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE volatile SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2508,7 +2508,7 @@ UPDATE volatile SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE volatile SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE volatile SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE volatile SET c = t2.id FROM volatile t2 WHERE t2.id = volatile.id + 1 AND volatile.id = 9 AND t2.zebra > 3 RETURNING volatile.id, volatile.c, t2.zebra;
 \echo -- 7
@@ -2518,7 +2518,7 @@ UPDATE volatile SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE volatile SET b = (SELECT max(b) FROM volatile WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE volatile SET b = 'sub' WHERE id IN (SELECT id FROM volatile WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile SET b = 'sub' WHERE id IN (SELECT id FROM volatile WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM volatile WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2540,9 +2540,9 @@ INSERT INTO volatile (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO volatile (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO volatile (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = volatile.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO volatile (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = volatile.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO volatile x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO volatile x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO volatile x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2566,7 +2566,7 @@ SELECT count(*), sum(zebra) FROM volatile;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE volatile_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE volatile_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2574,7 +2574,7 @@ UPDATE volatile_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE volatile_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE volatile_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE volatile_f SET c = t2.id FROM volatile_f t2 WHERE t2.id = volatile_f.id + 1 AND volatile_f.id = 9 AND t2.zebra > 3 RETURNING volatile_f.id, volatile_f.c, t2.zebra;
 \echo -- 7
@@ -2584,7 +2584,7 @@ UPDATE volatile_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE volatile_f SET b = (SELECT max(b) FROM volatile_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE volatile_f SET b = 'sub' WHERE id IN (SELECT id FROM volatile_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_f SET b = 'sub' WHERE id IN (SELECT id FROM volatile_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM volatile_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2606,9 +2606,9 @@ INSERT INTO volatile_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING
 \echo -- 20
 INSERT INTO volatile_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO volatile_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = volatile_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO volatile_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = volatile_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO volatile_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO volatile_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO volatile_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2638,7 +2638,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM volatile_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE with_subquery SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE with_subquery SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2646,7 +2646,7 @@ UPDATE with_subquery SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE with_subquery SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE with_subquery SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE with_subquery SET c = t2.id FROM with_subquery t2 WHERE t2.id = with_subquery.id + 1 AND with_subquery.id = 9 AND t2.zebra > 3 RETURNING with_subquery.id, with_subquery.c, t2.zebra;
 \echo -- 7
@@ -2656,7 +2656,7 @@ UPDATE with_subquery SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE with_subquery SET b = (SELECT max(b) FROM with_subquery WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE with_subquery SET b = 'sub' WHERE id IN (SELECT id FROM with_subquery WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery SET b = 'sub' WHERE id IN (SELECT id FROM with_subquery WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM with_subquery WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2678,9 +2678,9 @@ INSERT INTO with_subquery (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTH
 \echo -- 20
 INSERT INTO with_subquery (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO with_subquery (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = with_subquery.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO with_subquery (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = with_subquery.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO with_subquery x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO with_subquery x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO with_subquery x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2704,7 +2704,7 @@ SELECT count(*), sum(zebra) FROM with_subquery;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE with_subquery_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE with_subquery_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2712,7 +2712,7 @@ UPDATE with_subquery_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE with_subquery_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE with_subquery_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE with_subquery_main SET c = t2.id FROM with_subquery_main t2 WHERE t2.id = with_subquery_main.id + 1 AND with_subquery_main.id = 9 AND t2.zebra > 3 RETURNING with_subquery_main.id, with_subquery_main.c, t2.zebra;
 \echo -- 7
@@ -2722,7 +2722,7 @@ UPDATE with_subquery_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE with_subquery_main SET b = (SELECT max(b) FROM with_subquery_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE with_subquery_main SET b = 'sub' WHERE id IN (SELECT id FROM with_subquery_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_main SET b = 'sub' WHERE id IN (SELECT id FROM with_subquery_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM with_subquery_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2744,9 +2744,9 @@ INSERT INTO with_subquery_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO
 \echo -- 20
 INSERT INTO with_subquery_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO with_subquery_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = with_subquery_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO with_subquery_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = with_subquery_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO with_subquery_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO with_subquery_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO with_subquery_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2776,7 +2776,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM with_subquery_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE with_subquery SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE with_subquery SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2784,7 +2784,7 @@ UPDATE with_subquery SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE with_subquery SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE with_subquery SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE with_subquery SET c = t2.id FROM with_subquery t2 WHERE t2.id = with_subquery.id + 1 AND with_subquery.id = 9 AND t2.zebra > 3 RETURNING with_subquery.id, with_subquery.c, t2.zebra;
 \echo -- 7
@@ -2794,7 +2794,7 @@ UPDATE with_subquery SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE with_subquery SET b = (SELECT max(b) FROM with_subquery WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE with_subquery SET b = 'sub' WHERE id IN (SELECT id FROM with_subquery WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery SET b = 'sub' WHERE id IN (SELECT id FROM with_subquery WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM with_subquery WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2816,9 +2816,9 @@ INSERT INTO with_subquery (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTH
 \echo -- 20
 INSERT INTO with_subquery (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO with_subquery (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = with_subquery.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO with_subquery (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = with_subquery.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO with_subquery x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO with_subquery x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO with_subquery x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2842,7 +2842,7 @@ SELECT count(*), sum(zebra) FROM with_subquery;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE with_subquery_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE with_subquery_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2850,7 +2850,7 @@ UPDATE with_subquery_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE with_subquery_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE with_subquery_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE with_subquery_f SET c = t2.id FROM with_subquery_f t2 WHERE t2.id = with_subquery_f.id + 1 AND with_subquery_f.id = 9 AND t2.zebra > 3 RETURNING with_subquery_f.id, with_subquery_f.c, t2.zebra;
 \echo -- 7
@@ -2860,7 +2860,7 @@ UPDATE with_subquery_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE with_subquery_f SET b = (SELECT max(b) FROM with_subquery_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE with_subquery_f SET b = 'sub' WHERE id IN (SELECT id FROM with_subquery_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_f SET b = 'sub' WHERE id IN (SELECT id FROM with_subquery_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM with_subquery_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2882,9 +2882,9 @@ INSERT INTO with_subquery_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NO
 \echo -- 20
 INSERT INTO with_subquery_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO with_subquery_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = with_subquery_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO with_subquery_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = with_subquery_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO with_subquery_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO with_subquery_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO with_subquery_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2914,7 +2914,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM with_subquery_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE restrictive SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE restrictive SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2922,7 +2922,7 @@ UPDATE restrictive SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE restrictive SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE restrictive SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE restrictive SET c = t2.id FROM restrictive t2 WHERE t2.id = restrictive.id + 1 AND restrictive.id = 9 AND t2.zebra > 3 RETURNING restrictive.id, restrictive.c, t2.zebra;
 \echo -- 7
@@ -2932,7 +2932,7 @@ UPDATE restrictive SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE restrictive SET b = (SELECT max(b) FROM restrictive WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE restrictive SET b = 'sub' WHERE id IN (SELECT id FROM restrictive WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive SET b = 'sub' WHERE id IN (SELECT id FROM restrictive WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM restrictive WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -2954,9 +2954,9 @@ INSERT INTO restrictive (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHIN
 \echo -- 20
 INSERT INTO restrictive (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO restrictive (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = restrictive.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO restrictive (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = restrictive.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO restrictive x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO restrictive x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO restrictive x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -2980,7 +2980,7 @@ SELECT count(*), sum(zebra) FROM restrictive;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE restrictive_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE restrictive_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -2988,7 +2988,7 @@ UPDATE restrictive_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE restrictive_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE restrictive_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE restrictive_main SET c = t2.id FROM restrictive_main t2 WHERE t2.id = restrictive_main.id + 1 AND restrictive_main.id = 9 AND t2.zebra > 3 RETURNING restrictive_main.id, restrictive_main.c, t2.zebra;
 \echo -- 7
@@ -2998,7 +2998,7 @@ UPDATE restrictive_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE restrictive_main SET b = (SELECT max(b) FROM restrictive_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE restrictive_main SET b = 'sub' WHERE id IN (SELECT id FROM restrictive_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_main SET b = 'sub' WHERE id IN (SELECT id FROM restrictive_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM restrictive_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3020,9 +3020,9 @@ INSERT INTO restrictive_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO N
 \echo -- 20
 INSERT INTO restrictive_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO restrictive_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = restrictive_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO restrictive_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = restrictive_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO restrictive_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO restrictive_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO restrictive_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -3052,7 +3052,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM restrictive_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE restrictive SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE restrictive SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3060,7 +3060,7 @@ UPDATE restrictive SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE restrictive SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE restrictive SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE restrictive SET c = t2.id FROM restrictive t2 WHERE t2.id = restrictive.id + 1 AND restrictive.id = 9 AND t2.zebra > 3 RETURNING restrictive.id, restrictive.c, t2.zebra;
 \echo -- 7
@@ -3070,7 +3070,7 @@ UPDATE restrictive SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE restrictive SET b = (SELECT max(b) FROM restrictive WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE restrictive SET b = 'sub' WHERE id IN (SELECT id FROM restrictive WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive SET b = 'sub' WHERE id IN (SELECT id FROM restrictive WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM restrictive WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3092,9 +3092,9 @@ INSERT INTO restrictive (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHIN
 \echo -- 20
 INSERT INTO restrictive (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO restrictive (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = restrictive.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO restrictive (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = restrictive.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO restrictive x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO restrictive x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO restrictive x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -3118,7 +3118,7 @@ SELECT count(*), sum(zebra) FROM restrictive;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE restrictive_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE restrictive_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3126,7 +3126,7 @@ UPDATE restrictive_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE restrictive_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE restrictive_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE restrictive_f SET c = t2.id FROM restrictive_f t2 WHERE t2.id = restrictive_f.id + 1 AND restrictive_f.id = 9 AND t2.zebra > 3 RETURNING restrictive_f.id, restrictive_f.c, t2.zebra;
 \echo -- 7
@@ -3136,7 +3136,7 @@ UPDATE restrictive_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE restrictive_f SET b = (SELECT max(b) FROM restrictive_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE restrictive_f SET b = 'sub' WHERE id IN (SELECT id FROM restrictive_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_f SET b = 'sub' WHERE id IN (SELECT id FROM restrictive_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM restrictive_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3158,9 +3158,9 @@ INSERT INTO restrictive_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTH
 \echo -- 20
 INSERT INTO restrictive_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO restrictive_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = restrictive_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO restrictive_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = restrictive_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO restrictive_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO restrictive_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO restrictive_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -3190,7 +3190,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM restrictive_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE retyped SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE retyped SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3198,7 +3198,7 @@ UPDATE retyped SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE retyped SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE retyped SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE retyped SET c = t2.id FROM retyped t2 WHERE t2.id = retyped.id + 1 AND retyped.id = 9 AND t2.zebra > 3 RETURNING retyped.id, retyped.c, t2.zebra;
 \echo -- 7
@@ -3208,7 +3208,7 @@ UPDATE retyped SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE retyped SET b = (SELECT max(b) FROM retyped WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE retyped SET b = 'sub' WHERE id IN (SELECT id FROM retyped WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped SET b = 'sub' WHERE id IN (SELECT id FROM retyped WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM retyped WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3256,7 +3256,7 @@ SELECT count(*), sum(zebra) FROM retyped;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE retyped_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE retyped_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3264,7 +3264,7 @@ UPDATE retyped_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE retyped_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE retyped_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE retyped_main SET c = t2.id FROM retyped_main t2 WHERE t2.id = retyped_main.id + 1 AND retyped_main.id = 9 AND t2.zebra > 3 RETURNING retyped_main.id, retyped_main.c, t2.zebra;
 \echo -- 7
@@ -3274,7 +3274,7 @@ UPDATE retyped_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE retyped_main SET b = (SELECT max(b) FROM retyped_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE retyped_main SET b = 'sub' WHERE id IN (SELECT id FROM retyped_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_main SET b = 'sub' WHERE id IN (SELECT id FROM retyped_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM retyped_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3328,7 +3328,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM retyped_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE retyped SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE retyped SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3336,7 +3336,7 @@ UPDATE retyped SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE retyped SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE retyped SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE retyped SET c = t2.id FROM retyped t2 WHERE t2.id = retyped.id + 1 AND retyped.id = 9 AND t2.zebra > 3 RETURNING retyped.id, retyped.c, t2.zebra;
 \echo -- 7
@@ -3346,7 +3346,7 @@ UPDATE retyped SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE retyped SET b = (SELECT max(b) FROM retyped WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE retyped SET b = 'sub' WHERE id IN (SELECT id FROM retyped WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped SET b = 'sub' WHERE id IN (SELECT id FROM retyped WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM retyped WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3394,7 +3394,7 @@ SELECT count(*), sum(zebra) FROM retyped;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE retyped_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE retyped_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3402,7 +3402,7 @@ UPDATE retyped_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE retyped_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE retyped_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE retyped_f SET c = t2.id FROM retyped_f t2 WHERE t2.id = retyped_f.id + 1 AND retyped_f.id = 9 AND t2.zebra > 3 RETURNING retyped_f.id, retyped_f.c, t2.zebra;
 \echo -- 7
@@ -3412,7 +3412,7 @@ UPDATE retyped_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE retyped_f SET b = (SELECT max(b) FROM retyped_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE retyped_f SET b = 'sub' WHERE id IN (SELECT id FROM retyped_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_f SET b = 'sub' WHERE id IN (SELECT id FROM retyped_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM retyped_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3466,7 +3466,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM retyped_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE renamed SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE renamed SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3474,7 +3474,7 @@ UPDATE renamed SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE renamed SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE renamed SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE renamed SET c = t2.id FROM renamed t2 WHERE t2.id = renamed.id + 1 AND renamed.id = 9 AND t2.zebra > 3 RETURNING renamed.id, renamed.c, t2.zebra;
 \echo -- 7
@@ -3484,7 +3484,7 @@ UPDATE renamed SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE renamed SET b = (SELECT max(b) FROM renamed WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE renamed SET b = 'sub' WHERE id IN (SELECT id FROM renamed WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed SET b = 'sub' WHERE id IN (SELECT id FROM renamed WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM renamed WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3506,9 +3506,9 @@ INSERT INTO renamed (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO renamed (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO renamed (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = renamed.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO renamed (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = renamed.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO renamed x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO renamed x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO renamed x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -3532,7 +3532,7 @@ SELECT count(*), sum(zebra) FROM renamed;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE renamed_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE renamed_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3540,7 +3540,7 @@ UPDATE renamed_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE renamed_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE renamed_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE renamed_main SET c = t2.id FROM renamed_main t2 WHERE t2.id = renamed_main.id + 1 AND renamed_main.id = 9 AND t2.zebra > 3 RETURNING renamed_main.id, renamed_main.c, t2.zebra;
 \echo -- 7
@@ -3550,7 +3550,7 @@ UPDATE renamed_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE renamed_main SET b = (SELECT max(b) FROM renamed_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE renamed_main SET b = 'sub' WHERE id IN (SELECT id FROM renamed_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_main SET b = 'sub' WHERE id IN (SELECT id FROM renamed_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM renamed_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3572,9 +3572,9 @@ INSERT INTO renamed_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHI
 \echo -- 20
 INSERT INTO renamed_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO renamed_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = renamed_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO renamed_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = renamed_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO renamed_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO renamed_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO renamed_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -3604,7 +3604,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM renamed_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE renamed SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE renamed SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3612,7 +3612,7 @@ UPDATE renamed SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE renamed SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE renamed SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE renamed SET c = t2.id FROM renamed t2 WHERE t2.id = renamed.id + 1 AND renamed.id = 9 AND t2.zebra > 3 RETURNING renamed.id, renamed.c, t2.zebra;
 \echo -- 7
@@ -3622,7 +3622,7 @@ UPDATE renamed SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE renamed SET b = (SELECT max(b) FROM renamed WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE renamed SET b = 'sub' WHERE id IN (SELECT id FROM renamed WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed SET b = 'sub' WHERE id IN (SELECT id FROM renamed WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM renamed WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3644,9 +3644,9 @@ INSERT INTO renamed (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO renamed (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO renamed (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = renamed.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO renamed (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = renamed.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO renamed x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO renamed x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO renamed x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -3670,7 +3670,7 @@ SELECT count(*), sum(zebra) FROM renamed;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE renamed_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE renamed_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3678,7 +3678,7 @@ UPDATE renamed_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE renamed_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE renamed_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE renamed_f SET c = t2.id FROM renamed_f t2 WHERE t2.id = renamed_f.id + 1 AND renamed_f.id = 9 AND t2.zebra > 3 RETURNING renamed_f.id, renamed_f.c, t2.zebra;
 \echo -- 7
@@ -3688,7 +3688,7 @@ UPDATE renamed_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE renamed_f SET b = (SELECT max(b) FROM renamed_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE renamed_f SET b = 'sub' WHERE id IN (SELECT id FROM renamed_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_f SET b = 'sub' WHERE id IN (SELECT id FROM renamed_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM renamed_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3710,9 +3710,9 @@ INSERT INTO renamed_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO renamed_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO renamed_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = renamed_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO renamed_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = renamed_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO renamed_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO renamed_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO renamed_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -3742,7 +3742,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM renamed_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE generated SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE generated SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3750,7 +3750,7 @@ UPDATE generated SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE generated SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE generated SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE generated SET c = t2.id FROM generated t2 WHERE t2.id = generated.id + 1 AND generated.id = 9 AND t2.zebra > 3 RETURNING generated.id, generated.c, t2.zebra;
 \echo -- 7
@@ -3760,7 +3760,7 @@ UPDATE generated SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE generated SET b = (SELECT max(b) FROM generated WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE generated SET b = 'sub' WHERE id IN (SELECT id FROM generated WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated SET b = 'sub' WHERE id IN (SELECT id FROM generated WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM generated WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3782,9 +3782,9 @@ INSERT INTO generated (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO generated (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO generated (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = generated.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO generated (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = generated.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO generated x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO generated x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO generated x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -3808,7 +3808,7 @@ SELECT count(*), sum(zebra) FROM generated;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE generated_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE generated_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3816,7 +3816,7 @@ UPDATE generated_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE generated_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE generated_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE generated_main SET c = t2.id FROM generated_main t2 WHERE t2.id = generated_main.id + 1 AND generated_main.id = 9 AND t2.zebra > 3 RETURNING generated_main.id, generated_main.c, t2.zebra;
 \echo -- 7
@@ -3826,7 +3826,7 @@ UPDATE generated_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE generated_main SET b = (SELECT max(b) FROM generated_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE generated_main SET b = 'sub' WHERE id IN (SELECT id FROM generated_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_main SET b = 'sub' WHERE id IN (SELECT id FROM generated_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM generated_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3848,9 +3848,9 @@ INSERT INTO generated_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOT
 \echo -- 20
 INSERT INTO generated_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO generated_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = generated_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO generated_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = generated_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO generated_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO generated_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO generated_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -3880,7 +3880,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM generated_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE generated SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE generated SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3888,7 +3888,7 @@ UPDATE generated SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE generated SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE generated SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE generated SET c = t2.id FROM generated t2 WHERE t2.id = generated.id + 1 AND generated.id = 9 AND t2.zebra > 3 RETURNING generated.id, generated.c, t2.zebra;
 \echo -- 7
@@ -3898,7 +3898,7 @@ UPDATE generated SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE generated SET b = (SELECT max(b) FROM generated WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE generated SET b = 'sub' WHERE id IN (SELECT id FROM generated WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated SET b = 'sub' WHERE id IN (SELECT id FROM generated WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM generated WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3920,9 +3920,9 @@ INSERT INTO generated (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO generated (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO generated (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = generated.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO generated (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = generated.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO generated x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO generated x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO generated x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -3946,7 +3946,7 @@ SELECT count(*), sum(zebra) FROM generated;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE generated_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE generated_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -3954,7 +3954,7 @@ UPDATE generated_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE generated_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE generated_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE generated_f SET c = t2.id FROM generated_f t2 WHERE t2.id = generated_f.id + 1 AND generated_f.id = 9 AND t2.zebra > 3 RETURNING generated_f.id, generated_f.c, t2.zebra;
 \echo -- 7
@@ -3964,7 +3964,7 @@ UPDATE generated_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE generated_f SET b = (SELECT max(b) FROM generated_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE generated_f SET b = 'sub' WHERE id IN (SELECT id FROM generated_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_f SET b = 'sub' WHERE id IN (SELECT id FROM generated_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM generated_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -3986,9 +3986,9 @@ INSERT INTO generated_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHIN
 \echo -- 20
 INSERT INTO generated_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO generated_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = generated_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO generated_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = generated_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO generated_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO generated_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO generated_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4018,7 +4018,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM generated_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE per_command SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE per_command SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4026,7 +4026,7 @@ UPDATE per_command SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE per_command SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE per_command SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE per_command SET c = t2.id FROM per_command t2 WHERE t2.id = per_command.id + 1 AND per_command.id = 9 AND t2.zebra > 3 RETURNING per_command.id, per_command.c, t2.zebra;
 \echo -- 7
@@ -4036,7 +4036,7 @@ UPDATE per_command SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE per_command SET b = (SELECT max(b) FROM per_command WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE per_command SET b = 'sub' WHERE id IN (SELECT id FROM per_command WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command SET b = 'sub' WHERE id IN (SELECT id FROM per_command WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM per_command WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4058,9 +4058,9 @@ INSERT INTO per_command (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHIN
 \echo -- 20
 INSERT INTO per_command (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO per_command (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = per_command.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO per_command (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = per_command.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO per_command x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO per_command x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO per_command x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4084,7 +4084,7 @@ SELECT count(*), sum(zebra) FROM per_command;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE per_command_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE per_command_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4092,7 +4092,7 @@ UPDATE per_command_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE per_command_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE per_command_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE per_command_main SET c = t2.id FROM per_command_main t2 WHERE t2.id = per_command_main.id + 1 AND per_command_main.id = 9 AND t2.zebra > 3 RETURNING per_command_main.id, per_command_main.c, t2.zebra;
 \echo -- 7
@@ -4102,7 +4102,7 @@ UPDATE per_command_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE per_command_main SET b = (SELECT max(b) FROM per_command_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE per_command_main SET b = 'sub' WHERE id IN (SELECT id FROM per_command_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_main SET b = 'sub' WHERE id IN (SELECT id FROM per_command_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM per_command_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4124,9 +4124,9 @@ INSERT INTO per_command_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO N
 \echo -- 20
 INSERT INTO per_command_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO per_command_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = per_command_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO per_command_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = per_command_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO per_command_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO per_command_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO per_command_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4156,7 +4156,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM per_command_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE per_command SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE per_command SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4164,7 +4164,7 @@ UPDATE per_command SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE per_command SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE per_command SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE per_command SET c = t2.id FROM per_command t2 WHERE t2.id = per_command.id + 1 AND per_command.id = 9 AND t2.zebra > 3 RETURNING per_command.id, per_command.c, t2.zebra;
 \echo -- 7
@@ -4174,7 +4174,7 @@ UPDATE per_command SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE per_command SET b = (SELECT max(b) FROM per_command WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE per_command SET b = 'sub' WHERE id IN (SELECT id FROM per_command WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command SET b = 'sub' WHERE id IN (SELECT id FROM per_command WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM per_command WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4196,9 +4196,9 @@ INSERT INTO per_command (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHIN
 \echo -- 20
 INSERT INTO per_command (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO per_command (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = per_command.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO per_command (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = per_command.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO per_command x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO per_command x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO per_command x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4222,7 +4222,7 @@ SELECT count(*), sum(zebra) FROM per_command;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE per_command_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE per_command_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4230,7 +4230,7 @@ UPDATE per_command_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE per_command_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE per_command_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE per_command_f SET c = t2.id FROM per_command_f t2 WHERE t2.id = per_command_f.id + 1 AND per_command_f.id = 9 AND t2.zebra > 3 RETURNING per_command_f.id, per_command_f.c, t2.zebra;
 \echo -- 7
@@ -4240,7 +4240,7 @@ UPDATE per_command_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE per_command_f SET b = (SELECT max(b) FROM per_command_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE per_command_f SET b = 'sub' WHERE id IN (SELECT id FROM per_command_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_f SET b = 'sub' WHERE id IN (SELECT id FROM per_command_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM per_command_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4262,9 +4262,9 @@ INSERT INTO per_command_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTH
 \echo -- 20
 INSERT INTO per_command_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO per_command_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = per_command_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO per_command_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = per_command_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO per_command_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO per_command_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO per_command_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4294,7 +4294,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM per_command_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE bob_owned SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE bob_owned SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4302,7 +4302,7 @@ UPDATE bob_owned SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE bob_owned SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE bob_owned SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE bob_owned SET c = t2.id FROM bob_owned t2 WHERE t2.id = bob_owned.id + 1 AND bob_owned.id = 9 AND t2.zebra > 3 RETURNING bob_owned.id, bob_owned.c, t2.zebra;
 \echo -- 7
@@ -4312,7 +4312,7 @@ UPDATE bob_owned SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE bob_owned SET b = (SELECT max(b) FROM bob_owned WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE bob_owned SET b = 'sub' WHERE id IN (SELECT id FROM bob_owned WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned SET b = 'sub' WHERE id IN (SELECT id FROM bob_owned WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM bob_owned WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4334,9 +4334,9 @@ INSERT INTO bob_owned (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO bob_owned (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO bob_owned (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = bob_owned.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO bob_owned (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = bob_owned.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO bob_owned x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO bob_owned x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO bob_owned x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4360,7 +4360,7 @@ SELECT count(*), sum(zebra) FROM bob_owned;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE bob_owned_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE bob_owned_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4368,7 +4368,7 @@ UPDATE bob_owned_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE bob_owned_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE bob_owned_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE bob_owned_main SET c = t2.id FROM bob_owned_main t2 WHERE t2.id = bob_owned_main.id + 1 AND bob_owned_main.id = 9 AND t2.zebra > 3 RETURNING bob_owned_main.id, bob_owned_main.c, t2.zebra;
 \echo -- 7
@@ -4378,7 +4378,7 @@ UPDATE bob_owned_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE bob_owned_main SET b = (SELECT max(b) FROM bob_owned_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE bob_owned_main SET b = 'sub' WHERE id IN (SELECT id FROM bob_owned_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_main SET b = 'sub' WHERE id IN (SELECT id FROM bob_owned_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM bob_owned_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4400,9 +4400,9 @@ INSERT INTO bob_owned_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOT
 \echo -- 20
 INSERT INTO bob_owned_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO bob_owned_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = bob_owned_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO bob_owned_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = bob_owned_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO bob_owned_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO bob_owned_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO bob_owned_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4432,7 +4432,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM bob_owned_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE bob_owned SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE bob_owned SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4440,7 +4440,7 @@ UPDATE bob_owned SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE bob_owned SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE bob_owned SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE bob_owned SET c = t2.id FROM bob_owned t2 WHERE t2.id = bob_owned.id + 1 AND bob_owned.id = 9 AND t2.zebra > 3 RETURNING bob_owned.id, bob_owned.c, t2.zebra;
 \echo -- 7
@@ -4450,7 +4450,7 @@ UPDATE bob_owned SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE bob_owned SET b = (SELECT max(b) FROM bob_owned WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE bob_owned SET b = 'sub' WHERE id IN (SELECT id FROM bob_owned WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned SET b = 'sub' WHERE id IN (SELECT id FROM bob_owned WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM bob_owned WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4472,9 +4472,9 @@ INSERT INTO bob_owned (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO bob_owned (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO bob_owned (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = bob_owned.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO bob_owned (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = bob_owned.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO bob_owned x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO bob_owned x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO bob_owned x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4498,7 +4498,7 @@ SELECT count(*), sum(zebra) FROM bob_owned;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE bob_owned_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE bob_owned_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4506,7 +4506,7 @@ UPDATE bob_owned_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE bob_owned_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE bob_owned_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE bob_owned_f SET c = t2.id FROM bob_owned_f t2 WHERE t2.id = bob_owned_f.id + 1 AND bob_owned_f.id = 9 AND t2.zebra > 3 RETURNING bob_owned_f.id, bob_owned_f.c, t2.zebra;
 \echo -- 7
@@ -4516,7 +4516,7 @@ UPDATE bob_owned_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE bob_owned_f SET b = (SELECT max(b) FROM bob_owned_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE bob_owned_f SET b = 'sub' WHERE id IN (SELECT id FROM bob_owned_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_f SET b = 'sub' WHERE id IN (SELECT id FROM bob_owned_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM bob_owned_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4538,9 +4538,9 @@ INSERT INTO bob_owned_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHIN
 \echo -- 20
 INSERT INTO bob_owned_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO bob_owned_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = bob_owned_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO bob_owned_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = bob_owned_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO bob_owned_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO bob_owned_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO bob_owned_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4570,7 +4570,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM bob_owned_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE virtual SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE virtual SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4578,7 +4578,7 @@ UPDATE virtual SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE virtual SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE virtual SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE virtual SET c = t2.id FROM virtual t2 WHERE t2.id = virtual.id + 1 AND virtual.id = 9 AND t2.zebra > 3 RETURNING virtual.id, virtual.c, t2.zebra;
 \echo -- 7
@@ -4588,7 +4588,7 @@ UPDATE virtual SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE virtual SET b = (SELECT max(b) FROM virtual WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE virtual SET b = 'sub' WHERE id IN (SELECT id FROM virtual WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual SET b = 'sub' WHERE id IN (SELECT id FROM virtual WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM virtual WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4610,9 +4610,9 @@ INSERT INTO virtual (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO virtual (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO virtual (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = virtual.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO virtual (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = virtual.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO virtual x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO virtual x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO virtual x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4636,7 +4636,7 @@ SELECT count(*), sum(zebra) FROM virtual;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE virtual_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE virtual_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4644,7 +4644,7 @@ UPDATE virtual_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE virtual_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE virtual_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE virtual_main SET c = t2.id FROM virtual_main t2 WHERE t2.id = virtual_main.id + 1 AND virtual_main.id = 9 AND t2.zebra > 3 RETURNING virtual_main.id, virtual_main.c, t2.zebra;
 \echo -- 7
@@ -4654,7 +4654,7 @@ UPDATE virtual_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE virtual_main SET b = (SELECT max(b) FROM virtual_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE virtual_main SET b = 'sub' WHERE id IN (SELECT id FROM virtual_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_main SET b = 'sub' WHERE id IN (SELECT id FROM virtual_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM virtual_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4676,9 +4676,9 @@ INSERT INTO virtual_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHI
 \echo -- 20
 INSERT INTO virtual_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO virtual_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = virtual_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO virtual_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = virtual_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO virtual_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO virtual_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO virtual_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4708,7 +4708,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM virtual_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE virtual SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE virtual SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4716,7 +4716,7 @@ UPDATE virtual SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE virtual SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE virtual SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE virtual SET c = t2.id FROM virtual t2 WHERE t2.id = virtual.id + 1 AND virtual.id = 9 AND t2.zebra > 3 RETURNING virtual.id, virtual.c, t2.zebra;
 \echo -- 7
@@ -4726,7 +4726,7 @@ UPDATE virtual SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE virtual SET b = (SELECT max(b) FROM virtual WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE virtual SET b = 'sub' WHERE id IN (SELECT id FROM virtual WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual SET b = 'sub' WHERE id IN (SELECT id FROM virtual WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM virtual WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4748,9 +4748,9 @@ INSERT INTO virtual (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO virtual (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO virtual (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = virtual.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO virtual (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = virtual.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO virtual x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO virtual x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO virtual x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4774,7 +4774,7 @@ SELECT count(*), sum(zebra) FROM virtual;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE virtual_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE virtual_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4782,7 +4782,7 @@ UPDATE virtual_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE virtual_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE virtual_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE virtual_f SET c = t2.id FROM virtual_f t2 WHERE t2.id = virtual_f.id + 1 AND virtual_f.id = 9 AND t2.zebra > 3 RETURNING virtual_f.id, virtual_f.c, t2.zebra;
 \echo -- 7
@@ -4792,7 +4792,7 @@ UPDATE virtual_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE virtual_f SET b = (SELECT max(b) FROM virtual_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE virtual_f SET b = 'sub' WHERE id IN (SELECT id FROM virtual_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_f SET b = 'sub' WHERE id IN (SELECT id FROM virtual_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM virtual_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4814,9 +4814,9 @@ INSERT INTO virtual_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO virtual_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO virtual_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = virtual_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO virtual_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = virtual_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO virtual_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO virtual_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO virtual_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4846,7 +4846,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM virtual_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE altered SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE altered SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4854,7 +4854,7 @@ UPDATE altered SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE altered SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE altered SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE altered SET c = t2.id FROM altered t2 WHERE t2.id = altered.id + 1 AND altered.id = 9 AND t2.zebra > 3 RETURNING altered.id, altered.c, t2.zebra;
 \echo -- 7
@@ -4864,7 +4864,7 @@ UPDATE altered SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE altered SET b = (SELECT max(b) FROM altered WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE altered SET b = 'sub' WHERE id IN (SELECT id FROM altered WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered SET b = 'sub' WHERE id IN (SELECT id FROM altered WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM altered WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4886,9 +4886,9 @@ INSERT INTO altered (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO altered (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO altered (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = altered.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO altered (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = altered.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO altered x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO altered x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO altered x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4912,7 +4912,7 @@ SELECT count(*), sum(zebra) FROM altered;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE altered_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE altered_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4920,7 +4920,7 @@ UPDATE altered_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE altered_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE altered_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE altered_main SET c = t2.id FROM altered_main t2 WHERE t2.id = altered_main.id + 1 AND altered_main.id = 9 AND t2.zebra > 3 RETURNING altered_main.id, altered_main.c, t2.zebra;
 \echo -- 7
@@ -4930,7 +4930,7 @@ UPDATE altered_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE altered_main SET b = (SELECT max(b) FROM altered_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE altered_main SET b = 'sub' WHERE id IN (SELECT id FROM altered_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_main SET b = 'sub' WHERE id IN (SELECT id FROM altered_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM altered_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -4952,9 +4952,9 @@ INSERT INTO altered_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHI
 \echo -- 20
 INSERT INTO altered_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO altered_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = altered_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO altered_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = altered_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO altered_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO altered_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO altered_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -4984,7 +4984,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM altered_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE altered SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE altered SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -4992,7 +4992,7 @@ UPDATE altered SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE altered SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE altered SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE altered SET c = t2.id FROM altered t2 WHERE t2.id = altered.id + 1 AND altered.id = 9 AND t2.zebra > 3 RETURNING altered.id, altered.c, t2.zebra;
 \echo -- 7
@@ -5002,7 +5002,7 @@ UPDATE altered SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE altered SET b = (SELECT max(b) FROM altered WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE altered SET b = 'sub' WHERE id IN (SELECT id FROM altered WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered SET b = 'sub' WHERE id IN (SELECT id FROM altered WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM altered WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -5024,9 +5024,9 @@ INSERT INTO altered (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO altered (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO altered (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = altered.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO altered (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = altered.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO altered x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO altered x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO altered x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -5050,7 +5050,7 @@ SELECT count(*), sum(zebra) FROM altered;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE altered_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE altered_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -5058,7 +5058,7 @@ UPDATE altered_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE altered_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE altered_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE altered_f SET c = t2.id FROM altered_f t2 WHERE t2.id = altered_f.id + 1 AND altered_f.id = 9 AND t2.zebra > 3 RETURNING altered_f.id, altered_f.c, t2.zebra;
 \echo -- 7
@@ -5068,7 +5068,7 @@ UPDATE altered_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE altered_f SET b = (SELECT max(b) FROM altered_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE altered_f SET b = 'sub' WHERE id IN (SELECT id FROM altered_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_f SET b = 'sub' WHERE id IN (SELECT id FROM altered_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM altered_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -5090,9 +5090,9 @@ INSERT INTO altered_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTHING;
 \echo -- 20
 INSERT INTO altered_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO altered_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = altered_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO altered_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = altered_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO altered_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO altered_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO altered_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -5122,7 +5122,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM altered_f r;
 SET rowbranch.branch = 'main';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE column_grants SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE column_grants SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -5130,7 +5130,7 @@ UPDATE column_grants SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE column_grants SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE column_grants SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE column_grants SET c = t2.id FROM column_grants t2 WHERE t2.id = column_grants.id + 1 AND column_grants.id = 9 AND t2.zebra > 3 RETURNING column_grants.id, column_grants.c, t2.zebra;
 \echo -- 7
@@ -5140,7 +5140,7 @@ UPDATE column_grants SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE column_grants SET b = (SELECT max(b) FROM column_grants WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE column_grants SET b = 'sub' WHERE id IN (SELECT id FROM column_grants WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants SET b = 'sub' WHERE id IN (SELECT id FROM column_grants WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM column_grants WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -5162,9 +5162,9 @@ INSERT INTO column_grants (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTH
 \echo -- 20
 INSERT INTO column_grants (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO column_grants (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = column_grants.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO column_grants (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = column_grants.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO column_grants x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO column_grants x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO column_grants x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -5188,7 +5188,7 @@ SELECT count(*), sum(zebra) FROM column_grants;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE column_grants_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_main SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE column_grants_main SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -5196,7 +5196,7 @@ UPDATE column_grants_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE column_grants_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE column_grants_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE column_grants_main SET c = t2.id FROM column_grants_main t2 WHERE t2.id = column_grants_main.id + 1 AND column_grants_main.id = 9 AND t2.zebra > 3 RETURNING column_grants_main.id, column_grants_main.c, t2.zebra;
 \echo -- 7
@@ -5206,7 +5206,7 @@ UPDATE column_grants_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE column_grants_main SET b = (SELECT max(b) FROM column_grants_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE column_grants_main SET b = 'sub' WHERE id IN (SELECT id FROM column_grants_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_main SET b = 'sub' WHERE id IN (SELECT id FROM column_grants_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM column_grants_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -5228,9 +5228,9 @@ INSERT INTO column_grants_main (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO
 \echo -- 20
 INSERT INTO column_grants_main (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO column_grants_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = column_grants_main.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO column_grants_main (id, zebra) VALUES (1000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = column_grants_main.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO column_grants_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO column_grants_main x USING (VALUES (19), (20), (1000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO column_grants_main x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -5260,7 +5260,7 @@ SELECT string_agg(r::text, ' ' ORDER BY id) FROM column_grants_main r;
 SET rowbranch.branch = 'f';
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE column_grants SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE column_grants SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -5268,7 +5268,7 @@ UPDATE column_grants SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE column_grants SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE column_grants SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE column_grants SET c = t2.id FROM column_grants t2 WHERE t2.id = column_grants.id + 1 AND column_grants.id = 9 AND t2.zebra > 3 RETURNING column_grants.id, column_grants.c, t2.zebra;
 \echo -- 7
@@ -5278,7 +5278,7 @@ UPDATE column_grants SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE column_grants SET b = (SELECT max(b) FROM column_grants WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE column_grants SET b = 'sub' WHERE id IN (SELECT id FROM column_grants WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants SET b = 'sub' WHERE id IN (SELECT id FROM column_grants WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM column_grants WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -5300,9 +5300,9 @@ INSERT INTO column_grants (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NOTH
 \echo -- 20
 INSERT INTO column_grants (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO column_grants (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = column_grants.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO column_grants (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = column_grants.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO column_grants x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO column_grants x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO column_grants x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -5326,7 +5326,7 @@ SELECT count(*), sum(zebra) FROM column_grants;
 \c
 SET ROLE rb_ap_bob;
 \echo -- 1
-UPDATE column_grants_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_f SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 2
 UPDATE column_grants_f SET zebra = 2 WHERE id = 5;
 \echo -- 3
@@ -5334,7 +5334,7 @@ UPDATE column_grants_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE column_grants_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE column_grants_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE column_grants_f SET c = t2.id FROM column_grants_f t2 WHERE t2.id = column_grants_f.id + 1 AND column_grants_f.id = 9 AND t2.zebra > 3 RETURNING column_grants_f.id, column_grants_f.c, t2.zebra;
 \echo -- 7
@@ -5344,7 +5344,7 @@ UPDATE column_grants_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE column_grants_f SET b = (SELECT max(b) FROM column_grants_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE column_grants_f SET b = 'sub' WHERE id IN (SELECT id FROM column_grants_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_f SET b = 'sub' WHERE id IN (SELECT id FROM column_grants_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM column_grants_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -5366,9 +5366,9 @@ INSERT INTO column_grants_f (id, zebra) VALUES (17, 1000) ON CONFLICT (id) DO NO
 \echo -- 20
 INSERT INTO column_grants_f (id, zebra) VALUES (17, 8) ON CONFLICT (id) DO UPDATE SET zebra = 1000;
 \echo -- 21
-INSERT INTO column_grants_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = column_grants_f.zebra + excluded.zebra RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO column_grants_f (id, zebra) VALUES (2000 + 22, 8), (18, 9) ON CONFLICT (id) DO UPDATE SET zebra = column_grants_f.zebra + excluded.zebra RETURNING id, zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 22
-MERGE INTO column_grants_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
+MERGE INTO column_grants_f x USING (VALUES (19), (20), (2000 + 23)) v(k) ON x.id = v.k WHEN MATCHED AND k = 19 THEN DELETE WHEN MATCHED THEN UPDATE SET zebra = 8 WHEN NOT MATCHED THEN INSERT (id, zebra) VALUES (k, 9) RETURNING x.id, x.zebra \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 23
 MERGE INTO column_grants_f x USING (VALUES (21)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET zebra = 1000;
 \echo -- 24
@@ -5406,7 +5406,7 @@ UPDATE shifted SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE shifted SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE shifted SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE shifted SET c = t2.id FROM shifted t2 WHERE t2.id = shifted.id + 1 AND shifted.id = 9 AND t2.zebra > 3 RETURNING shifted.id, shifted.c, t2.zebra;
 \echo -- 7
@@ -5416,7 +5416,7 @@ UPDATE shifted SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE shifted SET b = (SELECT max(b) FROM shifted WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE shifted SET b = 'sub' WHERE id IN (SELECT id FROM shifted WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted SET b = 'sub' WHERE id IN (SELECT id FROM shifted WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM shifted WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -5472,7 +5472,7 @@ UPDATE shifted_main SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE shifted_main SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE shifted_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted_main SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE shifted_main SET c = t2.id FROM shifted_main t2 WHERE t2.id = shifted_main.id + 1 AND shifted_main.id = 9 AND t2.zebra > 3 RETURNING shifted_main.id, shifted_main.c, t2.zebra;
 \echo -- 7
@@ -5482,7 +5482,7 @@ UPDATE shifted_main SET id = id + 1000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE shifted_main SET b = (SELECT max(b) FROM shifted_main WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE shifted_main SET b = 'sub' WHERE id IN (SELECT id FROM shifted_main WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted_main SET b = 'sub' WHERE id IN (SELECT id FROM shifted_main WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM shifted_main WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -5544,7 +5544,7 @@ UPDATE shifted SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE shifted SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE shifted SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE shifted SET c = t2.id FROM shifted t2 WHERE t2.id = shifted.id + 1 AND shifted.id = 9 AND t2.zebra > 3 RETURNING shifted.id, shifted.c, t2.zebra;
 \echo -- 7
@@ -5554,7 +5554,7 @@ UPDATE shifted SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE shifted SET b = (SELECT max(b) FROM shifted WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE shifted SET b = 'sub' WHERE id IN (SELECT id FROM shifted WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted SET b = 'sub' WHERE id IN (SELECT id FROM shifted WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM shifted WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -5610,7 +5610,7 @@ UPDATE shifted_f SET zebra = 1000 WHERE id = 5;
 \echo -- 4
 UPDATE shifted_f SET zebra = 2 + id WHERE id BETWEEN 1 AND 6 AND zebra > 5 RETURNING id;
 \echo -- 5
-UPDATE shifted_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted_f SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 7 AND 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 6
 UPDATE shifted_f SET c = t2.id FROM shifted_f t2 WHERE t2.id = shifted_f.id + 1 AND shifted_f.id = 9 AND t2.zebra > 3 RETURNING shifted_f.id, shifted_f.c, t2.zebra;
 \echo -- 7
@@ -5620,7 +5620,7 @@ UPDATE shifted_f SET id = id + 2000 WHERE id = 11 RETURNING id, zebra;
 \echo -- 9
 UPDATE shifted_f SET b = (SELECT max(b) FROM shifted_f WHERE zebra > 3 AND id < 3) WHERE id = 10 RETURNING b;
 \echo -- 10
-UPDATE shifted_f SET b = 'sub' WHERE id IN (SELECT id FROM shifted_f WHERE zebra = 5 AND id > 28) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted_f SET b = 'sub' WHERE id IN (SELECT id FROM shifted_f WHERE zebra = 5 AND id > 28) RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 11
 DELETE FROM shifted_f WHERE zebra = 5 AND id = 12 RETURNING id, zebra;
 \echo -- 12
@@ -5703,7 +5703,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE enabled_again_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE enabled_again_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE enabled_again_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -5731,7 +5731,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE enabled_again_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE enabled_again_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE enabled_again_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -5765,7 +5765,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE enabled_again_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE enabled_again_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE enabled_again_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -5793,7 +5793,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE enabled_again_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE enabled_again_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE enabled_again_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -5854,7 +5854,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE gap_enabled_again_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE gap_enabled_again_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE gap_enabled_again_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -5882,7 +5882,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE gap_enabled_again_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE gap_enabled_again_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE gap_enabled_again_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -5916,7 +5916,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE gap_enabled_again_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE gap_enabled_again_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE gap_enabled_again_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -5944,7 +5944,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE gap_enabled_again_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE gap_enabled_again_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE gap_enabled_again_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6005,7 +6005,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE added_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE added_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE added_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6033,7 +6033,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE added_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE added_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE added_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6067,7 +6067,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE added_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE added_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE added_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6095,7 +6095,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE added_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE added_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE added_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6156,7 +6156,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE after_gap_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE after_gap_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_gap_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6184,7 +6184,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE after_gap_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE after_gap_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_gap_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6218,7 +6218,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE after_gap_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE after_gap_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_gap_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6246,7 +6246,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE after_gap_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE after_gap_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_gap_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6307,7 +6307,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE after_drop_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE after_drop_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_drop_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6335,7 +6335,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE after_drop_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE after_drop_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_drop_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6369,7 +6369,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE after_drop_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE after_drop_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_drop_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6397,7 +6397,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE after_drop_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE after_drop_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_drop_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6458,7 +6458,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE volatile_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE volatile_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE volatile_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6486,7 +6486,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE volatile_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE volatile_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE volatile_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6520,7 +6520,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE volatile_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE volatile_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE volatile_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6548,7 +6548,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE volatile_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE volatile_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE volatile_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6609,7 +6609,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE with_subquery_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE with_subquery_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE with_subquery_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6637,7 +6637,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE with_subquery_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE with_subquery_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE with_subquery_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6671,7 +6671,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE with_subquery_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE with_subquery_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE with_subquery_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6699,7 +6699,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE with_subquery_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE with_subquery_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE with_subquery_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6760,7 +6760,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE restrictive_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE restrictive_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE restrictive_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6788,7 +6788,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE restrictive_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE restrictive_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE restrictive_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6822,7 +6822,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE restrictive_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE restrictive_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE restrictive_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6850,7 +6850,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE restrictive_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE restrictive_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE restrictive_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6911,7 +6911,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE retyped_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE retyped_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE retyped_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6939,7 +6939,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE retyped_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE retyped_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE retyped_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -6973,7 +6973,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE retyped_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE retyped_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE retyped_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7001,7 +7001,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE retyped_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE retyped_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE retyped_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7062,7 +7062,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE renamed_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE renamed_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE renamed_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7090,7 +7090,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE renamed_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE renamed_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE renamed_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7124,7 +7124,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE renamed_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE renamed_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE renamed_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7152,7 +7152,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE renamed_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE renamed_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE renamed_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7213,7 +7213,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE generated_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE generated_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE generated_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7241,7 +7241,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE generated_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE generated_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE generated_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7275,7 +7275,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE generated_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE generated_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE generated_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7303,7 +7303,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE generated_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE generated_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE generated_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7364,7 +7364,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE per_command_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE per_command_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE per_command_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7392,7 +7392,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE per_command_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE per_command_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE per_command_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7426,7 +7426,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE per_command_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE per_command_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE per_command_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7454,7 +7454,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE per_command_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE per_command_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE per_command_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7515,7 +7515,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE bob_owned_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE bob_owned_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE bob_owned_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7543,7 +7543,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE bob_owned_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE bob_owned_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE bob_owned_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7577,7 +7577,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE bob_owned_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE bob_owned_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE bob_owned_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7605,7 +7605,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE bob_owned_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE bob_owned_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE bob_owned_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7666,7 +7666,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE virtual_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE virtual_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE virtual_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7694,7 +7694,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE virtual_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE virtual_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE virtual_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7728,7 +7728,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE virtual_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE virtual_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE virtual_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7756,7 +7756,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE virtual_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE virtual_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE virtual_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7817,7 +7817,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE altered_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE altered_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE altered_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7845,7 +7845,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE altered_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE altered_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE altered_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7879,7 +7879,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE altered_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE altered_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE altered_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7907,7 +7907,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE altered_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE altered_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE altered_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7968,7 +7968,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE column_grants_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE column_grants_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE column_grants_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -7996,7 +7996,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE column_grants_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE column_grants_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE column_grants_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -8030,7 +8030,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE column_grants_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE column_grants_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE column_grants_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -8058,7 +8058,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE column_grants_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE column_grants_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE column_grants_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -8119,7 +8119,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE shifted_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE shifted_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE shifted_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -8147,7 +8147,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE shifted_main_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE shifted_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted_main_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE shifted_main_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -8181,7 +8181,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE shifted_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE shifted_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE shifted_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -8209,7 +8209,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 UPDATE shifted_f_v SET b = 'v' WHERE id = 7 RETURNING id, stripes;
 \echo -- 2
-UPDATE shifted_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted_f_i SET b = 'i' WHERE id IN (7, 8) AND stripes > 3 RETURNING id, stripes \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE shifted_f_i SET stripes = 1000 WHERE id = 8;
 \echo -- 4
@@ -8252,7 +8252,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM enabled_again WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE enabled_again SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE enabled_again SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8274,7 +8274,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM enabled_again_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE enabled_again_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE enabled_again_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8302,7 +8302,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM enabled_again WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE enabled_again SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE enabled_again SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8324,7 +8324,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM enabled_again_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE enabled_again_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE enabled_again_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE enabled_again_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8361,7 +8361,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM gap_enabled_again WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE gap_enabled_again SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE gap_enabled_again SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8383,7 +8383,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM gap_enabled_again_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE gap_enabled_again_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE gap_enabled_again_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8411,7 +8411,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM gap_enabled_again WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE gap_enabled_again SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE gap_enabled_again SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8433,7 +8433,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM gap_enabled_again_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE gap_enabled_again_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE gap_enabled_again_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE gap_enabled_again_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8470,7 +8470,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM added WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE added SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE added SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8492,7 +8492,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM added_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE added_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE added_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8520,7 +8520,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM added WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE added SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE added SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8542,7 +8542,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM added_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE added_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE added_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE added_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8579,7 +8579,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM after_gap WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE after_gap SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_gap SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8601,7 +8601,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM after_gap_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE after_gap_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_gap_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8629,7 +8629,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM after_gap WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE after_gap SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_gap SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8651,7 +8651,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM after_gap_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE after_gap_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_gap_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_gap_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8688,7 +8688,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM after_drop WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE after_drop SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_drop SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8710,7 +8710,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM after_drop_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE after_drop_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_drop_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8738,7 +8738,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM after_drop WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE after_drop SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_drop SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8760,7 +8760,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM after_drop_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE after_drop_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE after_drop_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE after_drop_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8797,7 +8797,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM volatile WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE volatile SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE volatile SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8819,7 +8819,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM volatile_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE volatile_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE volatile_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8847,7 +8847,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM volatile WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE volatile SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE volatile SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8869,7 +8869,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM volatile_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE volatile_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE volatile_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE volatile_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8906,7 +8906,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM with_subquery WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE with_subquery SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE with_subquery SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8928,7 +8928,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM with_subquery_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE with_subquery_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE with_subquery_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8956,7 +8956,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM with_subquery WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE with_subquery SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE with_subquery SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -8978,7 +8978,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM with_subquery_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE with_subquery_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE with_subquery_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE with_subquery_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9015,7 +9015,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM restrictive WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE restrictive SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE restrictive SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9037,7 +9037,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM restrictive_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE restrictive_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE restrictive_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9065,7 +9065,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM restrictive WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE restrictive SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE restrictive SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9087,7 +9087,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM restrictive_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE restrictive_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE restrictive_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE restrictive_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9124,7 +9124,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM retyped WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE retyped SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE retyped SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9146,7 +9146,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM retyped_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE retyped_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE retyped_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9174,7 +9174,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM retyped WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE retyped SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE retyped SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9196,7 +9196,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM retyped_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE retyped_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE retyped_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE retyped_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9233,7 +9233,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM renamed WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE renamed SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE renamed SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9255,7 +9255,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM renamed_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE renamed_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE renamed_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9283,7 +9283,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM renamed WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE renamed SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE renamed SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9305,7 +9305,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM renamed_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE renamed_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE renamed_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE renamed_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9342,7 +9342,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM generated WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE generated SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE generated SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9364,7 +9364,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM generated_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE generated_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE generated_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9392,7 +9392,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM generated WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE generated SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE generated SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9414,7 +9414,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM generated_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE generated_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE generated_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE generated_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9451,7 +9451,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM per_command WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE per_command SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE per_command SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9473,7 +9473,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM per_command_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE per_command_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE per_command_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9501,7 +9501,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM per_command WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE per_command SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE per_command SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9523,7 +9523,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM per_command_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE per_command_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE per_command_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE per_command_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9560,7 +9560,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM bob_owned WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE bob_owned SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE bob_owned SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9582,7 +9582,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM bob_owned_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE bob_owned_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE bob_owned_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9610,7 +9610,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM bob_owned WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE bob_owned SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE bob_owned SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9632,7 +9632,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM bob_owned_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE bob_owned_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE bob_owned_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE bob_owned_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9669,7 +9669,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM virtual WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE virtual SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE virtual SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9691,7 +9691,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM virtual_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE virtual_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE virtual_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9719,7 +9719,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM virtual WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE virtual SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE virtual SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9741,7 +9741,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM virtual_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE virtual_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE virtual_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE virtual_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9778,7 +9778,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM altered WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE altered SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE altered SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9800,7 +9800,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM altered_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE altered_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE altered_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9828,7 +9828,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM altered WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE altered SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE altered SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9850,7 +9850,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM altered_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE altered_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE altered_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE altered_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9887,7 +9887,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM column_grants WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE column_grants SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE column_grants SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9909,7 +9909,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM column_grants_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE column_grants_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE column_grants_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9937,7 +9937,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM column_grants WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE column_grants SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE column_grants SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9959,7 +9959,7 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM column_grants_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE column_grants_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE column_grants_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE column_grants_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
@@ -9996,11 +9996,11 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM shifted WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE shifted SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE shifted SET zebra = 8 WHERE id = 3;
 \echo -- 4
-DELETE FROM shifted WHERE id BETWEEN 2 AND 5 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM shifted WHERE id BETWEEN 2 AND 5 RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 5
 MERGE INTO shifted x USING (VALUES (3), (7)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET b = 'm' RETURNING x.id;
 \echo -- 6
@@ -10018,11 +10018,11 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM shifted_main WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE shifted_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted_main SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE shifted_main SET zebra = 8 WHERE id = 3;
 \echo -- 4
-DELETE FROM shifted_main WHERE id BETWEEN 2 AND 5 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM shifted_main WHERE id BETWEEN 2 AND 5 RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 5
 MERGE INTO shifted_main x USING (VALUES (3), (7)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET b = 'm' RETURNING x.id;
 \echo -- 6
@@ -10046,11 +10046,11 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM shifted WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE shifted SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE shifted SET zebra = 8 WHERE id = 3;
 \echo -- 4
-DELETE FROM shifted WHERE id BETWEEN 2 AND 5 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM shifted WHERE id BETWEEN 2 AND 5 RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 5
 MERGE INTO shifted x USING (VALUES (3), (7)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET b = 'm' RETURNING x.id;
 \echo -- 6
@@ -10068,11 +10068,11 @@ SET ROLE rb_ap_bob;
 \echo -- 1
 SELECT id FROM shifted_f WHERE id < 8 ORDER BY id;
 \echo -- 2
-UPDATE shifted_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
+UPDATE shifted_f SET b = 'taken' WHERE id < 8 RETURNING id, b \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 3
 UPDATE shifted_f SET zebra = 8 WHERE id = 3;
 \echo -- 4
-DELETE FROM shifted_f WHERE id BETWEEN 2 AND 5 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+DELETE FROM shifted_f WHERE id BETWEEN 2 AND 5 RETURNING id \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \echo -- 5
 MERGE INTO shifted_f x USING (VALUES (3), (7)) v(k) ON x.id = v.k WHEN MATCHED THEN UPDATE SET b = 'm' RETURNING x.id;
 \echo -- 6

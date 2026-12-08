@@ -47,10 +47,10 @@ SET client_min_messages = warning;
 INSERT INTO shop VALUES (52, 20, 'a'), (53, 20, 'b') ON CONFLICT (code) DO UPDATE SET note = shop.note || excluded.note;
 \c
 SET client_min_messages = warning;
-INSERT INTO twin VALUES (1, 540, 'a'), (4, 550, 'b') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO twin VALUES (1, 540, 'a'), (4, 550, 'b') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, note \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
-INSERT INTO shop VALUES (1, 540, 'a'), (4, 550, 'b') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO shop VALUES (1, 540, 'a'), (4, 550, 'b') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, note \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT id, code, note FROM twin WHERE id IN (1, 2, 3, 4, 50, 51, 52, 53) ORDER BY id;
@@ -87,11 +87,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO shop VALUES (62, 70, 'a'), (63, 70, 'b') ON CONFLICT (code) DO UPDATE SET note = shop.note || excluded.note;
 \c
 SET client_min_messages = warning;
-INSERT INTO twin VALUES (5, 640, 'a'), (6, 650, 'b') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO twin VALUES (5, 640, 'a'), (6, 650, 'b') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, note \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO shop VALUES (5, 640, 'a'), (6, 650, 'b') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+INSERT INTO shop VALUES (5, 640, 'a'), (6, 650, 'b') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, note \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
 \c
 SET client_min_messages = warning;
 SELECT id, code, note FROM twin WHERE id IN (5, 6, 7, 8, 60, 61, 62, 63) ORDER BY id;

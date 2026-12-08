@@ -83,7 +83,15 @@ my $reconnect = rindex($history, "\n\\c :\"testdb\" :\"boot\"\n", $teardown);
 die "no reconnect before the teardown of $history_file" if $reconnect < 0;
 my $replay = substr($history, 0, $reconnect + 1);
 my $replayed = '';
-IPC::Run::run([ $node->installed_command('psql'), '-X', '-q', '-f', '-', '-d', $node->connstr('postgres') ], '<', \$replay, '>&', \$replayed);
+$node->safe_psql('postgres', 'DROP DATABASE rb_exclusion');
+IPC::Run::run([ $node->installed_command('psql'), '-X', '-a', '-q', '-d', $node->connstr('postgres') ], '<', \$replay, '>&', \$replayed);
+my $expected_file = 'test/expected/shell_exclusion.out';
+open my $expected_fh, '<', $expected_file or die "$expected_file: $!";
+my $expected = do { local $/; <$expected_fh> };
+close $expected_fh;
+my $expected_cut = rindex($expected, "\n\\c :\"testdb\" :\"boot\"\n", index($expected, "\nDROP DATABASE rb_exclusion;\n"));
+die "no reconnect before the teardown of $expected_file" if $expected_cut < 0;
+is($replayed, substr($expected, 0, $expected_cut + 1), "replaying $history_file up to its teardown prints what $expected_file expects");
 my $state = q{SELECT concat_ws(' / ',
 	(SELECT string_agg(name, ',' ORDER BY name) FROM rowbranch.branch_names),
 	(SELECT string_agg(user_rel::text, ',' ORDER BY user_rel::text) FROM rowbranch.enabled),
