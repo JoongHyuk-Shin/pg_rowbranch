@@ -65,8 +65,10 @@ SELECT (SELECT count(*) FROM a_child) + (SELECT count(*) FROM b_parent) + (SELEC
 (1 row)
 
 \c
+\set VERBOSITY default
 DROP TABLE a_parent CASCADE;
-NOTICE:  00000
+NOTICE:  drop cascades to constraint a_child_p_fkey on table a_child
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'f';
 INSERT INTO a_child VALUES (2, 99);
@@ -77,8 +79,10 @@ SELECT count(*) FROM a_child;
 (1 row)
 
 \c
+\set VERBOSITY default
 DROP TABLE b_parent CASCADE;
-NOTICE:  00000
+NOTICE:  drop cascades to constraint b_child_p_fkey on table b_child
+\set VERBOSITY sqlstate
 \c
 INSERT INTO b_child VALUES (2, 99);
 SELECT count(*) FROM b_child;

@@ -99,10 +99,10 @@ SET client_min_messages = warning;
 INSERT INTO shop_rb_branch (id, rb_branch) VALUES (1001, 8) RETURNING id, rb_branch;
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_branch SET rb_branch = rb_branch + 1 WHERE id <= 2 RETURNING id, rb_branch;
+UPDATE twin_rb_branch SET rb_branch = rb_branch + 1 WHERE id <= 2 RETURNING id, rb_branch \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_branch SET rb_branch = rb_branch + 1 WHERE id <= 2 RETURNING id, rb_branch;
+UPDATE shop_rb_branch SET rb_branch = rb_branch + 1 WHERE id <= 2 RETURNING id, rb_branch \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE twin_rb_branch SET rb_branch = NULL, val = 'f' WHERE id = 1001 RETURNING rb_branch;
@@ -147,10 +147,10 @@ SET client_min_messages = warning;
 INSERT INTO shop_rb_seq (id, rb_seq) VALUES (1001, 8) RETURNING id, rb_seq;
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_seq SET rb_seq = rb_seq + 1 WHERE id <= 2 RETURNING id, rb_seq;
+UPDATE twin_rb_seq SET rb_seq = rb_seq + 1 WHERE id <= 2 RETURNING id, rb_seq \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_seq SET rb_seq = rb_seq + 1 WHERE id <= 2 RETURNING id, rb_seq;
+UPDATE shop_rb_seq SET rb_seq = rb_seq + 1 WHERE id <= 2 RETURNING id, rb_seq \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE twin_rb_seq SET rb_seq = NULL, val = 'f' WHERE id = 1001 RETURNING rb_seq;
@@ -195,10 +195,10 @@ SET client_min_messages = warning;
 INSERT INTO shop_rb_dead (id, rb_dead) VALUES (1001, 8) RETURNING id, rb_dead;
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_dead SET rb_dead = rb_dead + 1 WHERE id <= 2 RETURNING id, rb_dead;
+UPDATE twin_rb_dead SET rb_dead = rb_dead + 1 WHERE id <= 2 RETURNING id, rb_dead \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_dead SET rb_dead = rb_dead + 1 WHERE id <= 2 RETURNING id, rb_dead;
+UPDATE shop_rb_dead SET rb_dead = rb_dead + 1 WHERE id <= 2 RETURNING id, rb_dead \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE twin_rb_dead SET rb_dead = NULL, val = 'f' WHERE id = 1001 RETURNING rb_dead;
@@ -243,10 +243,10 @@ SET client_min_messages = warning;
 INSERT INTO shop_rb_until (id, rb_until) VALUES (1001, 8) RETURNING id, rb_until;
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_until SET rb_until = rb_until + 1 WHERE id <= 2 RETURNING id, rb_until;
+UPDATE twin_rb_until SET rb_until = rb_until + 1 WHERE id <= 2 RETURNING id, rb_until \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_until SET rb_until = rb_until + 1 WHERE id <= 2 RETURNING id, rb_until;
+UPDATE shop_rb_until SET rb_until = rb_until + 1 WHERE id <= 2 RETURNING id, rb_until \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE twin_rb_until SET rb_until = NULL, val = 'f' WHERE id = 1001 RETURNING rb_until;
@@ -291,10 +291,10 @@ SET client_min_messages = warning;
 INSERT INTO shop_rb_new (id, rb_new) VALUES (1001, 8) RETURNING id, rb_new;
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_new SET rb_new = rb_new + 1 WHERE id <= 2 RETURNING id, rb_new;
+UPDATE twin_rb_new SET rb_new = rb_new + 1 WHERE id <= 2 RETURNING id, rb_new \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_new SET rb_new = rb_new + 1 WHERE id <= 2 RETURNING id, rb_new;
+UPDATE shop_rb_new SET rb_new = rb_new + 1 WHERE id <= 2 RETURNING id, rb_new \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE twin_rb_new SET rb_new = NULL, val = 'f' WHERE id = 1001 RETURNING rb_new;
@@ -339,10 +339,10 @@ SET client_min_messages = warning;
 INSERT INTO shop_rb_old (id, rb_old) VALUES (1001, 8) RETURNING id, rb_old;
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_old SET rb_old = rb_old + 1 WHERE id <= 2 RETURNING id, rb_old;
+UPDATE twin_rb_old SET rb_old = rb_old + 1 WHERE id <= 2 RETURNING id, rb_old \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_old SET rb_old = rb_old + 1 WHERE id <= 2 RETURNING id, rb_old;
+UPDATE shop_rb_old SET rb_old = rb_old + 1 WHERE id <= 2 RETURNING id, rb_old \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE twin_rb_old SET rb_old = NULL, val = 'f' WHERE id = 1001 RETURNING rb_old;
@@ -388,10 +388,10 @@ SET rowbranch.branch = 'f';
 INSERT INTO shop_rb_key (id, rb_key) VALUES (1001, 8) RETURNING id, rb_key;
 \c
 SET client_min_messages = warning;
-UPDATE twin_rb_key SET rb_key = rb_key + 1 WHERE id <= 2 RETURNING id, rb_key;
+UPDATE twin_rb_key SET rb_key = rb_key + 1 WHERE id <= 2 RETURNING id, rb_key \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE shop_rb_key SET rb_key = rb_key + 1 WHERE id <= 2 RETURNING id, rb_key;
+UPDATE shop_rb_key SET rb_key = rb_key + 1 WHERE id <= 2 RETURNING id, rb_key \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE twin_rb_key SET rb_key = NULL, val = 'f' WHERE id = 1001 RETURNING rb_key;

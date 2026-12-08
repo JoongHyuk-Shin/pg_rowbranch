@@ -311,7 +311,9 @@ SELECT array_agg(word ORDER BY word) AS words_not_in_columns
                   FROM (SELECT DISTINCT m.found[1] AS word FROM pg_proc p CROSS JOIN LATERAL regexp_matches(p.prosrc, '[a-z_][a-z0-9_]*', 'g') m(found)
                          WHERE p.pronamespace = 'rowbranch'::regnamespace AND p.proname ~ '^(apply|book|checks|fkeys)_[0-9]+$') w
                  WHERE word <> ALL (rowbranch.reserved_columns()) AND length(word) < 60 AND word NOT IN ('id', 'code', 'part', 'turn', 'pid', 'pcode')
-                   AND word NOT IN ('xmin', 'xmax', 'cmin', 'cmax', 'ctid', 'tableoid') AND word !~ '_[0-9]+$'
+                   AND word NOT IN ('xmin', 'xmax', 'cmin', 'cmax', 'ctid', 'tableoid')
+                   AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'rowbranch'::regnamespace AND c.relname ~ '^data_[0-9]+$'
+                                                              AND w.word LIKE '%\_' || substr(c.relname, 6))
                    AND word NOT IN ('_', 'a', 'already', 'array_agg', 'array_length', 'b', 'bigint', 'bool_or', 'boolean', 'bound', 'branch', 'branch_id', 'branch_list', 'branch_names', 'buffered', 'c', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'cascade_write', 'ch', 'chain_of', 'check_latest', 'check_plain_child', 'check_plain_children', 'check_read_versions', 'checked', 'checked_', 'child', 'coalesce', 'concat_ws', 'conflicting', 'conflicts', 'constraint', 'count', 'current_branch_id', 'current_branch_name', 'current_setting', 'd', 'd2', 'data_rel', 'dead', 'defer_check', 'deferral', 'delete', 'depth', 'differ', 'does', 'draw', 'duplicate', 'e', 'enabled', 'exclusion', 'exclusion_violation', 'exist', 'existing', 'exists', 'ey', 'f', 'false', 'fk', 'foreign', 'foreign_key_violation', 'foreign_keys', 'fork_seq', 'format', 'fresh', 'from', 'g', 'generate_subscripts', 'hashint4', 'held', 'hold_kept_row', 'hold_key', 'i', 'in', 'ins', 'insert', 'int', 'integer', 'introduces_keys', 'is', 'is_copy_of_read', 'is_read_version', 'is_truncated', 'k', 'k1', 'k2', 'keeps_snapshot', 'key', 'key_detail', 'key_hash', 'l', 'late', 'layer', 'least_seq', 'max', 'n', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'name', 'no_action', 'none', 'not', 'null', 'nullif', 'o', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'of', 'oid', 'on', 'op', 'operator_named', 'or', 'p', 'parent', 'parent_on', 'pending', 'pending_changes', 'pending_one', 'pending_summary', 'pg_catalog', 'pg_trigger', 'plain_child_check_sql', 'plain_child_late_sql', 'plain_child_mode', 'postpone_check', 'present', 'q', 'q1', 'r', 'raise_key_taken', 'raise_referenced', 'rb_layer', 'rb_n', 'rb_o', 'record', 'referenced', 'regclass', 'regprocedure', 'replica', 'restrict_violation', 'restricts', 'rowbranch', 's', 'same', 'same_any', 'sample', 'sample_code_key', 'sample_expr_idx', 'sample_g_key', 'sample_kids', 'sample_kids_g_fkey', 'sample_kids_late_fkey', 'sample_kids_pid_fkey', 'sample_late_key', 'sample_part_excl', 'saved', 'session_replication_role', 'set_config', 'setting', 'skip_', 'slot', 'slots', 'still', 'string_to_array', 't', 'table', 'text', 'tgfoid', 'tgrelid', 'true', 'u', 'u1', 'unique', 'unique_violation', 'unknown', 'unnest', 'upd', 'update', 'use_column', 'user_name', 'user_schema', 'v', 'v_bad', 'v_branch', 'v_buffered', 'v_checked', 'v_dup', 'v_final_rows', 'v_fork', 'v_gone', 'v_inserted', 'v_introduces', 'v_last_fork', 'v_late', 'v_layer', 'v_rel', 'v_restricts', 'v_seq', 'v_seqs', 'v_set', 'v_updated', 'v_vacated', 'v_view', 'v_written', 'vacated', 'vals', 'value', 'value_text', 'variable_conflict', 'vars', 'violates', 'waits', 'was', 'with', 'write_', 'write_seq', 'written', 'x', 'tg_relid', 'tg_op', 'found');
 \c
 SELECT string_agg(DISTINCT regexp_replace(p.proname, '_[0-9]+$', ''), ' ') FROM pg_proc p
@@ -439,10 +441,10 @@ SET rowbranch.branch = 'main';
 INSERT INTO twin (id, code, v_seq) VALUES (41, 215, 6) ON CONFLICT (code) DO UPDATE SET v_seq = excluded.v_seq + twin.v_seq RETURNING id, v_seq;
 \c
 SET rowbranch.branch = 'main';
-MERGE INTO shop t USING (VALUES (21), (51)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e;
+MERGE INTO shop t USING (VALUES (21), (51)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'main';
-MERGE INTO twin t USING (VALUES (21), (51)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e;
+MERGE INTO twin t USING (VALUES (21), (51)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'main';
 INSERT INTO shop_kids (id, pid) VALUES (91, 999);
@@ -553,10 +555,10 @@ SET rowbranch.branch = 'main';
 INSERT INTO twin (id, code, v_seq) VALUES (45, 255, 6) ON CONFLICT (code) DO UPDATE SET v_seq = excluded.v_seq + twin.v_seq RETURNING id, v_seq;
 \c
 SET rowbranch.branch = 'f';
-MERGE INTO shop t USING (VALUES (25), (55)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e;
+MERGE INTO shop t USING (VALUES (25), (55)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'main';
-MERGE INTO twin t USING (VALUES (25), (55)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e;
+MERGE INTO twin t USING (VALUES (25), (55)) k(n) ON t.id = k.n WHEN MATCHED THEN UPDATE SET e = t.e + k.n WHEN NOT MATCHED THEN INSERT (id, code) VALUES (k.n, -k.n) RETURNING t.id, t.e \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'f';
 INSERT INTO shop_kids (id, pid) VALUES (95, 999);
@@ -3235,10 +3237,10 @@ SET rowbranch.branch = 'main';
 DELETE FROM twin_layer WHERE layer = 2;
 \c
 SET rowbranch.branch = 'main';
-INSERT INTO shop_order (id, code) VALUES (11, 1), (11, 11), (21, 21) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO shop_order (id, code) VALUES (11, 1), (11, 11), (21, 21) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'main';
-INSERT INTO twin_order (id, code) VALUES (11, 1), (11, 11), (21, 21) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO twin_order (id, code) VALUES (11, 1), (11, 11), (21, 21) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'main';
 INSERT INTO shop_order VALUES (11, 5, 1), (31, 11, 2) ON CONFLICT (code) DO UPDATE SET rowbranch_order = excluded.rowbranch_order + 1 WHERE shop_order.id > 0;
@@ -3283,10 +3285,10 @@ SET rowbranch.branch = 'main';
 DELETE FROM twin_layer WHERE layer = 4;
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO shop_order (id, code) VALUES (13, 1), (13, 13), (23, 23) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO shop_order (id, code) VALUES (13, 1), (13, 13), (23, 23) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'main';
-INSERT INTO twin_order (id, code) VALUES (13, 1), (13, 13), (23, 23) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO twin_order (id, code) VALUES (13, 1), (13, 13), (23, 23) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'f';
 INSERT INTO shop_order VALUES (13, 5, 1), (33, 13, 2) ON CONFLICT (code) DO UPDATE SET rowbranch_order = excluded.rowbranch_order + 1 WHERE shop_order.id > 0;

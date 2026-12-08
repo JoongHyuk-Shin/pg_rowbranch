@@ -45,6 +45,7 @@ ENDED = "second ended before the first ended"
 PRINTED = "second printed"
 STATE = "second's SQLSTATE"
 AFTER = "rows afterwards"
+ORDER = "how the held schedule went"
 
 
 def main() -> int:
@@ -94,8 +95,9 @@ def check_inherited_rows_from_two_sessions(cluster: "rb.Cluster") -> None:
                 plain = three(cluster, "main", f"twin{kind}", end, schedule)
                 enabled = three(cluster, branch, f"items{kind}", end, schedule)
                 what = f"{table}: three sessions on row 22 (two updates of the range behind one), {schedule}; first ends with {end}"
-                different = [key for key in plain if plain[key] != enabled[key]]
-                print(f"pair {number} ({what}): " + ("as the plain table" if not different else "DIFFERENT"))
+                different = [key for key in plain if key != ORDER and plain[key] != enabled[key]]
+                print(f"pair {number} ({what}): " + ("as the plain table" if not different else "DIFFERENT")
+                      + f"; held schedule went: plain {', '.join(plain[ORDER])}, branch {', '.join(enabled[ORDER])}")
                 differences += [f"{what}: {key}: plain table {brief(plain[key])}, branch {brief(enabled[key])}" for key in different]
     for line in differences[:12]:
         print(f"  {line}")
@@ -147,12 +149,19 @@ def release(cluster: "rb.Cluster", sessions: tuple, tag: str) -> None:
     rb.expect(holder.returncode == 0, f"the session {tag} failed: {errors[-500:]}")
 
 
-def settle(cluster: "rb.Cluster", waiter: subprocess.Popen, tag: str, blockers: list[str], stop: "Held | None" = None) -> None:
+def settle(cluster: "rb.Cluster", waiter: subprocess.Popen, tag: str, blockers: list[str], stop: "Held | None" = None) -> str:
     names = ", ".join(f"'{name}'" for name in blockers)
-    blocked = (f"SELECT count(*) FROM pg_stat_activity w, pg_stat_activity b WHERE w.application_name = '{tag}' "
-               f"AND b.application_name IN ({names}) AND b.pid = ANY (pg_blocking_pids(w.pid));")
+    blocked = (f"SELECT split_part(b.application_name, '-', 1) FROM pg_stat_activity w, pg_stat_activity b WHERE w.application_name = '{tag}' "
+               f"AND b.application_name IN ({names}) AND b.pid = ANY (pg_blocking_pids(w.pid)) ORDER BY 1;")
     deadline = time.monotonic() + 60
-    while waiter.poll() is None and not (stop is not None and stop.is_at_stop()) and cluster.ok(blocked) == [["0"]]:
+    while True:
+        if waiter.poll() is not None:
+            return "ended"
+        if stop is not None and stop.is_at_stop():
+            return "stopped"
+        waiting_for = cluster.ok(blocked)
+        if waiting_for:
+            return "waited for " + " and ".join(row[0] for row in waiting_for)
         rb.expect(time.monotonic() < deadline, f"the session {tag} neither ended nor waited for one of {', '.join(blockers)} in 60 s")
         time.sleep(0.05)
 
@@ -177,39 +186,49 @@ def three(cluster: "rb.Cluster", branch: str, table: str, end: str, schedule: st
     third = cluster.background(gaps.tagged(f"third-{tag}", late), branch)
     settle(cluster, third, f"third-{tag}", [tag, f"second-{tag}"])
     ended = [second.poll() is not None, third.poll() is not None]
-    SCHEDULES[schedule](cluster, sessions, tag, second, third)
+    order = SCHEDULES[schedule](cluster, sessions, tag, second, third)
     printed = []
     for waiter in (second, third):
         output, errors = waiter.communicate(timeout=60)
         code = rb.ERROR_CODE.search(errors)
         printed.append([line for line in output.splitlines() if line] + ([code.group(1)] if code else []))
-    return {"second and third ended before the first ended": ended, "second and third printed": printed,
+    return {"second and third ended before the first ended": ended, ORDER: order, "second and third printed": printed,
             AFTER: cluster.ok(READ.replace("{t}", table), branch)}
 
 
-def third_after_second(cluster: "rb.Cluster", sessions: tuple, tag: str, second: subprocess.Popen, third: subprocess.Popen) -> None:
+def third_after_second(cluster: "rb.Cluster", sessions: tuple, tag: str, second: subprocess.Popen, third: subprocess.Popen) -> list[str]:
     held = Held(cluster, f"third-{tag}", third)
-    release(cluster, sessions, tag)
-    settle(cluster, second, f"second-{tag}", [f"third-{tag}"])
-    held.free()
+    try:
+        release(cluster, sessions, tag)
+        return ["second " + settle(cluster, second, f"second-{tag}", [f"third-{tag}"])]
+    finally:
+        held.free()
 
 
-def second_after_third(cluster: "rb.Cluster", sessions: tuple, tag: str, second: subprocess.Popen, third: subprocess.Popen) -> None:
+def second_after_third(cluster: "rb.Cluster", sessions: tuple, tag: str, second: subprocess.Popen, third: subprocess.Popen) -> list[str]:
     held = Held(cluster, f"second-{tag}", second)
-    release(cluster, sessions, tag)
-    settle(cluster, third, f"third-{tag}", [f"second-{tag}"])
-    held.free()
+    try:
+        release(cluster, sessions, tag)
+        return ["third " + settle(cluster, third, f"third-{tag}", [f"second-{tag}"])]
+    finally:
+        held.free()
 
 
-def third_stopped_at_insert(cluster: "rb.Cluster", sessions: tuple, tag: str, second: subprocess.Popen, third: subprocess.Popen) -> None:
+def third_stopped_at_insert(cluster: "rb.Cluster", sessions: tuple, tag: str, second: subprocess.Popen, third: subprocess.Popen) -> list[str]:
     held_second = Held(cluster, f"second-{tag}", second)
-    held_third = Held(cluster, f"third-{tag}", third, SPECULATIVE_INSERT)
-    release(cluster, sessions, tag)
-    settle(cluster, third, f"third-{tag}", [f"second-{tag}"], held_third)
-    held_second.free()
-    settle(cluster, second, f"second-{tag}", [f"third-{tag}"])
-    settle(cluster, third, f"third-{tag}", [f"second-{tag}"], held_third)
-    held_third.free()
+    try:
+        held_third = Held(cluster, f"third-{tag}", third, SPECULATIVE_INSERT)
+        try:
+            release(cluster, sessions, tag)
+            order = ["third " + settle(cluster, third, f"third-{tag}", [f"second-{tag}"], held_third)]
+            held_second.free()
+            order.append("second " + settle(cluster, second, f"second-{tag}", [f"third-{tag}"]))
+            order.append("third " + settle(cluster, third, f"third-{tag}", [f"second-{tag}"], held_third))
+            return order
+        finally:
+            held_third.free()
+    finally:
+        held_second.free()
 
 
 class Held:
@@ -279,6 +298,7 @@ class Held:
         self.gdb.stdin.write("-gdb-exit\n")
         self.gdb.stdin.flush()
         self.gdb.wait(timeout=60)
+        self.gdb = None
 
 
 SPECULATIVE_INSERT = "heapam_tuple_insert_speculative"

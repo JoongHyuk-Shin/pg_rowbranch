@@ -52,14 +52,16 @@ WITH gone AS (DELETE FROM seen RETURNING who, what) SELECT string_agg(DISTINCT w
 
 \c
 SET SESSION AUTHORIZATION rb_oe_alice;
+\set VERBOSITY default
 SELECT rowbranch.enable('indexed');
-NOTICE:  00000
-NOTICE:  00000
+NOTICE:  index function as rb_oe_alice
+NOTICE:  index function as rb_oe_alice
  enable 
 --------
  
 (1 row)
 
+\set VERBOSITY sqlstate
 \c
 SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'hers'::regclass;
  count 

@@ -679,9 +679,13 @@ SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ',' ORDER 
 
 \c
 SET ROLE rb_ac_owner;
-CREATE OR REPLACE FUNCTION norm(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN IF current_user <> 'rb_ac_owner' THEN RAISE NOTICE 'norm as %', current_user; END IF; RETURN lower(t); END $$;
+CREATE OR REPLACE FUNCTION norm(t text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN IF current_setting('rb_ac.ran_as', true) IS DISTINCT FROM current_user THEN PERFORM set_config('rb_ac.ran_as', current_user, false); RAISE NOTICE 'norm as %', current_user; END IF; RETURN lower(t); END $$;
 RESET ROLE;
+\set VERBOSITY default
 ALTER TABLE normed ALTER COLUMN code TYPE varchar(9);
+NOTICE:  norm as rb_ac_owner
+NOTICE:  norm as rb_ac_owner
+\set VERBOSITY sqlstate
 \c
 SELECT string_agg(attname || ':' || format_type(atttypid, atttypmod), ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'normed'::regclass AND attnum > 0 AND NOT attisdropped;
               string_agg              

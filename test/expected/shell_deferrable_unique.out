@@ -1,4 +1,5 @@
 \set VERBOSITY sqlstate
+\set SHOW_CONTEXT never
 SELECT current_database() AS testdb, current_user AS boot \gset
 \c
 DROP DATABASE IF EXISTS rb_deferrable;
@@ -165,9 +166,6 @@ ALTER TABLE seats RENAME CONSTRAINT seats_place_key TO seats_seat_key;
 COMMIT;
 ERROR:  duplicate key value violates unique constraint "seats_seat_key"
 DETAIL:  Key (pos)=(2) already exists.
-CONTEXT:  PL/pgSQL function rowbranch.check_late_unique(oid,name,integer,text[],boolean) line 6 at RAISE
-SQL statement "SELECT rowbranch.check_late_unique(NEW.child, v_name, NEW.branch, NEW.vals, NEW.contended)"
-PL/pgSQL function rowbranch.check_deferred_key() line 13 at PERFORM
 \set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'main';

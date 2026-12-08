@@ -86,11 +86,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO shop VALUES (9, '[130,140)', 'b') ON CONFLICT ON CONSTRAINT shop_tag_once DO NOTHING RETURNING id;
 \c
 SET client_min_messages = warning;
-INSERT INTO twin SELECT 20 + k, int4range(k * 3, k * 3 + 2), 't' || k FROM generate_series(60, 63) k ON CONFLICT ON CONSTRAINT twin_apart DO NOTHING RETURNING id;
+INSERT INTO twin SELECT 20 + k, int4range(k * 3, k * 3 + 2), 't' || k FROM generate_series(60, 63) k ON CONFLICT ON CONSTRAINT twin_apart DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO shop SELECT 20 + k, int4range(k * 3, k * 3 + 2), 't' || k FROM generate_series(60, 63) k ON CONFLICT ON CONSTRAINT shop_apart DO NOTHING RETURNING id;
+INSERT INTO shop SELECT 20 + k, int4range(k * 3, k * 3 + 2), 't' || k FROM generate_series(60, 63) k ON CONFLICT ON CONSTRAINT shop_apart DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO twin VALUES (10, '[200,210)', 'z') ON CONFLICT ON CONSTRAINT twin_pkey DO NOTHING RETURNING id;

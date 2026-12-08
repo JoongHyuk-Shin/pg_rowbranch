@@ -33,10 +33,10 @@ SET client_min_messages = warning;
 INSERT INTO simple VALUES (15, 'i', 'c15'), (15, 'j', 'd15') ON CONFLICT (id) DO NOTHING RETURNING id, val;
 \c
 SET client_min_messages = warning;
-INSERT INTO simple_on_main SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val;
+INSERT INTO simple_on_main SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-INSERT INTO simple SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val;
+INSERT INTO simple SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO simple_on_main VALUES (1, 'again', 'c1x'), (30, 'new', 'c30'), (30, 'twice', 'd30') ON CONFLICT (id) DO NOTHING RETURNING id, val;
@@ -93,10 +93,10 @@ SET client_min_messages = warning;
 WITH up AS (INSERT INTO simple VALUES (19, 'w', 'w19') ON CONFLICT (id) DO NOTHING RETURNING id) SELECT count(*) FROM up;
 \c
 SET client_min_messages = warning;
-WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO simple_on_main SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val;
+WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO simple_on_main SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO simple SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val;
+WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO simple SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SELECT id, val, code FROM simple_on_main ORDER BY id;
@@ -119,11 +119,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO simple VALUES (15, 'i', 'c15'), (15, 'j', 'd15') ON CONFLICT (id) DO NOTHING RETURNING id, val;
 \c
 SET client_min_messages = warning;
-INSERT INTO simple_on_f SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val;
+INSERT INTO simple_on_f SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO simple SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val;
+INSERT INTO simple SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO simple_on_f VALUES (1, 'again', 'c1x'), (30, 'new', 'c30'), (30, 'twice', 'd30') ON CONFLICT (id) DO NOTHING RETURNING id, val;
@@ -189,7 +189,7 @@ SET rowbranch.branch = 'f';
 WITH up AS (INSERT INTO simple VALUES (19, 'w', 'w19') ON CONFLICT (id) DO NOTHING RETURNING id) SELECT count(*) FROM up;
 \c
 SET client_min_messages = warning;
-WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO simple_on_f SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val;
+WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO simple_on_f SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
@@ -215,10 +215,10 @@ SET client_min_messages = warning;
 INSERT INTO coded VALUES (15, 'i', 'c15'), (15, 'j', 'd15') ON CONFLICT (id) DO NOTHING RETURNING id, val;
 \c
 SET client_min_messages = warning;
-INSERT INTO coded_on_main SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val;
+INSERT INTO coded_on_main SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-INSERT INTO coded SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val;
+INSERT INTO coded SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO coded_on_main VALUES (1, 'again', 'c1x'), (30, 'new', 'c30'), (30, 'twice', 'd30') ON CONFLICT (id) DO NOTHING RETURNING id, val;
@@ -275,10 +275,10 @@ SET client_min_messages = warning;
 WITH up AS (INSERT INTO coded VALUES (19, 'w', 'w19') ON CONFLICT (id) DO NOTHING RETURNING id) SELECT count(*) FROM up;
 \c
 SET client_min_messages = warning;
-WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO coded_on_main SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val;
+WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO coded_on_main SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO coded SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val;
+WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO coded SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SELECT id, val, code FROM coded_on_main ORDER BY id;
@@ -331,11 +331,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO coded VALUES (15, 'i', 'c15'), (15, 'j', 'd15') ON CONFLICT (id) DO NOTHING RETURNING id, val;
 \c
 SET client_min_messages = warning;
-INSERT INTO coded_on_f SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val;
+INSERT INTO coded_on_f SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO coded SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val;
+INSERT INTO coded SELECT 20 + g % 3, 'bulk' || g, 'b' || g FROM generate_series(1, 9) g ON CONFLICT (id) DO NOTHING RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO coded_on_f VALUES (1, 'again', 'c1x'), (30, 'new', 'c30'), (30, 'twice', 'd30') ON CONFLICT (id) DO NOTHING RETURNING id, val;
@@ -401,7 +401,7 @@ SET rowbranch.branch = 'f';
 WITH up AS (INSERT INTO coded VALUES (19, 'w', 'w19') ON CONFLICT (id) DO NOTHING RETURNING id) SELECT count(*) FROM up;
 \c
 SET client_min_messages = warning;
-WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO coded_on_f SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val;
+WITH src (id, val, code) AS (VALUES (3, 's3', 'e3'), (31, 's31', 'e31')) INSERT INTO coded_on_f SELECT * FROM src ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';

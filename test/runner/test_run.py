@@ -206,6 +206,14 @@ def sql_passes_and_fails(tree: Path) -> None:
 
 
 @case
+def servers_run_without_autovacuum(tree: Path) -> None:
+    shown = add_sql(tree, "settings", "SHOW autovacuum;\n")
+    assert " off\n" in shown, shown
+    expect(*sandbox(tree, ["settings"]), 0)
+    expect(*sandbox(tree, ["--outside"]), 0)
+
+
+@case
 def spec_passes_and_fails(tree: Path) -> None:
     shown = add_spec(tree, "order", PLAIN_SPEC)
     expect(*sandbox(tree, ["order"]), 0)
@@ -340,7 +348,7 @@ def missing_tools_are_broken(tree: Path) -> None:
     write(tree, "test/expected/plain.out", shown.replace(" a\n", " b\n"))
     write(tree, "test/t/restart.pl", TAP.replace("{answer}", "1"))
     partial = WORK / "pg-partial"
-    for removed, names, wanted in (("bin/pg_config", ["plain"], "BROKEN: BURN_PG lacks"),
+    for removed, names, wanted in (("bin/pg_config", ["plain"], "BROKEN: BURN_PG lacks"), ("bin/pgbench", ["plain"], "BROKEN: BURN_PG lacks"),
                                    ("lib/postgresql/pgxs/src/test/perl/PostgreSQL/Test/Cluster.pm", ["plain", "restart"],
                                     "BROKEN: the Perl module PostgreSQL::Test::Cluster is missing")):
         shutil.rmtree(partial, ignore_errors=True)

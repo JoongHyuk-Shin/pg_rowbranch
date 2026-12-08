@@ -54,11 +54,11 @@ SELECT rowbranch.create_branch('f', 'main');
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-MERGE INTO items_on_main t USING (VALUES (1, 'm1'), (30, 'm30')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body;
+MERGE INTO items_on_main t USING (VALUES (1, 'm1'), (30, 'm30')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-MERGE INTO items t USING (VALUES (1, 'm1'), (30, 'm30')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body;
+MERGE INTO items t USING (VALUES (1, 'm1'), (30, 'm30')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -102,11 +102,11 @@ MERGE INTO items t USING (VALUES (1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPD
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
-MERGE INTO items_on_main t USING (VALUES (3, 'm3'), (32, 'm32')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner;
+MERGE INTO items_on_main t USING (VALUES (3, 'm3'), (32, 'm32')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
-MERGE INTO items t USING (VALUES (3, 'm3'), (32, 'm32')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner;
+MERGE INTO items t USING (VALUES (3, 'm3'), (32, 'm32')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -166,12 +166,12 @@ SELECT id, owner, body FROM items ORDER BY id;
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-MERGE INTO items_on_f t USING (VALUES (1, 'm1'), (30, 'm30')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body;
+MERGE INTO items_on_f t USING (VALUES (1, 'm1'), (30, 'm30')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
 SET SESSION AUTHORIZATION bob;
-MERGE INTO items t USING (VALUES (1, 'm1'), (30, 'm30')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body;
+MERGE INTO items t USING (VALUES (1, 'm1'), (30, 'm30')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -220,12 +220,12 @@ MERGE INTO items t USING (VALUES (1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPD
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
-MERGE INTO items_on_f t USING (VALUES (3, 'm3'), (32, 'm32')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner;
+MERGE INTO items_on_f t USING (VALUES (3, 'm3'), (32, 'm32')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
 SET SESSION AUTHORIZATION carol;
-MERGE INTO items t USING (VALUES (3, 'm3'), (32, 'm32')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner;
+MERGE INTO items t USING (VALUES (3, 'm3'), (32, 'm32')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -328,12 +328,12 @@ SELECT rowbranch.create_branch('k', 'f');
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-MERGE INTO items_on_k t USING (VALUES (1, 'later'), (33, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body;
+MERGE INTO items_on_k t USING (VALUES (1, 'later'), (33, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
 SET SESSION AUTHORIZATION bob;
-MERGE INTO items t USING (VALUES (1, 'later'), (33, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body;
+MERGE INTO items t USING (VALUES (1, 'later'), (33, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
@@ -346,12 +346,12 @@ MERGE INTO items t USING (VALUES (1, 'hers')) s(id, body) ON t.id = s.id WHEN MA
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
-MERGE INTO items_on_k t USING (VALUES (3, 'later'), (34, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner;
+MERGE INTO items_on_k t USING (VALUES (3, 'later'), (34, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
 SET SESSION AUTHORIZATION carol;
-MERGE INTO items t USING (VALUES (3, 'later'), (34, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner;
+MERGE INTO items t USING (VALUES (3, 'later'), (34, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SELECT to_jsonb(r) FROM items_on_main r ORDER BY id;
@@ -404,12 +404,12 @@ SELECT rowbranch.create_branch('m', 'main');
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-MERGE INTO items_on_m t USING (VALUES (1, 'later'), (33, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body;
+MERGE INTO items_on_m t USING (VALUES (1, 'later'), (33, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
 SET SESSION AUTHORIZATION bob;
-MERGE INTO items t USING (VALUES (1, 'later'), (33, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body;
+MERGE INTO items t USING (VALUES (1, 'later'), (33, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner, t.body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
@@ -422,12 +422,12 @@ MERGE INTO items t USING (VALUES (1, 'hers')) s(id, body) ON t.id = s.id WHEN MA
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
-MERGE INTO items_on_m t USING (VALUES (3, 'later'), (34, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner;
+MERGE INTO items_on_m t USING (VALUES (3, 'later'), (34, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
 SET SESSION AUTHORIZATION carol;
-MERGE INTO items t USING (VALUES (3, 'later'), (34, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner;
+MERGE INTO items t USING (VALUES (3, 'later'), (34, 'later')) s(id, body) ON t.id = s.id WHEN MATCHED THEN UPDATE SET body = s.body WHEN NOT MATCHED THEN INSERT (id, body) VALUES (s.id, s.body) RETURNING merge_action(), t.id, t.owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_m b FULL JOIN items_on_base_of_m o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;

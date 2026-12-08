@@ -888,21 +888,13 @@ CREATE TABLE branched_w (LIKE branched INCLUDING ALL) \;
 
 ERROR:  23505
 \c
-SELECT count(*) FROM plainside_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'plainside_all'::regclass;
- count 
--------
-     0
-     0
-(2 rows)
-
+SELECT count(*) FROM plainside_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'plainside_all'::regclass \g (tuples_only format=unaligned) | LC_ALL=C sort
+0
+0
 \c
-SELECT count(*) FROM branched_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'branched_all'::regclass;
- count 
--------
-     0
-     0
-(2 rows)
-
+SELECT count(*) FROM branched_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'branched_all'::regclass \g (tuples_only format=unaligned) | LC_ALL=C sort
+0
+0
 \c
 SET client_min_messages = warning;
 \o /dev/null

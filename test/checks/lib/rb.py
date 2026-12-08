@@ -65,6 +65,11 @@ def expect_equal(actual: object, expected: object, what: str) -> None:
     expect(actual == expected, f"{what}: expected {expected!r}, got {actual!r}")
 
 
+def expect_not_shadowed(pg: Path) -> None:
+    for found in (pg / "share" / "postgresql" / "extension" / "pg_rowbranch.control", pg / "lib" / "postgresql" / "pg_rowbranch.so"):
+        expect(not found.exists(), f"{found} exists, so the extension under test would be shadowed")
+
+
 class Result:
     def __init__(self, rows: list[list[str]], error: str | None, stderr: str) -> None:
         self.rows = rows
@@ -110,8 +115,7 @@ class Cluster:
                     shutil.copy(path, extension_dir / path.name)
             return
         expect(Path("Makefile").exists(), "no Makefile at the repository root, so there is no extension to install")
-        for found in (self.pg / "share" / "postgresql" / "extension" / "pg_rowbranch.control", self.pg / "lib" / "postgresql" / "pg_rowbranch.so"):
-            expect(not found.exists(), f"{found} exists, so the extension under test would be shadowed")
+        expect_not_shadowed(self.pg)
         built = subprocess.run(["make", "-s", "install", f"DESTDIR={self.ext}", f"PG_CONFIG={self.pg / 'bin' / 'pg_config'}"],
                                env=self.env, capture_output=True, text=True)
         expect(built.returncode == 0, f"make install failed:\n{built.stdout[-2000:]}{built.stderr[-2000:]}")

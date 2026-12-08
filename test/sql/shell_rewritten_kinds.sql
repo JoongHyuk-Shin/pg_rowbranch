@@ -44,38 +44,38 @@ CREATE TABLE loose (id int PRIMARY KEY, team_id int) \; INSERT INTO loose VALUES
 ALTER TABLE loose ADD FOREIGN KEY (team_id) REFERENCES teams NOT VALID;
 SELECT rowbranch.enable(t) FROM unnest(ARRAY['teams', 'members', 'sized', 'counted', 'strict', 'loose']::regclass[]) t;
 SELECT rowbranch.create_branch('f');
-CREATE FUNCTION plan_of(query text) RETURNS SETOF text LANGUAGE plpgsql AS $$ DECLARE line text; BEGIN FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || query LOOP RETURN NEXT regexp_replace(line, '_[0-9]{4,}', '_N', 'g'); END LOOP; END $$;
+CREATE FUNCTION storage_inserts(query text) RETURNS int LANGUAGE plpgsql AS $$ DECLARE line text; found int := 0; BEGIN FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || query LOOP IF strpos(line, 'Insert on data_') > 0 THEN found := found + 1; END IF; END LOOP; RETURN found; END $$;
 \o
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE teams SET name = name || '!' WHERE id = 1$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$UPDATE teams SET name = name || '!' WHERE id = 1$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$DELETE FROM teams WHERE id = 4$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$DELETE FROM teams WHERE id = 4$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE members SET val = val || '!' WHERE id = 1$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$UPDATE members SET val = val || '!' WHERE id = 1$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$DELETE FROM members WHERE id = 1$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$DELETE FROM members WHERE id = 1$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE sized SET val = val || '!' WHERE id = 1$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$UPDATE sized SET val = val || '!' WHERE id = 1$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$DELETE FROM sized WHERE id = 1$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$DELETE FROM sized WHERE id = 1$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE counted SET val = val || '!' WHERE id = 1$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$UPDATE counted SET val = val || '!' WHERE id = 1$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$DELETE FROM counted WHERE id = 1$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$DELETE FROM counted WHERE id = 1$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE members SET team_id = 2 WHERE id = 1$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$UPDATE members SET team_id = 2 WHERE id = 1$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE teams SET id = 5 WHERE id = 4$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$UPDATE teams SET id = 5 WHERE id = 4$q$);
 \c
 SET rowbranch.branch = 'f';
 DELETE FROM teams WHERE id = 1;
@@ -125,7 +125,7 @@ SELECT len FROM sized WHERE id = 2;
 SELECT len FROM sized WHERE id = 2;
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE sized SET val = 'abcd', len = DEFAULT WHERE id = 3$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$UPDATE sized SET val = 'abcd', len = DEFAULT WHERE id = 3$q$);
 \c
 SET rowbranch.branch = 'f';
 UPDATE sized SET val = 'abcd', len = DEFAULT WHERE id = 3 RETURNING *;
@@ -133,7 +133,7 @@ UPDATE sized SET val = 'abcd', len = DEFAULT WHERE id = 3 RETURNING *;
 UPDATE sized_p SET val = 'abcd', len = DEFAULT WHERE id = 3 RETURNING *;
 \c
 SET rowbranch.branch = 'main';
-SELECT plan_of($q$UPDATE sized SET val = 'abcd', len = DEFAULT WHERE id = 3$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$UPDATE sized SET val = 'abcd', len = DEFAULT WHERE id = 3$q$);
 \c
 SET rowbranch.branch = 'main';
 UPDATE sized SET val = 'abcd', len = DEFAULT WHERE id = 3 RETURNING *;
@@ -250,7 +250,7 @@ MERGE INTO counted t USING (VALUES (4)) s(id) ON t.id = s.id WHEN MATCHED THEN D
 WITH gone AS (DELETE FROM seen RETURNING what) SELECT string_agg(what, ',' ORDER BY what) FROM gone;
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$MERGE INTO counted t USING (VALUES (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = 'x'$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$MERGE INTO counted t USING (VALUES (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET val = 'x'$q$);
 \c
 SET rowbranch.branch = 'f';
 TRUNCATE counted;

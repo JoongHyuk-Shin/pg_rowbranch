@@ -393,22 +393,14 @@ INSERT INTO shop (id, val, n, grp) VALUES (1901, 'end f', 2, 2) RETURNING id, va
 
 \c
 SET client_min_messages = warning;
-UPDATE twin SET val = val || '!', n = n + 1 WHERE id IN (2, 901) RETURNING id, val, n;
- id  | val  | n 
------+------+---
-   2 | v2!  | 3
- 901 | end! | 2
-(2 rows)
-
+UPDATE twin SET val = val || '!', n = n + 1 WHERE id IN (2, 901) RETURNING id, val, n \g (tuples_only format=unaligned) | LC_ALL=C sort
+2|v2!|3
+901|end!|2
 \c
 SET client_min_messages = warning;
-UPDATE shop SET val = val || '!', n = n + 1 WHERE id IN (2, 901) RETURNING id, val, n;
- id  | val  | n 
------+------+---
-   2 | v2!  | 3
- 901 | end! | 2
-(2 rows)
-
+UPDATE shop SET val = val || '!', n = n + 1 WHERE id IN (2, 901) RETURNING id, val, n \g (tuples_only format=unaligned) | LC_ALL=C sort
+2|v2!|3
+901|end!|2
 \c
 SET client_min_messages = warning;
 UPDATE twin SET val = val || '!' WHERE id = 1901 RETURNING id, val;

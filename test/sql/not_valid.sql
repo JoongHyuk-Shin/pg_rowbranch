@@ -209,11 +209,11 @@ ALTER TABLE items VALIDATE CONSTRAINT qty_pos;
 \o
 \c
 SET client_min_messages = warning;
-UPDATE items_on_f SET qty = abs(qty) WHERE qty < 0 RETURNING id;
+UPDATE items_on_f SET qty = abs(qty) WHERE qty < 0 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE items SET qty = abs(qty) WHERE qty < 0 RETURNING id;
+UPDATE items SET qty = abs(qty) WHERE qty < 0 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 \o /dev/null

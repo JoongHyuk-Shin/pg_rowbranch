@@ -55,10 +55,10 @@ SET rowbranch.branch = 'f';
 UPDATE parts SET name = NULL WHERE id = 3 RETURNING id;
 \c
 SET client_min_messages = warning;
-UPDATE parts_on_main SET note = NULL WHERE id IN (4, 8) RETURNING id;
+UPDATE parts_on_main SET note = NULL WHERE id IN (4, 8) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE parts SET note = NULL WHERE id IN (4, 8) RETURNING id;
+UPDATE parts SET note = NULL WHERE id IN (4, 8) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE parts_on_g SET note = NULL WHERE id = 12 RETURNING id;
@@ -193,10 +193,10 @@ SET rowbranch.branch = 'g';
 INSERT INTO parts VALUES (50, 'g', 5, NULL);
 \c
 SET client_min_messages = warning;
-UPDATE parts_on_main SET note = 'filled' WHERE note IS NULL RETURNING id;
+UPDATE parts_on_main SET note = 'filled' WHERE note IS NULL RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE parts SET note = 'filled' WHERE note IS NULL RETURNING id;
+UPDATE parts SET note = 'filled' WHERE note IS NULL RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE parts_on_f SET note = 'filled' WHERE note IS NULL RETURNING id;

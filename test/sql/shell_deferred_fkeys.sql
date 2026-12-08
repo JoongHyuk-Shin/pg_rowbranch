@@ -462,14 +462,18 @@ SET rowbranch.branch = 'f';
 BEGIN; INSERT INTO players VALUES (30, 99); CREATE INDEX ON teams (id); SELECT 'made'; ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 BEGIN; INSERT INTO players_p VALUES (30, 99); DO $$ BEGIN FOR i IN 1..2 LOOP BEGIN CREATE INDEX players_p_e ON players_p ((team_id + 1));
    EXCEPTION WHEN object_in_use THEN RAISE NOTICE '%', SQLERRM; DELETE FROM players_p WHERE id = 29 + i; SET CONSTRAINTS ALL IMMEDIATE; END;
    END LOOP; END $$; COMMIT; DROP INDEX players_p_e; SELECT count(*) FROM players_p;
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'f';
+\set VERBOSITY default
 BEGIN; INSERT INTO players VALUES (30, 99); DO $$ BEGIN FOR i IN 1..2 LOOP BEGIN CREATE INDEX players_e ON players ((team_id + 1));
    EXCEPTION WHEN object_in_use THEN RAISE NOTICE '%', SQLERRM; DELETE FROM players WHERE id = 29 + i; SET CONSTRAINTS ALL IMMEDIATE; END;
    END LOOP; END $$; COMMIT; DROP INDEX players_e; SELECT count(*) FROM players;
+\set VERBOSITY sqlstate
 \c
 \set VERBOSITY default
 SET rowbranch.branch = 'main';
@@ -522,10 +526,14 @@ SET rowbranch.branch = 'f';
 BEGIN; DELETE FROM teams WHERE id = 2; DROP TABLE players; SELECT 'dropped'; ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 BEGIN; INSERT INTO players_p VALUES (30, 99); DROP TABLE teams_p CASCADE; SELECT 'dropped'; ROLLBACK;
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'f';
+\set VERBOSITY default
 BEGIN; INSERT INTO players VALUES (30, 99); DROP TABLE teams CASCADE; SELECT 'dropped'; ROLLBACK;
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'main';
 BEGIN; UPDATE depot_p.codes SET n = 1; DROP SCHEMA depot_p CASCADE;

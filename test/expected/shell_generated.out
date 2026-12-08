@@ -115,23 +115,15 @@ SELECT string_agg(id || ':' || twice || ':' || next, ' ' ORDER BY id) FROM calc;
 
 \c
 SET rowbranch.branch = 'f2';
-UPDATE calc SET a = a + 1 RETURNING twice;
- twice 
--------
-    52
-    62
-    22
-(3 rows)
-
+UPDATE calc SET a = a + 1 RETURNING twice \g (tuples_only format=unaligned) | LC_ALL=C sort
+22
+52
+62
 \c
 SET rowbranch.branch = 'f2';
-INSERT INTO calc (id, a) VALUES (1, 50), (7, 70) ON CONFLICT (id) DO UPDATE SET a = EXCLUDED.a RETURNING id, twice, next;
- id | twice | next 
-----+-------+------
-  1 |   100 |   51
-  7 |   140 |   71
-(2 rows)
-
+INSERT INTO calc (id, a) VALUES (1, 50), (7, 70) ON CONFLICT (id) DO UPDATE SET a = EXCLUDED.a RETURNING id, twice, next \g (tuples_only format=unaligned) | LC_ALL=C sort
+1|100|51
+7|140|71
 \c
 SET rowbranch.branch = 'f2';
 COPY calc (id, a) FROM STDIN;
@@ -286,13 +278,9 @@ INSERT INTO calc (id, a, next) VALUES (90, 1, NULL);
 ERROR:  428C9
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO calc (id, a, twice) VALUES (90, 1, DEFAULT), (91, 2, DEFAULT) RETURNING twice;
- twice 
--------
-     2
-     4
-(2 rows)
-
+INSERT INTO calc (id, a, twice) VALUES (90, 1, DEFAULT), (91, 2, DEFAULT) RETURNING twice \g (tuples_only format=unaligned) | LC_ALL=C sort
+2
+4
 \c
 SET rowbranch.branch = 'f';
 INSERT INTO calc (id, a, twice) VALUES (92, 1, DEFAULT), (93, 2, 4);
@@ -367,13 +355,9 @@ INSERT INTO tickets (id, body) OVERRIDING SYSTEM VALUE VALUES (500, 'sys') RETUR
 
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO tickets (id, body) OVERRIDING USER VALUE VALUES (501, 'u1'), (DEFAULT, 'u2') RETURNING id < 500;
- ?column? 
-----------
- t
- t
-(2 rows)
-
+INSERT INTO tickets (id, body) OVERRIDING USER VALUE VALUES (501, 'u1'), (DEFAULT, 'u2') RETURNING id < 500 \g (tuples_only format=unaligned) | LC_ALL=C sort
+t
+t
 \c
 SET rowbranch.branch = 'f';
 INSERT INTO tickets (id, body) OVERRIDING USER VALUE SELECT 502, 'u3' RETURNING id < 500;

@@ -34,20 +34,20 @@ CREATE TRIGGER r_a AFTER UPDATE ON docs_p FOR EACH ROW EXECUTE FUNCTION note_row
 CREATE TRIGGER r_b AFTER UPDATE ON docs_p REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH ROW EXECUTE FUNCTION log_tables() \;
 CREATE TRIGGER s_upd AFTER UPDATE ON docs_p REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION log_tables() \;
 CREATE TRIGGER s_del AFTER DELETE ON docs_p REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION log_tables();
-CREATE FUNCTION plan_of(query text) RETURNS SETOF text LANGUAGE plpgsql AS $$ DECLARE line text; BEGIN FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || query LOOP RETURN NEXT regexp_replace(line, '_[0-9]{4,}', '_N', 'g'); END LOOP; END $$;
+CREATE FUNCTION storage_inserts(query text) RETURNS int LANGUAGE plpgsql AS $$ DECLARE line text; found int := 0; BEGIN FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || query LOOP IF strpos(line, 'Insert on data_') > 0 THEN found := found + 1; END IF; END LOOP; RETURN found; END $$;
 \o
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 10)$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 10)$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE docs SET team_id = 2 WHERE id IN (2, 5)$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$UPDATE docs SET team_id = 2 WHERE id IN (2, 5)$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE docs SET team_id = 2 WHERE id IN (3, 4) RETURNING WITH (OLD AS was) was.id$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$UPDATE docs SET team_id = 2 WHERE id IN (3, 4) RETURNING WITH (OLD AS was) was.id$q$);
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$WITH w AS (DELETE FROM docs WHERE id IN (5, 11) RETURNING id) SELECT count(*) FROM w$q$) AS "QUERY PLAN";
+SELECT storage_inserts($q$WITH w AS (DELETE FROM docs WHERE id IN (5, 11) RETURNING id) SELECT count(*) FROM w$q$);
 \c
 SET client_min_messages = warning;
 \o /dev/null

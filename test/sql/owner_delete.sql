@@ -76,7 +76,7 @@ SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob; DELETE FROM shop_late WHERE id = 3 RETURNING id;
 \c
 SET client_min_messages = warning;
-SET SESSION AUTHORIZATION bob; DELETE FROM twin_late WHERE id IN (4, 5) RETURNING id;
+SET SESSION AUTHORIZATION bob; DELETE FROM twin_late WHERE id IN (4, 5) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';

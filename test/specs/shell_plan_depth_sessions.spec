@@ -2,6 +2,8 @@ setup
 {
   SET client_min_messages = warning;
   CREATE EXTENSION pg_rowbranch;
+  CREATE FUNCTION outcome(statement text) RETURNS text LANGUAGE plpgsql AS $$
+  BEGIN EXECUTE statement; RETURN 'ok'; EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE || ' ' || SQLERRM; END $$;
   CREATE TABLE items (id int PRIMARY KEY, val text NOT NULL);
   INSERT INTO items SELECT g, 'v' || g FROM generate_series(1, 6) g;
   SELECT rowbranch.enable('items');
@@ -17,6 +19,7 @@ teardown
 {
   SET client_min_messages = warning;
   DROP TABLE items;
+  DROP FUNCTION outcome(text);
   DROP EXTENSION pg_rowbranch;
   DROP SCHEMA rowbranch;
 }
@@ -25,7 +28,7 @@ session planned
 setup { SET client_min_messages = warning; SET plan_cache_mode = force_generic_plan; SET rowbranch.branch = 'x'; }
 step p_prepare { PREPARE by_key(int) AS SELECT val FROM items WHERE id = $1; }
 step p_before { EXECUTE by_key(2); }
-step p_deeper { EXECUTE by_key(2); }
+step p_deeper { SELECT outcome('EXECUTE by_key(2)') AS deeper; }
 step p_again { EXECUTE by_key(2); }
 step p_other { EXECUTE by_key(3); }
 

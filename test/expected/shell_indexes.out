@@ -130,7 +130,7 @@ DECLARE
   line text;
 BEGIN
   FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
-    IF line ~ 'Index.* using t_c' THEN
+    IF line ~ 'Index (Only )?Scan (using|on) t_c\M' THEN
       RETURN 'used';
     END IF;
   END LOOP;
@@ -599,17 +599,23 @@ ALTER TABLE pc ADD CONSTRAINT k UNIQUE USING INDEX pc_n_key;
 ERROR:  55000
 \c
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE uc ADD CONSTRAINT uc_taken UNIQUE USING INDEX uc_code;
-NOTICE:  00000
-ERROR:  42P07
+NOTICE:  ALTER TABLE / ADD CONSTRAINT USING INDEX will rename index "uc_code" to "uc_taken"
+ERROR:  relation "uc_taken" already exists
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE pc ADD CONSTRAINT pc_taken UNIQUE USING INDEX pc_code;
-NOTICE:  00000
-ERROR:  42P07
+NOTICE:  ALTER TABLE / ADD CONSTRAINT USING INDEX will rename index "pc_code" to "pc_taken"
+ERROR:  relation "pc_taken" already exists
+\set VERBOSITY sqlstate
 \c
+\set VERBOSITY default
 ALTER TABLE uc ADD CONSTRAINT uc_code_key UNIQUE USING INDEX uc_code;
-NOTICE:  00000
+NOTICE:  ALTER TABLE / ADD CONSTRAINT USING INDEX will rename index "uc_code" to "uc_code_key"
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'uc_f';
 INSERT INTO uc VALUES (55, 'c9', 0) ON CONFLICT ON CONSTRAINT uc_code_key DO UPDATE SET n = -9 RETURNING id, n;
@@ -629,8 +635,10 @@ SET rowbranch.branch = 'main';
 DROP INDEX uc_code_key;
 ERROR:  42704
 \c
+\set VERBOSITY default
 ALTER TABLE uc ADD CONSTRAINT uc_pre_key UNIQUE USING INDEX uc_pre;
-NOTICE:  00000
+NOTICE:  ALTER TABLE / ADD CONSTRAINT USING INDEX will rename index "uc_pre" to "uc_pre_key"
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'uc_f';
 INSERT INTO uc VALUES (2, 'x', 2) ON CONFLICT ON CONSTRAINT uc_pre_key DO UPDATE SET code = 'pre' RETURNING id, code;

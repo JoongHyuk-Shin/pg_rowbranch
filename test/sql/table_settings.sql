@@ -278,10 +278,10 @@ SET rowbranch.branch = 'f';
 INSERT INTO shop (id, val, n, grp) VALUES (1901, 'end f', 2, 2) RETURNING id, val, n, grp;
 \c
 SET client_min_messages = warning;
-UPDATE twin SET val = val || '!', n = n + 1 WHERE id IN (2, 901) RETURNING id, val, n;
+UPDATE twin SET val = val || '!', n = n + 1 WHERE id IN (2, 901) RETURNING id, val, n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE shop SET val = val || '!', n = n + 1 WHERE id IN (2, 901) RETURNING id, val, n;
+UPDATE shop SET val = val || '!', n = n + 1 WHERE id IN (2, 901) RETURNING id, val, n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE twin SET val = val || '!' WHERE id = 1901 RETURNING id, val;

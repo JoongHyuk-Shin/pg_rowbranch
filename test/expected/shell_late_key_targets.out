@@ -334,8 +334,10 @@ DROP TABLE colors;
 ERROR:  2BP01
 \c
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 DROP TABLE colors CASCADE;
-NOTICE:  00000
+NOTICE:  drop cascades to constraint pets_color_fk on table pets
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'f';
 UPDATE pets SET color = 404 WHERE id = 1 RETURNING color;

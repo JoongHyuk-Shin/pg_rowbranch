@@ -55,11 +55,11 @@ SET rowbranch.branch = 'f';
 UPDATE shapes SET (c, t) = (ROW('q', 9), 'tt') WHERE id = 1 RETURNING c, t;
 \c
 SET client_min_messages = warning;
-UPDATE plain_f SET c = ROW('p', n) WHERE id IN (2, 3) RETURNING id, c;
+UPDATE plain_f SET c = ROW('p', n) WHERE id IN (2, 3) RETURNING id, c \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE shapes SET c = ROW('p', n) WHERE id IN (2, 3) RETURNING id, c;
+UPDATE shapes SET c = ROW('p', n) WHERE id IN (2, 3) RETURNING id, c \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO plain_f (id, c) VALUES (12, ROW('i', 1)) RETURNING c;
@@ -69,11 +69,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO shapes (id, c) VALUES (12, ROW('i', 1)) RETURNING c;
 \c
 SET client_min_messages = warning;
-INSERT INTO plain_f (id, c) VALUES (13, ('j', 2)), (14, NULL) RETURNING id, c;
+INSERT INTO plain_f (id, c) VALUES (13, ('j', 2)), (14, NULL) RETURNING id, c \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO shapes (id, c) VALUES (13, ('j', 2)), (14, NULL) RETURNING id, c;
+INSERT INTO shapes (id, c) VALUES (13, ('j', 2)), (14, NULL) RETURNING id, c \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE plain_f SET t = 'x' WHERE id = 2 RETURNING plain_f;
@@ -101,7 +101,7 @@ UPDATE plain_f s SET t = 'w' WHERE id IN (2, 4) RETURNING row_to_json(s)::jsonb 
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE shapes s SET t = 'w' WHERE id IN (2, 4) RETURNING row_to_json(s)::jsonb;
+UPDATE shapes s SET t = 'w' WHERE id IN (2, 4) RETURNING row_to_json(s)::jsonb \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE plain_f s SET t = (s).t || '!' WHERE id = 3 RETURNING t;
@@ -211,10 +211,10 @@ SET client_min_messages = warning;
 UPDATE shapes_m SET (c, t) = (ROW('q', 9), 'tt') WHERE id = 1 RETURNING c, t;
 \c
 SET client_min_messages = warning;
-UPDATE plain_m SET c = ROW('p', n) WHERE id IN (2, 3) RETURNING id, c;
+UPDATE plain_m SET c = ROW('p', n) WHERE id IN (2, 3) RETURNING id, c \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE shapes_m SET c = ROW('p', n) WHERE id IN (2, 3) RETURNING id, c;
+UPDATE shapes_m SET c = ROW('p', n) WHERE id IN (2, 3) RETURNING id, c \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO plain_m (id, c) VALUES (12, ROW('i', 1)) RETURNING c;
@@ -223,10 +223,10 @@ SET client_min_messages = warning;
 INSERT INTO shapes_m (id, c) VALUES (12, ROW('i', 1)) RETURNING c;
 \c
 SET client_min_messages = warning;
-INSERT INTO plain_m (id, c) VALUES (13, ('j', 2)), (14, NULL) RETURNING id, c;
+INSERT INTO plain_m (id, c) VALUES (13, ('j', 2)), (14, NULL) RETURNING id, c \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-INSERT INTO shapes_m (id, c) VALUES (13, ('j', 2)), (14, NULL) RETURNING id, c;
+INSERT INTO shapes_m (id, c) VALUES (13, ('j', 2)), (14, NULL) RETURNING id, c \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE plain_m SET t = 'x' WHERE id = 2 RETURNING plain_m;

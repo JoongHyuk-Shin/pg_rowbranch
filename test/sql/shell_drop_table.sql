@@ -52,13 +52,17 @@ DROP TABLE c_child;
 SET rowbranch.branch = 'f';
 SELECT (SELECT count(*) FROM a_child) + (SELECT count(*) FROM b_parent) + (SELECT count(*) FROM c_child);
 \c
+\set VERBOSITY default
 DROP TABLE a_parent CASCADE;
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'f';
 INSERT INTO a_child VALUES (2, 99);
 SELECT count(*) FROM a_child;
 \c
+\set VERBOSITY default
 DROP TABLE b_parent CASCADE;
+\set VERBOSITY sqlstate
 \c
 INSERT INTO b_child VALUES (2, 99);
 SELECT count(*) FROM b_child;

@@ -124,11 +124,11 @@ SET rowbranch.branch = 'f';
 UPDATE owners SET id = 22 WHERE id = 2;
 \c
 SET client_min_messages = warning;
-DELETE FROM owners_on_f WHERE id IN (4, 5) RETURNING id;
+DELETE FROM owners_on_f WHERE id IN (4, 5) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-DELETE FROM owners WHERE id IN (4, 5) RETURNING id;
+DELETE FROM owners WHERE id IN (4, 5) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO owners_on_f VALUES (6, 'six');
@@ -138,11 +138,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO owners VALUES (6, 'six');
 \c
 SET client_min_messages = warning;
-INSERT INTO pets_on_f VALUES (60, 6, 'p60'), (61, 6, 'p61') RETURNING id;
+INSERT INTO pets_on_f VALUES (60, 6, 'p60'), (61, 6, 'p61') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO pets VALUES (60, 6, 'p60'), (61, 6, 'p61') RETURNING id;
+INSERT INTO pets VALUES (60, 6, 'p60'), (61, 6, 'p61') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO toys_on_f VALUES (600, 60, 't600') RETURNING id;
@@ -281,11 +281,11 @@ SELECT rowbranch.create_branch('k', 'f');
 \o
 \c
 SET client_min_messages = warning;
-DELETE FROM owners_on_k RETURNING id;
+DELETE FROM owners_on_k RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
-DELETE FROM owners RETURNING id;
+DELETE FROM owners RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SELECT (SELECT count(*) FROM pets_on_k), (SELECT count(*) FROM toys_on_k);

@@ -23,10 +23,14 @@ SELECT rowbranch.create_branch('f');
 \o
 \c
 SET SESSION AUTHORIZATION rb_ic_alice;
+\set VERBOSITY default
 SELECT count(*) FROM rowbranch.diff('f');
+\set VERBOSITY sqlstate
 \c
 SET SESSION AUTHORIZATION rb_ic_alice;
+\set VERBOSITY default
 SELECT count(*) FROM rowbranch.conflicts('f');
+\set VERBOSITY sqlstate
 \c :"testdb" :"boot"
 SET client_min_messages = warning;
 DROP DATABASE rb_index_code;

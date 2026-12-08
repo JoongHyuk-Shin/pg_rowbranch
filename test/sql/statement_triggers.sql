@@ -172,10 +172,10 @@ SET client_min_messages = warning;
 INSERT INTO docs (id, body) VALUES (20, 'a') RETURNING id;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_main SET rev = rev + 1 WHERE id IN (1, 20) RETURNING id, rev;
+UPDATE docs_on_main SET rev = rev + 1 WHERE id IN (1, 20) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs SET rev = rev + 1 WHERE id IN (1, 20) RETURNING id, rev;
+UPDATE docs SET rev = rev + 1 WHERE id IN (1, 20) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE docs_on_main SET body = body || '+' WHERE id = 2 RETURNING id;
@@ -209,11 +209,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO docs (id, body) VALUES (30, 'a') RETURNING id;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_f SET rev = rev + 1 WHERE id IN (1, 30) RETURNING id, rev;
+UPDATE docs_on_f SET rev = rev + 1 WHERE id IN (1, 30) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE docs SET rev = rev + 1 WHERE id IN (1, 30) RETURNING id, rev;
+UPDATE docs SET rev = rev + 1 WHERE id IN (1, 30) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE docs_on_f SET body = body || '+' WHERE id = 2 RETURNING id;
@@ -251,11 +251,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO docs (id, body) VALUES (40, 'a') RETURNING id;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET rev = rev + 1 WHERE id IN (1, 40) RETURNING id, rev;
+UPDATE docs_on_g SET rev = rev + 1 WHERE id IN (1, 40) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET rev = rev + 1 WHERE id IN (1, 40) RETURNING id, rev;
+UPDATE docs SET rev = rev + 1 WHERE id IN (1, 40) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE docs_on_g SET body = body || '+' WHERE id = 2 RETURNING id;

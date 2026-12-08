@@ -37,11 +37,11 @@ SELECT rowbranch.create_branch('f');
 \o
 \c
 SET client_min_messages = warning;
-SET ROLE texter; INSERT INTO twin VALUES (1001, '999', 'f1'), (1002, '999', 'f2') RETURNING id;
+SET ROLE texter; INSERT INTO twin VALUES (1001, '999', 'f1'), (1002, '999', 'f2') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-SET ROLE texter; INSERT INTO shop VALUES (1001, '999', 'f1'), (1002, '999', 'f2') RETURNING id;
+SET ROLE texter; INSERT INTO shop VALUES (1001, '999', 'f1'), (1002, '999', 'f2') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SELECT setval('twin_secret', 1, false); SET ROLE texter; CREATE UNIQUE INDEX twin_m ON twin (m);

@@ -44,17 +44,17 @@ SET client_min_messages = warning;
 CREATE POLICY shop_p ON shop USING (zebra > 3) WITH CHECK (zebra < 900);
 \c
 SET client_min_messages = warning;
-SET ROLE visitor; UPDATE twin SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra;
+SET ROLE visitor; UPDATE twin SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-SET ROLE visitor; UPDATE shop SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra;
+SET ROLE visitor; UPDATE shop SET zebra = zebra + 1 WHERE id < 3 RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-SET ROLE visitor; UPDATE twin SET zebra = zebra + 2 WHERE id IN (7, 8) RETURNING id, zebra;
+SET ROLE visitor; UPDATE twin SET zebra = zebra + 2 WHERE id IN (7, 8) RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-SET ROLE visitor; UPDATE shop SET zebra = zebra + 2 WHERE id IN (7, 8) RETURNING id, zebra;
+SET ROLE visitor; UPDATE shop SET zebra = zebra + 2 WHERE id IN (7, 8) RETURNING id, zebra \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET ROLE visitor; DELETE FROM twin WHERE zebra = 5 AND id = 4 RETURNING id;
@@ -101,11 +101,11 @@ SET client_min_messages = warning;
 SET ROLE visitor; SELECT count(*) FROM shop WHERE id = 5;
 \c
 SET client_min_messages = warning;
-SET ROLE visitor; UPDATE twin SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 10 AND 11 RETURNING id, b;
+SET ROLE visitor; UPDATE twin SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 10 AND 11 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-SET ROLE visitor; UPDATE shop SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 10 AND 11 RETURNING id, b;
+SET ROLE visitor; UPDATE shop SET b = 'seen' WHERE zebra > 4 AND id BETWEEN 10 AND 11 RETURNING id, b \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 ALTER TABLE twin ADD COLUMN yak text DEFAULT 'y';

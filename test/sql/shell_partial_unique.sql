@@ -160,7 +160,7 @@ SET rowbranch.branch = 's';
 INSERT INTO rates VALUES (4, 0) ON CONFLICT ((100 / per)) WHERE per <> 0 DO NOTHING RETURNING id;
 \c
 SET rowbranch.branch = 's';
-INSERT INTO rates VALUES (5, 0), (6, 1) ON CONFLICT ((100 / per)) WHERE per <> 0 DO UPDATE SET per = 10 RETURNING id, per;
+INSERT INTO rates VALUES (5, 0), (6, 1) ON CONFLICT ((100 / per)) WHERE per <> 0 DO UPDATE SET per = 10 RETURNING id, per \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c :"testdb" :"boot"
 SET client_min_messages = warning;
 DROP DATABASE rb_partial_unique;

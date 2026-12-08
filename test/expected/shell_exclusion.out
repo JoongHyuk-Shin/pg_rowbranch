@@ -1,4 +1,5 @@
 \set VERBOSITY sqlstate
+\set SHOW_CONTEXT never
 SELECT current_database() AS testdb, current_user AS boot \gset
 \c
 DROP DATABASE IF EXISTS rb_exclusion;
@@ -27,7 +28,6 @@ INSERT INTO soft VALUES (1, '[0,10)', false, 'a'), (2, '[20,30)', true, 'b');
 \set VERBOSITY default
 SELECT rowbranch.enable('boxed');
 ERROR:  exclusion constraint boxed_b_excl of table public.boxed uses an operator that no gist or btree operator class of its type has, which branches do not support
-CONTEXT:  PL/pgSQL function rowbranch.enable_body(regclass) line 119 at RAISE
 \set VERBOSITY sqlstate
 \c
 SELECT relkind::text || ' ' || relnamespace::regnamespace FROM pg_class WHERE relname = 'boxed';
@@ -37,14 +37,10 @@ SELECT relkind::text || ' ' || relnamespace::regnamespace FROM pg_class WHERE re
 (1 row)
 
 \c
-SELECT rowbranch.enable(t) FROM unnest(ARRAY['partial', 'expr', 'hashed', 'soft']::regclass[]) t;
- enable 
---------
- 
- 
- 
- 
-(4 rows)
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['partial', 'expr', 'hashed', 'soft']::regclass[]) t \g (tuples_only format=unaligned) | LC_ALL=C sort
+
+
+
 
 \c
 SET client_min_messages = warning;
@@ -165,13 +161,9 @@ SELECT count(*) FROM rooms;
 
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO rooms VALUES (4, '[30,40)'), (5, '[35,36)'), (6, '[50,51)') ON CONFLICT DO NOTHING RETURNING id;
- id 
-----
-  4
-  6
-(2 rows)
-
+INSERT INTO rooms VALUES (4, '[30,40)'), (5, '[35,36)'), (6, '[50,51)') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+4
+6
 \c
 SET rowbranch.branch = 'main';
 INSERT INTO rooms VALUES (7, '[35,36)') ON CONFLICT DO NOTHING RETURNING id;
@@ -246,9 +238,6 @@ INSERT INTO slots VALUES (30, '[105,108)', 't');
 SELECT rowbranch.merge('t');
 ERROR:  conflicting key value violates exclusion constraint "slots_apart"
 DETAIL:  Key (r)=([105,108)) conflicts with existing key (r)=([100,110)).
-CONTEXT:  PL/pgSQL function rowbranch.check_merged_exclusion(integer,bigint,integer) line 28 at RAISE
-SQL statement "SELECT rowbranch.check_merged_exclusion(v_id, v_fork, v_target)"
-PL/pgSQL function rowbranch.merge_body(text) line 54 at PERFORM
 \set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'main';
@@ -2167,8 +2156,6 @@ SET rowbranch.branch = 'main';
 ALTER TABLE spans ALTER t TYPE int USING 1;
 ERROR:  data type integer has no default operator class for access method "spgist"
 HINT:  You must specify an operator class for the index or define a default operator class for the data type.
-CONTEXT:  PL/pgSQL function rowbranch.check_retyped_indexes(regclass,text[]) line 25 at RAISE
-SQL statement "SELECT rowbranch.check_retyped_indexes($1, $2)"
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE
 42704
@@ -2190,8 +2177,6 @@ HINT:  You must specify an operator class for the index or define a default oper
 SET rowbranch.branch = 'main';
 ALTER TABLE spans ALTER p TYPE box USING box(p, p);
 ERROR:  operator class "kd_point_ops" does not accept data type box
-CONTEXT:  PL/pgSQL function rowbranch.check_retyped_indexes(regclass,text[]) line 28 at RAISE
-SQL statement "SELECT rowbranch.check_retyped_indexes($1, $2)"
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE
 42804

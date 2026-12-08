@@ -315,7 +315,7 @@ DELETE FROM shop WHERE note = 'a';
 \c
 UPDATE shop SET id = '60' WHERE note = 'a';
 \c
-INSERT INTO shop_cas VALUES (1, '20'), (2, '40') RETURNING k;
+INSERT INTO shop_cas VALUES (1, '20'), (2, '40') RETURNING k \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 DELETE FROM shop WHERE note = 'b' RETURNING id;
 \c

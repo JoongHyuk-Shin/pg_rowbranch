@@ -70,22 +70,14 @@ UPDATE parts SET name = NULL WHERE id = 3 RETURNING id;
 
 \c
 SET client_min_messages = warning;
-UPDATE parts_on_main SET note = NULL WHERE id IN (4, 8) RETURNING id;
- id 
-----
-  4
-  8
-(2 rows)
-
+UPDATE parts_on_main SET note = NULL WHERE id IN (4, 8) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+4
+8
 \c
 SET client_min_messages = warning;
-UPDATE parts SET note = NULL WHERE id IN (4, 8) RETURNING id;
- id 
-----
-  4
-  8
-(2 rows)
-
+UPDATE parts SET note = NULL WHERE id IN (4, 8) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+4
+8
 \c
 SET client_min_messages = warning;
 UPDATE parts_on_g SET note = NULL WHERE id = 12 RETURNING id;
@@ -250,22 +242,14 @@ INSERT INTO parts VALUES (50, 'g', 5, NULL);
 ERROR:  23502
 \c
 SET client_min_messages = warning;
-UPDATE parts_on_main SET note = 'filled' WHERE note IS NULL RETURNING id;
- id 
-----
-  4
-  8
-(2 rows)
-
+UPDATE parts_on_main SET note = 'filled' WHERE note IS NULL RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+4
+8
 \c
 SET client_min_messages = warning;
-UPDATE parts SET note = 'filled' WHERE note IS NULL RETURNING id;
- id 
-----
-  4
-  8
-(2 rows)
-
+UPDATE parts SET note = 'filled' WHERE note IS NULL RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+4
+8
 \c
 SET client_min_messages = warning;
 UPDATE parts_on_f SET note = 'filled' WHERE note IS NULL RETURNING id;

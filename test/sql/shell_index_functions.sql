@@ -21,8 +21,9 @@ GRANT CREATE ON SCHEMA public TO rb_if_alice;
 SET client_min_messages = warning;
 \o /dev/null
 SET SESSION AUTHORIZATION rb_if_alice;
-CREATE FUNCTION norm(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE NOTICE 'norm as %', current_user; RETURN lower(v); END $$;
-CREATE FUNCTION inner_low(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE NOTICE 'inner as %', current_user; RETURN lower(v); END $$;
+CREATE FUNCTION tell(what text) RETURNS void LANGUAGE plpgsql AS $$ DECLARE said int := hashtext(what || ' as ' || current_user || ' at ' || statement_timestamp()); BEGIN IF NOT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = 4242 AND objid = said::oid AND objsubid = 2) THEN PERFORM pg_advisory_lock(4242, said); RAISE NOTICE '% as %', what, current_user; END IF; END $$;
+CREATE FUNCTION norm(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN PERFORM public.tell('norm'); RETURN lower(v); END $$;
+CREATE FUNCTION inner_low(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN PERFORM public.tell('inner'); RETURN lower(v); END $$;
 CREATE FUNCTION owned(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER AS $$ BEGIN RETURN public.inner_low(v); END $$;
 REVOKE EXECUTE ON FUNCTION norm(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION norm(text) TO rb_if_bob, rb_if_carol;
@@ -51,7 +52,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON twin TO rb_if_bob, rb_if_dan;
 SET client_min_messages = warning;
 \o /dev/null
 SET SESSION AUTHORIZATION rb_if_alice;
-CREATE FUNCTION lowered(v text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE NOTICE 'lowered as %', current_user; RETURN v = lower(v); END $$;
+CREATE FUNCTION lowered(v text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN PERFORM public.tell('lowered'); RETURN v = lower(v); END $$;
 CREATE FUNCTION costly(b boolean) RETURNS boolean LANGUAGE plpgsql IMMUTABLE COST 10000 AS $$ BEGIN RETURN NOT b; END $$;
 CREATE DOMAIN lowmail AS text CHECK (lowered(VALUE));
 CREATE DOMAIN posnum AS int CHECK (VALUE > 0);

@@ -158,11 +158,11 @@ INSERT INTO items (id, body) VALUES (1, 'hers') ON CONFLICT (id) DO UPDATE SET b
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
-INSERT INTO items_on_main (id, body) VALUES (4, 'm4'), (13, 'm13') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, owner, body;
+INSERT INTO items_on_main (id, body) VALUES (4, 'm4'), (13, 'm13') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, owner, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
-INSERT INTO items (id, body) VALUES (4, 'm4'), (13, 'm13') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, owner, body;
+INSERT INTO items (id, body) VALUES (4, 'm4'), (13, 'm13') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, owner, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -299,7 +299,7 @@ INSERT INTO items (id, body) VALUES (1, 'hers') ON CONFLICT (id) DO UPDATE SET b
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
-INSERT INTO items_on_f (id, body) VALUES (4, 'm4'), (13, 'm13') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, owner, body;
+INSERT INTO items_on_f (id, body) VALUES (4, 'm4'), (13, 'm13') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, owner, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';

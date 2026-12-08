@@ -708,13 +708,9 @@ ERROR:  23503
 UPDATE shop SET id = '60' WHERE note = 'a';
 ERROR:  23503
 \c
-INSERT INTO shop_cas VALUES (1, '20'), (2, '40') RETURNING k;
- k 
----
- 1
- 2
-(2 rows)
-
+INSERT INTO shop_cas VALUES (1, '20'), (2, '40') RETURNING k \g (tuples_only format=unaligned) | LC_ALL=C sort
+1
+2
 \c
 DELETE FROM shop WHERE note = 'b' RETURNING id;
  id 

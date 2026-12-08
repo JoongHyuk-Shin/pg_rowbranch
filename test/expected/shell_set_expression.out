@@ -1,4 +1,5 @@
 \set VERBOSITY sqlstate
+\set SHOW_CONTEXT never
 SELECT current_database() AS testdb, current_user AS boot \gset
 \c
 DROP DATABASE IF EXISTS rb_set_expression;
@@ -27,17 +28,13 @@ CREATE TABLE d (a int, b int, g int GENERATED ALWAYS AS (a) STORED, PRIMARY KEY 
 INSERT INTO d (a, b) VALUES (1, 1), (2, 2);
 CREATE TABLE o (id int PRIMARY KEY, a text, g text GENERATED ALWAYS AS (a) STORED CONSTRAINT o_g UNIQUE);
 INSERT INTO o (id, a) VALUES (1, 'pa'), (2, 'pb');
-SELECT rowbranch.enable(t) FROM unnest('{u,x,r,p,k,d,o}'::regclass[]) t;
- enable 
---------
- 
- 
- 
- 
- 
- 
- 
-(7 rows)
+SELECT rowbranch.enable(t) FROM unnest('{u,x,r,p,k,d,o}'::regclass[]) t \g (tuples_only format=unaligned) | LC_ALL=C sort
+
+
+
+
+
+
 
 SELECT rowbranch.create_branch('f');
  create_branch 
@@ -62,73 +59,30 @@ UPDATE o SET a = 'qq' WHERE id = 2;
 ALTER TABLE u ALTER COLUMN g SET EXPRESSION AS (b);
 ERROR:  could not create unique index "u_g"
 DETAIL:  Key (g)=(1) is duplicated on branch 'f'.
-CONTEXT:  PL/pgSQL function rowbranch.retyped_duplicates(regclass,oid) line 45 at RAISE
-SQL statement "SELECT rowbranch.retyped_duplicates(v_view, i.indexrelid)
-     FROM pg_index i
-    WHERE i.indrelid = e.data_rel AND NOT i.indisprimary AND NOT i.indisexclusion
-      AND (i.indisunique OR rowbranch.index_deferral(i.indexrelid) <> 'n')
-      AND (rowbranch.index_terms(i.indexrelid, NULL)).cols && v_quoted
-    ORDER BY i.indexrelid"
-PL/pgSQL function rowbranch.check_retyped_indexes(regclass,text[]) line 30 at PERFORM
-SQL statement "SELECT rowbranch.check_retyped_indexes($1, $2)"
 \set VERBOSITY sqlstate
 \c
 \set VERBOSITY default
 ALTER TABLE x ALTER COLUMN g SET EXPRESSION AS (b);
 ERROR:  could not create unique index "x_abs"
 DETAIL:  Key (abs(g))=(1) is duplicated on branch 'f'.
-CONTEXT:  PL/pgSQL function rowbranch.retyped_duplicates(regclass,oid) line 45 at RAISE
-SQL statement "SELECT rowbranch.retyped_duplicates(v_view, i.indexrelid)
-     FROM pg_index i
-    WHERE i.indrelid = e.data_rel AND NOT i.indisprimary AND NOT i.indisexclusion
-      AND (i.indisunique OR rowbranch.index_deferral(i.indexrelid) <> 'n')
-      AND (rowbranch.index_terms(i.indexrelid, NULL)).cols && v_quoted
-    ORDER BY i.indexrelid"
-PL/pgSQL function rowbranch.check_retyped_indexes(regclass,text[]) line 30 at PERFORM
-SQL statement "SELECT rowbranch.check_retyped_indexes($1, $2)"
 \set VERBOSITY sqlstate
 \c
 \set VERBOSITY default
 ALTER TABLE x ALTER COLUMN g SET EXPRESSION AS (id + 200);
 ERROR:  could not create unique index "x_where"
 DETAIL:  Key (k)=(k) is duplicated on branch 'f'.
-CONTEXT:  PL/pgSQL function rowbranch.retyped_duplicates(regclass,oid) line 45 at RAISE
-SQL statement "SELECT rowbranch.retyped_duplicates(v_view, i.indexrelid)
-     FROM pg_index i
-    WHERE i.indrelid = e.data_rel AND NOT i.indisprimary AND NOT i.indisexclusion
-      AND (i.indisunique OR rowbranch.index_deferral(i.indexrelid) <> 'n')
-      AND (rowbranch.index_terms(i.indexrelid, NULL)).cols && v_quoted
-    ORDER BY i.indexrelid"
-PL/pgSQL function rowbranch.check_retyped_indexes(regclass,text[]) line 30 at PERFORM
-SQL statement "SELECT rowbranch.check_retyped_indexes($1, $2)"
 \set VERBOSITY sqlstate
 \c
 \set VERBOSITY default
 ALTER TABLE r ALTER COLUMN g SET EXPRESSION AS (int4range(b, b + 5));
 ERROR:  could not create exclusion constraint "r_g"
 DETAIL:  Key (g)=([3,8)) conflicts with key (g)=([1,6)).
-CONTEXT:  PL/pgSQL function rowbranch.exclusion_overlaps(regclass,name) line 39 at RAISE
-SQL statement "SELECT rowbranch.exclusion_overlaps(v_view, x.constraint_name)
-     FROM rowbranch.exclusion_constraints(e.data_rel, e.cols) x
-    WHERE x.xcols && v_quoted
-    ORDER BY x.constraint_name"
-PL/pgSQL function rowbranch.check_retyped_indexes(regclass,text[]) line 36 at PERFORM
-SQL statement "SELECT rowbranch.check_retyped_indexes($1, $2)"
 \set VERBOSITY sqlstate
 \c
 \set VERBOSITY default
 ALTER TABLE o ALTER COLUMN g SET EXPRESSION AS (left(a, 1));
 ERROR:  could not create unique index "o_g"
 DETAIL:  Key (g)=(p) is duplicated in the base of branch 'f'.
-CONTEXT:  PL/pgSQL function rowbranch.retyped_duplicates(regclass,oid) line 45 at RAISE
-SQL statement "SELECT rowbranch.retyped_duplicates(v_view, i.indexrelid)
-     FROM pg_index i
-    WHERE i.indrelid = e.data_rel AND NOT i.indisprimary AND NOT i.indisexclusion
-      AND (i.indisunique OR rowbranch.index_deferral(i.indexrelid) <> 'n')
-      AND (rowbranch.index_terms(i.indexrelid, NULL)).cols && v_quoted
-    ORDER BY i.indexrelid"
-PL/pgSQL function rowbranch.check_retyped_indexes(regclass,text[]) line 30 at PERFORM
-SQL statement "SELECT rowbranch.check_retyped_indexes($1, $2)"
 \set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'f';

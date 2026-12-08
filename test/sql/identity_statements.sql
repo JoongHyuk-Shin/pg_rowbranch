@@ -53,10 +53,10 @@ SET rowbranch.branch = 'f';
 INSERT INTO tickets (val) VALUES ('on f 1') RETURNING id;
 \c
 SET client_min_messages = warning;
-INSERT INTO plain (id, val) VALUES (40, 'explicit'), (41, 'explicit') RETURNING id;
+INSERT INTO plain (id, val) VALUES (40, 'explicit'), (41, 'explicit') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-INSERT INTO tickets (id, val) VALUES (40, 'explicit'), (41, 'explicit') RETURNING id;
+INSERT INTO tickets (id, val) VALUES (40, 'explicit'), (41, 'explicit') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SELECT setval(pg_get_serial_sequence('plain', 'id'), coalesce(max(id), 1), max(id) IS NOT NULL) FROM plain;
@@ -96,10 +96,10 @@ SET client_min_messages = warning;
 ALTER TABLE tickets ALTER COLUMN id SET INCREMENT BY 5;
 \c
 SET client_min_messages = warning;
-INSERT INTO plain (val) VALUES ('by five'), ('by five') RETURNING id;
+INSERT INTO plain (val) VALUES ('by five'), ('by five') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-INSERT INTO tickets (val) VALUES ('by five'), ('by five') RETURNING id;
+INSERT INTO tickets (val) VALUES ('by five'), ('by five') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 ALTER TABLE plain ALTER COLUMN id SET GENERATED ALWAYS;

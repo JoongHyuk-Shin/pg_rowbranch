@@ -26,8 +26,9 @@ GRANT CREATE ON SCHEMA public TO rb_if_alice;
 SET client_min_messages = warning;
 \o /dev/null
 SET SESSION AUTHORIZATION rb_if_alice;
-CREATE FUNCTION norm(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE NOTICE 'norm as %', current_user; RETURN lower(v); END $$;
-CREATE FUNCTION inner_low(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE NOTICE 'inner as %', current_user; RETURN lower(v); END $$;
+CREATE FUNCTION tell(what text) RETURNS void LANGUAGE plpgsql AS $$ DECLARE said int := hashtext(what || ' as ' || current_user || ' at ' || statement_timestamp()); BEGIN IF NOT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = 4242 AND objid = said::oid AND objsubid = 2) THEN PERFORM pg_advisory_lock(4242, said); RAISE NOTICE '% as %', what, current_user; END IF; END $$;
+CREATE FUNCTION norm(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN PERFORM public.tell('norm'); RETURN lower(v); END $$;
+CREATE FUNCTION inner_low(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN PERFORM public.tell('inner'); RETURN lower(v); END $$;
 CREATE FUNCTION owned(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY DEFINER AS $$ BEGIN RETURN public.inner_low(v); END $$;
 REVOKE EXECUTE ON FUNCTION norm(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION norm(text) TO rb_if_bob, rb_if_carol;
@@ -56,7 +57,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON twin TO rb_if_bob, rb_if_dan;
 SET client_min_messages = warning;
 \o /dev/null
 SET SESSION AUTHORIZATION rb_if_alice;
-CREATE FUNCTION lowered(v text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE NOTICE 'lowered as %', current_user; RETURN v = lower(v); END $$;
+CREATE FUNCTION lowered(v text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN PERFORM public.tell('lowered'); RETURN v = lower(v); END $$;
 CREATE FUNCTION costly(b boolean) RETURNS boolean LANGUAGE plpgsql IMMUTABLE COST 10000 AS $$ BEGIN RETURN NOT b; END $$;
 CREATE DOMAIN lowmail AS text CHECK (lowered(VALUE));
 CREATE DOMAIN posnum AS int CHECK (VALUE > 0);
@@ -106,13 +107,6 @@ SET SESSION AUTHORIZATION rb_if_bob;
 INSERT INTO items VALUES (11, 'A@X', 'c11');
 NOTICE:  inner as rb_if_alice
 NOTICE:  norm as rb_if_bob
-NOTICE:  inner as rb_if_alice
-NOTICE:  inner as rb_if_alice
-NOTICE:  inner as rb_if_alice
-NOTICE:  inner as rb_if_alice
-NOTICE:  norm as rb_if_bob
-NOTICE:  norm as rb_if_bob
-NOTICE:  norm as rb_if_bob
 ERROR:  duplicate key value violates unique constraint "items_email"
 DETAIL:  Key (public.norm(email))=(a@x) already exists.
 \if :ERROR
@@ -129,14 +123,6 @@ SET rowbranch.branch = 'f';
 SET SESSION AUTHORIZATION rb_if_bob;
 UPDATE items SET email = 'B@X' WHERE id = 1;
 NOTICE:  inner as rb_if_alice
-NOTICE:  norm as rb_if_bob
-NOTICE:  inner as rb_if_alice
-NOTICE:  inner as rb_if_alice
-NOTICE:  inner as rb_if_alice
-NOTICE:  inner as rb_if_alice
-NOTICE:  norm as rb_if_bob
-NOTICE:  norm as rb_if_bob
-NOTICE:  norm as rb_if_bob
 NOTICE:  norm as rb_if_bob
 ERROR:  duplicate key value violates unique constraint "items_email"
 DETAIL:  Key (public.norm(email))=(b@x) already exists.
@@ -163,14 +149,6 @@ SET SESSION AUTHORIZATION rb_if_carol;
 SELECT rowbranch.merge('k') \g (format=unaligned tuples_only)
 NOTICE:  inner as rb_if_alice
 NOTICE:  norm as rb_if_carol
-NOTICE:  inner as rb_if_alice
-NOTICE:  inner as rb_if_alice
-NOTICE:  inner as rb_if_alice
-NOTICE:  inner as rb_if_alice
-NOTICE:  norm as rb_if_carol
-NOTICE:  norm as rb_if_carol
-NOTICE:  norm as rb_if_carol
-NOTICE:  norm as rb_if_carol
 1
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE
@@ -184,21 +162,6 @@ SET enable_seqscan = on; SET enable_indexscan = on; SET enable_bitmapscan = on;
 SET rowbranch.branch = 'main';
 SET SESSION AUTHORIZATION rb_if_alice;
 CREATE UNIQUE INDEX items_lower_code ON items (norm(code));
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
 NOTICE:  norm as rb_if_alice
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE
@@ -262,9 +225,6 @@ SET rowbranch.branch = 'm';
 SET SESSION AUTHORIZATION rb_if_bob;
 INSERT INTO mails VALUES (11, 'A@X', false, 5);
 NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
 ERROR:  duplicate key value violates unique constraint "mails_email"
 DETAIL:  Key ((lower(email))::public.lowmail)=(a@x) already exists.
 \if :ERROR
@@ -311,8 +271,6 @@ SET rowbranch.branch = 'm';
 SET SESSION AUTHORIZATION rb_if_bob;
 INSERT INTO mails VALUES (13, 'r@x', true, -1) RETURNING id \g (format=unaligned tuples_only)
 NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
 13
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE
@@ -343,8 +301,6 @@ SET enable_indexscan = off;
 SET enable_bitmapscan = off;
 INSERT INTO mails VALUES (14, 'd@x', false, 3) RETURNING id \g (format=unaligned tuples_only)
 NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
 14
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE
@@ -372,12 +328,6 @@ SET rowbranch.branch = 'm';
 SET SESSION AUTHORIZATION rb_if_bob;
 INSERT INTO mails VALUES (15, 'B@X', true, 7) ON CONFLICT ((lower(email)::lowmail)) DO UPDATE SET slot = 70 RETURNING id, slot \g (format=unaligned tuples_only)
 NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
 2|70
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE
@@ -392,8 +342,6 @@ SET rowbranch.branch = 'main';
 SET SESSION AUTHORIZATION rb_if_bob;
 INSERT INTO mails_twin VALUES (15, 'B@X', true, 7) ON CONFLICT ((lower(email)::lowmail)) DO UPDATE SET slot = 70 RETURNING id, slot \g (format=unaligned tuples_only)
 NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
 2|70
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE
@@ -407,8 +355,6 @@ SET enable_seqscan = on; SET enable_indexscan = on; SET enable_bitmapscan = on;
 SET rowbranch.branch = 'm';
 SET SESSION AUTHORIZATION rb_if_bob;
 INSERT INTO mails VALUES (16, 'e@x', true, 0) ON CONFLICT ((slot::posnum)) WHERE costly(gone) DO NOTHING RETURNING id \g (format=unaligned tuples_only)
-NOTICE:  lowered as rb_if_bob
-NOTICE:  lowered as rb_if_bob
 NOTICE:  lowered as rb_if_bob
 16
 \if :ERROR
@@ -447,13 +393,6 @@ SET rowbranch.branch = 'main';
 SET SESSION AUTHORIZATION rb_if_alice;
 CREATE UNIQUE INDEX mails_low ON mails ((email::lowmail));
 NOTICE:  lowered as rb_if_alice
-NOTICE:  lowered as rb_if_alice
-NOTICE:  lowered as rb_if_alice
-NOTICE:  lowered as rb_if_alice
-NOTICE:  lowered as rb_if_alice
-NOTICE:  lowered as rb_if_alice
-NOTICE:  lowered as rb_if_alice
-NOTICE:  lowered as rb_if_alice
 ERROR:  value for domain public.lowmail violates check constraint "lowmail_check"
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE
@@ -483,11 +422,6 @@ SET enable_indexscan = off;
 SET enable_bitmapscan = off;
 SELECT rowbranch.merge('m') \g (format=unaligned tuples_only)
 NOTICE:  lowered as rb_if_carol
-NOTICE:  lowered as rb_if_carol
-NOTICE:  lowered as rb_if_carol
-NOTICE:  lowered as rb_if_carol
-NOTICE:  lowered as rb_if_carol
-NOTICE:  lowered as rb_if_carol
 5
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE
@@ -513,7 +447,6 @@ INSERT INTO stays VALUES (10, 'A');
 SET client_min_messages = notice;
 COMMIT;
 NOTICE:  norm as rb_if_bob
-NOTICE:  norm as rb_if_bob
 ERROR:  conflicting key value violates exclusion constraint "stays_guest"
 DETAIL:  Key (rb_branch, public.norm(guest))=(1, a) conflicts with existing key (rb_branch, public.norm(guest))=(1, a).
 \if :ERROR
@@ -533,8 +466,6 @@ BEGIN;
 INSERT INTO stays VALUES (10, 'A');
 SET client_min_messages = notice;
 COMMIT;
-NOTICE:  norm as rb_if_bob
-NOTICE:  norm as rb_if_bob
 NOTICE:  norm as rb_if_bob
 ERROR:  conflicting key value violates exclusion constraint "stays_guest"
 DETAIL:  Key (public.norm(guest))=(a) conflicts with existing key (public.norm(guest))=(a).
@@ -557,9 +488,6 @@ UPDATE stays SET guest = 'c' WHERE id = 1;
 SET client_min_messages = notice;
 SET CONSTRAINTS ALL IMMEDIATE;
 NOTICE:  norm as rb_if_bob
-NOTICE:  norm as rb_if_bob
-NOTICE:  norm as rb_if_bob
-NOTICE:  norm as rb_if_bob
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE
 \endif
@@ -579,17 +507,6 @@ SET enable_seqscan = on; SET enable_indexscan = on; SET enable_bitmapscan = on;
 SET rowbranch.branch = 'main';
 SET SESSION AUTHORIZATION rb_if_alice;
 ALTER TABLE stays ADD CONSTRAINT stays_more EXCLUDE (norm(guest || id) WITH =) DEFERRABLE;
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
-NOTICE:  norm as rb_if_alice
 NOTICE:  norm as rb_if_alice
 \if :ERROR
 \echo :LAST_ERROR_SQLSTATE

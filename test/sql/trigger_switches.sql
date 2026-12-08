@@ -96,10 +96,10 @@ SET client_min_messages = warning;
 INSERT INTO docs (id, body) VALUES (10, 'new 10') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 10) RETURNING id, rev;
+UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 10) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs SET body = body || '+' WHERE id IN (1, 10) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 10) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_main WHERE id = 10 RETURNING id;
@@ -115,11 +115,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO docs (id, body) VALUES (11, 'new 11') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 11) RETURNING id, rev;
+UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 11) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 11) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 11) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_f WHERE id = 11 RETURNING id;
@@ -136,11 +136,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO docs (id, body) VALUES (12, 'new 12') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 12) RETURNING id, rev;
+UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 12) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 12) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 12) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_g WHERE id = 12 RETURNING id;
@@ -208,10 +208,10 @@ SET client_min_messages = warning;
 INSERT INTO docs (id, body) VALUES (20, 'new 20') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 20) RETURNING id, rev;
+UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 20) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs SET body = body || '+' WHERE id IN (1, 20) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 20) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_main WHERE id = 20 RETURNING id;
@@ -227,11 +227,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO docs (id, body) VALUES (21, 'new 21') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 21) RETURNING id, rev;
+UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 21) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 21) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 21) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_f WHERE id = 21 RETURNING id;
@@ -248,11 +248,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO docs (id, body) VALUES (22, 'new 22') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 22) RETURNING id, rev;
+UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 22) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 22) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 22) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_g WHERE id = 22 RETURNING id;
@@ -320,10 +320,10 @@ SET client_min_messages = warning;
 INSERT INTO docs (id, body) VALUES (30, 'new 30') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 30) RETURNING id, rev;
+UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 30) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs SET body = body || '+' WHERE id IN (1, 30) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 30) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_main WHERE id = 30 RETURNING id;
@@ -339,11 +339,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO docs (id, body) VALUES (31, 'new 31') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 31) RETURNING id, rev;
+UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 31) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 31) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 31) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_f WHERE id = 31 RETURNING id;
@@ -360,11 +360,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO docs (id, body) VALUES (32, 'new 32') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 32) RETURNING id, rev;
+UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 32) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 32) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 32) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_g WHERE id = 32 RETURNING id;
@@ -432,10 +432,10 @@ SET client_min_messages = warning;
 INSERT INTO docs (id, body) VALUES (40, 'new 40') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 40) RETURNING id, rev;
+UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 40) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs SET body = body || '+' WHERE id IN (1, 40) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 40) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_main WHERE id = 40 RETURNING id;
@@ -451,11 +451,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO docs (id, body) VALUES (41, 'new 41') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 41) RETURNING id, rev;
+UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 41) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 41) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 41) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_f WHERE id = 41 RETURNING id;
@@ -472,11 +472,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO docs (id, body) VALUES (42, 'new 42') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 42) RETURNING id, rev;
+UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 42) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 42) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 42) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_g WHERE id = 42 RETURNING id;
@@ -544,10 +544,10 @@ SET client_min_messages = warning;
 INSERT INTO docs (id, body) VALUES (50, 'new 50') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 50) RETURNING id, rev;
+UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 50) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs SET body = body || '+' WHERE id IN (1, 50) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 50) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_main WHERE id = 50 RETURNING id;
@@ -563,11 +563,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO docs (id, body) VALUES (51, 'new 51') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 51) RETURNING id, rev;
+UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 51) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 51) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 51) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_f WHERE id = 51 RETURNING id;
@@ -584,11 +584,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO docs (id, body) VALUES (52, 'new 52') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 52) RETURNING id, rev;
+UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 52) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 52) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 52) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_g WHERE id = 52 RETURNING id;
@@ -692,10 +692,10 @@ SET client_min_messages = warning;
 INSERT INTO docs (id, body) VALUES (60, 'new 60') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 60) RETURNING id, rev;
+UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 60) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs SET body = body || '+' WHERE id IN (1, 60) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 60) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_main WHERE id = 60 RETURNING id;
@@ -711,11 +711,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO docs (id, body) VALUES (61, 'new 61') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 61) RETURNING id, rev;
+UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 61) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 61) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 61) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_f WHERE id = 61 RETURNING id;
@@ -732,11 +732,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO docs (id, body) VALUES (62, 'new 62') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 62) RETURNING id, rev;
+UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 62) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 62) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 62) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_g WHERE id = 62 RETURNING id;
@@ -840,10 +840,10 @@ SET client_min_messages = warning;
 INSERT INTO docs (id, body) VALUES (70, 'new 70') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 70) RETURNING id, rev;
+UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 70) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs SET body = body || '+' WHERE id IN (1, 70) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 70) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_main WHERE id = 70 RETURNING id;
@@ -859,11 +859,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO docs (id, body) VALUES (71, 'new 71') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 71) RETURNING id, rev;
+UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 71) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 71) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 71) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_f WHERE id = 71 RETURNING id;
@@ -880,11 +880,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO docs (id, body) VALUES (72, 'new 72') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 72) RETURNING id, rev;
+UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 72) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 72) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 72) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_g WHERE id = 72 RETURNING id;
@@ -977,10 +977,10 @@ SET client_min_messages = warning;
 INSERT INTO docs (id, body) VALUES (80, 'new 80') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 80) RETURNING id, rev;
+UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 80) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs SET body = body || '+' WHERE id IN (1, 80) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 80) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_main WHERE id = 80 RETURNING id;
@@ -996,11 +996,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO docs (id, body) VALUES (81, 'new 81') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 81) RETURNING id, rev;
+UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 81) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 81) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 81) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_f WHERE id = 81 RETURNING id;
@@ -1017,11 +1017,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO docs (id, body) VALUES (82, 'new 82') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 82) RETURNING id, rev;
+UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 82) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 82) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 82) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_g WHERE id = 82 RETURNING id;
@@ -1118,10 +1118,10 @@ SET client_min_messages = warning;
 INSERT INTO docs (id, body) VALUES (90, 'new 90') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 90) RETURNING id, rev;
+UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 90) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs SET body = body || '+' WHERE id IN (1, 90) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 90) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_main WHERE id = 90 RETURNING id;
@@ -1137,11 +1137,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO docs (id, body) VALUES (91, 'new 91') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 91) RETURNING id, rev;
+UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 91) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 91) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 91) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_f WHERE id = 91 RETURNING id;
@@ -1158,11 +1158,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO docs (id, body) VALUES (92, 'new 92') RETURNING rev;
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 92) RETURNING id, rev;
+UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 92) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 92) RETURNING id, rev;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 92) RETURNING id, rev \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_g WHERE id = 92 RETURNING id;

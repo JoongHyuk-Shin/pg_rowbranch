@@ -2,23 +2,39 @@ Parsed test spec with 2 sessions
 
 starting permutation: give_main merge_main g_commit give_plain_main merge_plain_main g_commit give_f merge_f g_commit give_plain_f merge_plain_f g_commit carol_reset
 step give_main: SET rowbranch.branch = 'main'; BEGIN; UPDATE items SET owner = 'rb_pol_bob' WHERE id = 3;
-step merge_main: RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'main'; SET SESSION AUTHORIZATION rb_pol_carol; MERGE INTO items t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = 'raced'; <waiting ...>
+step merge_main: RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'main'; SET SESSION AUTHORIZATION rb_pol_carol; SELECT outcome('MERGE INTO items t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = ''raced''') AS merged; <waiting ...>
 step g_commit: COMMIT;
 step merge_main: <... completed>
-ERROR:  new row violates row-level security policy (USING expression) for table "items"
+merged                                                                               
+-------------------------------------------------------------------------------------
+42501 new row violates row-level security policy (USING expression) for table "items"
+(1 row)
+
 step give_plain_main: SET rowbranch.branch = 'main'; BEGIN; UPDATE plain_main SET owner = 'rb_pol_bob' WHERE id = 3;
-step merge_plain_main: RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'main'; SET SESSION AUTHORIZATION rb_pol_carol; MERGE INTO plain_main t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = 'raced'; <waiting ...>
+step merge_plain_main: RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'main'; SET SESSION AUTHORIZATION rb_pol_carol; SELECT outcome('MERGE INTO plain_main t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = ''raced''') AS merged; <waiting ...>
 step g_commit: COMMIT;
 step merge_plain_main: <... completed>
-ERROR:  target row violates row-level security policy (USING expression) for table "plain_main"
+merged                                                                                       
+---------------------------------------------------------------------------------------------
+42501 target row violates row-level security policy (USING expression) for table "plain_main"
+(1 row)
+
 step give_f: SET rowbranch.branch = 'f'; BEGIN; UPDATE items SET owner = 'rb_pol_bob' WHERE id = 3;
-step merge_f: RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'f'; SET SESSION AUTHORIZATION rb_pol_carol; MERGE INTO items t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = 'raced'; <waiting ...>
+step merge_f: RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'f'; SET SESSION AUTHORIZATION rb_pol_carol; SELECT outcome('MERGE INTO items t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = ''raced''') AS merged; <waiting ...>
 step g_commit: COMMIT;
 step merge_f: <... completed>
-ERROR:  new row violates row-level security policy (USING expression) for table "items"
+merged                                                                               
+-------------------------------------------------------------------------------------
+42501 new row violates row-level security policy (USING expression) for table "items"
+(1 row)
+
 step give_plain_f: SET rowbranch.branch = 'f'; BEGIN; UPDATE plain_f SET owner = 'rb_pol_bob' WHERE id = 3;
-step merge_plain_f: RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'f'; SET SESSION AUTHORIZATION rb_pol_carol; MERGE INTO plain_f t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = 'raced'; <waiting ...>
+step merge_plain_f: RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'f'; SET SESSION AUTHORIZATION rb_pol_carol; SELECT outcome('MERGE INTO plain_f t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = ''raced''') AS merged; <waiting ...>
 step g_commit: COMMIT;
 step merge_plain_f: <... completed>
-ERROR:  target row violates row-level security policy (USING expression) for table "plain_f"
+merged                                                                                    
+------------------------------------------------------------------------------------------
+42501 target row violates row-level security policy (USING expression) for table "plain_f"
+(1 row)
+
 step carol_reset: RESET SESSION AUTHORIZATION;

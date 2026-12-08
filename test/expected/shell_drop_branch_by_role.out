@@ -1,4 +1,5 @@
 \set VERBOSITY sqlstate
+\set SHOW_CONTEXT never
 SELECT current_database() AS testdb, current_user AS boot \gset
 \c
 \o /dev/null
@@ -129,9 +130,6 @@ SET ROLE writer;
 SELECT rowbranch.drop_branch('f');
 ERROR:  permission denied for table acct
 DETAIL:  drop_branch('f') would delete rows of this table.
-CONTEXT:  PL/pgSQL function rowbranch.check_drop_rights(oid,rowbranch.enabled,integer,bigint,text) line 20 at RAISE
-SQL statement "SELECT rowbranch.check_drop_rights(v_caller, e, v_id, v_fork, drop_branch_body.branch)"
-PL/pgSQL function rowbranch.drop_branch_body(text) line 19 at PERFORM
 \set VERBOSITY sqlstate
 \c
 \o /dev/null
@@ -176,9 +174,6 @@ SET ROLE permissive;
 SELECT rowbranch.drop_branch('f');
 ERROR:  permission denied for table led
 DETAIL:  drop_branch('f') would delete rows of this table that its row-level security policies keep from this role.
-CONTEXT:  PL/pgSQL function rowbranch.check_drop_rights(oid,rowbranch.enabled,integer,bigint,text) line 35 at RAISE
-SQL statement "SELECT rowbranch.check_drop_rights(v_caller, e, v_id, v_fork, drop_branch_body.branch)"
-PL/pgSQL function rowbranch.drop_branch_body(text) line 19 at PERFORM
 \set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'f';

@@ -73,4 +73,30 @@ my $built = 'spans_expr_excl EXCLUDE USING spgist (((r * int4range(0, 100))) WIT
   . "spans_t EXCLUDE USING spgist (t WITH =) INCLUDE (n) WITH (fillfactor='70')";
 is(definitions('spans') . "\n" . definitions('twin_s.spans'), "$built\n$built", 'spgist: disable() in rb_exclusion_copy gives the table its constraints as they were');
 
+my $history_file = 'test/sql/shell_exclusion.sql';
+open my $history_fh, '<', $history_file or die "$history_file: $!";
+my $history = do { local $/; <$history_fh> };
+close $history_fh;
+my $teardown = index($history, "\nDROP DATABASE rb_exclusion;\n");
+die "no DROP DATABASE rb_exclusion in $history_file" if $teardown < 0;
+my $reconnect = rindex($history, "\n\\c :\"testdb\" :\"boot\"\n", $teardown);
+die "no reconnect before the teardown of $history_file" if $reconnect < 0;
+my $replay = substr($history, 0, $reconnect + 1);
+my $replayed = '';
+IPC::Run::run([ $node->installed_command('psql'), '-X', '-q', '-f', '-', '-d', $node->connstr('postgres') ], '<', \$replay, '>&', \$replayed);
+my $state = q{SELECT concat_ws(' / ',
+	(SELECT string_agg(name, ',' ORDER BY name) FROM rowbranch.branch_names),
+	(SELECT string_agg(user_rel::text, ',' ORDER BY user_rel::text) FROM rowbranch.enabled),
+	(SELECT string_agg(child::text || '.' || name || ':' || deferral::text, ',' ORDER BY child::text, name) FROM rowbranch.foreign_keys))};
+my $history_state = $node->safe_psql('rb_exclusion', $state);
+isnt($history_state, '', "replaying $history_file up to its teardown leaves enabled tables in rb_exclusion");
+$node->safe_psql('postgres', 'CREATE DATABASE rb_exclusion_history');
+my $history_dump = $node->basedir . '/rb_exclusion_history.sql';
+$node->command_ok([ $node->installed_command('pg_dump'), '-f', $history_dump, '-d', $node->connstr('rb_exclusion') ],
+	"pg_dump of rb_exclusion as $history_file left it");
+$node->command_ok(
+	[ $node->installed_command('psql'), '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-o', '/dev/null', '-f', $history_dump, '-d', $node->connstr('rb_exclusion_history') ],
+	"rb_exclusion as $history_file left it restores into rb_exclusion_history");
+is($node->safe_psql('rb_exclusion_history', $state), $history_state, 'the restored copy has the branches, enabled tables and keys of the original');
+
 done_testing();

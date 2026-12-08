@@ -173,10 +173,10 @@ SET client_min_messages = warning;
 INSERT INTO checked_items (id, email, n) VALUES (20 + 5, 'neg20@x', -1) ON CONFLICT (id) DO NOTHING;
 \c
 SET client_min_messages = warning;
-INSERT INTO live_items_on_main (id, email) SELECT id + 100, 'copy' || id || '20@x' FROM live_items_on_main WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items_on_main.n + 1 RETURNING id, n;
+INSERT INTO live_items_on_main (id, email) SELECT id + 100, 'copy' || id || '20@x' FROM live_items_on_main WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items_on_main.n + 1 RETURNING id, n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-INSERT INTO live_items (id, email) SELECT id + 100, 'copy' || id || '20@x' FROM live_items WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items.n + 1 RETURNING id, n;
+INSERT INTO live_items (id, email) SELECT id + 100, 'copy' || id || '20@x' FROM live_items WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items.n + 1 RETURNING id, n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 WITH w AS (INSERT INTO live_items_on_main (id, email, n) VALUES (1, 'a@x', 0) ON CONFLICT (id) DO UPDATE SET n = live_items_on_main.n + 1 RETURNING n) SELECT n FROM w;
@@ -276,11 +276,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO checked_items (id, email, n) VALUES (30 + 5, 'neg30@x', -1) ON CONFLICT (id) DO NOTHING;
 \c
 SET client_min_messages = warning;
-INSERT INTO live_items_on_f (id, email) SELECT id + 100, 'copy' || id || '30@x' FROM live_items_on_f WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items_on_f.n + 1 RETURNING id, n;
+INSERT INTO live_items_on_f (id, email) SELECT id + 100, 'copy' || id || '30@x' FROM live_items_on_f WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items_on_f.n + 1 RETURNING id, n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO live_items (id, email) SELECT id + 100, 'copy' || id || '30@x' FROM live_items WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items.n + 1 RETURNING id, n;
+INSERT INTO live_items (id, email) SELECT id + 100, 'copy' || id || '30@x' FROM live_items WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items.n + 1 RETURNING id, n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 WITH w AS (INSERT INTO live_items_on_f (id, email, n) VALUES (1, 'a@x', 0) ON CONFLICT (id) DO UPDATE SET n = live_items_on_f.n + 1 RETURNING n) SELECT n FROM w;
@@ -381,11 +381,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO checked_items (id, email, n) VALUES (40 + 5, 'neg40@x', -1) ON CONFLICT (id) DO NOTHING;
 \c
 SET client_min_messages = warning;
-INSERT INTO live_items_on_g (id, email) SELECT id + 100, 'copy' || id || '40@x' FROM live_items_on_g WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items_on_g.n + 1 RETURNING id, n;
+INSERT INTO live_items_on_g (id, email) SELECT id + 100, 'copy' || id || '40@x' FROM live_items_on_g WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items_on_g.n + 1 RETURNING id, n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-INSERT INTO live_items (id, email) SELECT id + 100, 'copy' || id || '40@x' FROM live_items WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items.n + 1 RETURNING id, n;
+INSERT INTO live_items (id, email) SELECT id + 100, 'copy' || id || '40@x' FROM live_items WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items.n + 1 RETURNING id, n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 WITH w AS (INSERT INTO live_items_on_g (id, email, n) VALUES (1, 'a@x', 0) ON CONFLICT (id) DO UPDATE SET n = live_items_on_g.n + 1 RETURNING n) SELECT n FROM w;
@@ -486,11 +486,11 @@ SET rowbranch.branch = 'k';
 INSERT INTO checked_items (id, email, n) VALUES (50 + 5, 'neg50@x', -1) ON CONFLICT (id) DO NOTHING;
 \c
 SET client_min_messages = warning;
-INSERT INTO live_items_on_k (id, email) SELECT id + 100, 'copy' || id || '50@x' FROM live_items_on_k WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items_on_k.n + 1 RETURNING id, n;
+INSERT INTO live_items_on_k (id, email) SELECT id + 100, 'copy' || id || '50@x' FROM live_items_on_k WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items_on_k.n + 1 RETURNING id, n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
-INSERT INTO live_items (id, email) SELECT id + 100, 'copy' || id || '50@x' FROM live_items WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items.n + 1 RETURNING id, n;
+INSERT INTO live_items (id, email) SELECT id + 100, 'copy' || id || '50@x' FROM live_items WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items.n + 1 RETURNING id, n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 WITH w AS (INSERT INTO live_items_on_k (id, email, n) VALUES (1, 'a@x', 0) ON CONFLICT (id) DO UPDATE SET n = live_items_on_k.n + 1 RETURNING n) SELECT n FROM w;
@@ -655,7 +655,7 @@ INSERT INTO live_items_on_m (id, email) SELECT id + 100, 'copy' || id || '80@x' 
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
-INSERT INTO live_items (id, email) SELECT id + 100, 'copy' || id || '80@x' FROM live_items WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items.n + 1 RETURNING id, n;
+INSERT INTO live_items (id, email) SELECT id + 100, 'copy' || id || '80@x' FROM live_items WHERE id <= 2 ON CONFLICT (id) DO UPDATE SET n = live_items.n + 1 RETURNING id, n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 WITH w AS (INSERT INTO live_items_on_m (id, email, n) VALUES (1, 'a@x', 0) ON CONFLICT (id) DO UPDATE SET n = live_items_on_m.n + 1 RETURNING n) SELECT n FROM w;

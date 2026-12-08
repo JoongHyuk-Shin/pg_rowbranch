@@ -230,9 +230,13 @@ ALTER TABLE teams DROP COLUMN name CASCADE, DROP COLUMN code;
 SET rowbranch.branch = 'main';
 ALTER TABLE p_teams DROP COLUMN name CASCADE, DROP COLUMN code;
 \c
+\set VERBOSITY default
 ALTER TABLE teams DROP COLUMN code CASCADE;
+\set VERBOSITY sqlstate
 \c
+\set VERBOSITY default
 ALTER TABLE p_teams DROP COLUMN code CASCADE;
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'kf';
 INSERT INTO members VALUES (40, 1, 999, NULL, NULL, 'o') RETURNING team_code;
@@ -480,11 +484,15 @@ ALTER TABLE depots DROP COLUMN code;
 \set SHOW_CONTEXT errors
 \set VERBOSITY sqlstate
 \c
+\set VERBOSITY default
 ALTER TABLE p_depots DROP COLUMN code CASCADE;
+\set VERBOSITY sqlstate
 \c
 \set SHOW_CONTEXT never
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE depots DROP COLUMN code CASCADE;
+\set VERBOSITY sqlstate
 \set SHOW_CONTEXT errors
 \c
 INSERT INTO p_depots_notes VALUES (9, 999) RETURNING ref;
@@ -516,11 +524,15 @@ INSERT INTO depots (id, town_id) VALUES (9, 99);
 \set SHOW_CONTEXT errors
 \set VERBOSITY sqlstate
 \c
+\set VERBOSITY default
 ALTER TABLE p_depots_towns DROP COLUMN part CASCADE, DROP COLUMN "Zip";
+\set VERBOSITY sqlstate
 \c
 \set SHOW_CONTEXT never
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE depots_towns DROP COLUMN part CASCADE, DROP COLUMN "Zip";
+\set VERBOSITY sqlstate
 \set SHOW_CONTEXT errors
 \c
 INSERT INTO p_depots (id, zip, part) VALUES (9, 99, 99) RETURNING id;
@@ -573,11 +585,15 @@ INSERT INTO depots (id, town_id) VALUES (10, 99);
 \set SHOW_CONTEXT errors
 \set VERBOSITY sqlstate
 \c
+\set VERBOSITY default
 ALTER TABLE p_depots_towns DROP COLUMN id CASCADE;
+\set VERBOSITY sqlstate
 \c
 \set SHOW_CONTEXT never
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE depots_towns DROP COLUMN id CASCADE;
+\set VERBOSITY sqlstate
 \set SHOW_CONTEXT errors
 \c
 INSERT INTO p_depots (id, town_id) VALUES (10, 99) RETURNING id;

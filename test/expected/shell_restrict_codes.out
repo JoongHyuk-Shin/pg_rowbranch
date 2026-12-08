@@ -1016,6 +1016,23 @@ SELECT replace(probe.refusal($s$DELETE FROM twin.p WHERE id = 1$s$), 'schema: tw
  23001 | update or delete on table "p" violates RESTRICT setting of foreign key constraint "k_pk_pid_fkey" on table "k_pk" | detail: Key (id)=(1) is referenced from table "k_pk". | hint:  | schema: public | table: k_pk | column:  | type:  | constraint: k_pk_pid_fkey
 (1 row)
 
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'f';
+DELETE FROM p WHERE id = 1;
+ERROR:  update or delete on table "p" violates RESTRICT setting of foreign key constraint "k_pk_pid_fkey" on table "k_pk"
+DETAIL:  Key (id)=(1) is referenced from table "k_pk".
+\echo :LAST_ERROR_SQLSTATE
+23001
+\c
+DELETE FROM twin.p WHERE id = 1;
+ERROR:  update or delete on table "p" violates RESTRICT setting of foreign key constraint "k_pk_pid_fkey" on table "k_pk"
+DETAIL:  Key (id)=(1) is referenced from table "k_pk".
+\echo :LAST_ERROR_SQLSTATE
+23001
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
 \c :"testdb" :"boot"
 SET client_min_messages = warning;
 DROP DATABASE rb_restrict_codes;

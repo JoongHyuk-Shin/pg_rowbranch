@@ -148,16 +148,16 @@ CREATE TRIGGER upd_each AFTER UPDATE ON docs REFERENCING OLD TABLE AS old_rows N
 \o
 \c
 SET client_min_messages = warning;
-INSERT INTO docs_on_main (id, body) VALUES (20, 'a'), (20 + 1, 'b'), (20 + 2, 'c') RETURNING id;
+INSERT INTO docs_on_main (id, body) VALUES (20, 'a'), (20 + 1, 'b'), (20 + 2, 'c') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-INSERT INTO docs (id, body) VALUES (20, 'a'), (20 + 1, 'b'), (20 + 2, 'c') RETURNING id;
+INSERT INTO docs (id, body) VALUES (20, 'a'), (20 + 1, 'b'), (20 + 2, 'c') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 2, 20) RETURNING id;
+UPDATE docs_on_main SET body = body || '+' WHERE id IN (1, 2, 20) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 20) RETURNING id;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 20) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE docs_on_main SET body = 'none' WHERE id = 999;
@@ -166,16 +166,16 @@ SET client_min_messages = warning;
 UPDATE docs SET body = 'none' WHERE id = 999;
 \c
 SET client_min_messages = warning;
-DELETE FROM docs_on_main WHERE id IN (3, 20 + 1) RETURNING id;
+DELETE FROM docs_on_main WHERE id IN (3, 20 + 1) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-DELETE FROM docs WHERE id IN (3, 20 + 1) RETURNING id;
+DELETE FROM docs WHERE id IN (3, 20 + 1) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-INSERT INTO docs_on_main (id, body) VALUES (4, 'up'), (20 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body;
+INSERT INTO docs_on_main (id, body) VALUES (4, 'up'), (20 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-INSERT INTO docs (id, body) VALUES (4, 'up'), (20 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body;
+INSERT INTO docs (id, body) VALUES (4, 'up'), (20 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_main WHERE id = 998;
@@ -184,18 +184,18 @@ SET client_min_messages = warning;
 DELETE FROM docs WHERE id = 998;
 \c
 SET client_min_messages = warning;
-INSERT INTO docs_on_f (id, body) VALUES (30, 'a'), (30 + 1, 'b'), (30 + 2, 'c') RETURNING id;
+INSERT INTO docs_on_f (id, body) VALUES (30, 'a'), (30 + 1, 'b'), (30 + 2, 'c') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO docs (id, body) VALUES (30, 'a'), (30 + 1, 'b'), (30 + 2, 'c') RETURNING id;
+INSERT INTO docs (id, body) VALUES (30, 'a'), (30 + 1, 'b'), (30 + 2, 'c') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 2, 30) RETURNING id;
+UPDATE docs_on_f SET body = body || '+' WHERE id IN (1, 2, 30) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 30) RETURNING id;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 30) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE docs_on_f SET body = 'none' WHERE id = 999;
@@ -205,18 +205,18 @@ SET rowbranch.branch = 'f';
 UPDATE docs SET body = 'none' WHERE id = 999;
 \c
 SET client_min_messages = warning;
-DELETE FROM docs_on_f WHERE id IN (3, 30 + 1) RETURNING id;
+DELETE FROM docs_on_f WHERE id IN (3, 30 + 1) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-DELETE FROM docs WHERE id IN (3, 30 + 1) RETURNING id;
+DELETE FROM docs WHERE id IN (3, 30 + 1) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-INSERT INTO docs_on_f (id, body) VALUES (4, 'up'), (30 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body;
+INSERT INTO docs_on_f (id, body) VALUES (4, 'up'), (30 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO docs (id, body) VALUES (4, 'up'), (30 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body;
+INSERT INTO docs (id, body) VALUES (4, 'up'), (30 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_f WHERE id = 998;
@@ -226,18 +226,18 @@ SET rowbranch.branch = 'f';
 DELETE FROM docs WHERE id = 998;
 \c
 SET client_min_messages = warning;
-INSERT INTO docs_on_g (id, body) VALUES (40, 'a'), (40 + 1, 'b'), (40 + 2, 'c') RETURNING id;
+INSERT INTO docs_on_g (id, body) VALUES (40, 'a'), (40 + 1, 'b'), (40 + 2, 'c') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-INSERT INTO docs (id, body) VALUES (40, 'a'), (40 + 1, 'b'), (40 + 2, 'c') RETURNING id;
+INSERT INTO docs (id, body) VALUES (40, 'a'), (40 + 1, 'b'), (40 + 2, 'c') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 2, 40) RETURNING id;
+UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 2, 40) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 40) RETURNING id;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 40) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE docs_on_g SET body = 'none' WHERE id = 999;
@@ -247,18 +247,18 @@ SET rowbranch.branch = 'g';
 UPDATE docs SET body = 'none' WHERE id = 999;
 \c
 SET client_min_messages = warning;
-DELETE FROM docs_on_g WHERE id IN (3, 40 + 1) RETURNING id;
+DELETE FROM docs_on_g WHERE id IN (3, 40 + 1) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-DELETE FROM docs WHERE id IN (3, 40 + 1) RETURNING id;
+DELETE FROM docs WHERE id IN (3, 40 + 1) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-INSERT INTO docs_on_g (id, body) VALUES (4, 'up'), (40 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body;
+INSERT INTO docs_on_g (id, body) VALUES (4, 'up'), (40 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-INSERT INTO docs (id, body) VALUES (4, 'up'), (40 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body;
+INSERT INTO docs (id, body) VALUES (4, 'up'), (40 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_g WHERE id = 998;
@@ -324,14 +324,14 @@ SELECT rowbranch.create_branch('k', 'f');
 \o
 \c
 SET client_min_messages = warning;
-INSERT INTO docs_on_k (id, body) VALUES (50, 'a'), (50 + 1, 'b'), (50 + 2, 'c') RETURNING id;
+INSERT INTO docs_on_k (id, body) VALUES (50, 'a'), (50 + 1, 'b'), (50 + 2, 'c') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
-INSERT INTO docs (id, body) VALUES (50, 'a'), (50 + 1, 'b'), (50 + 2, 'c') RETURNING id;
+INSERT INTO docs (id, body) VALUES (50, 'a'), (50 + 1, 'b'), (50 + 2, 'c') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_k SET body = body || '+' WHERE id IN (1, 2, 50) RETURNING id;
+UPDATE docs_on_k SET body = body || '+' WHERE id IN (1, 2, 50) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
@@ -352,7 +352,7 @@ SET rowbranch.branch = 'k';
 DELETE FROM docs WHERE id IN (3, 50 + 1) RETURNING id;
 \c
 SET client_min_messages = warning;
-INSERT INTO docs_on_k (id, body) VALUES (4, 'up'), (50 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body;
+INSERT INTO docs_on_k (id, body) VALUES (4, 'up'), (50 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
@@ -396,18 +396,18 @@ ALTER TABLE docs DISABLE TRIGGER del_rows;
 \o
 \c
 SET client_min_messages = warning;
-INSERT INTO docs_on_g (id, body) VALUES (60, 'a'), (60 + 1, 'b'), (60 + 2, 'c') RETURNING id;
+INSERT INTO docs_on_g (id, body) VALUES (60, 'a'), (60 + 1, 'b'), (60 + 2, 'c') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-INSERT INTO docs (id, body) VALUES (60, 'a'), (60 + 1, 'b'), (60 + 2, 'c') RETURNING id;
+INSERT INTO docs (id, body) VALUES (60, 'a'), (60 + 1, 'b'), (60 + 2, 'c') RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 2, 60) RETURNING id;
+UPDATE docs_on_g SET body = body || '+' WHERE id IN (1, 2, 60) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 60) RETURNING id;
+UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 60) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE docs_on_g SET body = 'none' WHERE id = 999;
@@ -424,11 +424,11 @@ SET rowbranch.branch = 'g';
 DELETE FROM docs WHERE id IN (3, 60 + 1) RETURNING id;
 \c
 SET client_min_messages = warning;
-INSERT INTO docs_on_g (id, body) VALUES (4, 'up'), (60 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body;
+INSERT INTO docs_on_g (id, body) VALUES (4, 'up'), (60 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-INSERT INTO docs (id, body) VALUES (4, 'up'), (60 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body;
+INSERT INTO docs (id, body) VALUES (4, 'up'), (60 + 5, 'in') ON CONFLICT (id) DO UPDATE SET body = EXCLUDED.body RETURNING id, body \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 DELETE FROM docs_on_g WHERE id = 998;

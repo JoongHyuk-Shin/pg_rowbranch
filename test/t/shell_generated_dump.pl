@@ -48,4 +48,30 @@ is(on_copy('f', 'INSERT INTO calc (id, a) VALUES (99, 9) RETURNING twice, next')
 is(on_copy('k', 'UPDATE lots SET a = 50 WHERE id = 2'), 'ERROR:  23503', 'a restored copy checks a referenced generated column');
 is(on_copy('f', q{INSERT INTO tickets (id, body) VALUES (700, 'x')}), 'ERROR:  428C9', 'a restored copy refuses an explicit identity key');
 
+my $history_file = 'test/sql/shell_generated.sql';
+open my $history_fh, '<', $history_file or die "$history_file: $!";
+my $history = do { local $/; <$history_fh> };
+close $history_fh;
+my $teardown = index($history, "\nDROP DATABASE rb_generated;\n");
+die "no DROP DATABASE rb_generated in $history_file" if $teardown < 0;
+my $reconnect = rindex($history, "\n\\c :\"testdb\" :\"boot\"\n", $teardown);
+die "no reconnect before the teardown of $history_file" if $reconnect < 0;
+my $replay = substr($history, 0, $reconnect + 1);
+my $replayed = '';
+IPC::Run::run([ $node->installed_command('psql'), '-X', '-q', '-f', '-', '-d', $node->connstr('postgres') ], '<', \$replay, '>&', \$replayed);
+my $state = q{SELECT concat_ws(' / ',
+	(SELECT string_agg(name, ',' ORDER BY name) FROM rowbranch.branch_names),
+	(SELECT string_agg(user_rel::text, ',' ORDER BY user_rel::text) FROM rowbranch.enabled),
+	(SELECT string_agg(child::text || '.' || name || ':' || deferral::text, ',' ORDER BY child::text, name) FROM rowbranch.foreign_keys))};
+my $history_state = $node->safe_psql('rb_generated', $state);
+isnt($history_state, '', "replaying $history_file up to its teardown leaves enabled tables in rb_generated");
+$node->safe_psql('postgres', 'CREATE DATABASE rb_generated_history');
+my $history_dump = $node->basedir . '/rb_generated_history.sql';
+$node->command_ok([ $node->installed_command('pg_dump'), '-f', $history_dump, '-d', $node->connstr('rb_generated') ],
+	"pg_dump of rb_generated as $history_file left it");
+$node->command_ok(
+	[ $node->installed_command('psql'), '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-o', '/dev/null', '-f', $history_dump, '-d', $node->connstr('rb_generated_history') ],
+	"rb_generated as $history_file left it restores into rb_generated_history");
+is($node->safe_psql('rb_generated_history', $state), $history_state, 'the restored copy has the branches, enabled tables and keys of the original');
+
 done_testing();

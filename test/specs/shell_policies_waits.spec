@@ -2,6 +2,8 @@ setup
 {
   SET client_min_messages = warning;
   CREATE EXTENSION pg_rowbranch;
+  CREATE FUNCTION outcome(statement text) RETURNS text LANGUAGE plpgsql AS $$
+  BEGIN EXECUTE statement; RETURN 'ok'; EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE || ' ' || SQLERRM; END $$;
   CREATE ROLE rb_pol_bob;
   CREATE ROLE rb_pol_carol;
   CREATE TABLE items (id int PRIMARY KEY, owner text NOT NULL DEFAULT current_user, body text NOT NULL);
@@ -39,6 +41,7 @@ teardown
 {
   SET client_min_messages = warning;
   DROP TABLE items, plain_main, plain_f;
+  DROP FUNCTION outcome(text);
   DROP EXTENSION pg_rowbranch;
   DROP SCHEMA rowbranch;
   DROP ROLE rb_pol_bob, rb_pol_carol;
@@ -54,10 +57,10 @@ step g_commit { COMMIT; }
 
 session carol
 setup { SET client_min_messages = warning; }
-step merge_main { RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'main'; SET SESSION AUTHORIZATION rb_pol_carol; MERGE INTO items t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = 'raced'; }
-step merge_plain_main { RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'main'; SET SESSION AUTHORIZATION rb_pol_carol; MERGE INTO plain_main t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = 'raced'; }
-step merge_f { RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'f'; SET SESSION AUTHORIZATION rb_pol_carol; MERGE INTO items t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = 'raced'; }
-step merge_plain_f { RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'f'; SET SESSION AUTHORIZATION rb_pol_carol; MERGE INTO plain_f t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = 'raced'; }
+step merge_main { RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'main'; SET SESSION AUTHORIZATION rb_pol_carol; SELECT outcome('MERGE INTO items t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = ''raced''') AS merged; }
+step merge_plain_main { RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'main'; SET SESSION AUTHORIZATION rb_pol_carol; SELECT outcome('MERGE INTO plain_main t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = ''raced''') AS merged; }
+step merge_f { RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'f'; SET SESSION AUTHORIZATION rb_pol_carol; SELECT outcome('MERGE INTO items t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = ''raced''') AS merged; }
+step merge_plain_f { RESET SESSION AUTHORIZATION; SET rowbranch.branch = 'f'; SET SESSION AUTHORIZATION rb_pol_carol; SELECT outcome('MERGE INTO plain_f t USING (VALUES (3)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET owner = current_user, body = ''raced''') AS merged; }
 step carol_reset { RESET SESSION AUTHORIZATION; }
 
 permutation give_main merge_main g_commit give_plain_main merge_plain_main g_commit give_f merge_f g_commit give_plain_f merge_plain_f g_commit carol_reset

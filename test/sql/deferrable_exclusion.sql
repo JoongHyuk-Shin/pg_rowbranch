@@ -102,10 +102,10 @@ ALTER TABLE items ADD CONSTRAINT items_note_excl EXCLUDE (note WITH =) DEFERRABL
 \o
 \c
 SET client_min_messages = warning;
-UPDATE items_on_main SET note = CASE note WHEN 'a' THEN 'b' ELSE 'a' END WHERE id IN (1, 2) RETURNING id;
+UPDATE items_on_main SET note = CASE note WHEN 'a' THEN 'b' ELSE 'a' END WHERE id IN (1, 2) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE items SET note = CASE note WHEN 'a' THEN 'b' ELSE 'a' END WHERE id IN (1, 2) RETURNING id;
+UPDATE items SET note = CASE note WHEN 'a' THEN 'b' ELSE 'a' END WHERE id IN (1, 2) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO items_on_f VALUES (8, '[70,71)', 'a');

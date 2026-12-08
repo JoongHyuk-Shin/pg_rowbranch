@@ -128,10 +128,10 @@ SELECT rowbranch.create_branch('k', 'f');
 \o
 \c
 SET client_min_messages = warning;
-BEGIN; UPDATE seats_on_main SET pos = 3 WHERE id = 2; UPDATE seats_on_main SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats_on_main WHERE id IN (2, 3);
+BEGIN; UPDATE seats_on_main SET pos = 3 WHERE id = 2; UPDATE seats_on_main SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats_on_main WHERE id IN (2, 3) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-BEGIN; UPDATE seats SET pos = 3 WHERE id = 2; UPDATE seats SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats WHERE id IN (2, 3);
+BEGIN; UPDATE seats SET pos = 3 WHERE id = 2; UPDATE seats SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats WHERE id IN (2, 3) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 BEGIN; UPDATE seats_on_main SET pos = 5 WHERE id = 4; COMMIT;
@@ -200,10 +200,10 @@ SET client_min_messages = warning;
 UPDATE seats SET pos = pos + 1 WHERE id <= 8 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE seats_on_main SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who;
+UPDATE seats_on_main SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE seats SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who;
+UPDATE seats SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE seats_on_main SET who = 'w1' WHERE id = 7;
@@ -212,10 +212,10 @@ SET client_min_messages = warning;
 UPDATE seats SET who = 'w1' WHERE id = 7;
 \c
 SET client_min_messages = warning;
-BEGIN; SET CONSTRAINTS seats_on_main_who_key DEFERRED; UPDATE seats_on_main SET who = 'w1' WHERE id = 7; UPDATE seats_on_main SET who = 'w7' WHERE id = 1; UPDATE seats_on_main SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats_on_main WHERE id IN (1, 7);
+BEGIN; SET CONSTRAINTS seats_on_main_who_key DEFERRED; UPDATE seats_on_main SET who = 'w1' WHERE id = 7; UPDATE seats_on_main SET who = 'w7' WHERE id = 1; UPDATE seats_on_main SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats_on_main WHERE id IN (1, 7) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-BEGIN; SET CONSTRAINTS seats_who_key DEFERRED; UPDATE seats SET who = 'w1' WHERE id = 7; UPDATE seats SET who = 'w7' WHERE id = 1; UPDATE seats SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats WHERE id IN (1, 7);
+BEGIN; SET CONSTRAINTS seats_who_key DEFERRED; UPDATE seats SET who = 'w1' WHERE id = 7; UPDATE seats SET who = 'w7' WHERE id = 1; UPDATE seats SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats WHERE id IN (1, 7) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 BEGIN; SET CONSTRAINTS ALL DEFERRED; UPDATE seats_on_main SET who = 'w2' WHERE id = 8; COMMIT;
@@ -236,11 +236,11 @@ SET client_min_messages = warning;
 INSERT INTO seats VALUES (8, 9, 'w8 again 100') RETURNING id;
 \c
 SET client_min_messages = warning;
-BEGIN; UPDATE seats_on_f SET pos = 3 WHERE id = 2; UPDATE seats_on_f SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats_on_f WHERE id IN (2, 3);
+BEGIN; UPDATE seats_on_f SET pos = 3 WHERE id = 2; UPDATE seats_on_f SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats_on_f WHERE id IN (2, 3) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-BEGIN; UPDATE seats SET pos = 3 WHERE id = 2; UPDATE seats SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats WHERE id IN (2, 3);
+BEGIN; UPDATE seats SET pos = 3 WHERE id = 2; UPDATE seats SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats WHERE id IN (2, 3) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 BEGIN; UPDATE seats_on_f SET pos = 5 WHERE id = 4; COMMIT;
@@ -317,14 +317,14 @@ UPDATE seats_on_f SET pos = pos + 1 WHERE id <= 8 RETURNING id \g (tuples_only f
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE seats SET pos = pos + 1 WHERE id <= 8 RETURNING id;
+UPDATE seats SET pos = pos + 1 WHERE id <= 8 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE seats_on_f SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who;
+UPDATE seats_on_f SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE seats SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who;
+UPDATE seats SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE seats_on_f SET who = 'w1' WHERE id = 7;
@@ -334,11 +334,11 @@ SET rowbranch.branch = 'f';
 UPDATE seats SET who = 'w1' WHERE id = 7;
 \c
 SET client_min_messages = warning;
-BEGIN; SET CONSTRAINTS seats_on_f_who_key DEFERRED; UPDATE seats_on_f SET who = 'w1' WHERE id = 7; UPDATE seats_on_f SET who = 'w7' WHERE id = 1; UPDATE seats_on_f SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats_on_f WHERE id IN (1, 7);
+BEGIN; SET CONSTRAINTS seats_on_f_who_key DEFERRED; UPDATE seats_on_f SET who = 'w1' WHERE id = 7; UPDATE seats_on_f SET who = 'w7' WHERE id = 1; UPDATE seats_on_f SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats_on_f WHERE id IN (1, 7) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-BEGIN; SET CONSTRAINTS seats_who_key DEFERRED; UPDATE seats SET who = 'w1' WHERE id = 7; UPDATE seats SET who = 'w7' WHERE id = 1; UPDATE seats SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats WHERE id IN (1, 7);
+BEGIN; SET CONSTRAINTS seats_who_key DEFERRED; UPDATE seats SET who = 'w1' WHERE id = 7; UPDATE seats SET who = 'w7' WHERE id = 1; UPDATE seats SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats WHERE id IN (1, 7) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 BEGIN; SET CONSTRAINTS ALL DEFERRED; UPDATE seats_on_f SET who = 'w2' WHERE id = 8; COMMIT;
@@ -362,11 +362,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO seats VALUES (8, 9, 'w8 again 110') RETURNING id;
 \c
 SET client_min_messages = warning;
-BEGIN; UPDATE seats_on_g SET pos = 3 WHERE id = 2; UPDATE seats_on_g SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats_on_g WHERE id IN (2, 3);
+BEGIN; UPDATE seats_on_g SET pos = 3 WHERE id = 2; UPDATE seats_on_g SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats_on_g WHERE id IN (2, 3) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-BEGIN; UPDATE seats SET pos = 3 WHERE id = 2; UPDATE seats SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats WHERE id IN (2, 3);
+BEGIN; UPDATE seats SET pos = 3 WHERE id = 2; UPDATE seats SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats WHERE id IN (2, 3) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 BEGIN; UPDATE seats_on_g SET pos = 5 WHERE id = 4; COMMIT;
@@ -443,14 +443,14 @@ UPDATE seats_on_g SET pos = pos + 1 WHERE id <= 8 RETURNING id \g (tuples_only f
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE seats SET pos = pos + 1 WHERE id <= 8 RETURNING id;
+UPDATE seats SET pos = pos + 1 WHERE id <= 8 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE seats_on_g SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who;
+UPDATE seats_on_g SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE seats SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who;
+UPDATE seats SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE seats_on_g SET who = 'w1' WHERE id = 7;
@@ -460,11 +460,11 @@ SET rowbranch.branch = 'g';
 UPDATE seats SET who = 'w1' WHERE id = 7;
 \c
 SET client_min_messages = warning;
-BEGIN; SET CONSTRAINTS seats_on_g_who_key DEFERRED; UPDATE seats_on_g SET who = 'w1' WHERE id = 7; UPDATE seats_on_g SET who = 'w7' WHERE id = 1; UPDATE seats_on_g SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats_on_g WHERE id IN (1, 7);
+BEGIN; SET CONSTRAINTS seats_on_g_who_key DEFERRED; UPDATE seats_on_g SET who = 'w1' WHERE id = 7; UPDATE seats_on_g SET who = 'w7' WHERE id = 1; UPDATE seats_on_g SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats_on_g WHERE id IN (1, 7) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-BEGIN; SET CONSTRAINTS seats_who_key DEFERRED; UPDATE seats SET who = 'w1' WHERE id = 7; UPDATE seats SET who = 'w7' WHERE id = 1; UPDATE seats SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats WHERE id IN (1, 7);
+BEGIN; SET CONSTRAINTS seats_who_key DEFERRED; UPDATE seats SET who = 'w1' WHERE id = 7; UPDATE seats SET who = 'w7' WHERE id = 1; UPDATE seats SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats WHERE id IN (1, 7) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 BEGIN; SET CONSTRAINTS ALL DEFERRED; UPDATE seats_on_g SET who = 'w2' WHERE id = 8; COMMIT;
@@ -488,11 +488,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO seats VALUES (8, 9, 'w8 again 120') RETURNING id;
 \c
 SET client_min_messages = warning;
-BEGIN; UPDATE seats_on_k SET pos = 3 WHERE id = 2; UPDATE seats_on_k SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats_on_k WHERE id IN (2, 3);
+BEGIN; UPDATE seats_on_k SET pos = 3 WHERE id = 2; UPDATE seats_on_k SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats_on_k WHERE id IN (2, 3) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
-BEGIN; UPDATE seats SET pos = 3 WHERE id = 2; UPDATE seats SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats WHERE id IN (2, 3);
+BEGIN; UPDATE seats SET pos = 3 WHERE id = 2; UPDATE seats SET pos = 2 WHERE id = 3; COMMIT; SELECT id, pos FROM seats WHERE id IN (2, 3) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 BEGIN; UPDATE seats_on_k SET pos = 5 WHERE id = 4; COMMIT;
@@ -565,18 +565,18 @@ SET rowbranch.branch = 'k';
 INSERT INTO seats VALUES (130 + 1, 6, 'no target 130') ON CONFLICT DO NOTHING;
 \c
 SET client_min_messages = warning;
-UPDATE seats_on_k SET pos = pos + 1 WHERE id <= 8 RETURNING id;
+UPDATE seats_on_k SET pos = pos + 1 WHERE id <= 8 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
 UPDATE seats SET pos = pos + 1 WHERE id <= 8 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE seats_on_k SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who;
+UPDATE seats_on_k SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
-UPDATE seats SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who;
+UPDATE seats SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE seats_on_k SET who = 'w1' WHERE id = 7;
@@ -586,11 +586,11 @@ SET rowbranch.branch = 'k';
 UPDATE seats SET who = 'w1' WHERE id = 7;
 \c
 SET client_min_messages = warning;
-BEGIN; SET CONSTRAINTS seats_on_k_who_key DEFERRED; UPDATE seats_on_k SET who = 'w1' WHERE id = 7; UPDATE seats_on_k SET who = 'w7' WHERE id = 1; UPDATE seats_on_k SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats_on_k WHERE id IN (1, 7);
+BEGIN; SET CONSTRAINTS seats_on_k_who_key DEFERRED; UPDATE seats_on_k SET who = 'w1' WHERE id = 7; UPDATE seats_on_k SET who = 'w7' WHERE id = 1; UPDATE seats_on_k SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats_on_k WHERE id IN (1, 7) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
-BEGIN; SET CONSTRAINTS seats_who_key DEFERRED; UPDATE seats SET who = 'w1' WHERE id = 7; UPDATE seats SET who = 'w7' WHERE id = 1; UPDATE seats SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats WHERE id IN (1, 7);
+BEGIN; SET CONSTRAINTS seats_who_key DEFERRED; UPDATE seats SET who = 'w1' WHERE id = 7; UPDATE seats SET who = 'w7' WHERE id = 1; UPDATE seats SET who = 'w1x' WHERE id = 7; COMMIT; SELECT id, who FROM seats WHERE id IN (1, 7) \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 BEGIN; SET CONSTRAINTS ALL DEFERRED; UPDATE seats_on_k SET who = 'w2' WHERE id = 8; COMMIT;
@@ -674,11 +674,11 @@ ALTER TABLE seats DROP CONSTRAINT seats_who_key;
 \o
 \c
 SET client_min_messages = warning;
-UPDATE seats_on_g SET who = 'same' WHERE id IN (2, 3) RETURNING id;
+UPDATE seats_on_g SET who = 'same' WHERE id IN (2, 3) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE seats SET who = 'same' WHERE id IN (2, 3) RETURNING id;
+UPDATE seats SET who = 'same' WHERE id IN (2, 3) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 \o /dev/null
@@ -778,14 +778,14 @@ UPDATE seats_on_m SET pos = pos + 1 WHERE id <= 8 RETURNING id \g (tuples_only f
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
-UPDATE seats SET pos = pos + 1 WHERE id <= 8 RETURNING id;
+UPDATE seats SET pos = pos + 1 WHERE id <= 8 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
-UPDATE seats_on_m SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who;
+UPDATE seats_on_m SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'm';
-UPDATE seats SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who;
+UPDATE seats SET who = CASE who WHEN 'w5' THEN 'w6' ELSE 'w5' END WHERE id IN (5, 6) RETURNING id, who \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE seats_on_m SET who = 'w1' WHERE id = 7;

@@ -201,15 +201,15 @@ SELECT i.id, s.reader FROM items i JOIN shares s ON s.item_id = i.id ORDER BY 1,
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-UPDATE items_on_main SET body = body || '-b' RETURNING id;
+UPDATE items_on_main SET body = body || '-b' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-UPDATE items SET body = body || '-b' RETURNING id;
+UPDATE items SET body = body || '-b' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
-UPDATE items_on_main SET body = body || '-c' RETURNING id;
+UPDATE items_on_main SET body = body || '-c' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
@@ -249,11 +249,11 @@ INSERT INTO items VALUES (40, 'carol', 'taken');
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-DELETE FROM items_on_main RETURNING id;
+DELETE FROM items_on_main RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-DELETE FROM items RETURNING id;
+DELETE FROM items RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
@@ -281,21 +281,21 @@ SELECT id, owner, body FROM items ORDER BY id;
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-UPDATE items_on_f SET body = body || '-b' RETURNING id;
+UPDATE items_on_f SET body = body || '-b' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
 SET SESSION AUTHORIZATION bob;
-UPDATE items SET body = body || '-b' RETURNING id;
+UPDATE items SET body = body || '-b' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;
-UPDATE items_on_f SET body = body || '-c' RETURNING id;
+UPDATE items_on_f SET body = body || '-c' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
 SET SESSION AUTHORIZATION carol;
-UPDATE items SET body = body || '-c' RETURNING id;
+UPDATE items SET body = body || '-c' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
@@ -335,12 +335,12 @@ INSERT INTO items VALUES (40, 'carol', 'taken');
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION bob;
-DELETE FROM items_on_f RETURNING id;
+DELETE FROM items_on_f RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
 SET SESSION AUTHORIZATION bob;
-DELETE FROM items RETURNING id;
+DELETE FROM items RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET SESSION AUTHORIZATION carol;

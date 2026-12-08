@@ -118,11 +118,11 @@ SET rowbranch.branch = 'g';
 DELETE FROM teams WHERE id = 2;
 \c
 SET client_min_messages = warning;
-UPDATE teams_on_g SET id = id + 100 RETURNING id;
+UPDATE teams_on_g SET id = id + 100 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-UPDATE teams SET id = id + 100 RETURNING id;
+UPDATE teams SET id = id + 100 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO members_on_f VALUES (60, 30, 'new') RETURNING team_id;
@@ -274,11 +274,11 @@ SET rowbranch.branch = 'k';
 DELETE FROM teams WHERE id = 31 RETURNING id;
 \c
 SET client_min_messages = warning;
-SELECT id, team_id FROM members_on_k WHERE id IN (30, 60) UNION ALL SELECT id, team_id FROM badges_on_k WHERE id = 300;
+SELECT id, team_id FROM members_on_k WHERE id IN (30, 60) UNION ALL SELECT id, team_id FROM badges_on_k WHERE id = 300 \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';
-SELECT id, team_id FROM members WHERE id IN (30, 60) UNION ALL SELECT id, team_id FROM badges WHERE id = 300;
+SELECT id, team_id FROM members WHERE id IN (30, 60) UNION ALL SELECT id, team_id FROM badges WHERE id = 300 \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SELECT to_jsonb(r) FROM teams_on_main r ORDER BY id;

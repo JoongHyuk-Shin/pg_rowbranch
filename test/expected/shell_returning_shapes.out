@@ -27,43 +27,27 @@ UPDATE items_f SET val = 'own' || id WHERE id BETWEEN 11 AND 20 \; DELETE FROM i
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING *;
- id |  val   | n  | note | s  
-----+--------+----+------+----
-  1 | v1!    |  2 |      |  1
- 11 | own11! | 22 |      | 11
-(2 rows)
-
+UPDATE items_f SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+11|own11!|22||11
+1|v1!|2||1
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING *;
- id |  val   | n  | note | s  
-----+--------+----+------+----
- 11 | own11! | 22 |      | 11
-  1 | v1!    |  2 |      |  1
-(2 rows)
-
+UPDATE items SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+11|own11!|22||11
+1|v1!|2||1
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING *;
- id | val  | n  | note | s  
-----+------+----+------+----
-  1 | v1!  |  2 |      |  1
- 11 | v11! | 22 |      | 11
-(2 rows)
-
+UPDATE items_m SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+11|v11!|22||11
+1|v1!|2||1
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING *;
- id | val  | n  | note | s  
-----+------+----+------+----
-  1 | v1!  |  2 |      |  1
- 11 | v11! | 22 |      | 11
-(2 rows)
-
+UPDATE items SET (val, n) = (val || '!', n * 2) WHERE id IN (1, 11) RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+11|v11!|22||11
+1|v1!|2||1
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
@@ -79,305 +63,193 @@ ALTER TABLE items_m ALTER COLUMN n SET DEFAULT 42;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note;
- id | n  | note 
-----+----+------
-  2 | 42 | 
- 12 | 42 | 
-(2 rows)
-
+UPDATE items_f SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+12|42|
+2|42|
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note;
- id | n  | note 
-----+----+------
- 12 | 42 | 
-  2 | 42 | 
-(2 rows)
-
+UPDATE items SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+12|42|
+2|42|
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note;
- id | n  | note 
-----+----+------
-  2 | 42 | 
- 12 | 42 | 
-(2 rows)
-
+UPDATE items_m SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+12|42|
+2|42|
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note;
- id | n  | note 
-----+----+------
-  2 | 42 | 
- 12 | 42 | 
-(2 rows)
-
+UPDATE items SET n = DEFAULT, note = DEFAULT WHERE id IN (2, 12) RETURNING id, n, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+12|42|
+2|42|
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val;
- id |  val  |  val   | n  |   ?column?   
-----+-------+--------+----+--------------
-  3 | v3    | v3?    |  3 | v3>v3?
- 13 | own13 | own13? | 13 | own13>own13?
-(2 rows)
-
+UPDATE items_f SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+13|own13|own13?|13|own13>own13?
+3|v3|v3?|3|v3>v3?
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val;
- id |  val  |  val   | n  |   ?column?   
-----+-------+--------+----+--------------
- 13 | own13 | own13? | 13 | own13>own13?
-  3 | v3    | v3?    |  3 | v3>v3?
-(2 rows)
-
+UPDATE items SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+13|own13|own13?|13|own13>own13?
+3|v3|v3?|3|v3>v3?
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val;
- id | val | val  | n  | ?column? 
-----+-----+------+----+----------
-  3 | v3  | v3?  |  3 | v3>v3?
- 13 | v13 | v13? | 13 | v13>v13?
-(2 rows)
-
+UPDATE items_m SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+13|v13|v13?|13|v13>v13?
+3|v3|v3?|3|v3>v3?
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val;
- id | val | val  | n  | ?column? 
-----+-----+------+----+----------
-  3 | v3  | v3?  |  3 | v3>v3?
- 13 | v13 | v13? | 13 | v13>v13?
-(2 rows)
-
+UPDATE items SET val = val || '?' WHERE id IN (3, 13) RETURNING id, old.val, new.val, old.n, old.val || '>' || new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+13|v13|v13?|13|v13>v13?
+3|v3|v3?|3|v3>v3?
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.*;
- id | val | n  | note | s  | id |  val  | n  | note | s  | id | val | n  | note | s  
-----+-----+----+------+----+----+-------+----+------+----+----+-----+----+------+----
-  4 | q   |  4 |      |  4 |  4 | v4    |  4 |      |  4 |  4 | q   |  4 |      |  4
- 14 | q   | 14 |      | 14 | 14 | own14 | 14 |      | 14 | 14 | q   | 14 |      | 14
-(2 rows)
-
+UPDATE items_f AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.* \g (tuples_only format=unaligned) | LC_ALL=C sort
+14|q|14||14|14|own14|14||14|14|q|14||14
+4|q|4||4|4|v4|4||4|4|q|4||4
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.*;
- id | val | n  | note | s  | id |  val  | n  | note | s  | id | val | n  | note | s  
-----+-----+----+------+----+----+-------+----+------+----+----+-----+----+------+----
- 14 | q   | 14 |      | 14 | 14 | own14 | 14 |      | 14 | 14 | q   | 14 |      | 14
-  4 | q   |  4 |      |  4 |  4 | v4    |  4 |      |  4 |  4 | q   |  4 |      |  4
-(2 rows)
-
+UPDATE items AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.* \g (tuples_only format=unaligned) | LC_ALL=C sort
+14|q|14||14|14|own14|14||14|14|q|14||14
+4|q|4||4|4|v4|4||4|4|q|4||4
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.*;
- id | val | n  | note | s  | id | val | n  | note | s  | id | val | n  | note | s  
-----+-----+----+------+----+----+-----+----+------+----+----+-----+----+------+----
-  4 | q   |  4 |      |  4 |  4 | v4  |  4 |      |  4 |  4 | q   |  4 |      |  4
- 14 | q   | 14 |      | 14 | 14 | v14 | 14 |      | 14 | 14 | q   | 14 |      | 14
-(2 rows)
-
+UPDATE items_m AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.* \g (tuples_only format=unaligned) | LC_ALL=C sort
+14|q|14||14|14|v14|14||14|14|q|14||14
+4|q|4||4|4|v4|4||4|4|q|4||4
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.*;
- id | val | n  | note | s  | id | val | n  | note | s  | id | val | n  | note | s  
-----+-----+----+------+----+----+-----+----+------+----+----+-----+----+------+----
-  4 | q   |  4 |      |  4 |  4 | v4  |  4 |      |  4 |  4 | q   |  4 |      |  4
- 14 | q   | 14 |      | 14 | 14 | v14 | 14 |      | 14 | 14 | q   | 14 |      | 14
-(2 rows)
-
+UPDATE items AS x SET val = 'q' WHERE x.id IN (4, 14) RETURNING x.*, old.*, new.* \g (tuples_only format=unaligned) | LC_ALL=C sort
+14|q|14||14|14|v14|14||14|14|q|14||14
+4|q|4||4|4|v4|4||4|4|q|4||4
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM items_f WHERE id IN (5, 15) RETURNING old.*, new.val, *;
- id |  val  | n  | note | s  | val | id |  val  | n  | note | s  
-----+-------+----+------+----+-----+----+-------+----+------+----
-  5 | v5    |  5 |      |  5 |     |  5 | v5    |  5 |      |  5
- 15 | own15 | 15 |      | 15 |     | 15 | own15 | 15 |      | 15
-(2 rows)
-
+DELETE FROM items_f WHERE id IN (5, 15) RETURNING old.*, new.val, * \g (tuples_only format=unaligned) | LC_ALL=C sort
+15|own15|15||15||15|own15|15||15
+5|v5|5||5||5|v5|5||5
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-DELETE FROM items WHERE id IN (5, 15) RETURNING old.*, new.val, *;
- id |  val  | n  | note | s  | val | id |  val  | n  | note | s  
-----+-------+----+------+----+-----+----+-------+----+------+----
- 15 | own15 | 15 |      | 15 |     | 15 | own15 | 15 |      | 15
-  5 | v5    |  5 |      |  5 |     |  5 | v5    |  5 |      |  5
-(2 rows)
-
+DELETE FROM items WHERE id IN (5, 15) RETURNING old.*, new.val, * \g (tuples_only format=unaligned) | LC_ALL=C sort
+15|own15|15||15||15|own15|15||15
+5|v5|5||5||5|v5|5||5
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM items_m WHERE id IN (5, 15) RETURNING old.*, new.val, *;
- id | val | n  | note | s  | val | id | val | n  | note | s  
-----+-----+----+------+----+-----+----+-----+----+------+----
-  5 | v5  |  5 |      |  5 |     |  5 | v5  |  5 |      |  5
- 15 | v15 | 15 |      | 15 |     | 15 | v15 | 15 |      | 15
-(2 rows)
-
+DELETE FROM items_m WHERE id IN (5, 15) RETURNING old.*, new.val, * \g (tuples_only format=unaligned) | LC_ALL=C sort
+15|v15|15||15||15|v15|15||15
+5|v5|5||5||5|v5|5||5
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM items WHERE id IN (5, 15) RETURNING old.*, new.val, *;
- id | val | n  | note | s  | val | id | val | n  | note | s  
-----+-----+----+------+----+-----+----+-----+----+------+----
-  5 | v5  |  5 |      |  5 |     |  5 | v5  |  5 |      |  5
- 15 | v15 | 15 |      | 15 |     | 15 | v15 | 15 |      | 15
-(2 rows)
-
+DELETE FROM items WHERE id IN (5, 15) RETURNING old.*, new.val, * \g (tuples_only format=unaligned) | LC_ALL=C sort
+15|v15|15||15||15|v15|15||15
+5|v5|5||5||5|v5|5||5
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM items_f AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL;
- id |  val  | n  | note | s  |  val  | ?column? 
-----+-------+----+------+----+-------+----------
-  6 | v6    |  6 |      |  6 | v6    | t
- 16 | own16 | 16 |      | 16 | own16 | t
-(2 rows)
-
+DELETE FROM items_f AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL \g (tuples_only format=unaligned) | LC_ALL=C sort
+16|own16|16||16|own16|t
+6|v6|6||6|v6|t
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-DELETE FROM items AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL;
- id |  val  | n  | note | s  |  val  | ?column? 
-----+-------+----+------+----+-------+----------
- 16 | own16 | 16 |      | 16 | own16 | t
-  6 | v6    |  6 |      |  6 | v6    | t
-(2 rows)
-
+DELETE FROM items AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL \g (tuples_only format=unaligned) | LC_ALL=C sort
+16|own16|16||16|own16|t
+6|v6|6||6|v6|t
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM items_m AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL;
- id | val | n  | note | s  | val | ?column? 
-----+-----+----+------+----+-----+----------
-  6 | v6  |  6 |      |  6 | v6  | t
- 16 | v16 | 16 |      | 16 | v16 | t
-(2 rows)
-
+DELETE FROM items_m AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL \g (tuples_only format=unaligned) | LC_ALL=C sort
+16|v16|16||16|v16|t
+6|v6|6||6|v6|t
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-DELETE FROM items AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL;
- id | val | n  | note | s  | val | ?column? 
-----+-----+----+------+----+-----+----------
-  6 | v6  |  6 |      |  6 | v6  | t
- 16 | v16 | 16 |      | 16 | v16 | t
-(2 rows)
-
+DELETE FROM items AS d WHERE d.id IN (6, 16) RETURNING d.*, old.val, new.id IS NULL \g (tuples_only format=unaligned) | LC_ALL=C sort
+16|v16|16||16|v16|t
+6|v6|6||6|v6|t
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val;
- id |  val  |  val   
-----+-------+--------
-  7 | v7    | v7#
-  8 | v8    | v8#
-  9 | v9    | v9#
- 10 | v10   | v10#
- 17 | own17 | own17#
- 18 | own18 | own18#
- 20 | own20 | own20#
-(7 rows)
-
+UPDATE items_f SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+10|v10|v10#
+17|own17|own17#
+18|own18|own18#
+20|own20|own20#
+7|v7|v7#
+8|v8|v8#
+9|v9|v9#
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val;
- id |  val  |  val   
-----+-------+--------
- 20 | own20 | own20#
- 17 | own17 | own17#
- 18 | own18 | own18#
-  7 | v7    | v7#
-  8 | v8    | v8#
-  9 | v9    | v9#
- 10 | v10   | v10#
-(7 rows)
-
+UPDATE items SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+10|v10|v10#
+17|own17|own17#
+18|own18|own18#
+20|own20|own20#
+7|v7|v7#
+8|v8|v8#
+9|v9|v9#
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val;
- id | val | val  
-----+-----+------
-  7 | v7  | v7#
-  8 | v8  | v8#
-  9 | v9  | v9#
- 10 | v10 | v10#
- 17 | v17 | v17#
- 18 | v18 | v18#
- 19 | v19 | v19#
- 20 | v20 | v20#
-(8 rows)
-
+UPDATE items_m SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+10|v10|v10#
+17|v17|v17#
+18|v18|v18#
+19|v19|v19#
+20|v20|v20#
+7|v7|v7#
+8|v8|v8#
+9|v9|v9#
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val;
- id | val | val  
-----+-----+------
-  7 | v7  | v7#
-  8 | v8  | v8#
-  9 | v9  | v9#
- 10 | v10 | v10#
- 17 | v17 | v17#
- 18 | v18 | v18#
- 19 | v19 | v19#
- 20 | v20 | v20#
-(8 rows)
-
+UPDATE items SET val = val || '#' WHERE id BETWEEN 7 AND 10 OR id BETWEEN 17 AND 20 RETURNING id, old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+10|v10|v10#
+17|v17|v17#
+18|v18|v18#
+19|v19|v19#
+20|v20|v20#
+7|v7|v7#
+8|v8|v8#
+9|v9|v9#
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val;
-  val   | val 
---------+-----
- v1!    | r1
- own11! | r11
-(2 rows)
-
+UPDATE items_f SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+own11!|r11
+v1!|r1
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val;
-  val   | val 
---------+-----
- own11! | r11
- v1!    | r1
-(2 rows)
-
+UPDATE items SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+own11!|r11
+v1!|r1
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val;
- val  | val 
-------+-----
- v1!  | r1
- v11! | r11
-(2 rows)
-
+UPDATE items_m SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+v1!|r1
+v11!|r11
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val;
- val  | val 
-------+-----
- v1!  | r1
- v11! | r11
-(2 rows)
-
+UPDATE items SET (val) = ROW('r' || id) WHERE id IN (1, 11) RETURNING old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+v1!|r1
+v11!|r11
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
@@ -489,83 +361,51 @@ UPDATE items SET val = 'w' WHERE id = 99 RETURNING old.val;
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_f SET val = val || 'W' WHERE id IN (4, 14) RETURNING items_f, old, new;
-    items_f     |      old      |      new       
-----------------+---------------+----------------
- (4,qW,4,,4)    | (4,q,4,,4)    | (4,qW,4,,4)
- (14,qW,14,,14) | (14,q,14,,14) | (14,qW,14,,14)
-(2 rows)
-
+UPDATE items_f SET val = val || 'W' WHERE id IN (4, 14) RETURNING items_f, old, new \g (tuples_only format=unaligned) | LC_ALL=C sort
+(14,qW,14,,14)|(14,q,14,,14)|(14,qW,14,,14)
+(4,qW,4,,4)|(4,q,4,,4)|(4,qW,4,,4)
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-UPDATE items SET val = val || 'W' WHERE id IN (4, 14) RETURNING items, old, new;
-     items      |      old      |      new       
-----------------+---------------+----------------
- (14,qW,14,,14) | (14,q,14,,14) | (14,qW,14,,14)
- (4,qW,4,,4)    | (4,q,4,,4)    | (4,qW,4,,4)
-(2 rows)
-
+UPDATE items SET val = val || 'W' WHERE id IN (4, 14) RETURNING items, old, new \g (tuples_only format=unaligned) | LC_ALL=C sort
+(14,qW,14,,14)|(14,q,14,,14)|(14,qW,14,,14)
+(4,qW,4,,4)|(4,q,4,,4)|(4,qW,4,,4)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items_m SET val = val || 'W' WHERE id IN (4, 14) RETURNING items_m, old, new;
-    items_m     |      old      |      new       
-----------------+---------------+----------------
- (4,qW,4,,4)    | (4,q,4,,4)    | (4,qW,4,,4)
- (14,qW,14,,14) | (14,q,14,,14) | (14,qW,14,,14)
-(2 rows)
-
+UPDATE items_m SET val = val || 'W' WHERE id IN (4, 14) RETURNING items_m, old, new \g (tuples_only format=unaligned) | LC_ALL=C sort
+(14,qW,14,,14)|(14,q,14,,14)|(14,qW,14,,14)
+(4,qW,4,,4)|(4,q,4,,4)|(4,qW,4,,4)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-UPDATE items SET val = val || 'W' WHERE id IN (4, 14) RETURNING items, old, new;
-     items      |      old      |      new       
-----------------+---------------+----------------
- (4,qW,4,,4)    | (4,q,4,,4)    | (4,qW,4,,4)
- (14,qW,14,,14) | (14,q,14,,14) | (14,qW,14,,14)
-(2 rows)
-
+UPDATE items SET val = val || 'W' WHERE id IN (4, 14) RETURNING items, old, new \g (tuples_only format=unaligned) | LC_ALL=C sort
+(14,qW,14,,14)|(14,q,14,,14)|(14,qW,14,,14)
+(4,qW,4,,4)|(4,q,4,,4)|(4,qW,4,,4)
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-SET SESSION AUTHORIZATION rb_cols \; UPDATE items_f SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val;
-  val   | val 
---------+-----
- v8#    | p
- own18# | p
-(2 rows)
-
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items_f SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+own18#|p
+v8#|p
 \c
 SET rowbranch.branch = 'f';
 \set VERBOSITY sqlstate
-SET SESSION AUTHORIZATION rb_cols \; UPDATE items SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val;
-  val   | val 
---------+-----
- own18# | p
- v8#    | p
-(2 rows)
-
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+own18#|p
+v8#|p
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-SET SESSION AUTHORIZATION rb_cols \; UPDATE items_m SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val;
- val  | val 
-------+-----
- v8#  | p
- v18# | p
-(2 rows)
-
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items_m SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+v18#|p
+v8#|p
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate
-SET SESSION AUTHORIZATION rb_cols \; UPDATE items SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val;
- val  | val 
-------+-----
- v8#  | p
- v18# | p
-(2 rows)
-
+SET SESSION AUTHORIZATION rb_cols \; UPDATE items SET val = 'p' WHERE id IN (8, 18) RETURNING old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
+v18#|p
+v8#|p
 \c
 SET rowbranch.branch = 'main';
 \set VERBOSITY sqlstate

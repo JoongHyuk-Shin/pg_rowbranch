@@ -473,7 +473,7 @@ SELECT rowbranch.create_branch('k', 'f');
 \o
 \c
 SET client_min_messages = warning;
-DELETE FROM owners_on_k WHERE id IN (1, 2) RETURNING id;
+DELETE FROM owners_on_k WHERE id IN (1, 2) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'k';

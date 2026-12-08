@@ -218,7 +218,7 @@ INSERT INTO users VALUES (8, 'b@x', 0), (7, 'c@x', 0) ON CONFLICT DO NOTHING RET
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO users VALUES (71, 'a@x', 0), (71, 'n71@x', 0), (72, 'n72@x', 0), (73, 'n72@x', 0) ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO users VALUES (71, 'a@x', 0), (71, 'n71@x', 0), (72, 'n72@x', 0), (73, 'n72@x', 0) ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'h';
@@ -234,7 +234,7 @@ INSERT INTO users VALUES (6, 'd@x', 0) ON CONFLICT (n) DO NOTHING;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO pairs VALUES (1, 'x', 'q'), (2, 'x', 'r') ON CONFLICT (a, b) DO UPDATE SET v = EXCLUDED.v RETURNING a, b, v;
+INSERT INTO pairs VALUES (1, 'x', 'q'), (2, 'x', 'r') ON CONFLICT (a, b) DO UPDATE SET v = EXCLUDED.v RETURNING a, b, v \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
@@ -270,7 +270,7 @@ INSERT INTO items AS t VALUES (3, '!') ON CONFLICT (id) DO UPDATE SET val = t.va
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-WITH s (k, v) AS (VALUES (2, 's'), (50, 'fifty')) INSERT INTO items SELECT k, v FROM s ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val;
+WITH s (k, v) AS (VALUES (2, 's'), (50, 'fifty')) INSERT INTO items SELECT k, v FROM s ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 CREATE FUNCTION rb_plan_head(q text) RETURNS text LANGUAGE plpgsql AS $$ DECLARE l text; BEGIN FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP RETURN substring(regexp_replace(l, '[0-9]+', '', 'g') from '^[A-Za-z]+ on [a-z_]+(?: [a-z_]+)?'); END LOOP; END $$;
 CREATE FUNCTION rb_plan_lines(q text, pattern text) RETURNS int LANGUAGE plpgsql AS $$ DECLARE l text; n int := 0; BEGIN FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP IF strpos(l, pattern) > 0 THEN n := n + 1; END IF; END LOOP; RETURN n; END $$;
@@ -302,7 +302,7 @@ SELECT up(1, 'm');
 \c rb_upsert rb_upsert_writer
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO items VALUES (2, 'w'), (60, 'w') ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id;
+INSERT INTO items VALUES (2, 'w'), (60, 'w') ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c rb_upsert :"boot"
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
@@ -311,7 +311,7 @@ INSERT INTO items VALUES (1, 'dup');
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'h';
 DELETE FROM items WHERE id = 3;
-INSERT INTO items VALUES (3, 'back'), (1, 'own'), (2, 'inherited'), (70, 'new') ON CONFLICT DO NOTHING RETURNING id, val;
+INSERT INTO items VALUES (3, 'back'), (1, 'own'), (2, 'inherited'), (70, 'new') ON CONFLICT DO NOTHING RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT string_agg(pk->>'id' || op, ',' ORDER BY (pk->>'id')::int) FROM rowbranch.diff('f') WHERE tbl = 'items'::regclass;
@@ -475,7 +475,7 @@ SELECT rb_plan_head($$INSERT INTO counted (id, val) VALUES (1, 'e') ON CONFLICT 
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO counted (id, val) VALUES (5, 'n'), (2, 'x') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+' RETURNING id, val, seq > 2;
+INSERT INTO counted (id, val) VALUES (5, 'n'), (2, 'x') ON CONFLICT (id) DO UPDATE SET val = counted.val || '+' RETURNING id, val, seq > 2 \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
@@ -558,12 +558,12 @@ UPDATE items SET val = 'k' WHERE id IN (2, 93);
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'k';
-INSERT INTO items VALUES (90, 'x'), (2, 'x') ON CONFLICT (id) DO UPDATE SET val = (SELECT val FROM plain WHERE id = 1) || items.val RETURNING id, val;
+INSERT INTO items VALUES (90, 'x'), (2, 'x') ON CONFLICT (id) DO UPDATE SET val = (SELECT val FROM plain WHERE id = 1) || items.val RETURNING id, val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'k';
 DELETE FROM items WHERE id = 93;
-INSERT INTO items VALUES (93, 'back'), (91, 'x'), (94, 'new') ON CONFLICT (id) DO UPDATE SET val = items.val || '+' RETURNING id, old.val, new.val;
+INSERT INTO items VALUES (93, 'back'), (91, 'x'), (94, 'new') ON CONFLICT (id) DO UPDATE SET val = items.val || '+' RETURNING id, old.val, new.val \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'k';
@@ -582,10 +582,10 @@ INSERT INTO slots_f (id, r) VALUES (10, '[2,3)'), (11, '[50,60)') ON CONFLICT ON
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO slots (id, r) VALUES (12, '[100,110)'), (13, '[105,115)'), (14, '[112,120)'), (15, '[118,130)'), (16, '[125,126)') ON CONFLICT ON CONSTRAINT slots_apart DO NOTHING RETURNING id;
+INSERT INTO slots (id, r) VALUES (12, '[100,110)'), (13, '[105,115)'), (14, '[112,120)'), (15, '[118,130)'), (16, '[125,126)') ON CONFLICT ON CONSTRAINT slots_apart DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
-INSERT INTO slots_f (id, r) VALUES (12, '[100,110)'), (13, '[105,115)'), (14, '[112,120)'), (15, '[118,130)'), (16, '[125,126)') ON CONFLICT ON CONSTRAINT slots_f_apart DO NOTHING RETURNING id;
+INSERT INTO slots_f (id, r) VALUES (12, '[100,110)'), (13, '[105,115)'), (14, '[112,120)'), (15, '[118,130)'), (16, '[125,126)') ON CONFLICT ON CONSTRAINT slots_f_apart DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
@@ -610,10 +610,10 @@ INSERT INTO slots_f (id, r) VALUES (1, '[2,3)') ON CONFLICT ON CONSTRAINT slots_
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO slots (id, tag) VALUES (18, 'a'), (19, 'free'), (20, 'new'), (21, 'new') ON CONFLICT ON CONSTRAINT slots_tag DO NOTHING RETURNING id;
+INSERT INTO slots (id, tag) VALUES (18, 'a'), (19, 'free'), (20, 'new'), (21, 'new') ON CONFLICT ON CONSTRAINT slots_tag DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
-INSERT INTO slots_f (id, tag) VALUES (18, 'a'), (19, 'free'), (20, 'new'), (21, 'new') ON CONFLICT ON CONSTRAINT slots_f_tag DO NOTHING RETURNING id;
+INSERT INTO slots_f (id, tag) VALUES (18, 'a'), (19, 'free'), (20, 'new'), (21, 'new') ON CONFLICT ON CONSTRAINT slots_f_tag DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
@@ -652,17 +652,17 @@ INSERT INTO slots_f (id, r) VALUES (25, '[300,301)') ON CONFLICT ON CONSTRAINT s
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-DELETE FROM slots WHERE id = 2 \; INSERT INTO slots (id, r) VALUES (26, '[12,13)'), (2, '[14,15)') ON CONFLICT ON CONSTRAINT slots_apart DO NOTHING RETURNING id;
+DELETE FROM slots WHERE id = 2 \; INSERT INTO slots (id, r) VALUES (26, '[12,13)'), (2, '[14,15)') ON CONFLICT ON CONSTRAINT slots_apart DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
-DELETE FROM slots_f WHERE id = 2 \; INSERT INTO slots_f (id, r) VALUES (26, '[12,13)'), (2, '[14,15)') ON CONFLICT ON CONSTRAINT slots_f_apart DO NOTHING RETURNING id;
+DELETE FROM slots_f WHERE id = 2 \; INSERT INTO slots_f (id, r) VALUES (26, '[12,13)'), (2, '[14,15)') ON CONFLICT ON CONSTRAINT slots_f_apart DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO slots (id, r) SELECT 30 + k, int4range(k * 100, k * 100 + 5) FROM generate_series(0, 3) k ON CONFLICT ON CONSTRAINT slots_apart DO NOTHING RETURNING id;
+INSERT INTO slots (id, r) SELECT 30 + k, int4range(k * 100, k * 100 + 5) FROM generate_series(0, 3) k ON CONFLICT ON CONSTRAINT slots_apart DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
-INSERT INTO slots_f (id, r) SELECT 30 + k, int4range(k * 100, k * 100 + 5) FROM generate_series(0, 3) k ON CONFLICT ON CONSTRAINT slots_f_apart DO NOTHING RETURNING id;
+INSERT INTO slots_f (id, r) SELECT 30 + k, int4range(k * 100, k * 100 + 5) FROM generate_series(0, 3) k ON CONFLICT ON CONSTRAINT slots_f_apart DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
@@ -962,10 +962,10 @@ INSERT INTO made_f (id, a, n) VALUES (4, 5, 5) ON CONFLICT (id) DO UPDATE SET n 
 \c rb_upsert :"boot"
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO made (id) VALUES (21), (22) ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO made (id) VALUES (21), (22) ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
-INSERT INTO made_f (id) VALUES (21), (22) ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO made_f (id) VALUES (21), (22) ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
@@ -1116,10 +1116,10 @@ SET datestyle = 'ISO, MDY';
 INSERT INTO coded_m AS t (name, n) VALUES ('d', 105) ON CONFLICT (grp, slug) DO UPDATE SET name = 'B';
 \c
 SET datestyle = 'ISO, MDY';
-INSERT INTO coded AS t (name) VALUES ('i'), ('h'), ('g') ON CONFLICT (grp, slug) DO UPDATE SET name = chr(ascii(t.name) + 1) RETURNING slug;
+INSERT INTO coded AS t (name) VALUES ('i'), ('h'), ('g') ON CONFLICT (grp, slug) DO UPDATE SET name = chr(ascii(t.name) + 1) RETURNING slug \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
-INSERT INTO coded_m AS t (name) VALUES ('i'), ('h'), ('g') ON CONFLICT (grp, slug) DO UPDATE SET name = chr(ascii(t.name) + 1) RETURNING slug;
+INSERT INTO coded_m AS t (name) VALUES ('i'), ('h'), ('g') ON CONFLICT (grp, slug) DO UPDATE SET name = chr(ascii(t.name) + 1) RETURNING slug \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 INSERT INTO coded AS t (name) VALUES ('e'), ('e') ON CONFLICT (grp, slug) DO UPDATE SET name = t.name;
@@ -1156,7 +1156,7 @@ SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 DELETE FROM graded WHERE id < 3;
 INSERT INTO graded (n) VALUES (1.00) ON CONFLICT DO NOTHING RETURNING id;
-INSERT INTO graded (n) VALUES (2.00), (3.00) ON CONFLICT (id) DO UPDATE SET n = excluded.n RETURNING id;
+INSERT INTO graded (n) VALUES (2.00), (3.00) ON CONFLICT (id) DO UPDATE SET n = excluded.n RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
@@ -6159,7 +6159,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied (id, email, qty, note) VALUES (320, 'D320', 320.1, 'one'), (320, 'd320', 320.14, 'two'), (321, 'E320', NULL, 'skip'), (321, 'e320', NULL, 'four') ON CONFLICT (id) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (320, 'D320', 320.1, 'one'), (320, 'd320', 320.14, 'two'), (321, 'E320', NULL, 'skip'), (321, 'e320', NULL, 'four') ON CONFLICT (id) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6167,7 +6167,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_m (id, email, qty, note) VALUES (320, 'D320', 320.1, 'one'), (320, 'd320', 320.14, 'two'), (321, 'E320', NULL, 'skip'), (321, 'e320', NULL, 'four') ON CONFLICT (id) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_m (id, email, qty, note) VALUES (320, 'D320', 320.1, 'one'), (320, 'd320', 320.14, 'two'), (321, 'E320', NULL, 'skip'), (321, 'e320', NULL, 'four') ON CONFLICT (id) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6175,7 +6175,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO tidied (id, email, qty, note) VALUES (320, 'D320', 320.1, 'one'), (320, 'd320', 320.14, 'two'), (321, 'E320', NULL, 'skip'), (321, 'e320', NULL, 'four') ON CONFLICT (id) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (320, 'D320', 320.1, 'one'), (320, 'd320', 320.14, 'two'), (321, 'E320', NULL, 'skip'), (321, 'e320', NULL, 'four') ON CONFLICT (id) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6183,7 +6183,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_f (id, email, qty, note) VALUES (320, 'D320', 320.1, 'one'), (320, 'd320', 320.14, 'two'), (321, 'E320', NULL, 'skip'), (321, 'e320', NULL, 'four') ON CONFLICT (id) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_f (id, email, qty, note) VALUES (320, 'D320', 320.1, 'one'), (320, 'd320', 320.14, 'two'), (321, 'E320', NULL, 'skip'), (321, 'e320', NULL, 'four') ON CONFLICT (id) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6191,7 +6191,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied (id, email, qty, note) VALUES (340, 'D340', 340.1, 'one'), (340, 'd340', 340.14, 'two'), (341, 'E340', NULL, 'skip'), (341, 'e340', NULL, 'four') ON CONFLICT (email) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (340, 'D340', 340.1, 'one'), (340, 'd340', 340.14, 'two'), (341, 'E340', NULL, 'skip'), (341, 'e340', NULL, 'four') ON CONFLICT (email) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6199,7 +6199,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_m (id, email, qty, note) VALUES (340, 'D340', 340.1, 'one'), (340, 'd340', 340.14, 'two'), (341, 'E340', NULL, 'skip'), (341, 'e340', NULL, 'four') ON CONFLICT (email) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_m (id, email, qty, note) VALUES (340, 'D340', 340.1, 'one'), (340, 'd340', 340.14, 'two'), (341, 'E340', NULL, 'skip'), (341, 'e340', NULL, 'four') ON CONFLICT (email) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6207,7 +6207,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO tidied (id, email, qty, note) VALUES (340, 'D340', 340.1, 'one'), (340, 'd340', 340.14, 'two'), (341, 'E340', NULL, 'skip'), (341, 'e340', NULL, 'four') ON CONFLICT (email) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (340, 'D340', 340.1, 'one'), (340, 'd340', 340.14, 'two'), (341, 'E340', NULL, 'skip'), (341, 'e340', NULL, 'four') ON CONFLICT (email) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6215,7 +6215,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_f (id, email, qty, note) VALUES (340, 'D340', 340.1, 'one'), (340, 'd340', 340.14, 'two'), (341, 'E340', NULL, 'skip'), (341, 'e340', NULL, 'four') ON CONFLICT (email) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_f (id, email, qty, note) VALUES (340, 'D340', 340.1, 'one'), (340, 'd340', 340.14, 'two'), (341, 'E340', NULL, 'skip'), (341, 'e340', NULL, 'four') ON CONFLICT (email) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6223,7 +6223,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied (id, email, qty, note) VALUES (360, 'D360', 360.1, 'one'), (360, 'd360', 360.14, 'two'), (361, 'E360', NULL, 'skip'), (361, 'e360', NULL, 'four') ON CONFLICT (up) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (360, 'D360', 360.1, 'one'), (360, 'd360', 360.14, 'two'), (361, 'E360', NULL, 'skip'), (361, 'e360', NULL, 'four') ON CONFLICT (up) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6231,7 +6231,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_m (id, email, qty, note) VALUES (360, 'D360', 360.1, 'one'), (360, 'd360', 360.14, 'two'), (361, 'E360', NULL, 'skip'), (361, 'e360', NULL, 'four') ON CONFLICT (up) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_m (id, email, qty, note) VALUES (360, 'D360', 360.1, 'one'), (360, 'd360', 360.14, 'two'), (361, 'E360', NULL, 'skip'), (361, 'e360', NULL, 'four') ON CONFLICT (up) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6239,7 +6239,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO tidied (id, email, qty, note) VALUES (360, 'D360', 360.1, 'one'), (360, 'd360', 360.14, 'two'), (361, 'E360', NULL, 'skip'), (361, 'e360', NULL, 'four') ON CONFLICT (up) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (360, 'D360', 360.1, 'one'), (360, 'd360', 360.14, 'two'), (361, 'E360', NULL, 'skip'), (361, 'e360', NULL, 'four') ON CONFLICT (up) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6247,7 +6247,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_f (id, email, qty, note) VALUES (360, 'D360', 360.1, 'one'), (360, 'd360', 360.14, 'two'), (361, 'E360', NULL, 'skip'), (361, 'e360', NULL, 'four') ON CONFLICT (up) DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_f (id, email, qty, note) VALUES (360, 'D360', 360.1, 'one'), (360, 'd360', 360.14, 'two'), (361, 'E360', NULL, 'skip'), (361, 'e360', NULL, 'four') ON CONFLICT (up) DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6255,7 +6255,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied (id, email, qty, note) VALUES (380, 'D380', 380.1, 'one'), (380, 'd380', 380.14, 'two'), (381, 'E380', NULL, 'skip'), (381, 'e380', NULL, 'four') ON CONFLICT  DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (380, 'D380', 380.1, 'one'), (380, 'd380', 380.14, 'two'), (381, 'E380', NULL, 'skip'), (381, 'e380', NULL, 'four') ON CONFLICT  DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6263,7 +6263,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_m (id, email, qty, note) VALUES (380, 'D380', 380.1, 'one'), (380, 'd380', 380.14, 'two'), (381, 'E380', NULL, 'skip'), (381, 'e380', NULL, 'four') ON CONFLICT  DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_m (id, email, qty, note) VALUES (380, 'D380', 380.1, 'one'), (380, 'd380', 380.14, 'two'), (381, 'E380', NULL, 'skip'), (381, 'e380', NULL, 'four') ON CONFLICT  DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6271,7 +6271,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO tidied (id, email, qty, note) VALUES (380, 'D380', 380.1, 'one'), (380, 'd380', 380.14, 'two'), (381, 'E380', NULL, 'skip'), (381, 'e380', NULL, 'four') ON CONFLICT  DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (380, 'D380', 380.1, 'one'), (380, 'd380', 380.14, 'two'), (381, 'E380', NULL, 'skip'), (381, 'e380', NULL, 'four') ON CONFLICT  DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6279,7 +6279,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_f (id, email, qty, note) VALUES (380, 'D380', 380.1, 'one'), (380, 'd380', 380.14, 'two'), (381, 'E380', NULL, 'skip'), (381, 'e380', NULL, 'four') ON CONFLICT  DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_f (id, email, qty, note) VALUES (380, 'D380', 380.1, 'one'), (380, 'd380', 380.14, 'two'), (381, 'E380', NULL, 'skip'), (381, 'e380', NULL, 'four') ON CONFLICT  DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6287,7 +6287,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied (id, email, qty, note) VALUES (400, 'D400', 400.1, 'one'), (400, 'd400', 400.14, 'two'), (401, 'E400', NULL, 'skip'), (401, 'e400', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_email_key DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (400, 'D400', 400.1, 'one'), (400, 'd400', 400.14, 'two'), (401, 'E400', NULL, 'skip'), (401, 'e400', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_email_key DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6295,7 +6295,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_m (id, email, qty, note) VALUES (400, 'D400', 400.1, 'one'), (400, 'd400', 400.14, 'two'), (401, 'E400', NULL, 'skip'), (401, 'e400', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_m_email_key DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_m (id, email, qty, note) VALUES (400, 'D400', 400.1, 'one'), (400, 'd400', 400.14, 'two'), (401, 'E400', NULL, 'skip'), (401, 'e400', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_m_email_key DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6303,7 +6303,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO tidied (id, email, qty, note) VALUES (400, 'D400', 400.1, 'one'), (400, 'd400', 400.14, 'two'), (401, 'E400', NULL, 'skip'), (401, 'e400', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_email_key DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (400, 'D400', 400.1, 'one'), (400, 'd400', 400.14, 'two'), (401, 'E400', NULL, 'skip'), (401, 'e400', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_email_key DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6311,7 +6311,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_f (id, email, qty, note) VALUES (400, 'D400', 400.1, 'one'), (400, 'd400', 400.14, 'two'), (401, 'E400', NULL, 'skip'), (401, 'e400', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_f_email_key DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_f (id, email, qty, note) VALUES (400, 'D400', 400.1, 'one'), (400, 'd400', 400.14, 'two'), (401, 'E400', NULL, 'skip'), (401, 'e400', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_f_email_key DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6319,7 +6319,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied (id, email, qty, note) VALUES (420, 'D420', 420.1, 'one'), (420, 'd420', 420.14, 'two'), (421, 'E420', NULL, 'skip'), (421, 'e420', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_qty DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (420, 'D420', 420.1, 'one'), (420, 'd420', 420.14, 'two'), (421, 'E420', NULL, 'skip'), (421, 'e420', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_qty DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6327,7 +6327,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_m (id, email, qty, note) VALUES (420, 'D420', 420.1, 'one'), (420, 'd420', 420.14, 'two'), (421, 'E420', NULL, 'skip'), (421, 'e420', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_m_qty DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_m (id, email, qty, note) VALUES (420, 'D420', 420.1, 'one'), (420, 'd420', 420.14, 'two'), (421, 'E420', NULL, 'skip'), (421, 'e420', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_m_qty DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6335,7 +6335,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO tidied (id, email, qty, note) VALUES (420, 'D420', 420.1, 'one'), (420, 'd420', 420.14, 'two'), (421, 'E420', NULL, 'skip'), (421, 'e420', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_qty DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied (id, email, qty, note) VALUES (420, 'D420', 420.1, 'one'), (420, 'd420', 420.14, 'two'), (421, 'E420', NULL, 'skip'), (421, 'e420', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_qty DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6343,7 +6343,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_f (id, email, qty, note) VALUES (420, 'D420', 420.1, 'one'), (420, 'd420', 420.14, 'two'), (421, 'E420', NULL, 'skip'), (421, 'e420', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_f_qty DO NOTHING RETURNING id, email, note;
+INSERT INTO tidied_f (id, email, qty, note) VALUES (420, 'D420', 420.1, 'one'), (420, 'd420', 420.14, 'two'), (421, 'E420', NULL, 'skip'), (421, 'e420', NULL, 'four') ON CONFLICT ON CONSTRAINT tidied_f_qty DO NOTHING RETURNING id, email, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6398,7 +6398,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied (id, email, qty, note, big) VALUES (910, 'One', 900, 'a', 'x'), (911, 'one', 901, 'b', 'xx'), (912, 'two', 902, 'c', 'y'), (913, 'three', 900.04, 'd', 'xxx'), (914, 'four', 904, 'e', 'xxxx') ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO tidied (id, email, qty, note, big) VALUES (910, 'One', 900, 'a', 'x'), (911, 'one', 901, 'b', 'xx'), (912, 'two', 902, 'c', 'y'), (913, 'three', 900.04, 'd', 'xxx'), (914, 'four', 904, 'e', 'xxxx') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6406,7 +6406,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_m (id, email, qty, note, big) VALUES (910, 'One', 900, 'a', 'x'), (911, 'one', 901, 'b', 'xx'), (912, 'two', 902, 'c', 'y'), (913, 'three', 900.04, 'd', 'xxx'), (914, 'four', 904, 'e', 'xxxx') ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO tidied_m (id, email, qty, note, big) VALUES (910, 'One', 900, 'a', 'x'), (911, 'one', 901, 'b', 'xx'), (912, 'two', 902, 'c', 'y'), (913, 'three', 900.04, 'd', 'xxx'), (914, 'four', 904, 'e', 'xxxx') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6414,7 +6414,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO tidied (id, email, qty, note, big) VALUES (910, 'One', 900, 'a', 'x'), (911, 'one', 901, 'b', 'xx'), (912, 'two', 902, 'c', 'y'), (913, 'three', 900.04, 'd', 'xxx'), (914, 'four', 904, 'e', 'xxxx') ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO tidied (id, email, qty, note, big) VALUES (910, 'One', 900, 'a', 'x'), (911, 'one', 901, 'b', 'xx'), (912, 'two', 902, 'c', 'y'), (913, 'three', 900.04, 'd', 'xxx'), (914, 'four', 904, 'e', 'xxxx') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6422,7 +6422,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_f (id, email, qty, note, big) VALUES (910, 'One', 900, 'a', 'x'), (911, 'one', 901, 'b', 'xx'), (912, 'two', 902, 'c', 'y'), (913, 'three', 900.04, 'd', 'xxx'), (914, 'four', 904, 'e', 'xxxx') ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO tidied_f (id, email, qty, note, big) VALUES (910, 'One', 900, 'a', 'x'), (911, 'one', 901, 'b', 'xx'), (912, 'two', 902, 'c', 'y'), (913, 'three', 900.04, 'd', 'xxx'), (914, 'four', 904, 'e', 'xxxx') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6494,7 +6494,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied (id, email, note) VALUES (NULL, 'm440', 'max'), (NULL, 'n440', 'max'), (NULL, 'o440', 'max') ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO tidied (id, email, note) VALUES (NULL, 'm440', 'max'), (NULL, 'n440', 'max'), (NULL, 'o440', 'max') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6502,7 +6502,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_m (id, email, note) VALUES (NULL, 'm440', 'max'), (NULL, 'n440', 'max'), (NULL, 'o440', 'max') ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO tidied_m (id, email, note) VALUES (NULL, 'm440', 'max'), (NULL, 'n440', 'max'), (NULL, 'o440', 'max') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6510,7 +6510,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO tidied (id, email, note) VALUES (NULL, 'm440', 'max'), (NULL, 'n440', 'max'), (NULL, 'o440', 'max') ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO tidied (id, email, note) VALUES (NULL, 'm440', 'max'), (NULL, 'n440', 'max'), (NULL, 'o440', 'max') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6518,7 +6518,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_f (id, email, note) VALUES (NULL, 'm440', 'max'), (NULL, 'n440', 'max'), (NULL, 'o440', 'max') ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO tidied_f (id, email, note) VALUES (NULL, 'm440', 'max'), (NULL, 'n440', 'max'), (NULL, 'o440', 'max') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6622,7 +6622,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied (id, email, note) VALUES (NULL, 'm480', 'max'), (NULL, 'n480', 'max'), (NULL, 'o480', 'max') ON CONFLICT (id) DO NOTHING RETURNING id;
+INSERT INTO tidied (id, email, note) VALUES (NULL, 'm480', 'max'), (NULL, 'n480', 'max'), (NULL, 'o480', 'max') ON CONFLICT (id) DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6630,7 +6630,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_m (id, email, note) VALUES (NULL, 'm480', 'max'), (NULL, 'n480', 'max'), (NULL, 'o480', 'max') ON CONFLICT (id) DO NOTHING RETURNING id;
+INSERT INTO tidied_m (id, email, note) VALUES (NULL, 'm480', 'max'), (NULL, 'n480', 'max'), (NULL, 'o480', 'max') ON CONFLICT (id) DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6638,7 +6638,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO tidied (id, email, note) VALUES (NULL, 'm480', 'max'), (NULL, 'n480', 'max'), (NULL, 'o480', 'max') ON CONFLICT (id) DO NOTHING RETURNING id;
+INSERT INTO tidied (id, email, note) VALUES (NULL, 'm480', 'max'), (NULL, 'n480', 'max'), (NULL, 'o480', 'max') ON CONFLICT (id) DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6646,7 +6646,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_f (id, email, note) VALUES (NULL, 'm480', 'max'), (NULL, 'n480', 'max'), (NULL, 'o480', 'max') ON CONFLICT (id) DO NOTHING RETURNING id;
+INSERT INTO tidied_f (id, email, note) VALUES (NULL, 'm480', 'max'), (NULL, 'n480', 'max'), (NULL, 'o480', 'max') ON CONFLICT (id) DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6750,7 +6750,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied (id, email, note) VALUES (NULL, 'm520', 'max'), (NULL, 'n520', 'max'), (NULL, 'o520', 'max') ON CONFLICT (id) DO UPDATE SET note = 'no' RETURNING id;
+INSERT INTO tidied (id, email, note) VALUES (NULL, 'm520', 'max'), (NULL, 'n520', 'max'), (NULL, 'o520', 'max') ON CONFLICT (id) DO UPDATE SET note = 'no' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6758,7 +6758,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_m (id, email, note) VALUES (NULL, 'm520', 'max'), (NULL, 'n520', 'max'), (NULL, 'o520', 'max') ON CONFLICT (id) DO UPDATE SET note = 'no' RETURNING id;
+INSERT INTO tidied_m (id, email, note) VALUES (NULL, 'm520', 'max'), (NULL, 'n520', 'max'), (NULL, 'o520', 'max') ON CONFLICT (id) DO UPDATE SET note = 'no' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6766,7 +6766,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
-INSERT INTO tidied (id, email, note) VALUES (NULL, 'm520', 'max'), (NULL, 'n520', 'max'), (NULL, 'o520', 'max') ON CONFLICT (id) DO UPDATE SET note = 'no' RETURNING id;
+INSERT INTO tidied (id, email, note) VALUES (NULL, 'm520', 'max'), (NULL, 'n520', 'max'), (NULL, 'o520', 'max') ON CONFLICT (id) DO UPDATE SET note = 'no' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -6774,7 +6774,7 @@ TRUNCATE fired;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
-INSERT INTO tidied_f (id, email, note) VALUES (NULL, 'm520', 'max'), (NULL, 'n520', 'max'), (NULL, 'o520', 'max') ON CONFLICT (id) DO UPDATE SET note = 'no' RETURNING id;
+INSERT INTO tidied_f (id, email, note) VALUES (NULL, 'm520', 'max'), (NULL, 'n520', 'max'), (NULL, 'o520', 'max') ON CONFLICT (id) DO UPDATE SET note = 'no' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET datestyle = 'ISO, MDY';
 SELECT what FROM fired ORDER BY n;
@@ -8678,28 +8678,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO typed_m (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (id) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note;
+INSERT INTO typed_m (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (id) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO typed (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (id) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note;
+INSERT INTO typed (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (id) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO typed (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (id) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note;
+INSERT INTO typed (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (id) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO typed_f (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (id) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note;
+INSERT INTO typed_f (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (id) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -8930,28 +8930,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO typed_m (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (n) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note;
+INSERT INTO typed_m (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (n) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO typed (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (n) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note;
+INSERT INTO typed (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (n) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO typed (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (n) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note;
+INSERT INTO typed (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (n) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO typed_f (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (n) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note;
+INSERT INTO typed_f (id, n, at, note) VALUES (1, '1.04', '2026-03-01', NULL), ('7', 8.04, timestamp '2026-03-02 00:00:00.4', 5) ON CONFLICT (n) DO UPDATE SET note = coalesce(excluded.note, 'nul') RETURNING id, n, at, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -9098,28 +9098,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO typed_m (id, c) VALUES (51, 'c1' COLLATE "C"), (52, 'c9' COLLATE "POSIX") ON CONFLICT (c) DO UPDATE SET note = excluded.c || 'z' RETURNING id, note;
+INSERT INTO typed_m (id, c) VALUES (51, 'c1' COLLATE "C"), (52, 'c9' COLLATE "POSIX") ON CONFLICT (c) DO UPDATE SET note = excluded.c || 'z' RETURNING id, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO typed (id, c) VALUES (51, 'c1' COLLATE "C"), (52, 'c9' COLLATE "POSIX") ON CONFLICT (c) DO UPDATE SET note = excluded.c || 'z' RETURNING id, note;
+INSERT INTO typed (id, c) VALUES (51, 'c1' COLLATE "C"), (52, 'c9' COLLATE "POSIX") ON CONFLICT (c) DO UPDATE SET note = excluded.c || 'z' RETURNING id, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO typed (id, c) VALUES (51, 'c1' COLLATE "C"), (52, 'c9' COLLATE "POSIX") ON CONFLICT (c) DO UPDATE SET note = excluded.c || 'z' RETURNING id, note;
+INSERT INTO typed (id, c) VALUES (51, 'c1' COLLATE "C"), (52, 'c9' COLLATE "POSIX") ON CONFLICT (c) DO UPDATE SET note = excluded.c || 'z' RETURNING id, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO typed_f (id, c) VALUES (51, 'c1' COLLATE "C"), (52, 'c9' COLLATE "POSIX") ON CONFLICT (c) DO UPDATE SET note = excluded.c || 'z' RETURNING id, note;
+INSERT INTO typed_f (id, c) VALUES (51, 'c1' COLLATE "C"), (52, 'c9' COLLATE "POSIX") ON CONFLICT (c) DO UPDATE SET note = excluded.c || 'z' RETURNING id, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM typed_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -9266,28 +9266,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_m (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (id) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_m (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (id) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (id) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (id) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (id) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (id) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_f (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (id) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_f (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (id) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -10078,56 +10078,56 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_m (id, p) VALUES (51, ROW('2', 'y2')), (52, '(3,y3)') ON CONFLICT (p) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_m (id, p) VALUES (51, ROW('2', 'y2')), (52, '(3,y3)') ON CONFLICT (p) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed (id, p) VALUES (51, ROW('2', 'y2')), (52, '(3,y3)') ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p) VALUES (51, ROW('2', 'y2')), (52, '(3,y3)') ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO boxed (id, p) VALUES (51, ROW('2', 'y2')), (52, '(3,y3)') ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p) VALUES (51, ROW('2', 'y2')), (52, '(3,y3)') ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_f (id, p) VALUES (51, ROW('2', 'y2')), (52, '(3,y3)') ON CONFLICT (p) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_f (id, p) VALUES (51, ROW('2', 'y2')), (52, '(3,y3)') ON CONFLICT (p) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_m (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (p) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_m (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (p) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_f (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (p) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_f (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (p) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -10190,28 +10190,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_m (id, p.x, n, p.y) VALUES (51, '2', 1000, 'y2'), (52, 3, 1001, 'y3') ON CONFLICT (p) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_m (id, p.x, n, p.y) VALUES (51, '2', 1000, 'y2'), (52, 3, 1001, 'y3') ON CONFLICT (p) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed (id, p.x, n, p.y) VALUES (51, '2', 1000, 'y2'), (52, 3, 1001, 'y3') ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p.x, n, p.y) VALUES (51, '2', 1000, 'y2'), (52, 3, 1001, 'y3') ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO boxed (id, p.x, n, p.y) VALUES (51, '2', 1000, 'y2'), (52, 3, 1001, 'y3') ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p.x, n, p.y) VALUES (51, '2', 1000, 'y2'), (52, 3, 1001, 'y3') ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_f (id, p.x, n, p.y) VALUES (51, '2', 1000, 'y2'), (52, 3, 1001, 'y3') ON CONFLICT (p) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_f (id, p.x, n, p.y) VALUES (51, '2', 1000, 'y2'), (52, 3, 1001, 'y3') ON CONFLICT (p) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -10526,28 +10526,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_m (p.x, p.y, id, n) VALUES ((ROW(2, 'y2')::boxed_m_pair).*, 51, DEFAULT), (3, 'y3', 52, 5) ON CONFLICT (p) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_m (p.x, p.y, id, n) VALUES ((ROW(2, 'y2')::boxed_m_pair).*, 51, DEFAULT), (3, 'y3', 52, 5) ON CONFLICT (p) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed (p.x, p.y, id, n) VALUES ((ROW(2, 'y2')::boxed_pair).*, 51, DEFAULT), (3, 'y3', 52, 5) ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (p.x, p.y, id, n) VALUES ((ROW(2, 'y2')::boxed_pair).*, 51, DEFAULT), (3, 'y3', 52, 5) ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO boxed (p.x, p.y, id, n) VALUES ((ROW(2, 'y2')::boxed_pair).*, 51, DEFAULT), (3, 'y3', 52, 5) ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (p.x, p.y, id, n) VALUES ((ROW(2, 'y2')::boxed_pair).*, 51, DEFAULT), (3, 'y3', 52, 5) ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_f (p.x, p.y, id, n) VALUES ((ROW(2, 'y2')::boxed_f_pair).*, 51, DEFAULT), (3, 'y3', 52, 5) ON CONFLICT (p) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_f (p.x, p.y, id, n) VALUES ((ROW(2, 'y2')::boxed_f_pair).*, 51, DEFAULT), (3, 'y3', 52, 5) ON CONFLICT (p) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -10638,28 +10638,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_m (id, p.y, p.x) SELECT id + 50, (p).y, (p).x FROM boxed_m WHERE id < 4 ON CONFLICT (p) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_m (id, p.y, p.x) SELECT id + 50, (p).y, (p).x FROM boxed_m WHERE id < 4 ON CONFLICT (p) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed (id, p.y, p.x) SELECT id + 50, (p).y, (p).x FROM boxed WHERE id < 4 ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p.y, p.x) SELECT id + 50, (p).y, (p).x FROM boxed WHERE id < 4 ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO boxed (id, p.y, p.x) SELECT id + 50, (p).y, (p).x FROM boxed WHERE id < 4 ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p.y, p.x) SELECT id + 50, (p).y, (p).x FROM boxed WHERE id < 4 ON CONFLICT (p) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_f (id, p.y, p.x) SELECT id + 50, (p).y, (p).x FROM boxed_f WHERE id < 4 ON CONFLICT (p) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_f (id, p.y, p.x) SELECT id + 50, (p).y, (p).x FROM boxed_f WHERE id < 4 ON CONFLICT (p) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -10946,28 +10946,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_m (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (arr) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_m (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (arr) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_f (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (arr) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_f (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT (arr) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -11226,56 +11226,56 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_m (id, arr[1], arr[2]) VALUES (51, 1, 1), (52, '2', 2.4) ON CONFLICT (arr) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_m (id, arr[1], arr[2]) VALUES (51, 1, 1), (52, '2', 2.4) ON CONFLICT (arr) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed (id, arr[1], arr[2]) VALUES (51, 1, 1), (52, '2', 2.4) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, arr[1], arr[2]) VALUES (51, 1, 1), (52, '2', 2.4) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO boxed (id, arr[1], arr[2]) VALUES (51, 1, 1), (52, '2', 2.4) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, arr[1], arr[2]) VALUES (51, 1, 1), (52, '2', 2.4) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_f (id, arr[1], arr[2]) VALUES (51, 1, 1), (52, '2', 2.4) ON CONFLICT (arr) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_f (id, arr[1], arr[2]) VALUES (51, 1, 1), (52, '2', 2.4) ON CONFLICT (arr) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_m (id, arr[(SELECT 1)], arr[2]) VALUES (51, 3, 3), (52, 4, 4) ON CONFLICT (arr) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_m (id, arr[(SELECT 1)], arr[2]) VALUES (51, 3, 3), (52, 4, 4) ON CONFLICT (arr) DO UPDATE SET note = boxed_m.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed (id, arr[(SELECT 1)], arr[2]) VALUES (51, 3, 3), (52, 4, 4) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, arr[(SELECT 1)], arr[2]) VALUES (51, 3, 3), (52, 4, 4) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO boxed (id, arr[(SELECT 1)], arr[2]) VALUES (51, 3, 3), (52, 4, 4) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, arr[(SELECT 1)], arr[2]) VALUES (51, 3, 3), (52, 4, 4) ON CONFLICT (arr) DO UPDATE SET note = boxed.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_f (id, arr[(SELECT 1)], arr[2]) VALUES (51, 3, 3), (52, 4, 4) ON CONFLICT (arr) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_f (id, arr[(SELECT 1)], arr[2]) VALUES (51, 3, 3), (52, 4, 4) ON CONFLICT (arr) DO UPDATE SET note = boxed_f.note || coalesce(excluded.p::text, '-'), z = excluded.z, q = excluded.q, w = excluded.w, ps = excluded.ps RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -11786,28 +11786,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_m (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT  DO NOTHING RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_m (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT  DO NOTHING RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT  DO NOTHING RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT  DO NOTHING RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT  DO NOTHING RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT  DO NOTHING RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO boxed_f (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT  DO NOTHING RETURNING id, p, arr, q, z, w, ps, note;
+INSERT INTO boxed_f (id, p) VALUES (51, NULL), (52, ROW(NULL, NULL)) ON CONFLICT  DO NOTHING RETURNING id, p, arr, q, z, w, ps, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM boxed_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -13606,28 +13606,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -13718,28 +13718,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept_m VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept_m VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO kept VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept_f VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept_f VALUES (51, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (1, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (3, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (1, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -13802,28 +13802,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_m VALUES (1, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (51, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (id) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_m VALUES (1, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (51, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (id) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (1, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (51, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (id) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (1, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (51, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (id) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (1, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (51, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (id) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (1, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (51, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (id) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_f VALUES (1, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (51, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (id) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_f VALUES (1, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (51, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (id) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -14418,84 +14418,84 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note;
+INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note;
+INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -14530,84 +14530,84 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note WHERE excluded.note <> 'none' RETURNING id, code, note;
+INSERT INTO kept_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note WHERE excluded.note <> 'none' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note WHERE excluded.note <> 'none' RETURNING id, code, note;
+INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note WHERE excluded.note <> 'none' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note WHERE excluded.note <> 'none' RETURNING id, code, note;
+INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note WHERE excluded.note <> 'none' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note WHERE excluded.note <> 'none' RETURNING id, code, note;
+INSERT INTO kept_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'keep'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = excluded.note WHERE excluded.note <> 'none' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept_m VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept_f VALUES (101, NULL, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, NULL, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -14670,28 +14670,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -14782,28 +14782,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept_m VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept_m VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO kept VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO kept_f VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note;
+INSERT INTO kept_f VALUES (101, 510, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 10, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'keep'), (103, 30, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 10, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (code) DO UPDATE SET note = excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM kept_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -14866,28 +14866,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_m VALUES (101, 10, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 510, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_m VALUES (101, 10, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 510, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 10, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 510, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 10, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 510, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 10, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 510, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 10, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 510, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_f VALUES (101, 10, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 510, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_f VALUES (101, 10, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 510, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (code) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -15230,84 +15230,84 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, NULL, 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, NULL, 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -15398,28 +15398,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'Q', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'N1', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'n3', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'n1', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (lower(name)) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'Q', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'N1', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'n3', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'n1', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (lower(name)) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'Q', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'N1', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'n3', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'n1', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'Q', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'N1', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'n3', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'n1', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'Q', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'N1', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'n3', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'n1', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'Q', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'N1', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'n3', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'n1', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'Q', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'N1', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'n3', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'n1', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (lower(name)) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'Q', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'N1', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'n3', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'n1', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (lower(name)) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -15510,28 +15510,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_m VALUES (101, 1101, 'N1', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'q', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_m VALUES (101, 1101, 'N1', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'q', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 1101, 'N1', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'q', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 1101, 'N1', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'q', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 1101, 'N1', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'q', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 1101, 'N1', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'q', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_f VALUES (101, 1101, 'N1', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'q', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_f VALUES (101, 1101, 'N1', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'q', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (lower(name)) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -15874,84 +15874,84 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_m.note || excluded.note RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_m.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_f.note || excluded.note RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_f.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', NULL, true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', NULL, true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -16042,28 +16042,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', 'q', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 't1', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 't3', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 't1', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', 'q', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 't1', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 't3', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 't1', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'q', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 't1', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 't3', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 't1', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'q', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 't1', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 't3', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 't1', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'q', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 't1', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 't3', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 't1', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'q', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 't1', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 't3', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 't1', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', 'q', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 't1', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 't3', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 't1', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', 'q', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 't1', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 't3', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 't1', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -16154,28 +16154,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_m VALUES (101, 1101, 'u101', 't1', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'q', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_m VALUES (101, 1101, 'u101', 't1', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'q', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 't1', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'q', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 't1', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'q', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 't1', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'q', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 't1', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'q', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_f VALUES (101, 1101, 'u101', 't1', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'q', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_f VALUES (101, 1101, 'u101', 't1', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'q', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -16686,28 +16686,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, NULL, 'b', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 1, 'b1', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 3, 'b3', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT ON CONSTRAINT met_m_ab DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, NULL, 'b', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 1, 'b1', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 3, 'b3', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT ON CONSTRAINT met_m_ab DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, NULL, 'b', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 1, 'b1', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 3, 'b3', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT ON CONSTRAINT met_ab DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, NULL, 'b', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 1, 'b1', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 3, 'b3', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT ON CONSTRAINT met_ab DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, NULL, 'b', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 1, 'b1', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 3, 'b3', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT ON CONSTRAINT met_ab DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, NULL, 'b', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 1, 'b1', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 3, 'b3', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT ON CONSTRAINT met_ab DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, NULL, 'b', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 1, 'b1', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 3, 'b3', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT ON CONSTRAINT met_f_ab DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, NULL, 'b', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 1, 'b1', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 3, 'b3', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1104, 'g4') ON CONFLICT ON CONSTRAINT met_f_ab DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -16770,28 +16770,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, NULL, 'b', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT ON CONSTRAINT met_m_ab DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, NULL, 'b', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT ON CONSTRAINT met_m_ab DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, NULL, 'b', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT ON CONSTRAINT met_ab DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, NULL, 'b', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT ON CONSTRAINT met_ab DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, NULL, 'b', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT ON CONSTRAINT met_ab DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, NULL, 'b', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT ON CONSTRAINT met_ab DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, NULL, 'b', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT ON CONSTRAINT met_f_ab DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 1, 'b1', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, NULL, 'b', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1102, 'g2') ON CONFLICT ON CONSTRAINT met_f_ab DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -17134,84 +17134,84 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', NULL, 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', NULL, 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -17302,28 +17302,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'1111', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'0001', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'0011', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'0001', 1104, 'g4') ON CONFLICT (vb) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'1111', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'0001', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'0011', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'0001', 1104, 'g4') ON CONFLICT (vb) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'1111', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'0001', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'0011', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'0001', 1104, 'g4') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'1111', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'0001', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'0011', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'0001', 1104, 'g4') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'1111', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'0001', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'0011', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'0001', 1104, 'g4') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'1111', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'0001', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'0011', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'0001', 1104, 'g4') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'1111', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'0001', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'0011', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'0001', 1104, 'g4') ON CONFLICT (vb) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'1111', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'0001', 1102, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'0011', 1103, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'0001', 1104, 'g4') ON CONFLICT (vb) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -17414,28 +17414,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'0001', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1111', 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'0001', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1111', 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'0001', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1111', 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'0001', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1111', 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'0001', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1111', 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'0001', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1111', 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'0001', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1111', 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'0001', 1101, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1111', 1102, 'g2') ON CONFLICT (vb) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -17778,84 +17778,84 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g1' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', NULL, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -17946,28 +17946,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 3.00, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.00, 'g4') ON CONFLICT (cents) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 3.00, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.00, 'g4') ON CONFLICT (cents) DO UPDATE SET note = met_m.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 3.00, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.00, 'g4') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 3.00, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.00, 'g4') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 3.00, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.00, 'g4') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 3.00, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.00, 'g4') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 3.00, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.00, 'g4') ON CONFLICT (cents) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note;
+INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g2'), (103, 1103, 'u103', 'w103', true, 103, 'v103', B'10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 3.00, 'g3'), (104, 1104, 'u104', 'w104', true, 104, 'v104', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.00, 'g4') ON CONFLICT (cents) DO UPDATE SET note = met_f.note || excluded.note WHERE excluded.note <> 'g2' RETURNING id, code, note \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -18058,28 +18058,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51.0, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_m VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51.0, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_m.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51.0, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51.0, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51.0, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51.0, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-PREPARE g AS INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51.0, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g;
+PREPARE g AS INSERT INTO met_f VALUES (101, 1101, 'u101', 'w101', true, 101, 'v101', B'100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 1.0, 'g1'), (102, 1102, 'u102', 'w102', true, 102, 'v102', B'1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 51.0, 'g2') ON CONFLICT (cents) DO UPDATE SET note = met_f.note || excluded.note RETURNING id, note \; EXECUTE g \; EXECUTE g \; DEALLOCATE g \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c
@@ -18142,28 +18142,28 @@ ROLLBACK;
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_m VALUES (101, 1101, 'u101', 'same', false, 101, 'x', B'1', 101, 'g1'), (102, 1102, 'u102', 'same', false, 102, 'x', B'11', 102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = 'no' RETURNING id;
+INSERT INTO met_m VALUES (101, 1101, 'u101', 'same', false, 101, 'x', B'1', 101, 'g1'), (102, 1102, 'u102', 'same', false, 102, 'x', B'11', 102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = 'no' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_m t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'same', false, 101, 'x', B'1', 101, 'g1'), (102, 1102, 'u102', 'same', false, 102, 'x', B'11', 102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = 'no' RETURNING id;
+INSERT INTO met VALUES (101, 1101, 'u101', 'same', false, 101, 'x', B'1', 101, 'g1'), (102, 1102, 'u102', 'same', false, 102, 'x', B'11', 102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = 'no' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'f';
 BEGIN;
-INSERT INTO met VALUES (101, 1101, 'u101', 'same', false, 101, 'x', B'1', 101, 'g1'), (102, 1102, 'u102', 'same', false, 102, 'x', B'11', 102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = 'no' RETURNING id;
+INSERT INTO met VALUES (101, 1101, 'u101', 'same', false, 101, 'x', B'1', 101, 'g1'), (102, 1102, 'u102', 'same', false, 102, 'x', B'11', 102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = 'no' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met t ORDER BY 2;
 ROLLBACK;
 \c
 SET datestyle = 'ISO, MDY';
 SET rowbranch.branch = 'main';
 BEGIN;
-INSERT INTO met_f VALUES (101, 1101, 'u101', 'same', false, 101, 'x', B'1', 101, 'g1'), (102, 1102, 'u102', 'same', false, 102, 'x', B'11', 102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = 'no' RETURNING id;
+INSERT INTO met_f VALUES (101, 1101, 'u101', 'same', false, 101, 'x', B'1', 101, 'g1'), (102, 1102, 'u102', 'same', false, 102, 'x', B'11', 102, 'g2') ON CONFLICT (tag) WHERE active DO UPDATE SET note = 'no' RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'stored', to_jsonb(t) - 'own' FROM met_f t ORDER BY 2;
 ROLLBACK;
 \c

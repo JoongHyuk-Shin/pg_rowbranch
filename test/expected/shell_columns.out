@@ -416,11 +416,15 @@ SET rowbranch.branch = 'main';
 ALTER TABLE p_teams DROP COLUMN name CASCADE, DROP COLUMN code;
 ERROR:  2BP01
 \c
+\set VERBOSITY default
 ALTER TABLE teams DROP COLUMN code CASCADE;
-NOTICE:  00000
+NOTICE:  drop cascades to constraint members_code_fk on table members
+\set VERBOSITY sqlstate
 \c
+\set VERBOSITY default
 ALTER TABLE p_teams DROP COLUMN code CASCADE;
-NOTICE:  00000
+NOTICE:  drop cascades to constraint p_members_code_fk on table p_members
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'kf';
 INSERT INTO members VALUES (40, 1, 999, NULL, NULL, 'o') RETURNING team_code;
@@ -755,13 +759,17 @@ HINT:  Use DROP ... CASCADE to drop the dependent objects too.
 \set SHOW_CONTEXT errors
 \set VERBOSITY sqlstate
 \c
+\set VERBOSITY default
 ALTER TABLE p_depots DROP COLUMN code CASCADE;
-NOTICE:  00000
+NOTICE:  drop cascades to constraint p_depots_notes_ref_fkey on table p_depots_notes
+\set VERBOSITY sqlstate
 \c
 \set SHOW_CONTEXT never
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE depots DROP COLUMN code CASCADE;
-NOTICE:  00000
+NOTICE:  drop cascades to constraint depots_notes_ref_fkey on table depots_notes
+\set VERBOSITY sqlstate
 \set SHOW_CONTEXT errors
 \c
 INSERT INTO p_depots_notes VALUES (9, 999) RETURNING ref;
@@ -813,13 +821,17 @@ DETAIL:  Key (town_id)=(99) is not present in table "depots_towns".
 \set SHOW_CONTEXT errors
 \set VERBOSITY sqlstate
 \c
+\set VERBOSITY default
 ALTER TABLE p_depots_towns DROP COLUMN part CASCADE, DROP COLUMN "Zip";
-NOTICE:  00000
+NOTICE:  drop cascades to constraint p_depots_zip_fk on table p_depots
+\set VERBOSITY sqlstate
 \c
 \set SHOW_CONTEXT never
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE depots_towns DROP COLUMN part CASCADE, DROP COLUMN "Zip";
-NOTICE:  00000
+NOTICE:  drop cascades to constraint depots_zip_fk on table depots
+\set VERBOSITY sqlstate
 \set SHOW_CONTEXT errors
 \c
 INSERT INTO p_depots (id, zip, part) VALUES (9, 99, 99) RETURNING id;
@@ -900,13 +912,17 @@ DETAIL:  Key (town_id)=(99) is not present in table "depots_towns".
 \set SHOW_CONTEXT errors
 \set VERBOSITY sqlstate
 \c
+\set VERBOSITY default
 ALTER TABLE p_depots_towns DROP COLUMN id CASCADE;
-NOTICE:  00000
+NOTICE:  drop cascades to constraint p_depots_town_id_fkey on table p_depots
+\set VERBOSITY sqlstate
 \c
 \set SHOW_CONTEXT never
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE depots_towns DROP COLUMN id CASCADE;
-NOTICE:  00000
+NOTICE:  drop cascades to constraint depots_town_id_fkey on table depots
+\set VERBOSITY sqlstate
 \set SHOW_CONTEXT errors
 \c
 INSERT INTO p_depots (id, town_id) VALUES (10, 99) RETURNING id;

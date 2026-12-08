@@ -183,7 +183,10 @@ class Plan:
 
 def install() -> Path:
     pg = Path(os.environ["BURN_PG"])
-    env ={**ENV, "PATH": f"{pg / 'bin'}:/usr/bin:/bin"}
+    for found in (pg / "share" / "postgresql" / "extension" / "pg_rowbranch.control", pg / "lib" / "postgresql" / "pg_rowbranch.so"):
+        if found.exists():
+            sys.exit(f"{found} exists, so the extension under test would be shadowed")
+    env = {**ENV, "PATH": f"{pg / 'bin'}:/usr/bin:/bin"}
     built = subprocess.run(["make", "-s", "-C", str(TREE), "install", f"DESTDIR={EXT}", f"PG_CONFIG={pg / 'bin' / 'pg_config'}"],
                            env=env, capture_output=True, text=True)
     if built.returncode != 0:

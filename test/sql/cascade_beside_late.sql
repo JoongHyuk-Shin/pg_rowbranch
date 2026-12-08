@@ -186,11 +186,11 @@ SET rowbranch.branch = 'g';
 DELETE FROM members WHERE id = 50 RETURNING id;
 \c
 SET client_min_messages = warning;
-DELETE FROM teams_on_g WHERE id IN (5, 6) RETURNING id;
+DELETE FROM teams_on_g WHERE id IN (5, 6) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-DELETE FROM teams WHERE id IN (5, 6) RETURNING id;
+DELETE FROM teams WHERE id IN (5, 6) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SELECT (SELECT count(*) FROM teams_on_g), (SELECT count(*) FROM members_on_g), (SELECT count(*) FROM badges_on_g);

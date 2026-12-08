@@ -1,4 +1,5 @@
 \set VERBOSITY sqlstate
+\set SHOW_CONTEXT never
 SELECT current_database() AS testdb, current_user AS boot \gset
 \c
 DROP DATABASE IF EXISTS rb_exclusion;
@@ -28,7 +29,7 @@ SELECT rowbranch.enable('boxed');
 \c
 SELECT relkind::text || ' ' || relnamespace::regnamespace FROM pg_class WHERE relname = 'boxed';
 \c
-SELECT rowbranch.enable(t) FROM unnest(ARRAY['partial', 'expr', 'hashed', 'soft']::regclass[]) t;
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['partial', 'expr', 'hashed', 'soft']::regclass[]) t \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 \o /dev/null
@@ -97,7 +98,7 @@ INSERT INTO rooms VALUES (3, '[5,6)') ON CONFLICT DO NOTHING RETURNING id;
 SELECT count(*) FROM rooms;
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO rooms VALUES (4, '[30,40)'), (5, '[35,36)'), (6, '[50,51)') ON CONFLICT DO NOTHING RETURNING id;
+INSERT INTO rooms VALUES (4, '[30,40)'), (5, '[35,36)'), (6, '[50,51)') ON CONFLICT DO NOTHING RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'main';
 INSERT INTO rooms VALUES (7, '[35,36)') ON CONFLICT DO NOTHING RETURNING id;

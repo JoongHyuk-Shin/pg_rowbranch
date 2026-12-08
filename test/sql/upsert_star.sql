@@ -25,7 +25,7 @@ INSERT INTO items VALUES (2, 'x') ON CONFLICT (id) DO UPDATE SET val = items.val
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-INSERT INTO items VALUES (7, 'n'), (1, 'y') ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING *;
+INSERT INTO items VALUES (7, 'n'), (1, 'y') ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
@@ -47,7 +47,7 @@ SET client_min_messages = warning;
 INSERT INTO items VALUES (2, 'x') ON CONFLICT (id) DO UPDATE SET val = items.val || '+' || EXCLUDED.val RETURNING *;
 \c
 SET client_min_messages = warning;
-INSERT INTO items VALUES (7, 'n'), (1, 'y') ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING *;
+INSERT INTO items VALUES (7, 'n'), (1, 'y') ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO items VALUES (7, 'no'), (8, 'e') ON CONFLICT DO NOTHING RETURNING *;

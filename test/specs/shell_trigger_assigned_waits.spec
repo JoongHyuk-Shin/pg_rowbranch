@@ -36,9 +36,11 @@ setup { SET rowbranch.branch = 'main'; }
 setup { DELETE FROM keyed WHERE id = 6; }
 setup { UPDATE keyed SET note = 'id=6' WHERE id = 7; }
 setup { SET rowbranch.branch = 'main'; }
-setup { UPDATE keyed SET note = CASE id WHEN 8 THEN 'id=80' ELSE 'id=8' END WHERE id IN (8, 9); }
+setup { UPDATE keyed SET note = 'id=80' WHERE id = 8; }
+setup { UPDATE keyed SET note = 'id=8' WHERE id = 9; }
 setup { SET rowbranch.branch = 'main'; }
-setup { UPDATE keyed SET note = CASE id WHEN 80 THEN 'id=9' ELSE 'id=80' END WHERE id IN (8, 80); }
+setup { UPDATE keyed SET note = 'id=9' WHERE id = 80; }
+setup { UPDATE keyed SET note = 'id=80' WHERE id = 8; }
 setup { SET rowbranch.branch = 'main'; }
 setup { INSERT INTO keyed AS t VALUES (10, 0, 'x') ON CONFLICT (id) DO UPDATE SET note = 'id=91'; }
 setup { SET rowbranch.branch = 'main'; }
@@ -50,10 +52,12 @@ setup { ALTER TABLE keyed ENABLE TRIGGER assign; }
 setup { RESET rowbranch.branch; }
 setup { DELETE FROM said; }
 setup { SET rowbranch.branch = 'main'; }
-setup { UPDATE keyed SET note = CASE id WHEN 1 THEN 'id=15' ELSE 'id=1' END WHERE id < 3; }
+setup { UPDATE keyed SET note = 'id=15' WHERE id = 1; }
+setup { UPDATE keyed SET note = 'id=1' WHERE id = 2; }
 setup { UPDATE keyed SET note = 'id=2' WHERE id = 15; }
 setup { SET rowbranch.branch = 'main'; }
-setup { UPDATE keyed SET note = CASE id WHEN 1 THEN 'id=16' ELSE 'id=1' END WHERE id < 3; }
+setup { UPDATE keyed SET note = 'id=16' WHERE id = 1; }
+setup { UPDATE keyed SET note = 'id=1' WHERE id = 2; }
 setup { UPDATE keyed SET note = 'id=2' WHERE id = 1; }
 setup { UPDATE keyed SET note = 'id=1' WHERE id = 16; }
 setup { SET rowbranch.branch = 'main'; }
@@ -77,9 +81,11 @@ setup { SET rowbranch.branch = 'k'; }
 setup { DELETE FROM keyed WHERE id = 6; }
 setup { UPDATE keyed SET note = 'id=6' WHERE id = 7; }
 setup { SET rowbranch.branch = 'k'; }
-setup { UPDATE keyed SET note = CASE id WHEN 8 THEN 'id=80' ELSE 'id=8' END WHERE id IN (8, 9); }
+setup { UPDATE keyed SET note = 'id=80' WHERE id = 8; }
+setup { UPDATE keyed SET note = 'id=8' WHERE id = 9; }
 setup { SET rowbranch.branch = 'k'; }
-setup { UPDATE keyed SET note = CASE id WHEN 80 THEN 'id=9' ELSE 'id=80' END WHERE id IN (8, 80); }
+setup { UPDATE keyed SET note = 'id=9' WHERE id = 80; }
+setup { UPDATE keyed SET note = 'id=80' WHERE id = 8; }
 setup { SET rowbranch.branch = 'k'; }
 setup { INSERT INTO keyed AS t VALUES (10, 0, 'x') ON CONFLICT (id) DO UPDATE SET note = 'id=91'; }
 setup { SET rowbranch.branch = 'k'; }
@@ -91,10 +97,12 @@ setup { ALTER TABLE keyed ENABLE TRIGGER assign; }
 setup { RESET rowbranch.branch; }
 setup { DELETE FROM said; }
 setup { SET rowbranch.branch = 'k'; }
-setup { UPDATE keyed SET note = CASE id WHEN 1 THEN 'id=15' ELSE 'id=1' END WHERE id < 3; }
+setup { UPDATE keyed SET note = 'id=15' WHERE id = 1; }
+setup { UPDATE keyed SET note = 'id=1' WHERE id = 2; }
 setup { UPDATE keyed SET note = 'id=2' WHERE id = 15; }
 setup { SET rowbranch.branch = 'k'; }
-setup { UPDATE keyed SET note = CASE id WHEN 1 THEN 'id=16' ELSE 'id=1' END WHERE id < 3; }
+setup { UPDATE keyed SET note = 'id=16' WHERE id = 1; }
+setup { UPDATE keyed SET note = 'id=1' WHERE id = 2; }
 setup { UPDATE keyed SET note = 'id=2' WHERE id = 1; }
 setup { UPDATE keyed SET note = 'id=1' WHERE id = 16; }
 setup { SET rowbranch.branch = 'k'; }

@@ -81,7 +81,8 @@ def main(argv: list[str]) -> int:
 
 def missing_tools(pg: Path) -> list[str]:
     test = pg / "lib" / "postgresql" / "pgxs" / "src" / "test"
-    needed = [pg / "bin" / tool for tool in ("postgres", "pg_config", "initdb", "pg_ctl", "psql")]
+    needed = [pg / "bin" / tool for tool in ("postgres", "pg_config", "initdb", "pg_ctl", "psql", "createdb", "pg_dump", "pg_restore",
+                                              "pg_upgrade", "pgbench")]
     needed += [test / "regress" / "pg_regress", test / "isolation" / "pg_isolation_regress", test / "isolation" / "isolationtester"]
     return [str(path) for path in needed if not os.access(path, os.X_OK)]
 
@@ -358,7 +359,7 @@ class Runner:
         extra = ROOT / "rowbranch.conf"
         if with_extension_settings and extra.exists():
             conf += extra.read_text().rstrip("\n") + "\n"
-        return conf + f"fsync = off\nlisten_addresses = ''\nunix_socket_directories = '{self.socket}'\n"
+        return conf + f"fsync = off\nautovacuum = off\nlisten_addresses = ''\nunix_socket_directories = '{self.socket}'\n"
 
     def outside(self, names: dict[str, str]) -> int:
         suite = [name for name in suite_names() if names.get(name) in OUTSIDE_FORMS]

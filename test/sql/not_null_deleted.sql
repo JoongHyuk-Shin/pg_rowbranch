@@ -128,11 +128,11 @@ SET rowbranch.branch = 'f';
 INSERT INTO things VALUES (3, 'again', 1, 'f') RETURNING id;
 \c
 SET client_min_messages = warning;
-UPDATE things_on_f SET qty = NULL WHERE id IN (5, 6) RETURNING id;
+UPDATE things_on_f SET qty = NULL WHERE id IN (5, 6) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-UPDATE things SET qty = NULL WHERE id IN (5, 6) RETURNING id;
+UPDATE things SET qty = NULL WHERE id IN (5, 6) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 UPDATE things_on_main SET qty = NULL WHERE id = 7 RETURNING id;

@@ -790,7 +790,7 @@ UPDATE own SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE own SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE own SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE own SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE own s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -873,7 +873,7 @@ UPDATE own_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE own_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE own_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE own_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE own_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -962,7 +962,7 @@ UPDATE own SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE own SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE own SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE own SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE own s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1045,7 +1045,7 @@ UPDATE own_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE own_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE own_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE own_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE own_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1134,7 +1134,7 @@ UPDATE own_subquery SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE own_subquery SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE own_subquery SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE own_subquery SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE own_subquery s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1217,7 +1217,7 @@ UPDATE own_subquery_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE own_subquery_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE own_subquery_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE own_subquery_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE own_subquery_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1306,7 +1306,7 @@ UPDATE own_subquery SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE own_subquery SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE own_subquery SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE own_subquery SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE own_subquery s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1389,7 +1389,7 @@ UPDATE own_subquery_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE own_subquery_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE own_subquery_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE own_subquery_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE own_subquery_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1478,7 +1478,7 @@ UPDATE per_command SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE per_command SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE per_command SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE per_command SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE per_command s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1561,7 +1561,7 @@ UPDATE per_command_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE per_command_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE per_command_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE per_command_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE per_command_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1650,7 +1650,7 @@ UPDATE per_command SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE per_command SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE per_command SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE per_command SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE per_command s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1733,7 +1733,7 @@ UPDATE per_command_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE per_command_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE per_command_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE per_command_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE per_command_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1822,7 +1822,7 @@ UPDATE update_stricter SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE update_stricter SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE update_stricter SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE update_stricter SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE update_stricter s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1905,7 +1905,7 @@ UPDATE update_stricter_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE update_stricter_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE update_stricter_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE update_stricter_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE update_stricter_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -1994,7 +1994,7 @@ UPDATE update_stricter SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE update_stricter SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE update_stricter SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE update_stricter SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE update_stricter s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -2077,7 +2077,7 @@ UPDATE update_stricter_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE update_stricter_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE update_stricter_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE update_stricter_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE update_stricter_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -2166,7 +2166,7 @@ UPDATE restrictive SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE restrictive SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE restrictive SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE restrictive SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE restrictive s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -2249,7 +2249,7 @@ UPDATE restrictive_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE restrictive_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE restrictive_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE restrictive_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE restrictive_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -2338,7 +2338,7 @@ UPDATE restrictive SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE restrictive SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE restrictive SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE restrictive SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE restrictive s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -2421,7 +2421,7 @@ UPDATE restrictive_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE restrictive_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE restrictive_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE restrictive_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE restrictive_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -2510,7 +2510,7 @@ UPDATE forced SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE forced SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE forced SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE forced SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE forced s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -2593,7 +2593,7 @@ UPDATE forced_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE forced_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE forced_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE forced_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE forced_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -2682,7 +2682,7 @@ UPDATE forced SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE forced SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE forced SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE forced SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE forced s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -2765,7 +2765,7 @@ UPDATE forced_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE forced_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE forced_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE forced_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE forced_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -2854,7 +2854,7 @@ UPDATE uniques SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE uniques SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE uniques SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE uniques SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE uniques s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -2937,7 +2937,7 @@ UPDATE uniques_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE uniques_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE uniques_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE uniques_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE uniques_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3026,7 +3026,7 @@ UPDATE uniques SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE uniques SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE uniques SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE uniques SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE uniques s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3109,7 +3109,7 @@ UPDATE uniques_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE uniques_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE uniques_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE uniques_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE uniques_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3198,7 +3198,7 @@ UPDATE statement_trigger SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE statement_trigger SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE statement_trigger SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE statement_trigger SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE statement_trigger s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3281,7 +3281,7 @@ UPDATE statement_trigger_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE statement_trigger_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE statement_trigger_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE statement_trigger_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE statement_trigger_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3370,7 +3370,7 @@ UPDATE statement_trigger SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE statement_trigger SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE statement_trigger SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE statement_trigger SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE statement_trigger s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3453,7 +3453,7 @@ UPDATE statement_trigger_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE statement_trigger_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE statement_trigger_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE statement_trigger_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE statement_trigger_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3542,7 +3542,7 @@ UPDATE row_trigger SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE row_trigger SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE row_trigger SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE row_trigger SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE row_trigger s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3625,7 +3625,7 @@ UPDATE row_trigger_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE row_trigger_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE row_trigger_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE row_trigger_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE row_trigger_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3714,7 +3714,7 @@ UPDATE row_trigger SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE row_trigger SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE row_trigger SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE row_trigger SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE row_trigger s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3797,7 +3797,7 @@ UPDATE row_trigger_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE row_trigger_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE row_trigger_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE row_trigger_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE row_trigger_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3886,7 +3886,7 @@ UPDATE generated SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE generated SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE generated SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE generated SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE generated s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -3969,7 +3969,7 @@ UPDATE generated_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE generated_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE generated_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE generated_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE generated_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -4058,7 +4058,7 @@ UPDATE generated SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE generated SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE generated SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE generated SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE generated s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -4141,7 +4141,7 @@ UPDATE generated_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE generated_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE generated_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE generated_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE generated_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -4918,7 +4918,7 @@ UPDATE parent SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE parent SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE parent SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE parent SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE parent s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -5001,7 +5001,7 @@ UPDATE parent_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE parent_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE parent_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE parent_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE parent_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -5095,7 +5095,7 @@ UPDATE parent SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE parent SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE parent SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE parent SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE parent s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -5178,7 +5178,7 @@ UPDATE parent_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE parent_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE parent_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE parent_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE parent_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -5272,7 +5272,7 @@ UPDATE composite SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE composite SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE composite SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE composite SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE composite s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -5355,7 +5355,7 @@ UPDATE composite_main SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE composite_main SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE composite_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE composite_main SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE composite_main s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -5444,7 +5444,7 @@ UPDATE composite SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE composite SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE composite SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE composite SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE composite s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -5527,7 +5527,7 @@ UPDATE composite_f SET id = 14 WHERE id = 13;
 \echo -- 19
 UPDATE composite_f SET id = 116, owner = 'other' WHERE id = 15;
 \echo -- 20
-UPDATE composite_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id;
+UPDATE composite_f SET id = id + 300 WHERE see(note) AND id IN (16, 17, 21, 22) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 21
 UPDATE composite_f s SET id = s.id + 400 FROM (VALUES (18), (19), (24)) v(k) WHERE s.id = v.k RETURNING s.id;
 \echo -- 22
@@ -6810,7 +6810,7 @@ TRUNCATE seen;
 SET rowbranch.branch = 'main';
 SET ROLE rb_kp_bob;
 \echo -- 1
-UPDATE own_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id;
+UPDATE own_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_v SET id = 5100, owner = 'rb_kp_bob' WHERE id = 10 RETURNING id, owner;
 \echo -- 3
@@ -6835,7 +6835,7 @@ TRUNCATE seen;
 \c
 SET ROLE rb_kp_bob;
 \echo -- 1
-UPDATE own_main_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id;
+UPDATE own_main_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_main_v SET id = 5100, owner = 'rb_kp_bob' WHERE id = 10 RETURNING id, owner;
 \echo -- 3
@@ -6866,7 +6866,7 @@ TRUNCATE seen;
 SET rowbranch.branch = 'f';
 SET ROLE rb_kp_bob;
 \echo -- 1
-UPDATE own_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id;
+UPDATE own_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_v SET id = 5100, owner = 'rb_kp_bob' WHERE id = 10 RETURNING id, owner;
 \echo -- 3
@@ -6891,7 +6891,7 @@ TRUNCATE seen;
 \c
 SET ROLE rb_kp_bob;
 \echo -- 1
-UPDATE own_f_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id;
+UPDATE own_f_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_f_v SET id = 5100, owner = 'rb_kp_bob' WHERE id = 10 RETURNING id, owner;
 \echo -- 3
@@ -7050,7 +7050,7 @@ TRUNCATE seen;
 SET rowbranch.branch = 'main';
 SET ROLE :"boot";
 \echo -- 1
-UPDATE own SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE own SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c
@@ -7063,7 +7063,7 @@ TRUNCATE seen;
 \c
 SET ROLE :"boot";
 \echo -- 1
-UPDATE own_main SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE own_main SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_main SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c
@@ -7082,7 +7082,7 @@ TRUNCATE seen;
 SET rowbranch.branch = 'f';
 SET ROLE :"boot";
 \echo -- 1
-UPDATE own SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE own SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c
@@ -7095,7 +7095,7 @@ TRUNCATE seen;
 \c
 SET ROLE :"boot";
 \echo -- 1
-UPDATE own_f SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE own_f SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_f SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c
@@ -7114,7 +7114,7 @@ TRUNCATE seen;
 SET rowbranch.branch = 'main';
 SET ROLE rb_kp_bob;
 \echo -- 1
-UPDATE own_subquery_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id;
+UPDATE own_subquery_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_subquery_v SET id = 5100, owner = 'rb_kp_bob' WHERE id = 10 RETURNING id, owner;
 \echo -- 3
@@ -7139,7 +7139,7 @@ TRUNCATE seen;
 \c
 SET ROLE rb_kp_bob;
 \echo -- 1
-UPDATE own_subquery_main_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id;
+UPDATE own_subquery_main_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_subquery_main_v SET id = 5100, owner = 'rb_kp_bob' WHERE id = 10 RETURNING id, owner;
 \echo -- 3
@@ -7170,7 +7170,7 @@ TRUNCATE seen;
 SET rowbranch.branch = 'f';
 SET ROLE rb_kp_bob;
 \echo -- 1
-UPDATE own_subquery_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id;
+UPDATE own_subquery_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_subquery_v SET id = 5100, owner = 'rb_kp_bob' WHERE id = 10 RETURNING id, owner;
 \echo -- 3
@@ -7195,7 +7195,7 @@ TRUNCATE seen;
 \c
 SET ROLE rb_kp_bob;
 \echo -- 1
-UPDATE own_subquery_f_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id;
+UPDATE own_subquery_f_v SET id = id + 5000 WHERE id IN (6, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_subquery_f_v SET id = 5100, owner = 'rb_kp_bob' WHERE id = 10 RETURNING id, owner;
 \echo -- 3
@@ -7354,7 +7354,7 @@ TRUNCATE seen;
 SET rowbranch.branch = 'main';
 SET ROLE :"boot";
 \echo -- 1
-UPDATE own_subquery SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE own_subquery SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_subquery SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c
@@ -7367,7 +7367,7 @@ TRUNCATE seen;
 \c
 SET ROLE :"boot";
 \echo -- 1
-UPDATE own_subquery_main SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE own_subquery_main SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_subquery_main SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c
@@ -7386,7 +7386,7 @@ TRUNCATE seen;
 SET rowbranch.branch = 'f';
 SET ROLE :"boot";
 \echo -- 1
-UPDATE own_subquery SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE own_subquery SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_subquery SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c
@@ -7399,7 +7399,7 @@ TRUNCATE seen;
 \c
 SET ROLE :"boot";
 \echo -- 1
-UPDATE own_subquery_f SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE own_subquery_f SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE own_subquery_f SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c
@@ -7418,7 +7418,7 @@ TRUNCATE seen;
 SET rowbranch.branch = 'main';
 SET ROLE :"boot";
 \echo -- 1
-UPDATE forced SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE forced SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE forced SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c
@@ -7431,7 +7431,7 @@ TRUNCATE seen;
 \c
 SET ROLE :"boot";
 \echo -- 1
-UPDATE forced_main SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE forced_main SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE forced_main SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c
@@ -7450,7 +7450,7 @@ TRUNCATE seen;
 SET rowbranch.branch = 'f';
 SET ROLE :"boot";
 \echo -- 1
-UPDATE forced SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE forced SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE forced SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c
@@ -7463,7 +7463,7 @@ TRUNCATE seen;
 \c
 SET ROLE :"boot";
 \echo -- 1
-UPDATE forced_f SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner;
+UPDATE forced_f SET id = id + 3000 WHERE id IN (2, 4) RETURNING id, owner \g (tuples_only format=unaligned) | LC_ALL=C sort
 \echo -- 2
 UPDATE forced_f SET id = 3500, owner = 'other' WHERE id = 34 RETURNING id, owner;
 \c

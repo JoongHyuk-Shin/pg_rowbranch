@@ -22,7 +22,7 @@ SELECT rowbranch.create_branch('f');
 \o
 \c
 SET client_min_messages = warning;
-INSERT INTO tickets (id, val) VALUES (10, 'a'), (11, 'b') RETURNING n;
+INSERT INTO tickets (id, val) VALUES (10, 'a'), (11, 'b') RETURNING n \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';

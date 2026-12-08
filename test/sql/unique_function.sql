@@ -145,11 +145,11 @@ SET rowbranch.branch = 'g';
 INSERT INTO items VALUES (7, 'Bob@X', false, 2) RETURNING id;
 \c
 SET client_min_messages = warning;
-INSERT INTO items_on_g VALUES (8, 'gil@x', false, NULL), (9, 'hal@x', false, NULL) RETURNING id;
+INSERT INTO items_on_g VALUES (8, 'gil@x', false, NULL), (9, 'hal@x', false, NULL) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'g';
-INSERT INTO items VALUES (8, 'gil@x', false, NULL), (9, 'hal@x', false, NULL) RETURNING id;
+INSERT INTO items VALUES (8, 'gil@x', false, NULL), (9, 'hal@x', false, NULL) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 INSERT INTO items_on_g VALUES (20, 'GIL@x', false, NULL) ON CONFLICT (norm(email)) DO UPDATE SET slot = 77 RETURNING id, slot;
@@ -471,11 +471,11 @@ SET client_min_messages = warning;
 SELECT pk ->> 'id', op FROM rowbranch.diff('k') WHERE tbl = 'items'::regclass ORDER BY (pk ->> 'id')::int;
 \c
 SET client_min_messages = warning;
-DELETE FROM items_on_f WHERE id IN (5, 12) RETURNING id;
+DELETE FROM items_on_f WHERE id IN (5, 12) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-DELETE FROM items WHERE id IN (5, 12) RETURNING id;
+DELETE FROM items WHERE id IN (5, 12) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 SELECT coalesce(b.id, o.id), CASE WHEN o.id IS NULL THEN 'insert' WHEN b.id IS NULL THEN 'delete' ELSE 'update' END FROM items_on_f b FULL JOIN items_on_base_of_f o ON b.id = o.id WHERE b.id IS NULL OR o.id IS NULL OR to_jsonb(b) IS DISTINCT FROM to_jsonb(o) ORDER BY 1;

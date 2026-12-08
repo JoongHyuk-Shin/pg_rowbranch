@@ -159,7 +159,9 @@ SET rowbranch.branch = 'main';
 ALTER TABLE books DROP CONSTRAINT books_author_id_fkey;
 \c
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE books DROP CONSTRAINT IF EXISTS books_author_id_fkey;
+\set VERBOSITY sqlstate
 SELECT 'done';
 \c
 SET rowbranch.branch = 'main';
@@ -440,7 +442,7 @@ SET rowbranch.branch = 'nv';
 UPDATE loads SET note = 'x' WHERE id = 6;
 \c
 SET rowbranch.branch = 'nv';
-UPDATE loads SET note = 'x' WHERE id IN (1, 2, 7) RETURNING id;
+UPDATE loads SET note = 'x' WHERE id IN (1, 2, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'nv';
 INSERT INTO loads VALUES (8, 1, NULL);

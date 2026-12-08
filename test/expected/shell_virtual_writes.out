@@ -1158,24 +1158,16 @@ SELECT id, per FROM fork WHERE qty <> 0 AND id > 50 ORDER BY id;
 
 \c
 SET rowbranch.branch = 'main';
-UPDATE shop SET note = 'm' WHERE id IN (3, 5, 7) RETURNING id;
- id 
-----
-  3
-  5
-  7
-(3 rows)
-
+UPDATE shop SET note = 'm' WHERE id IN (3, 5, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+3
+5
+7
 \c
 SET rowbranch.branch = 'main';
-UPDATE twin SET note = 'm' WHERE id IN (3, 5, 7) RETURNING id;
- id 
-----
-  3
-  5
-  7
-(3 rows)
-
+UPDATE twin SET note = 'm' WHERE id IN (3, 5, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+3
+5
+7
 \c
 SET rowbranch.branch = 'main';
 SELECT base_rel::text AS base, regexp_replace(base_rel::text, '_[0-9]+$', '_N') AS base_rel FROM rowbranch.enabled WHERE user_rel = 'shop'::regclass \gset
@@ -1279,22 +1271,14 @@ SELECT id, per FROM fork WHERE id IN (3, 5, 7, 51) ORDER BY id;
 
 \c
 SET rowbranch.branch = 'main';
-UPDATE shop SET note = 'after' WHERE id IN (36, 40) RETURNING id, note;
- id | note  
-----+-------
- 36 | after
- 40 | after
-(2 rows)
-
+UPDATE shop SET note = 'after' WHERE id IN (36, 40) RETURNING id, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+36|after
+40|after
 \c
 SET rowbranch.branch = 'main';
-UPDATE twin SET note = 'after' WHERE id IN (36, 40) RETURNING id, note;
- id | note  
-----+-------
- 36 | after
- 40 | after
-(2 rows)
-
+UPDATE twin SET note = 'after' WHERE id IN (36, 40) RETURNING id, note \g (tuples_only format=unaligned) | LC_ALL=C sort
+36|after
+40|after
 \c
 SET rowbranch.branch = 'main';
 ALTER TABLE shop ALTER COLUMN per TYPE bigint;

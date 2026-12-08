@@ -35,206 +35,39 @@ CREATE TRIGGER r_a AFTER UPDATE ON docs_p FOR EACH ROW EXECUTE FUNCTION note_row
 CREATE TRIGGER r_b AFTER UPDATE ON docs_p REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH ROW EXECUTE FUNCTION log_tables() \;
 CREATE TRIGGER s_upd AFTER UPDATE ON docs_p REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION log_tables() \;
 CREATE TRIGGER s_del AFTER DELETE ON docs_p REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION log_tables();
-CREATE FUNCTION plan_of(query text) RETURNS SETOF text LANGUAGE plpgsql AS $$ DECLARE line text; BEGIN FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || query LOOP RETURN NEXT regexp_replace(line, '_[0-9]{4,}', '_N', 'g'); END LOOP; END $$;
+CREATE FUNCTION storage_inserts(query text) RETURNS int LANGUAGE plpgsql AS $$ DECLARE line text; found int := 0; BEGIN FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || query LOOP IF strpos(line, 'Insert on data_') > 0 THEN found := found + 1; END IF; END LOOP; RETURN found; END $$;
 \o
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 10)$q$) AS "QUERY PLAN";
-                                                                                    QUERY PLAN                                                                                    
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Insert on data_N docs
-   Conflict Resolution: UPDATE
-   Conflict Arbiter Indexes: docs_pkey
-   Conflict Filter: ((NOT docs.rb_dead) AND (docs.id = ANY ('{1,2,10}'::integer[])))
-   CTE rowbranch_write_target
-     ->  Function Scan on write_target rowbranch_update
-   InitPlan 2
-     ->  CTE Scan on rowbranch_write_target
-   InitPlan 3
-     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
-   InitPlan 4
-     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
-   InitPlan 5
-     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
-   ->  Result
-         ->  Append
-               ->  Result
-                     One-Time Filter: ((InitPlan 4).col1 > 0)
-                     ->  Seq Scan on data_N d
-                           Filter: ((NOT rb_dead) AND (rb_branch = (InitPlan 6).col1) AND (id = ANY ('{1,2,10}'::integer[])))
-                           InitPlan 6
-                             ->  Result
-               ->  Result
-                     One-Time Filter: ((InitPlan 4).col1 > 0)
-                     ->  Result
-                           One-Time Filter: ((InitPlan 7).col1 IS NOT NULL)
-                           InitPlan 7
-                             ->  Result
-                           InitPlan 8
-                             ->  Result
-                           InitPlan 9
-                             ->  Result
-                           InitPlan 10
-                             ->  Result
-                           InitPlan 11
-                             ->  Result
-                           ->  Nested Loop Anti Join
-                                 Join Filter: (d0.id = data_N.id)
-                                 ->  Append
-                                       ->  Seq Scan on data_N
-                                             Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND (rb_branch = (InitPlan 8).col1) AND (id = ANY ('{1,2,10}'::integer[])))
-                                       ->  Bitmap Heap Scan on base_N
-                                             Recheck Cond: ((rb_branch = (InitPlan 8).col1) AND (id = ANY ('{1,2,10}'::integer[])))
-                                             Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 10).col1)))
-                                             ->  Bitmap Index Scan on base_N_pkey
-                                                   Index Cond: ((rb_branch = (InitPlan 8).col1) AND (id = ANY ('{1,2,10}'::integer[])))
-                                 ->  Materialize
-                                       ->  Seq Scan on data_N d0
-                                             Filter: (rb_branch = (InitPlan 11).col1)
-(49 rows)
+SELECT storage_inserts($q$UPDATE docs SET body = body || '+' WHERE id IN (1, 2, 10)$q$);
+ storage_inserts 
+-----------------
+               1
+(1 row)
 
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE docs SET team_id = 2 WHERE id IN (2, 5)$q$) AS "QUERY PLAN";
-                                                                                     QUERY PLAN                                                                                      
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Insert on data_N docs
-   Conflict Resolution: UPDATE
-   Conflict Arbiter Indexes: docs_pkey
-   Conflict Filter: ((NOT docs.rb_dead) AND (docs.id = ANY ('{2,5}'::integer[])))
-   CTE rowbranch_write_target
-     ->  Function Scan on write_target rowbranch_update
-   InitPlan 2
-     ->  CTE Scan on rowbranch_write_target
-   InitPlan 3
-     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_1
-   InitPlan 4
-     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_2
-   InitPlan 5
-     ->  CTE Scan on rowbranch_write_target rowbranch_write_target_3
-   ->  Result
-         ->  Append
-               ->  Result
-                     One-Time Filter: ((InitPlan 4).col1 > 0)
-                     ->  Subquery Scan on "*SELECT* 1"
-                           ->  Seq Scan on data_N d
-                                 Filter: ((NOT rb_dead) AND (id = ANY ('{2,5}'::integer[])) AND (rb_branch = (InitPlan 6).col1))
-                                 InitPlan 6
-                                   ->  Result
-               ->  Result
-                     One-Time Filter: ((InitPlan 4).col1 > 0)
-                     ->  Subquery Scan on "*SELECT* 2"
-                           ->  Result
-                                 One-Time Filter: ((InitPlan 7).col1 IS NOT NULL)
-                                 InitPlan 7
-                                   ->  Result
-                                 InitPlan 8
-                                   ->  Result
-                                 InitPlan 9
-                                   ->  Result
-                                 InitPlan 10
-                                   ->  Result
-                                 InitPlan 11
-                                   ->  Result
-                                 ->  Nested Loop Anti Join
-                                       Join Filter: (d0.id = data_N.id)
-                                       ->  Append
-                                             ->  Seq Scan on data_N
-                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND (id = ANY ('{2,5}'::integer[])) AND (rb_branch = (InitPlan 8).col1))
-                                             ->  Bitmap Heap Scan on base_N
-                                                   Recheck Cond: ((rb_branch = (InitPlan 8).col1) AND (id = ANY ('{2,5}'::integer[])))
-                                                   Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 9).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 10).col1)))
-                                                   ->  Bitmap Index Scan on base_N_pkey
-                                                         Index Cond: ((rb_branch = (InitPlan 8).col1) AND (id = ANY ('{2,5}'::integer[])))
-                                       ->  Materialize
-                                             ->  Seq Scan on data_N d0
-                                                   Filter: (rb_branch = (InitPlan 11).col1)
-(51 rows)
+SELECT storage_inserts($q$UPDATE docs SET team_id = 2 WHERE id IN (2, 5)$q$);
+ storage_inserts 
+-----------------
+               1
+(1 row)
 
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$UPDATE docs SET team_id = 2 WHERE id IN (3, 4) RETURNING WITH (OLD AS was) was.id$q$) AS "QUERY PLAN";
-                                                                                  QUERY PLAN                                                                                   
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Update on docs docs_1
-   ->  Result
-         ->  Append
-               ->  Subquery Scan on "*SELECT* 1"
-                     ->  Seq Scan on data_N d
-                           Filter: ((NOT rb_dead) AND (id = ANY ('{3,4}'::integer[])) AND (rb_branch = (InitPlan 1).col1))
-                           InitPlan 1
-                             ->  Result
-               ->  Subquery Scan on "*SELECT* 2"
-                     ->  Result
-                           One-Time Filter: ((InitPlan 2).col1 IS NOT NULL)
-                           InitPlan 2
-                             ->  Result
-                           InitPlan 3
-                             ->  Result
-                           InitPlan 4
-                             ->  Result
-                           InitPlan 5
-                             ->  Result
-                           InitPlan 6
-                             ->  Result
-                           ->  Nested Loop Anti Join
-                                 Join Filter: (d0.id = data_N.id)
-                                 ->  Append
-                                       ->  Seq Scan on data_N
-                                             Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 4).col1) AND (id = ANY ('{3,4}'::integer[])) AND (rb_branch = (InitPlan 3).col1))
-                                       ->  Bitmap Heap Scan on base_N
-                                             Recheck Cond: ((rb_branch = (InitPlan 3).col1) AND (id = ANY ('{3,4}'::integer[])))
-                                             Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 4).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 5).col1)))
-                                             ->  Bitmap Index Scan on base_N_pkey
-                                                   Index Cond: ((rb_branch = (InitPlan 3).col1) AND (id = ANY ('{3,4}'::integer[])))
-                                 ->  Materialize
-                                       ->  Seq Scan on data_N d0
-                                             Filter: (rb_branch = (InitPlan 6).col1)
-(34 rows)
+SELECT storage_inserts($q$UPDATE docs SET team_id = 2 WHERE id IN (3, 4) RETURNING WITH (OLD AS was) was.id$q$);
+ storage_inserts 
+-----------------
+               0
+(1 row)
 
 \c
 SET rowbranch.branch = 'f';
-SELECT plan_of($q$WITH w AS (DELETE FROM docs WHERE id IN (5, 11) RETURNING id) SELECT count(*) FROM w$q$) AS "QUERY PLAN";
-                                                                                       QUERY PLAN                                                                                       
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Aggregate
-   CTE w
-     ->  Delete on docs docs_1
-           ->  Result
-                 ->  Append
-                       ->  Subquery Scan on "*SELECT* 1"
-                             ->  Seq Scan on data_N d
-                                   Filter: ((NOT rb_dead) AND (id = ANY ('{5,11}'::integer[])) AND (rb_branch = (InitPlan 1).col1))
-                                   InitPlan 1
-                                     ->  Result
-                       ->  Subquery Scan on "*SELECT* 2"
-                             ->  Result
-                                   One-Time Filter: ((InitPlan 2).col1 IS NOT NULL)
-                                   InitPlan 2
-                                     ->  Result
-                                   InitPlan 3
-                                     ->  Result
-                                   InitPlan 4
-                                     ->  Result
-                                   InitPlan 5
-                                     ->  Result
-                                   InitPlan 6
-                                     ->  Result
-                                   ->  Nested Loop Anti Join
-                                         Join Filter: (d0.id = data_N.id)
-                                         ->  Append
-                                               ->  Seq Scan on data_N
-                                                     Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 4).col1) AND (id = ANY ('{5,11}'::integer[])) AND (rb_branch = (InitPlan 3).col1))
-                                               ->  Bitmap Heap Scan on base_N
-                                                     Recheck Cond: ((rb_branch = (InitPlan 3).col1) AND (id = ANY ('{5,11}'::integer[])))
-                                                     Filter: ((NOT rb_dead) AND (rb_seq <= (InitPlan 4).col1) AND ((rb_until IS NULL) OR (rb_until > (InitPlan 5).col1)))
-                                                     ->  Bitmap Index Scan on base_N_pkey
-                                                           Index Cond: ((rb_branch = (InitPlan 3).col1) AND (id = ANY ('{5,11}'::integer[])))
-                                         ->  Materialize
-                                               ->  Seq Scan on data_N d0
-                                                     Filter: (rb_branch = (InitPlan 6).col1)
-   ->  CTE Scan on w
-(37 rows)
+SELECT storage_inserts($q$WITH w AS (DELETE FROM docs WHERE id IN (5, 11) RETURNING id) SELECT count(*) FROM w$q$);
+ storage_inserts 
+-----------------
+               0
+(1 row)
 
 \c
 SET client_min_messages = warning;

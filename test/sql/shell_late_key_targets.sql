@@ -238,7 +238,9 @@ SET rowbranch.branch = 'main';
 DROP TABLE colors;
 \c
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 DROP TABLE colors CASCADE;
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'f';
 UPDATE pets SET color = 404 WHERE id = 1 RETURNING color;

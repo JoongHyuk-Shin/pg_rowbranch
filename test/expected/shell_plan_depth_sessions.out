@@ -35,8 +35,12 @@ create_branch
              
 (1 row)
 
-step p_deeper: EXECUTE by_key(2);
-ERROR:  branch "x" has 4 levels, more than the 2 this statement was planned for
+step p_deeper: SELECT outcome('EXECUTE by_key(2)') AS deeper;
+deeper                                                                       
+-----------------------------------------------------------------------------
+40001 branch "x" has 4 levels, more than the 2 this statement was planned for
+(1 row)
+
 step p_again: EXECUTE by_key(2);
 val
 ---

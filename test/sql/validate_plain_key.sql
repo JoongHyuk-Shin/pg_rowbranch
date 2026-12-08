@@ -122,7 +122,7 @@ DELETE FROM members_on_f WHERE id IN (30, 40) RETURNING id \g (tuples_only forma
 \c
 SET client_min_messages = warning;
 SET rowbranch.branch = 'f';
-DELETE FROM members WHERE id IN (30, 40) RETURNING id;
+DELETE FROM members WHERE id IN (30, 40) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 \o /dev/null

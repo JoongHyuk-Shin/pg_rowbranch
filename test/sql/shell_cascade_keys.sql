@@ -1267,15 +1267,19 @@ UPDATE jars SET n = 1;
 \c
 SET search_path = 'app';
 SET rowbranch.branch = 'main';
-SET statement_timeout = '5s';
+BEGIN;
 DELETE FROM crates;
 SELECT count(*) FROM jars;
+SELECT sum(seq_tup_read) + sum(coalesce(idx_tup_fetch, 0)) < 1000000 AS rows_read_stay_linear FROM pg_stat_xact_all_tables WHERE schemaname IN ('app', 'rowbranch');
+COMMIT;
 \c
 SET search_path = 'app';
 SET rowbranch.branch = 'c';
-SET statement_timeout = '5s';
+BEGIN;
 DELETE FROM crates;
 SELECT count(*) FROM jars;
+SELECT sum(seq_tup_read) + sum(coalesce(idx_tup_fetch, 0)) < 1000000 AS rows_read_stay_linear FROM pg_stat_xact_all_tables WHERE schemaname IN ('app', 'rowbranch');
+COMMIT;
 \c :"testdb" :"boot"
 SET client_min_messages = warning;
 DROP DATABASE rb_cascade;

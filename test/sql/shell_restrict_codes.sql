@@ -510,6 +510,17 @@ SET rowbranch.branch = 'f';
 SELECT probe.refusal($s$DELETE FROM p WHERE id = 1$s$);
 \c
 SELECT replace(probe.refusal($s$DELETE FROM twin.p WHERE id = 1$s$), 'schema: twin', 'schema: public');
+\c
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET rowbranch.branch = 'f';
+DELETE FROM p WHERE id = 1;
+\echo :LAST_ERROR_SQLSTATE
+\c
+DELETE FROM twin.p WHERE id = 1;
+\echo :LAST_ERROR_SQLSTATE
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
 \c :"testdb" :"boot"
 SET client_min_messages = warning;
 DROP DATABASE rb_restrict_codes;

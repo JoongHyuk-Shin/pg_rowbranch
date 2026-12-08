@@ -1,4 +1,5 @@
 \set VERBOSITY sqlstate
+\set SHOW_CONTEXT never
 SELECT current_database() AS testdb, current_user AS boot \gset
 \c
 DROP DATABASE IF EXISTS rb_typed;
@@ -22,7 +23,6 @@ SELECT rowbranch.enable('shop');
 ERROR:  table public.shop is a typed table of type public.shop_item, which branches do not support
 DETAIL:  A table created with CREATE TABLE ... OF cannot be enabled.
 HINT:  ALTER TABLE ... NOT OF makes it a table that can be enabled.
-CONTEXT:  PL/pgSQL function rowbranch.enable_body(regclass) line 60 at RAISE
 \set VERBOSITY sqlstate
 \c
 SELECT c.relkind, c.reloftype::regtype, (SELECT count(*) FROM rowbranch.enabled WHERE user_rel = c.oid),

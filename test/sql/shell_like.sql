@@ -310,9 +310,9 @@ CREATE TABLE branched_w (LIKE branched INCLUDING ALL) \;
   INSERT INTO branched_w (id, code, email, twice) VALUES (8, 'h', 'h', 1) \;
   SELECT count(*) FROM branched_w;
 \c
-SELECT count(*) FROM plainside_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'plainside_all'::regclass;
+SELECT count(*) FROM plainside_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'plainside_all'::regclass \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
-SELECT count(*) FROM branched_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'branched_all'::regclass;
+SELECT count(*) FROM branched_all UNION ALL SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'branched_all'::regclass \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET client_min_messages = warning;
 \o /dev/null

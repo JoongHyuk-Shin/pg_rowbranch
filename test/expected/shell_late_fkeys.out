@@ -213,8 +213,10 @@ ALTER TABLE books DROP CONSTRAINT books_author_id_fkey;
 ERROR:  42704
 \c
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE books DROP CONSTRAINT IF EXISTS books_author_id_fkey;
-NOTICE:  00000
+NOTICE:  constraint "books_author_id_fkey" of relation "books" does not exist, skipping
+\set VERBOSITY sqlstate
 SELECT 'done';
  ?column? 
 ----------
@@ -644,14 +646,10 @@ UPDATE loads SET note = 'x' WHERE id = 6;
 ERROR:  23503
 \c
 SET rowbranch.branch = 'nv';
-UPDATE loads SET note = 'x' WHERE id IN (1, 2, 7) RETURNING id;
- id 
-----
-  1
-  2
-  7
-(3 rows)
-
+UPDATE loads SET note = 'x' WHERE id IN (1, 2, 7) RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
+1
+2
+7
 \c
 SET rowbranch.branch = 'nv';
 INSERT INTO loads VALUES (8, 1, NULL);

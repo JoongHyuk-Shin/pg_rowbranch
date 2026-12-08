@@ -104,7 +104,7 @@ DECLARE
   line text;
 BEGIN
   FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
-    IF line ~ 'Index.* using t_c' THEN
+    IF line ~ 'Index (Only )?Scan (using|on) t_c\M' THEN
       RETURN 'used';
     END IF;
   END LOOP;
@@ -434,12 +434,18 @@ SET rowbranch.branch = 'main';
 ALTER TABLE pc ADD CONSTRAINT k UNIQUE USING INDEX pc_n_key;
 \c
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE uc ADD CONSTRAINT uc_taken UNIQUE USING INDEX uc_code;
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'main';
+\set VERBOSITY default
 ALTER TABLE pc ADD CONSTRAINT pc_taken UNIQUE USING INDEX pc_code;
+\set VERBOSITY sqlstate
 \c
+\set VERBOSITY default
 ALTER TABLE uc ADD CONSTRAINT uc_code_key UNIQUE USING INDEX uc_code;
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'uc_f';
 INSERT INTO uc VALUES (55, 'c9', 0) ON CONFLICT ON CONSTRAINT uc_code_key DO UPDATE SET n = -9 RETURNING id, n;
@@ -452,7 +458,9 @@ ALTER TABLE uc DROP CONSTRAINT uc_code_key;
 SET rowbranch.branch = 'main';
 DROP INDEX uc_code_key;
 \c
+\set VERBOSITY default
 ALTER TABLE uc ADD CONSTRAINT uc_pre_key UNIQUE USING INDEX uc_pre;
+\set VERBOSITY sqlstate
 \c
 SET rowbranch.branch = 'uc_f';
 INSERT INTO uc VALUES (2, 'x', 2) ON CONFLICT ON CONSTRAINT uc_pre_key DO UPDATE SET code = 'pre' RETURNING id, code;

@@ -39,7 +39,9 @@ SELECT rowbranch.enable('hers');
 WITH gone AS (DELETE FROM seen RETURNING who, what) SELECT string_agg(DISTINCT what || ' as ' || who, ', ') FROM gone;
 \c
 SET SESSION AUTHORIZATION rb_oe_alice;
+\set VERBOSITY default
 SELECT rowbranch.enable('indexed');
+\set VERBOSITY sqlstate
 \c
 SELECT count(*) FROM rowbranch.enabled WHERE user_rel = 'hers'::regclass;
 SELECT id, val FROM hers;

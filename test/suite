@@ -295,6 +295,7 @@ shell_like
 shell_partial_unique
 shell_referenced_drops
 shell_seen_column
+shell_seen_column_names
 shell_view_upserts
 shell_when_triggers
 shell_constraints

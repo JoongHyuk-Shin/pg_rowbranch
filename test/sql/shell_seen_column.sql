@@ -220,56 +220,56 @@ CREATE POLICY p ON maden_hidden_twin USING (true) WITH CHECK (rowbranch_inherite
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -304,56 +304,56 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -388,56 +388,56 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO seen_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE seen.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE seen_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -472,168 +472,168 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO seen (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO seen_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO seen (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO seen_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
+INSERT INTO seen (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO seen_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'f';
-SET search_path = public;
-BEGIN;
-INSERT INTO seen (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-INSERT INTO seen_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-WITH w AS (INSERT INTO seen (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
-SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-WITH w AS (INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO seen_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-WITH w AS (INSERT INTO seen (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO seen (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-WITH w AS (INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO seen_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE seen t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO seen (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE seen_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
-SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'f';
-SET search_path = public;
-BEGIN;
-UPDATE seen t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
-SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-UPDATE seen_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
-SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-UPDATE seen t SET id = t.id + 500 WHERE id < 4 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-UPDATE seen_twin t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+WITH w AS (INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-UPDATE seen t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+WITH w AS (INSERT INTO seen (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE seen_twin t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+WITH w AS (INSERT INTO seen_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM seen t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+UPDATE seen t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM seen_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+UPDATE seen_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-DELETE FROM seen t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+UPDATE seen t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM seen_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+UPDATE seen_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE seen t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE seen_twin t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'f';
+SET search_path = public;
+BEGIN;
+UPDATE seen t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE seen_twin t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+DELETE FROM seen t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+DELETE FROM seen_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'f';
+SET search_path = public;
+BEGIN;
+DELETE FROM seen t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+DELETE FROM seen_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -668,84 +668,84 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO seen t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO seen t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO seen_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO seen_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-MERGE INTO seen t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO seen t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO seen_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO seen_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "seen_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -780,56 +780,56 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -864,56 +864,56 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO ints_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE ints.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE ints_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -948,126 +948,126 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO ints (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO ints_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO ints (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO ints_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
+INSERT INTO ints (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO ints_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'f';
-SET search_path = public;
-BEGIN;
-INSERT INTO ints (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-INSERT INTO ints_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-WITH w AS (INSERT INTO ints (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
-SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-WITH w AS (INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO ints_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-WITH w AS (INSERT INTO ints (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO ints (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-WITH w AS (INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO ints_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE ints t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO ints (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE ints_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-UPDATE ints t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO ints (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE ints_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO ints_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE ints t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+UPDATE ints t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE ints_twin t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+UPDATE ints_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'f';
+SET search_path = public;
+BEGIN;
+UPDATE ints t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE ints_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE ints t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE ints_twin t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -1081,35 +1081,35 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE ints_twin t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+UPDATE ints_twin t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM ints t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM ints t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM ints_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM ints_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-DELETE FROM ints t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM ints t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM ints_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM ints_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -1144,84 +1144,84 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO ints t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO ints t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO ints_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO ints_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-MERGE INTO ints t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO ints t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO ints_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO ints_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "ints_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -1256,56 +1256,56 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -1340,56 +1340,56 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO pairs_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE pairs.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE pairs_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -1424,126 +1424,126 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO pairs (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO pairs_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO pairs (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO pairs_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
+INSERT INTO pairs (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO pairs_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'f';
-SET search_path = public;
-BEGIN;
-INSERT INTO pairs (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-INSERT INTO pairs_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-WITH w AS (INSERT INTO pairs (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
-SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-WITH w AS (INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO pairs_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-WITH w AS (INSERT INTO pairs (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO pairs (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-WITH w AS (INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO pairs_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE pairs t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO pairs (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE pairs_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-UPDATE pairs t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO pairs (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE pairs_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO pairs_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE pairs t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+UPDATE pairs t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE pairs_twin t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+UPDATE pairs_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'f';
+SET search_path = public;
+BEGIN;
+UPDATE pairs t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE pairs_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE pairs t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE pairs_twin t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -1557,35 +1557,35 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE pairs_twin t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+UPDATE pairs_twin t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM pairs t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM pairs t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM pairs_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM pairs_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-DELETE FROM pairs t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM pairs t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM pairs_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM pairs_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -1620,84 +1620,84 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO pairs t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO pairs t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO pairs_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO pairs_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-MERGE INTO pairs t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO pairs t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO pairs_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO pairs_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "pairs_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools_twin (id, code, amount, low) VALUES (3, 777, 5, 'zz'), (302, 302, 6, 'zx') ON CONFLICT (id) DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -1732,56 +1732,56 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -1816,56 +1816,56 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING *;
+INSERT INTO bools_twin AS t (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET amount = excluded.amount + t.amount, rowbranch_seen = t.rowbranch_seen RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE bools.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen;
+INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 3010, 5, 'L3'), (302, 302, 6, 'zx') ON CONFLICT (lower(low)) WHERE amount > 0 DO UPDATE SET low = excluded.low || 'x' WHERE bools_twin.amount < 5 RETURNING id, low, rowbranch_seen \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -1900,126 +1900,126 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO bools (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO bools_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO bools (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING *;
+INSERT INTO bools_twin (id, code, amount, low) SELECT k + 10, k * 10, x, 'n' || k FROM source WHERE k IN (2, 15, 20) ON CONFLICT DO NOTHING RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
+INSERT INTO bools (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO bools_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'f';
-SET search_path = public;
-BEGIN;
-INSERT INTO bools (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-INSERT INTO bools_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-WITH w AS (INSERT INTO bools (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
-SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-WITH w AS (INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO bools_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-WITH w AS (INSERT INTO bools (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO bools (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-WITH w AS (INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w;
+INSERT INTO bools_twin (id, code, amount, low) OVERRIDING USER VALUE VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE bools t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO bools (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE bools_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-UPDATE bools t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO bools (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE bools_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x;
+WITH w AS (INSERT INTO bools_twin (id, code, amount, low) VALUES (301, 30, 5, 'zy'), (302, 302, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING *) SELECT * FROM w \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE bools t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+UPDATE bools t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE bools_twin t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+UPDATE bools_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'f';
+SET search_path = public;
+BEGIN;
+UPDATE bools t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE bools_twin t SET amount = s.x FROM source s WHERE s.k = t.id AND s.k < 4 RETURNING t.*, old.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE bools t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE bools_twin t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -2033,35 +2033,35 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE bools_twin t SET id = t.id + 500 WHERE id < 4 RETURNING *;
+UPDATE bools_twin t SET id = t.id + 500 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM bools t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM bools t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM bools_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM bools_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-DELETE FROM bools t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM bools t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM bools_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.*;
+DELETE FROM bools_twin t USING source s WHERE s.k = t.id AND s.k > 9 RETURNING t.*, s.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -2096,39 +2096,39 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO bools t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO bools t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO bools_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO bools_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-MERGE INTO bools t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO bools t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO bools_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.*;
+MERGE INTO bools_twin t USING source s ON t.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = s.x RETURNING t.* \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "bools_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO ints (id, code, amount, low) VALUES (601, 30, 5, 'zy'), (602, 602, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING id, amount;
+INSERT INTO ints (id, code, amount, low) VALUES (601, 30, 5, 'zy'), (602, 602, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING id, amount \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO pairs (id, code, amount, low) VALUES (601, 30, 5, 'zy'), (602, 602, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING id, amount;
+INSERT INTO pairs (id, code, amount, low) VALUES (601, 30, 5, 'zy'), (602, 602, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING id, amount \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SET rowbranch.branch = 'f';
-INSERT INTO bools (id, code, amount, low) VALUES (601, 30, 5, 'zy'), (602, 602, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING id, amount;
+INSERT INTO bools (id, code, amount, low) VALUES (601, 30, 5, 'zy'), (602, 602, 6, 'zx') ON CONFLICT (code) DO UPDATE SET amount = 8 RETURNING id, amount \g (tuples_only format=unaligned) | LC_ALL=C sort
 \c
 SELECT tbl, pk, op FROM rowbranch.diff('f') ORDER BY 1, 2::text;
 SELECT count(*) FROM rowbranch.conflicts('f');
@@ -2640,25 +2640,25 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET ROLE rb_seen_bob;
 BEGIN;
-UPDATE blind_hidden t SET amount = s.x FROM source s WHERE s.k = t.amount RETURNING t.amount, s.x;
+UPDATE blind_hidden t SET amount = s.x FROM source s WHERE s.k = t.amount RETURNING t.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET ROLE rb_seen_bob;
 BEGIN;
-UPDATE blind_hidden_twin t SET amount = s.x FROM source s WHERE s.k = t.amount RETURNING t.amount, s.x;
+UPDATE blind_hidden_twin t SET amount = s.x FROM source s WHERE s.k = t.amount RETURNING t.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET ROLE rb_seen_bob;
 BEGIN;
-UPDATE blind_hidden t SET amount = s.x FROM source s WHERE s.k = t.amount RETURNING t.amount, s.x;
+UPDATE blind_hidden t SET amount = s.x FROM source s WHERE s.k = t.amount RETURNING t.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET ROLE rb_seen_bob;
 BEGIN;
-UPDATE blind_hidden_twin t SET amount = s.x FROM source s WHERE s.k = t.amount RETURNING t.amount, s.x;
+UPDATE blind_hidden_twin t SET amount = s.x FROM source s WHERE s.k = t.amount RETURNING t.amount, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
@@ -2784,28 +2784,28 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias AS excluded SET amount = excluded.amount + 1 WHERE excluded.id < 4 RETURNING excluded.*, old.amount;
+UPDATE alias AS excluded SET amount = excluded.amount + 1 WHERE excluded.id < 4 RETURNING excluded.*, old.amount \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias_twin AS excluded SET amount = excluded.amount + 1 WHERE excluded.id < 4 RETURNING excluded.*, old.amount;
+UPDATE alias_twin AS excluded SET amount = excluded.amount + 1 WHERE excluded.id < 4 RETURNING excluded.*, old.amount \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-UPDATE alias AS excluded SET amount = excluded.amount + 1 WHERE excluded.id < 4 RETURNING excluded.*, old.amount;
+UPDATE alias AS excluded SET amount = excluded.amount + 1 WHERE excluded.id < 4 RETURNING excluded.*, old.amount \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias_twin AS excluded SET amount = excluded.amount + 1 WHERE excluded.id < 4 RETURNING excluded.*, old.amount;
+UPDATE alias_twin AS excluded SET amount = excluded.amount + 1 WHERE excluded.id < 4 RETURNING excluded.*, old.amount \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
@@ -2840,378 +2840,378 @@ ROLLBACK;
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias AS excluded SET id = excluded.id + 100 WHERE excluded.id < 4 RETURNING excluded.id;
+UPDATE alias AS excluded SET id = excluded.id + 100 WHERE excluded.id < 4 RETURNING excluded.id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias_twin AS excluded SET id = excluded.id + 100 WHERE excluded.id < 4 RETURNING excluded.id;
+UPDATE alias_twin AS excluded SET id = excluded.id + 100 WHERE excluded.id < 4 RETURNING excluded.id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-UPDATE alias AS excluded SET id = excluded.id + 100 WHERE excluded.id < 4 RETURNING excluded.id;
+UPDATE alias AS excluded SET id = excluded.id + 100 WHERE excluded.id < 4 RETURNING excluded.id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias_twin AS excluded SET id = excluded.id + 100 WHERE excluded.id < 4 RETURNING excluded.id;
+UPDATE alias_twin AS excluded SET id = excluded.id + 100 WHERE excluded.id < 4 RETURNING excluded.id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias AS excluded SET amount = s.x FROM source s WHERE s.k = excluded.id AND s.k < 4 RETURNING excluded.id, s.x;
+UPDATE alias AS excluded SET amount = s.x FROM source s WHERE s.k = excluded.id AND s.k < 4 RETURNING excluded.id, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias_twin AS excluded SET amount = s.x FROM source s WHERE s.k = excluded.id AND s.k < 4 RETURNING excluded.id, s.x;
-SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'f';
-SET search_path = public;
-BEGIN;
-UPDATE alias AS excluded SET amount = s.x FROM source s WHERE s.k = excluded.id AND s.k < 4 RETURNING excluded.id, s.x;
-SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-UPDATE alias_twin AS excluded SET amount = s.x FROM source s WHERE s.k = excluded.id AND s.k < 4 RETURNING excluded.id, s.x;
-SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-DELETE FROM alias AS excluded WHERE excluded.id > 9 RETURNING excluded.id;
-SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-DELETE FROM alias_twin AS excluded WHERE excluded.id > 9 RETURNING excluded.id;
+UPDATE alias_twin AS excluded SET amount = s.x FROM source s WHERE s.k = excluded.id AND s.k < 4 RETURNING excluded.id, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-DELETE FROM alias AS excluded WHERE excluded.id > 9 RETURNING excluded.id;
+UPDATE alias AS excluded SET amount = s.x FROM source s WHERE s.k = excluded.id AND s.k < 4 RETURNING excluded.id, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM alias_twin AS excluded WHERE excluded.id > 9 RETURNING excluded.id;
+UPDATE alias_twin AS excluded SET amount = s.x FROM source s WHERE s.k = excluded.id AND s.k < 4 RETURNING excluded.id, s.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO alias AS excluded USING source s ON excluded.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = excluded.amount + s.x RETURNING excluded.id, s.k;
+DELETE FROM alias AS excluded WHERE excluded.id > 9 RETURNING excluded.id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-MERGE INTO alias_twin AS excluded USING source s ON excluded.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = excluded.amount + s.x RETURNING excluded.id, s.k;
-SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'f';
-SET search_path = public;
-BEGIN;
-MERGE INTO alias AS excluded USING source s ON excluded.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = excluded.amount + s.x RETURNING excluded.id, s.k;
-SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-MERGE INTO alias_twin AS excluded USING source s ON excluded.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = excluded.amount + s.x RETURNING excluded.id, s.k;
-SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-UPDATE alias t SET amount = excluded.x FROM source excluded WHERE excluded.k = t.id AND excluded.k < 4 RETURNING t.id, excluded.x;
-SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-UPDATE alias_twin t SET amount = excluded.x FROM source excluded WHERE excluded.k = t.id AND excluded.k < 4 RETURNING t.id, excluded.x;
+DELETE FROM alias_twin AS excluded WHERE excluded.id > 9 RETURNING excluded.id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-UPDATE alias t SET amount = excluded.x FROM source excluded WHERE excluded.k = t.id AND excluded.k < 4 RETURNING t.id, excluded.x;
+DELETE FROM alias AS excluded WHERE excluded.id > 9 RETURNING excluded.id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias_twin t SET amount = excluded.x FROM source excluded WHERE excluded.k = t.id AND excluded.k < 4 RETURNING t.id, excluded.x;
+DELETE FROM alias_twin AS excluded WHERE excluded.id > 9 RETURNING excluded.id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias t SET amount = a.x FROM source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, a.x;
+MERGE INTO alias AS excluded USING source s ON excluded.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = excluded.amount + s.x RETURNING excluded.id, s.k \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias_twin t SET amount = a.x FROM source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, a.x;
-SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'f';
-SET search_path = public;
-BEGIN;
-UPDATE alias t SET amount = a.x FROM source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, a.x;
-SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-UPDATE alias_twin t SET amount = a.x FROM source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, a.x;
-SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-DELETE FROM alias t USING source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, b.x;
-SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-DELETE FROM alias_twin t USING source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, b.x;
+MERGE INTO alias_twin AS excluded USING source s ON excluded.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = excluded.amount + s.x RETURNING excluded.id, s.k \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-DELETE FROM alias t USING source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, b.x;
+MERGE INTO alias AS excluded USING source s ON excluded.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = excluded.amount + s.x RETURNING excluded.id, s.k \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM alias_twin t USING source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, b.x;
+MERGE INTO alias_twin AS excluded USING source s ON excluded.id = s.k AND s.k < 3 WHEN MATCHED THEN UPDATE SET amount = excluded.amount + s.x RETURNING excluded.id, s.k \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias t SET amount = x FROM (SELECT k, x FROM source) WHERE k = t.id AND k < 4 RETURNING *;
+UPDATE alias t SET amount = excluded.x FROM source excluded WHERE excluded.k = t.id AND excluded.k < 4 RETURNING t.id, excluded.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias_twin t SET amount = x FROM (SELECT k, x FROM source) WHERE k = t.id AND k < 4 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'f';
-SET search_path = public;
-BEGIN;
-UPDATE alias t SET amount = x FROM (SELECT k, x FROM source) WHERE k = t.id AND k < 4 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-UPDATE alias_twin t SET amount = x FROM (SELECT k, x FROM source) WHERE k = t.id AND k < 4 RETURNING *;
-SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-UPDATE alias unnamed_subquery SET amount = x FROM (VALUES (1, 7), (2, 8)) AS v (k, x) WHERE v.k = unnamed_subquery.id RETURNING *;
-SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
-ROLLBACK;
-\c
-SET rowbranch.branch = 'main';
-SET search_path = public;
-BEGIN;
-UPDATE alias_twin unnamed_subquery SET amount = x FROM (VALUES (1, 7), (2, 8)) AS v (k, x) WHERE v.k = unnamed_subquery.id RETURNING *;
+UPDATE alias_twin t SET amount = excluded.x FROM source excluded WHERE excluded.k = t.id AND excluded.k < 4 RETURNING t.id, excluded.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-UPDATE alias unnamed_subquery SET amount = x FROM (VALUES (1, 7), (2, 8)) AS v (k, x) WHERE v.k = unnamed_subquery.id RETURNING *;
+UPDATE alias t SET amount = excluded.x FROM source excluded WHERE excluded.k = t.id AND excluded.k < 4 RETURNING t.id, excluded.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE alias_twin unnamed_subquery SET amount = x FROM (VALUES (1, 7), (2, 8)) AS v (k, x) WHERE v.k = unnamed_subquery.id RETURNING *;
+UPDATE alias_twin t SET amount = excluded.x FROM source excluded WHERE excluded.k = t.id AND excluded.k < 4 RETURNING t.id, excluded.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM alias t USING (SELECT k, x FROM source), (VALUES (1), (2)) WHERE k = t.id AND column1 = k RETURNING *;
+UPDATE alias t SET amount = a.x FROM source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, a.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM alias_twin t USING (SELECT k, x FROM source), (VALUES (1), (2)) WHERE k = t.id AND column1 = k RETURNING *;
+UPDATE alias_twin t SET amount = a.x FROM source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, a.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-DELETE FROM alias t USING (SELECT k, x FROM source), (VALUES (1), (2)) WHERE k = t.id AND column1 = k RETURNING *;
+UPDATE alias t SET amount = a.x FROM source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, a.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM alias_twin t USING (SELECT k, x FROM source), (VALUES (1), (2)) WHERE k = t.id AND column1 = k RETURNING *;
+UPDATE alias_twin t SET amount = a.x FROM source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, a.x \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE excluded SET amount = excluded.amount + 1 WHERE id < 4 RETURNING *;
+DELETE FROM alias t USING source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, b.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+DELETE FROM alias_twin t USING source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, b.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'f';
+SET search_path = public;
+BEGIN;
+DELETE FROM alias t USING source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, b.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+DELETE FROM alias_twin t USING source a JOIN source b USING (k) AS rowbranch_key WHERE a.k = t.id AND a.k < 4 RETURNING t.id, b.x \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE alias t SET amount = x FROM (SELECT k, x FROM source) WHERE k = t.id AND k < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE alias_twin t SET amount = x FROM (SELECT k, x FROM source) WHERE k = t.id AND k < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'f';
+SET search_path = public;
+BEGIN;
+UPDATE alias t SET amount = x FROM (SELECT k, x FROM source) WHERE k = t.id AND k < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE alias_twin t SET amount = x FROM (SELECT k, x FROM source) WHERE k = t.id AND k < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE alias unnamed_subquery SET amount = x FROM (VALUES (1, 7), (2, 8)) AS v (k, x) WHERE v.k = unnamed_subquery.id RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE alias_twin unnamed_subquery SET amount = x FROM (VALUES (1, 7), (2, 8)) AS v (k, x) WHERE v.k = unnamed_subquery.id RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'f';
+SET search_path = public;
+BEGIN;
+UPDATE alias unnamed_subquery SET amount = x FROM (VALUES (1, 7), (2, 8)) AS v (k, x) WHERE v.k = unnamed_subquery.id RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE alias_twin unnamed_subquery SET amount = x FROM (VALUES (1, 7), (2, 8)) AS v (k, x) WHERE v.k = unnamed_subquery.id RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+DELETE FROM alias t USING (SELECT k, x FROM source), (VALUES (1), (2)) WHERE k = t.id AND column1 = k RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+DELETE FROM alias_twin t USING (SELECT k, x FROM source), (VALUES (1), (2)) WHERE k = t.id AND column1 = k RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'f';
+SET search_path = public;
+BEGIN;
+DELETE FROM alias t USING (SELECT k, x FROM source), (VALUES (1), (2)) WHERE k = t.id AND column1 = k RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+DELETE FROM alias_twin t USING (SELECT k, x FROM source), (VALUES (1), (2)) WHERE k = t.id AND column1 = k RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
+SELECT 'row', id, code, amount, low FROM "alias_twin" ORDER BY id;
+ROLLBACK;
+\c
+SET rowbranch.branch = 'main';
+SET search_path = public;
+BEGIN;
+UPDATE excluded SET amount = excluded.amount + 1 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "excluded" ORDER BY id;
 ROLLBACK;
 \c
 BEGIN;
 ALTER TABLE excluded RENAME TO kept;
 ALTER TABLE excluded_twin RENAME TO excluded;
-UPDATE excluded SET amount = excluded.amount + 1 WHERE id < 4 RETURNING *;
+UPDATE excluded SET amount = excluded.amount + 1 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM excluded ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-UPDATE excluded SET amount = excluded.amount + 1 WHERE id < 4 RETURNING *;
+UPDATE excluded SET amount = excluded.amount + 1 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "excluded" ORDER BY id;
 ROLLBACK;
 \c
 BEGIN;
 ALTER TABLE excluded RENAME TO kept;
 ALTER TABLE excluded_twin RENAME TO excluded;
-UPDATE excluded SET amount = excluded.amount + 1 WHERE id < 4 RETURNING *;
+UPDATE excluded SET amount = excluded.amount + 1 WHERE id < 4 RETURNING * \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM excluded ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-DELETE FROM excluded WHERE excluded.id < 4 RETURNING id;
+DELETE FROM excluded WHERE excluded.id < 4 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "excluded" ORDER BY id;
 ROLLBACK;
 \c
 BEGIN;
 ALTER TABLE excluded RENAME TO kept;
 ALTER TABLE excluded_twin RENAME TO excluded;
-DELETE FROM excluded WHERE excluded.id < 4 RETURNING id;
+DELETE FROM excluded WHERE excluded.id < 4 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM excluded ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-DELETE FROM excluded WHERE excluded.id < 4 RETURNING id;
+DELETE FROM excluded WHERE excluded.id < 4 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "excluded" ORDER BY id;
 ROLLBACK;
 \c
 BEGIN;
 ALTER TABLE excluded RENAME TO kept;
 ALTER TABLE excluded_twin RENAME TO excluded;
-DELETE FROM excluded WHERE excluded.id < 4 RETURNING id;
+DELETE FROM excluded WHERE excluded.id < 4 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM excluded ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-UPDATE excluded SET id = id + 100 WHERE id < 4 RETURNING id;
+UPDATE excluded SET id = id + 100 WHERE id < 4 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "excluded" ORDER BY id;
 ROLLBACK;
 \c
 BEGIN;
 ALTER TABLE excluded RENAME TO kept;
 ALTER TABLE excluded_twin RENAME TO excluded;
-UPDATE excluded SET id = id + 100 WHERE id < 4 RETURNING id;
+UPDATE excluded SET id = id + 100 WHERE id < 4 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM excluded ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'f';
 SET search_path = public;
 BEGIN;
-UPDATE excluded SET id = id + 100 WHERE id < 4 RETURNING id;
+UPDATE excluded SET id = id + 100 WHERE id < 4 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "excluded" ORDER BY id;
 ROLLBACK;
 \c
 BEGIN;
 ALTER TABLE excluded RENAME TO kept;
 ALTER TABLE excluded_twin RENAME TO excluded;
-UPDATE excluded SET id = id + 100 WHERE id < 4 RETURNING id;
+UPDATE excluded SET id = id + 100 WHERE id < 4 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM excluded ORDER BY id;
 ROLLBACK;
 \c
 SET rowbranch.branch = 'main';
 SET search_path = public;
 BEGIN;
-INSERT INTO excluded AS t (id, code) VALUES (3, 777), (301, 301) ON CONFLICT (id) DO UPDATE SET amount = 8 RETURNING id;
+INSERT INTO excluded AS t (id, code) VALUES (3, 777), (301, 301) ON CONFLICT (id) DO UPDATE SET amount = 8 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM "excluded" ORDER BY id;
 ROLLBACK;
 \c
 BEGIN;
 ALTER TABLE excluded RENAME TO kept;
 ALTER TABLE excluded_twin RENAME TO excluded;
-INSERT INTO excluded AS t (id, code) VALUES (3, 777), (301, 301) ON CONFLICT (id) DO UPDATE SET amount = 8 RETURNING id;
+INSERT INTO excluded AS t (id, code) VALUES (3, 777), (301, 301) ON CONFLICT (id) DO UPDATE SET amount = 8 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM excluded ORDER BY id;
 ROLLBACK;
 \c
@@ -3225,7 +3225,7 @@ ROLLBACK;
 BEGIN;
 ALTER TABLE excluded RENAME TO kept;
 ALTER TABLE excluded_twin RENAME TO excluded;
-INSERT INTO excluded AS t (id, code) VALUES (3, 777), (301, 301) ON CONFLICT (id) DO UPDATE SET amount = 8 RETURNING id;
+INSERT INTO excluded AS t (id, code) VALUES (3, 777), (301, 301) ON CONFLICT (id) DO UPDATE SET amount = 8 RETURNING id \g (tuples_only format=unaligned) | LC_ALL=C sort
 SELECT 'row', id, code, amount, low FROM excluded ORDER BY id;
 ROLLBACK;
 \c
