@@ -29,6 +29,11 @@ jobs:
           make -s -j"$(nproc)"
           make -s install
 
+      - name: Let gdb attach to server processes
+        run: |
+          cat /proc/sys/kernel/yama/ptrace_scope
+          sudo sysctl -w kernel.yama.ptrace_scope=0
+
       - name: Build
         run: make PG_CONFIG="$PG_CONFIG"
 
