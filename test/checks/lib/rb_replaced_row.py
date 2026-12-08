@@ -9,7 +9,7 @@ import rb_pairs as pairs
 
 
 PLAIN = pairs.PLAIN
-FAILURES = rb.JudgeFailure
+FAILURES = rb.CheckFailure
 
 REPLACED = ("CREATE TABLE {t} (id int PRIMARY KEY, val text);\n"
             "INSERT INTO {t} SELECT k, 'v' FROM generate_series(1, 65) k;\n")

@@ -58,7 +58,7 @@ def main() -> int:
     try:
         cluster.open()
         CHECKS[sys.argv[1]](cluster)
-    except rb.JudgeFailure as failure:
+    except rb.CheckFailure as failure:
         print(f"FAIL: {failure}")
         return 1
     finally:

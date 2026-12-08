@@ -1,37 +1,33 @@
 # pg_rowbranch
 
-Git-style branches for rows inside PostgreSQL 18: same table names, the session's branch decides which rows it sees, with diff, merge and row-level conflict reports.
+pg_rowbranch adds branches to the rows of ordinary PostgreSQL tables. After `rowbranch.enable('accounts')`, the table keeps its name and its existing rows, which become the rows of branch `main`. A session picks a branch with `SET rowbranch.branch = 'feature'`, and from then on plain `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `accounts` read and write that branch's rows only. `rowbranch.diff` lists the rows a branch changed, `rowbranch.merge` applies those changes to the branch it was made from, and a merge that would overwrite a change made there in the meantime is refused, with `rowbranch.conflicts` listing the rows row by row. Creating a branch copies no rows, and several branches exist side by side in one database, so an application can try changes on real data without a copy of the database and without changing its SQL.
 
-Status: before the first release. What works is shown by the [walkthrough](#walkthrough) below, whose blocks a check runs and compares with what this file says they print; what an enabled table answers differently from a plain table, and what the release leaves out, is listed under [Not supported](#not-supported). The SQL contract is in [DESIGN.md](DESIGN.md).
+pg_rowbranch is written for PostgreSQL 18 and has not had a release yet. What an enabled table does differently from a plain table, and what is left out, is listed under [Not supported](#not-supported).
 
-Not there yet:
+## Installation
 
-- A merge into the branch the session is on, as `git merge X` takes X into the checked-out branch, judged by the last common point of the two branches (`rowbranch.merge_from` and `rowbranch.conflicts_from`, decided in DESIGN.md and not built). Today `rowbranch.merge(branch)` applies a branch to the branch it was created from and resets it to that branch's rows; a branch cannot take later changes of its source.
-- The cost limits of the goal: updating 20,000 rows on a branch at most 2 times a plain table, and reads and storage no worse than on 2026-11-26. The write limit is read for each update as the median over 24 rounds of its elapsed time divided by that of the same update of a plain table that holds the same rows. The tests hold five updates of a table with no constraint besides its primary key at 2 times: three in a row on a branch of main, a fourth on that branch after another branch was made from it, and one on main while both branches exist. They also hold at 2 times an update that moves the 20,000 values of a `UNIQUE` column as the first and as the second write on a branch of main. Still over: that move on main while a branch exists, which keeps the 20,000 old versions for the branch, and the first update of a branch three or more levels below main. How the read limit is measured is not decided yet.
-
-Install. The extension needs PostgreSQL 18 with its server headers (what `pg_config --includedir-server` names). From the repository root:
+pg_rowbranch needs PostgreSQL 18 with its server headers (on Debian and Ubuntu, the `postgresql-server-dev-18` package). It is built with PGXS, so `make` uses the `pg_config` found on `PATH`, or the one that `PG_CONFIG` names:
 
 ```sh
+git clone https://github.com/JoongHyuk-Shin/pg_rowbranch.git
+cd pg_rowbranch
+make PG_CONFIG=/path/to/postgresql-18/bin/pg_config
 make PG_CONFIG=/path/to/postgresql-18/bin/pg_config install
 ```
 
-Then add the line of `rowbranch.conf`, `shared_preload_libraries = 'pg_rowbranch'`, to `postgresql.conf`, restart the server, and run `CREATE EXTENSION pg_rowbranch;` in each database that should have branches. Without the setting, `CREATE EXTENSION` and the reads and writes of enabled tables fail with an error that names `shared_preload_libraries`, and change nothing.
+The extension must be loaded when the server starts. Add this line, which is also in `rowbranch.conf`, to `postgresql.conf` and restart the server:
 
-Tests. With the extension installed and the server started with that setting (`PGHOST` and `PGPORT` name it), `make PG_CONFIG=/path/to/postgresql-18/bin/pg_config installcheck` runs the regression tests (`test/sql/`), isolation tests (`test/specs/`) and TAP tests (`test/t/`) that `test/suite` lists. The Python tests under `test/checks/` compare random operations with a reference model or time an operation against a plain table; they run only through `test/run.sh <name>`, which needs `BURN_PG` set to a PostgreSQL 18 install, builds the extension into a scratch folder and starts a server of its own for each test. `test/run.sh` alone runs `test/suite`, and `test/run.sh --list` names every test.
-
-`INSERT ... ON CONFLICT`, `TRUNCATE`, `COPY ... TO`, `CREATE INDEX`, `DROP INDEX`, `COMMENT ON INDEX` and `ALTER INDEX` of an enabled table's index, `CREATE TABLE ... (LIKE <enabled table>)`, an `UPDATE` or `DELETE` that waits for another session's write to the same row (to apply to the committed row), and `SELECT ... FOR UPDATE` and the other row locks on an enabled table need `shared_preload_libraries = 'pg_rowbranch'` (see `rowbranch.conf`), and so do `COPY ... FROM` without a column list, the `428C9` refusals of explicit values on a table with generated or `GENERATED ALWAYS` identity columns, `ALTER TABLE ... ALTER COLUMN ... ADD GENERATED`, `SET GENERATED`, `RESTART`, `SET INCREMENT BY` and `DROP IDENTITY`, and `pg_get_serial_sequence` of an identity column.
-
-Without a grant only a superuser may call the branch functions. To let a role call them, the owner of an enabled table included (`diff` and `conflicts` then refuse rows of a table the role may not read and leave out rows its row-level security policies hide, and `merge` raises `42501` unless the role's own `INSERT`, `UPDATE` and `DELETE` could make the branch's changes on the parent, its policies included; `drop_branch` raises `42501` unless the role has `DELETE` on every enabled table of which the branch holds changed rows, and, where row-level security applies to it, its `DELETE` policies reach every row the branch inserted or updated there; `create_branch` asks nothing more; see DESIGN.md, privileges):
-
-```sql
-GRANT USAGE ON SCHEMA rowbranch TO dev;
-GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.merge(text), rowbranch.drop_branch(text),
-  rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.branches() TO dev;
+```
+shared_preload_libraries = 'pg_rowbranch'
 ```
 
-With `USAGE` on schema `rowbranch` and `EXECUTE` on `rowbranch.enable(regclass)`, a role may also enable a table it owns, and then add triggers and `CHECK` constraints to it (`42501` for a table it does not own).
+Then, in each database that should have branches:
 
-`SELECT rowbranch.disable('accounts');` makes an enabled table a plain table again, holding the rows of `main`, with its constraints, indexes, triggers, comments and grants (`RB400` while a branch other than `main` exists; same roles as `enable()`). Once no table is enabled, `DROP EXTENSION pg_rowbranch` leaves the tables in place.
+```sql
+CREATE EXTENSION pg_rowbranch;
+```
+
+The extension's functions and its storage live in schema `rowbranch`. Without the `shared_preload_libraries` setting, `CREATE EXTENSION` and the reads and writes of enabled tables fail with an error that names `shared_preload_libraries`, and change nothing.
 
 ## Walkthrough
 
@@ -162,6 +158,55 @@ SELECT name, parent FROM rowbranch.branches() ORDER BY name;
 feature|main
 main|
 ```
+
+## Reference
+
+### Setting
+
+| Setting | Description |
+|---|---|
+| `rowbranch.branch` | The branch whose rows the session reads and writes. Empty, the default, means `main`. Any role may set it. Reads and writes of an enabled table on a branch that does not exist raise `RB404`. |
+
+### Functions
+
+All functions are in schema `rowbranch`.
+
+| Function | Returns | Description |
+|---|---|---|
+| `enable(tbl regclass)` | `void` | Makes a plain table an enabled table. The table keeps its name, and its rows become the rows of `main`. The table needs a primary key, and `main` must be the only branch (`RB400` otherwise). [Not supported](#not-supported) lists the tables it refuses. |
+| `disable(tbl regclass)` | `void` | Makes an enabled table a plain table again, holding the rows of `main`, with its constraints, indexes, triggers, comments and grants. `main` must be the only branch (`RB400` otherwise). |
+| `create_branch(branch text, source text DEFAULT 'main')` | `void` | Creates branch `branch` from the current rows of branch `source`. No rows are copied. `RB400` for an empty or `NULL` name or a name that exists, `RB404` for a `source` that does not exist. |
+| `drop_branch(branch text)` | `void` | Drops a branch and its rows. `RB400` for `main` and for a branch that other branches were made from, `RB404` for a branch that does not exist. |
+| `branches()` | `TABLE (name text, parent text)` | Lists the branches and the branch each was made from; the `parent` of `main` is `NULL`. |
+| `diff(branch text)` | `TABLE (tbl regclass, pk jsonb, op text, old_row jsonb, new_row jsonb)` | One row for each key of each enabled table that the branch changed since it was made or last merged: `op` is `insert`, `update` or `delete`, and `old_row` and `new_row` are the row before and after as JSON. `RB400` for `main`. |
+| `conflicts(branch text)` | `TABLE (tbl regclass, pk jsonb, base_row jsonb, branch_row jsonb, parent_row jsonb)` | The rows that make `merge(branch)` fail: keys that both the branch and its parent changed to different values, with the row when the branch was made, the row on the branch and the row on the parent. A row that both sides hold with the same values is not a conflict. `RB400` for `main`. |
+| `merge(branch text)` | `bigint` | Applies the branch's inserts, updates and deletes to the branch it was made from, returns the number of rows applied, and then resets the branch to the rows of that branch. When `conflicts(branch)` is not empty it raises `RB409` and changes nothing. `RB400` for `main`. |
+
+### Error codes
+
+| SQLSTATE | Meaning |
+|---|---|
+| `RB400` | The call is not allowed in the current state, for example `enable()` of a table it does not support or while a branch other than `main` exists. |
+| `RB404` | The named branch does not exist. |
+| `RB409` | `merge()` refused because the branch and its parent changed the same rows differently; `conflicts()` lists them. |
+
+### Privileges
+
+Without a grant only a superuser may call the branch functions. To let a role call them, the owner of an enabled table included:
+
+```sql
+GRANT USAGE ON SCHEMA rowbranch TO dev;
+GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.merge(text), rowbranch.drop_branch(text),
+  rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.branches() TO dev;
+```
+
+`diff` and `conflicts` then refuse rows of a table the role may not read and leave out rows its row-level security policies hide. `merge` raises `42501` unless the role's own `INSERT`, `UPDATE` and `DELETE` could make the branch's changes on the parent, its policies included. `drop_branch` raises `42501` unless the role has `DELETE` on every enabled table of which the branch holds changed rows and, where row-level security applies, its `DELETE` policies reach every row the branch inserted or updated there. `create_branch` asks nothing more.
+
+With `USAGE` on schema `rowbranch` and `EXECUTE` on `rowbranch.enable(regclass)`, a role may also enable a table it owns, and then add triggers and `CHECK` constraints to it (`42501` for a table it does not own). `disable()` takes the same roles as `enable()`. Once no table is enabled, `DROP EXTENSION pg_rowbranch` leaves the tables in place.
+
+### Statements that need the preloaded library
+
+These need `shared_preload_libraries = 'pg_rowbranch'`: `INSERT ... ON CONFLICT`, `TRUNCATE`, `COPY ... TO`, `COPY ... FROM` without a column list, `CREATE INDEX`, `DROP INDEX`, `COMMENT ON INDEX` and `ALTER INDEX` of an enabled table's index, `CREATE TABLE ... (LIKE <enabled table>)`, an `UPDATE` or `DELETE` that waits for another session's write to the same row (to apply to the committed row), `SELECT ... FOR UPDATE` and the other row locks on an enabled table, the `428C9` refusals of explicit values on a table with generated or `GENERATED ALWAYS` identity columns, `ALTER TABLE ... ALTER COLUMN ... ADD GENERATED`, `SET GENERATED`, `RESTART`, `SET INCREMENT BY` and `DROP IDENTITY`, and `pg_get_serial_sequence` of an identity column.
 
 ## Not supported
 
@@ -714,8 +759,20 @@ These need two sessions at once, so they have no script.
 
 ### Merging
 
-Today `rowbranch.merge(branch)` applies a branch's changes to the branch it was made from and then resets the branch to that branch's rows. A merge of another branch into the session's branch by the last common point of the two, for a branch and its source in either direction, is decided as `rowbranch.merge_from(branch)` and is not built yet. Merging two branches made from one source with each other, or any two branches that are not a branch and its source, is not in the first release: `merge_from` is to refuse it with `RB400`, and the rows get there through the source (one branch merges into the source, then the other takes the source).
+`rowbranch.merge(branch)` applies a branch's changes to the branch it was made from and then resets the branch to that branch's rows; a branch cannot take later changes of its source. A merge of another branch into the session's branch, as `git merge X` takes X into the checked-out branch, by the last common point of the two, for a branch and its source in either direction, is planned as `rowbranch.merge_from(branch)` with `rowbranch.conflicts_from(branch)` and is not built yet. Merging two branches made from one source with each other, or any two branches that are not a branch and its source, is not in the first release: `merge_from` is to refuse it with `RB400`, and the rows get there through the source (one branch merges into the source, then the other takes the source).
+
+## Performance
+
+The aim is a write cost within 2 times that of a plain table, and reads and storage that do not get worse than they were on 2026-11-26. For writes this is measured per update of 20,000 rows: the median, over 24 timed repetitions, of its elapsed time divided by that of the same update on a plain table that holds the same rows. Within 2 times so far, for a table with no constraint besides its primary key: three updates in a row on a branch of `main`, a fourth on that branch after another branch was made from it, and one on `main` while both branches exist; and an update that moves the 20,000 values of a `UNIQUE` column, as the first and as the second write on a branch of `main`. Still over 2 times: that move on `main` while a branch exists, which keeps the 20,000 old row versions for the branch, and the first update of a branch three or more levels below `main`. How reads are to be measured is not settled yet.
+
+## Running the tests
+
+```sh
+PG_CONFIG=/path/to/postgresql-18/bin/pg_config test/run.sh
+```
+
+`test/run.sh` builds the extension into a scratch folder under `tmp/`, starts a throwaway server of its own for each test, and runs the tests listed in `test/suite`. It only reads the PostgreSQL install that `PG_CONFIG` names, and refuses to run when pg_rowbranch is already installed there. With the extension installed and a server started with `shared_preload_libraries = 'pg_rowbranch'` (`PGHOST` and `PGPORT` name it), `make installcheck` runs the regression, isolation and TAP tests of `test/suite` against that server. See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout of the tests and how to run one.
 
 ## License
 
-PostgreSQL License.
+pg_rowbranch is released under the [PostgreSQL License](LICENSE).

@@ -2,7 +2,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 make -s install >/dev/null
-D=.burn/unique_move_cost_$$
+D=tmp/unique_move_cost_$$
+trap 'status=$?; pg_ctl -D $D -m immediate stop >/dev/null 2>&1; [ $status -eq 0 ] || cat $D.log; rm -rf $D $D.*' EXIT
 initdb -D $D -A trust -U postgres --no-sync >/dev/null
 printf "port = %s\nunix_socket_directories = ''\nlisten_addresses = '127.0.0.1'\n" "$PGPORT" >> $D/postgresql.conf
 cat rowbranch.conf >> $D/postgresql.conf

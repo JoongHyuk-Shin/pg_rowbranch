@@ -174,7 +174,7 @@ same('SET CONSTRAINTS ALL IMMEDIATE before the delete: 23503 at the DELETE',
 	'BEGIN; SET CONSTRAINTS ALL IMMEDIATE; DELETE FROM {t} WHERE id = 15 RETURNING id; COMMIT;');
 same('SET CONSTRAINTS ALL IMMEDIATE after the delete: 23503 at SET CONSTRAINTS',
 	'BEGIN; DELETE FROM {t} WHERE id = 16 RETURNING id; SET CONSTRAINTS ALL IMMEDIATE; COMMIT;');
-reads("the unit body's transactions", '11, 12, 13, 15, 16, 314, 513');
+reads("the transactions above", '11, 12, 13, 15, 16, 314, 513');
 
 same("SET CONSTRAINTS by the key's name after the delete: 23503 there",
 	'BEGIN; DELETE FROM {t} WHERE id = 17 RETURNING id; SET CONSTRAINTS {t}_kids_pid_fkey IMMEDIATE; COMMIT;');

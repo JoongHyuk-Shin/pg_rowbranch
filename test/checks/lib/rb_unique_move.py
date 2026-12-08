@@ -25,7 +25,7 @@ def main() -> int:
     mode = sys.argv[1]
     sys.stdout.reconfigure(line_buffering=True)
     started = time.monotonic()
-    print(f"write limit (decision 295), {MODES[mode]}: each at most {timing.LIMIT} times the update of its plain twin timed next to it; "
+    print(f"write limit, {MODES[mode]}: each at most {timing.LIMIT} times the update of its plain twin timed next to it; "
           f"median over {timing.ROUNDS} rounds with at most {timing.GATE_CPUS} CPUs of other work, as timed and at top speed"
           + ("; RB_PLAIN=1, so shop is a plain table too" if PLAIN else ""))
     server = MoveServer(timing.install(), timing.PORT)

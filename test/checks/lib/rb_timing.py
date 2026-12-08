@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 TREE = Path(".").resolve()
-ROOT = Path(tempfile.mkdtemp(prefix="w22j-"))
+ROOT = Path(tempfile.mkdtemp(prefix="rb-timing-"))
 EXT = ROOT / "ext"
 PORT = int(os.environ.get("PGPORT") or 54321)
 ROUNDS = 24
@@ -52,7 +52,7 @@ def main() -> int:
     mode = sys.argv[1]
     sys.stdout.reconfigure(line_buffering=True)
     started = time.monotonic()
-    print(f"write limit (decision 295), {MODES[mode]}: each at most {LIMIT} times the update of its plain twin timed next to it; "
+    print(f"write limit, {MODES[mode]}: each at most {LIMIT} times the update of its plain twin timed next to it; "
           f"median over {ROUNDS} rounds with at most {GATE_CPUS} CPUs of other work, as timed and at top speed")
     server = Server(install(), PORT)
     try:
@@ -83,10 +83,10 @@ def main() -> int:
 
 
 def read_limit(server: "Server", plan: "Plan", started: float) -> dict:
-    if os.environ.get("BURN_TIMING") != "1":
+    if os.environ.get("PG_ROWBRANCH_TIMING") != "1":
         server.round(0, plan)
         return {"verdict": "not compared", "values": None, "sides": {},
-                "text": "one round of the timed statements ran without an error; the limit is compared only when BURN_TIMING is 1"}
+                "text": "one round of the timed statements ran without an error; the limit is compared only when PG_ROWBRANCH_TIMING is 1"}
     rounds = sample(server, plan, started + SAMPLE_SECONDS)
     print(f"sampling took {time.monotonic() - started:.0f} s (monotonic) with the build")
     return protocol(rounds, plan)
@@ -95,15 +95,15 @@ def read_limit(server: "Server", plan: "Plan", started: float) -> dict:
 def depth_problems(accepted: int, refusal: str, mode: str) -> list[str]:
     read = ", ".join(CHAIN[:min(accepted, MAX_DEPTH)])
     if accepted < 2:
-        return [f"create_branch made a chain of {accepted} branch(es) below main and then answered {refusal}; the sequence of decision "
-                "295 needs branch f of main and branch g of f"]
+        return [f"create_branch made a chain of {accepted} branch(es) below main and then answered {refusal}; the sequence of the write limit "
+                "needs branch f of main and branch g of f"]
     if accepted > MAX_DEPTH:
-        line = (f"create_branch accepted a chain of {accepted} branches below main ({', '.join(CHAIN[:accepted])}); the depth judge reads "
+        line = (f"create_branch accepted a chain of {accepted} branches below main ({', '.join(CHAIN[:accepted])}); the depth check reads "
                 f"the first update of each branch down to {MAX_DEPTH} levels below main ({read}), so the tree accepts a chain whose "
-                "first update nobody read (decision 295, What counts: longer chains)")
+                "first update nobody read")
         if mode == "depth":
             return [line]
-        print(f"depth (not judged in this mode): {line}")
+        print(f"depth (not compared in this mode): {line}")
         return []
     print(f"depth: create_branch made the chain {read} and refused a branch of {CHAIN[accepted - 1]} with {refusal}")
     return []
@@ -182,11 +182,15 @@ class Plan:
 
 
 def install() -> Path:
-    pg = Path(os.environ["BURN_PG"])
-    for found in (pg / "share" / "postgresql" / "extension" / "pg_rowbranch.control", pg / "lib" / "postgresql" / "pg_rowbranch.so"):
+    pg_config = shutil.which(os.environ.get("PG_CONFIG") or "pg_config")
+    if pg_config is None:
+        sys.exit("PG_CONFIG must name the pg_config of a PostgreSQL 18 install")
+    pg = Path(subprocess.run([pg_config, "--bindir"], capture_output=True, text=True, check=True).stdout.strip()).parent
+    env = {**ENV, "PATH": f"{pg / 'bin'}:/usr/bin:/bin"}
+    for found in (Path(tool(env, "pg_config", "--sharedir").strip()) / "extension" / "pg_rowbranch.control",
+                  Path(tool(env, "pg_config", "--pkglibdir").strip()) / "pg_rowbranch.so"):
         if found.exists():
             sys.exit(f"{found} exists, so the extension under test would be shadowed")
-    env = {**ENV, "PATH": f"{pg / 'bin'}:/usr/bin:/bin"}
     built = subprocess.run(["make", "-s", "-C", str(TREE), "install", f"DESTDIR={EXT}", f"PG_CONFIG={pg / 'bin' / 'pg_config'}"],
                            env=env, capture_output=True, text=True)
     if built.returncode != 0:
@@ -422,7 +426,7 @@ def protocol(rounds: list[dict], plan: Plan) -> dict:
 
 def show(values: dict, plan: Plan) -> None:
     for key in plan.keys:
-        print(f"  {key} ({plan.names[key]}{'' if key in plan.decides else '; read, not judged in this mode'}): "
+        print(f"  {key} ({plan.names[key]}{'' if key in plan.decides else '; read, not compared in this mode'}): "
               f"{values[f'raw {key}']:.3f} as timed, {values[f'top {key}']:.3f} at top speed, backend CPU "
               f"time {values[f'cpu {key}']:.3f} times, WAL bytes {values[f'wal {key}']:.3f} times, {values[f'pairs {key}']} pairs")
     print(f"  top speed: {values['top speed']:.1f} ms (the lower of {TOP_SPEED_MS} ms and the run's fastest calibration); "

@@ -11,13 +11,13 @@ sub slurp
 }
 
 my %names;
-for my $source (glob('*.c *.h'))
+for my $source (glob('src/*.c src/*.h'))
 {
 	my $text = slurp($source);
 	$names{$1} = 1 while $text =~ /"(rowbranch_[a-z0-9_]*)/g;
 }
 delete $names{'rowbranch_'};
-my $upsert = slurp('upsert.c');
+my $upsert = slurp('src/upsert.c');
 $names{"rowbranch_$1"} = 1 while $upsert =~ /INTERNAL_NAME\(target, "([a-z]*)"/g;
 $names{$_} = 1 for qw(rowbranch_1 rowbranch_2 rowbranch_key_1 rowbranch_excluded_1 rowbranch_excluded_2 c1 c2 rowbranch_lock
   rowbranch_candidate rowbranch_locked match_mark view_source excluded old new);

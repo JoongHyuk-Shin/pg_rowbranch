@@ -9,7 +9,7 @@ import rb_timing as timing
 LEVELS = 3
 MODES = {
     "write_to_three_below": "the first update of 20,000 rows on a new branch one, two and three branches below main (b1, g1, k1); "
-                            "the later updates of the sequence are read and printed, not judged",
+                            "the later updates of the sequence are read and printed, not compared",
 }
 
 
@@ -20,7 +20,7 @@ def main() -> int:
     mode = sys.argv[1]
     sys.stdout.reconfigure(line_buffering=True)
     started = time.monotonic()
-    print(f"write limit (decision 295), {MODES[mode]}: each judged update at most {timing.LIMIT} times the update of its plain twin "
+    print(f"write limit, {MODES[mode]}: each compared update at most {timing.LIMIT} times the update of its plain twin "
           f"timed next to it; median over {timing.ROUNDS} rounds with at most {timing.GATE_CPUS} CPUs of other work, as timed and at top speed")
     server = timing.Server(timing.install(), timing.PORT)
     problems: list[str] = []
@@ -34,7 +34,7 @@ def main() -> int:
             timing.show(result["values"], plan)
         if result["verdict"] == "over":
             problems.append(f"a first update of 20,000 rows on a branch at most {LEVELS} branches below main is over the limit "
-                            f"({', '.join(plan.decides)} judged)")
+                            f"({', '.join(plan.decides)} compared)")
             print("FAIL: " + problems[-1])
         elif result["verdict"] == "load":
             problems.append("LOAD")

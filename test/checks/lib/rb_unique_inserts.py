@@ -24,7 +24,7 @@ def main() -> int:
     try:
         cluster.open()
         check(cluster)
-    except rb.JudgeFailure as failure:
+    except rb.CheckFailure as failure:
         print(f"FAIL {name}: {failure}")
         return 1
     finally:
@@ -42,7 +42,7 @@ def check_read_deep(cluster: "rb.Cluster") -> None:
     for branch, mirror in (("g", "plain_g"), ("h", "plain_h")):
         try:
             reads.within(cluster, branch, mirror, DEEP_LIMITS)
-        except rb.JudgeFailure as failure:
+        except rb.CheckFailure as failure:
             slow.append(str(failure))
     rb.expect(not slow, "; ".join(slow))
 
@@ -83,7 +83,7 @@ def insert_unique(cluster: "rb.Cluster", late: bool) -> None:
         try:
             inserts.expect_within(found, limits, f"{how}, into a table of {inserts.ROWS} rows at the start whose second column "
                                + ("got a unique index after enable() and create_branch()" if late else "is UNIQUE"))
-        except rb.JudgeFailure as failure:
+        except rb.CheckFailure as failure:
             slow.append(str(failure))
     rb.expect(not slow, "; ".join(slow))
 

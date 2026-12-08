@@ -7,5 +7,5 @@ regression.out
 output_iso/
 tmp_check/
 log/
-.burn/
+tmp/
 __pycache__/

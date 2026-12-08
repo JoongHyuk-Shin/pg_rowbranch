@@ -15,7 +15,7 @@ def pair(cluster: "rb.Cluster", differences: list[str], branch: str, kind: str, 
     first, late, read = (text.replace("{k}", key) for text in (first, late, read))
     try:
         races.compare_race(cluster, differences, branch, "shop", "twin", first, late, read)
-    except rb.JudgeFailure as failure:
+    except rb.CheckFailure as failure:
         differences.append(f"first `{first.replace('{t}', 'shop')}`, then `{late.replace('{t}', 'shop')}` on {branch}: {str(failure)[:300]}")
     if len(differences) > before:
         differences[-1] = f"{kind}: {differences[-1]}"

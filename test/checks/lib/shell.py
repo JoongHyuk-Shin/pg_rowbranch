@@ -1,11 +1,10 @@
-import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rb import Cluster, JudgeFailure, expect
+from rb import Cluster, CheckFailure, expect, install_root
 
 LIMIT_SECONDS = 1200
 SHELL_DIR = Path("test") / "checks" / "shell"
@@ -24,7 +23,7 @@ def main() -> int:
         prepare(cluster, own_server)
         code = run_script(cluster, script)
         expect(code == 0, f"{script} exited with {code}")
-    except JudgeFailure as failure:
+    except CheckFailure as failure:
         print(f"FAIL shell_{name}: {failure}")
         return 1
     finally:
@@ -34,8 +33,8 @@ def main() -> int:
 
 
 def prepare(cluster: Cluster, own_server: bool) -> None:
-    source = os.environ.get("BURN_PG")
-    expect(bool(source) and Path(source, "bin", "postgres").exists(), "BURN_PG must point at a PostgreSQL 18 install")
+    source = install_root()
+    expect((source / "bin" / "postgres").exists(), "PG_CONFIG must name the pg_config of a PostgreSQL 18 install")
     cluster.pg = cluster.root / "pg"
     shutil.copytree(source, cluster.pg, symlinks=True)
     cluster.env.update({"PATH": f"{cluster.pg / 'bin'}:/usr/bin:/bin", "LD_LIBRARY_PATH": str(cluster.pg / "lib")})
@@ -47,7 +46,7 @@ def run_script(cluster: Cluster, script: Path) -> int:
     try:
         done = subprocess.run(["bash", str(script)], env=cluster.env, stdin=subprocess.DEVNULL, timeout=LIMIT_SECONDS)
     except subprocess.TimeoutExpired:
-        raise JudgeFailure(f"{script} ran past {LIMIT_SECONDS} seconds") from None
+        raise CheckFailure(f"{script} ran past {LIMIT_SECONDS} seconds") from None
     return done.returncode
 
 

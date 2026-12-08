@@ -25,7 +25,7 @@ def main() -> int:
     try:
         cluster.open()
         CHECKS[name](cluster)
-    except JudgeFailure as failure:
+    except CheckFailure as failure:
         print(f"FAIL {name}: {failure}")
         return 1
     finally:
@@ -34,17 +34,17 @@ def main() -> int:
     return 0
 
 
-class JudgeFailure(Exception):
+class CheckFailure(Exception):
     pass
 
 
 def expect(condition: bool, message: str) -> None:
     if not condition:
-        raise JudgeFailure(message)
+        raise CheckFailure(message)
 
 
 def is_timing_compared() -> bool:
-    return os.environ.get("BURN_TIMING") == "1"
+    return os.environ.get("PG_ROWBRANCH_TIMING") == "1"
 
 
 def expect_time(condition: bool, message: str) -> None:
@@ -58,15 +58,23 @@ def time_problem(problems: list[str], message: str) -> None:
     if is_timing_compared():
         problems.append(message)
     else:
-        print(f"over its time target, not compared because BURN_TIMING is not 1: {message}", flush=True)
+        print(f"over its time target, not compared because PG_ROWBRANCH_TIMING is not 1: {message}", flush=True)
 
 
 def expect_equal(actual: object, expected: object, what: str) -> None:
     expect(actual == expected, f"{what}: expected {expected!r}, got {actual!r}")
 
 
-def expect_not_shadowed(pg: Path) -> None:
-    for found in (pg / "share" / "postgresql" / "extension" / "pg_rowbranch.control", pg / "lib" / "postgresql" / "pg_rowbranch.so"):
+def install_root() -> Path:
+    found = shutil.which(os.environ.get("PG_CONFIG") or "pg_config")
+    if found is None:
+        return Path("/nonexistent")
+    asked = subprocess.run([found, "--bindir"], capture_output=True, text=True)
+    return Path(asked.stdout.strip()).parent if asked.returncode == 0 else Path("/nonexistent")
+
+
+def expect_not_shadowed(share: str, lib: str) -> None:
+    for found in (Path(share) / "extension" / "pg_rowbranch.control", Path(lib) / "pg_rowbranch.so"):
         expect(not found.exists(), f"{found} exists, so the extension under test would be shadowed")
 
 
@@ -80,8 +88,8 @@ class Result:
 class Cluster:
     def __init__(self, with_extension: bool) -> None:
         self.with_extension = with_extension
-        self.root = Path(tempfile.mkdtemp(prefix="rb-judge-"))
-        self.pg = Path(os.environ.get("BURN_PG") or "/nonexistent")
+        self.root = Path(tempfile.mkdtemp(prefix="rb-check-"))
+        self.pg = install_root()
         self.ext = self.root / "ext"
         self.data_dir = self.root / "data"
         self.port = int(os.environ.get("PGPORT") or 54321)
@@ -98,7 +106,7 @@ class Cluster:
         }
 
     def open(self) -> None:
-        expect((self.pg / "bin" / "postgres").exists(), "BURN_PG must point at a PostgreSQL 18 install")
+        expect((self.pg / "bin" / "postgres").exists(), "PG_CONFIG must name the pg_config of a PostgreSQL 18 install")
         if self.with_extension:
             self.install()
         self.init()
@@ -115,7 +123,7 @@ class Cluster:
                     shutil.copy(path, extension_dir / path.name)
             return
         expect(Path("Makefile").exists(), "no Makefile at the repository root, so there is no extension to install")
-        expect_not_shadowed(self.pg)
+        expect_not_shadowed(share, self.tool("pg_config", "--pkglibdir").strip())
         built = subprocess.run(["make", "-s", "install", f"DESTDIR={self.ext}", f"PG_CONFIG={self.pg / 'bin' / 'pg_config'}"],
                                env=self.env, capture_output=True, text=True)
         expect(built.returncode == 0, f"make install failed:\n{built.stdout[-2000:]}{built.stderr[-2000:]}")
@@ -155,7 +163,7 @@ class Cluster:
                               input=script + sql, env=self.env, capture_output=True, text=True, timeout=600)
         match = ERROR_CODE.search(done.stderr)
         if done.returncode != 0 and not match:
-            raise JudgeFailure(f"psql failed without an SQLSTATE: {done.stderr[-1500:]}{self.server_log()}")
+            raise CheckFailure(f"psql failed without an SQLSTATE: {done.stderr[-1500:]}{self.server_log()}")
         rows = [line.split("\t") for line in done.stdout.splitlines() if line != ""]
         return Result(rows, match.group(1) if match else None, done.stderr)
 
@@ -290,12 +298,12 @@ def check_write_cost(cluster: Cluster) -> None:
                "SELECT rowbranch.create_branch('f'); VACUUM ANALYZE;")
     plain = statistics.median(timed(cluster, "UPDATE plain SET val = val || 'x'") for _ in range(3))
     branched = statistics.median(timed(cluster, "UPDATE items SET val = val || 'x'", "f") for _ in range(3))
-    expect_time(branched <= 3 * plain, f"updating 20,000 rows on a branch took {branched:.1f} ms against {plain:.1f} ms on a plain table "
-                                  f"(target: at most 3 times)")
+    expect_time(branched <= 2 * plain, f"updating 20,000 rows on a branch took {branched:.1f} ms against {plain:.1f} ms on a plain table "
+                                  f"(target: at most 2 times)")
 
 
 def check_selftest(cluster: Cluster) -> None:
-    expect_equal(cluster.ok("SELECT 1;"), [["1"]], "a query on the judge cluster")
+    expect_equal(cluster.ok("SELECT 1;"), [["1"]], "a query on the check cluster")
     spec = importlib.util.spec_from_file_location("rb_model", LIB / "model.py")
     model_module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(model_module)
@@ -308,7 +316,7 @@ def check_selftest(cluster: Cluster) -> None:
     model.insert("f", 3, "c")
     try:
         model.merge("f")
-        raise JudgeFailure("model merged a conflicting update")
+        raise CheckFailure("model merged a conflicting update")
     except model_module.BranchError as error:
         expect_equal(error.code, "RB409", "model conflict code")
     expect_equal(model.contents("main"), [(1, "y"), (2, "b")], "model main after a refused merge")

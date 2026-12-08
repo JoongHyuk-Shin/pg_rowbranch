@@ -74,7 +74,7 @@ permutation
   f_own
   h_begin h_update1 f_lock1 h_commit f_read1
   h_begin h_delete2 f_lock2 h_commit f_read2
-  h_begin h_lock4 f_nowait4 f_skip t_update4(*) t_delete4(*) f_other5 main_update4 g_update4 t_holding h_commit f_after4
-  h_begin h_lock6 f_nowait6 f_skip t_update6(*) t_delete6(*) f_other5 main_update6 g_update6 t_holding h_commit f_after6
+  h_begin h_lock4 f_nowait4 f_skip f_other5 main_update4 g_update4 t_update4(*) t_delete4(*) t_holding h_commit f_after4
+  h_begin h_lock6 f_nowait6 f_skip f_other5 main_update6 g_update6 t_update6(*) t_delete6(*) t_holding h_commit f_after6
   h_begin h_update3 f_lock3 h_commit f_read3
   f_items main_items g_items

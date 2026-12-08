@@ -51,15 +51,16 @@ race() {
   q -d "$database" -c BEGIN -f "$work/$first.sql" -c "SELECT pg_sleep(1.5)" -c COMMIT > "$work/$database.first" 2>&1 &
   local holder=$!
   sleep 0.4
-  q -d "$database" -f "$work/$second.sql" 2>&1 | grep ERROR
+  q -d "$database" -f "$work/$second.sql" 2>&1 | grep -E 'ERROR|FATAL'
   wait $holder
-  grep ERROR "$work/$database.first"
+  grep -E 'ERROR|FATAL' "$work/$database.first"
   if [ -n "$after" ]; then q -d "$database" -f "$work/$after.sql" > /dev/null; fi
   state "$database"
 }
 
 number=0
 pairs=()
+parallel=$(($(q -d postgres -c "SHOW max_connections") / 3))
 for level in "read committed" "repeatable read"; do
   for first in "${!item[@]}"; do
     for second in "${!item[@]}"; do
@@ -67,7 +68,7 @@ for level in "read committed" "repeatable read"; do
       number=$((number + 1))
       pairs+=("$level: $first in an open transaction while $second is restored")
       race "$first" "$second" "rb_restore_race_$number" "$level" > "$work/race_$number" 2>&1 &
-      while [ "$(jobs -rp | wc -l)" -ge 12 ]; do wait -n; done
+      while [ "$(jobs -rp | wc -l)" -ge "$parallel" ]; do wait -n; done
     done
   done
 done
@@ -84,19 +85,19 @@ data=$(q -d rb_restore_race -c "SELECT data_rel FROM rowbranch.enabled WHERE use
 q -d rb_restore_race -c BEGIN -f "$work/plain_index.sql" -c "SELECT pg_sleep(1.5)" -c "ALTER TABLE $data CLUSTER ON seats_bc" -c COMMIT > "$work/cluster" 2>&1 &
 sleep 0.4
 started=$(date +%s%N)
-q -d rb_restore_race -f "$work/index.sql" 2>&1 | grep ERROR
+q -d rb_restore_race -f "$work/index.sql" 2>&1 | grep -E 'ERROR|FATAL'
 finished=$(date +%s%N)
 wait
 if [ $(((finished - started) / 1000000)) -lt 700 ]; then waited="at once"; else waited="waited"; fi
 check "an index is restored beside another index of its table without a wait" "$waited" "at once"
-check "an index that becomes the one to cluster on while another index is restored" "$(grep ERROR "$work/cluster"; state rb_restore_race)" "$expected"
+check "an index that becomes the one to cluster on while another index is restored" "$(grep -E 'ERROR|FATAL' "$work/cluster"; state rb_restore_race)" "$expected"
 
 q -d rb_restore_race -c "DROP INDEX rowbranch.seats_bc" -c "DROP INDEX rowbranch.seats_a_key"
 q -d rb_restore_race -c BEGIN -c "SELECT count(*) FROM seats" -c "SELECT pg_sleep(1.5)" -c COMMIT > /dev/null &
 sleep 0.4
 for name in plain_index index; do q -d rb_restore_race -f "$work/$name.sql" > "$work/at_once_$name" 2>&1 & done
 wait
-check "two indexes whose transactions end at once, after a wait for a reader of the table" "$(grep -h ERROR "$work/at_once_index" "$work/at_once_plain_index"; state rb_restore_race)" "$expected"
+check "two indexes whose transactions end at once, after a wait for a reader of the table" "$(grep -h -E 'ERROR|FATAL' "$work/at_once_index" "$work/at_once_plain_index"; state rb_restore_race)" "$expected"
 
 q -d postgres -c "DROP DATABASE IF EXISTS rb_restore_rows" -c "CREATE DATABASE rb_restore_rows"
 for pair in "enabled index_names" "index_names enabled" "enabled foreign_keys" "foreign_keys enabled"; do
@@ -110,7 +111,7 @@ for pair in "enabled index_names" "index_names enabled" "enabled foreign_keys" "
   sleep 0.4
   q -d rb_restore_rows -f "$work/$second.sql" > "$work/rows_second" 2>&1 &
   wait
-  check "the rows of $second restored while the session that restored the rows of $first waits before its COMMIT" "$(grep -h ERROR "$work/rows_first" "$work/rows_second"; state rb_restore_rows)" "$expected"
+  check "the rows of $second restored while the session that restored the rows of $first waits before its COMMIT" "$(grep -h -E 'ERROR|FATAL' "$work/rows_first" "$work/rows_second"; state rb_restore_rows)" "$expected"
 done
 
 apply=$(q -d rb_restore_race -c "SELECT tgfoid::regproc FROM pg_trigger WHERE tgrelid = 'seats'::regclass AND tgname = 'rowbranch_apply'")
@@ -119,7 +120,7 @@ stranger() {
   q -d rb_restore_race -c BEGIN -c "SELECT count(*) FROM seats" -c "SELECT pg_sleep(1.5)" -c COMMIT > /dev/null &
   sleep 0.4
   started=$(date +%s%N)
-  q -d rb_restore_race -c "BEGIN ISOLATION LEVEL $1" -c "SET ROLE rb_restorer" -c "CREATE TRIGGER rowbranch_apply AFTER INSERT ON own.t FOR EACH STATEMENT EXECUTE FUNCTION $apply()" -c COMMIT 2>&1 | grep ERROR
+  q -d rb_restore_race -c "BEGIN ISOLATION LEVEL $1" -c "SET ROLE rb_restorer" -c "CREATE TRIGGER rowbranch_apply AFTER INSERT ON own.t FOR EACH STATEMENT EXECUTE FUNCTION $apply()" -c COMMIT 2>&1 | grep -E 'ERROR|FATAL'
   finished=$(date +%s%N)
   wait
   if [ $(((finished - started) / 1000000)) -lt 700 ]; then echo "at once"; else echo waited; fi

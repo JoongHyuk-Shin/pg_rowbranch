@@ -1,6 +1,6 @@
 Parsed test spec with 5 sessions
 
-starting permutation: f_own h_begin h_update1 f_lock1 h_commit f_read1 h_begin h_delete2 f_lock2 h_commit f_read2 h_begin h_lock4 f_nowait4 f_skip t_update4 t_delete4 f_other5 main_update4 g_update4 t_holding h_commit f_after4 h_begin h_lock6 f_nowait6 f_skip t_update6 t_delete6 f_other5 main_update6 g_update6 t_holding h_commit f_after6 h_begin h_update3 f_lock3 h_commit f_read3 f_items main_items g_items
+starting permutation: f_own h_begin h_update1 f_lock1 h_commit f_read1 h_begin h_delete2 f_lock2 h_commit f_read2 h_begin h_lock4 f_nowait4 f_skip f_other5 main_update4 g_update4 t_update4 t_delete4 t_holding h_commit f_after4 h_begin h_lock6 f_nowait6 f_skip f_other5 main_update6 g_update6 t_update6 t_delete6 t_holding h_commit f_after6 h_begin h_update3 f_lock3 h_commit f_read3 f_items main_items g_items
 create_branch
 -------------
              
@@ -59,13 +59,13 @@ id
  6
 (4 rows)
 
+step f_other5: UPDATE items SET val = 'f-other' WHERE id = 5;
+step main_update4: UPDATE items SET val = 'main4' WHERE id = 4;
+step g_update4: UPDATE items SET val = 'g4' WHERE id = 4;
 step t_update4: UPDATE items SET val = 'blocked' WHERE id = 4; <waiting ...>
 step t_update4: <... completed>
 ERROR:  canceling statement due to lock timeout
 step t_delete4: DELETE FROM items WHERE id = 4; <waiting ...>
-step f_other5: UPDATE items SET val = 'f-other' WHERE id = 5;
-step main_update4: UPDATE items SET val = 'main4' WHERE id = 4;
-step g_update4: UPDATE items SET val = 'g4' WHERE id = 4;
 step t_delete4: <... completed>
 ERROR:  canceling statement due to lock timeout
 step t_holding: SELECT state FROM pg_stat_activity WHERE application_name LIKE '%/holder';
@@ -98,13 +98,13 @@ id
  5
 (4 rows)
 
+step f_other5: UPDATE items SET val = 'f-other' WHERE id = 5;
+step main_update6: UPDATE items SET val = 'main6' WHERE id = 6;
+step g_update6: UPDATE items SET val = 'g6' WHERE id = 6;
 step t_update6: UPDATE items SET val = 'blocked' WHERE id = 6; <waiting ...>
 step t_update6: <... completed>
 ERROR:  canceling statement due to lock timeout
 step t_delete6: DELETE FROM items WHERE id = 6; <waiting ...>
-step f_other5: UPDATE items SET val = 'f-other' WHERE id = 5;
-step main_update6: UPDATE items SET val = 'main6' WHERE id = 6;
-step g_update6: UPDATE items SET val = 'g6' WHERE id = 6;
 step t_delete6: <... completed>
 ERROR:  canceling statement due to lock timeout
 step t_holding: SELECT state FROM pg_stat_activity WHERE application_name LIKE '%/holder';

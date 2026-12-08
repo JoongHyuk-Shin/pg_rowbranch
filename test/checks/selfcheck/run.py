@@ -53,12 +53,12 @@ def main() -> int:
     mismatches = report("selftest passes with no implementation", bare_selftest(), expect_pass=True)
     toy_passes = set()
     for name in CORRECTNESS:
-        missed = report(f"toy passes {name}", judge(name, TOY), expect_pass=True)
+        missed = report(f"toy passes {name}", run_check(name, TOY), expect_pass=True)
         mismatches += missed
         if not missed:
             toy_passes.add(name)
     for name in COST:
-        mismatches += report(f"toy fails {name} on its time target", judge(name, TOY, timing=True), expect_pass=False, reason="(target:",
+        mismatches += report(f"toy fails {name} on its time target", run_check(name, TOY, timing=True), expect_pass=False, reason="(target:",
                              reason_in_verdict=True)
     source = (TOY / SCRIPT).read_text()
     for title, name, caught_by, old, new in FAULTS:
@@ -74,7 +74,7 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="rb-fault-") as faulty:
             shutil.copytree(TOY, faulty, dirs_exist_ok=True)
             Path(faulty, SCRIPT).write_text(source.replace(old, new))
-            mismatches += report(f"{name} catches '{title}'", judge(name, Path(faulty)), expect_pass=False, reason=caught_by)
+            mismatches += report(f"{name} catches '{title}'", run_check(name, Path(faulty)), expect_pass=False, reason=caught_by)
     print(f"selfcheck: {mismatches} mismatches")
     return 1 if mismatches else 0
 
@@ -87,25 +87,25 @@ def bare_selftest() -> subprocess.CompletedProcess:
                               capture_output=True, text=True, timeout=600)
 
 
-def judge(name: str, impl: Path, timing: bool = False) -> subprocess.CompletedProcess:
-    env = {key: value for key, value in os.environ.items() if key != "BURN_TIMING"}
+def run_check(name: str, impl: Path, timing: bool = False) -> subprocess.CompletedProcess:
+    env = {key: value for key, value in os.environ.items() if key != "PG_ROWBRANCH_TIMING"}
     env["RB_IMPL"] = f"toy:{impl}"
     if timing:
-        env["BURN_TIMING"] = "1"
+        env["PG_ROWBRANCH_TIMING"] = "1"
     return subprocess.run(["bash", str(RUN), name], cwd=ROOT, env=env, capture_output=True, text=True, timeout=1800)
 
 
 def report(label: str, done: subprocess.CompletedProcess, expect_pass: bool, reason: str | None = None,
            reason_in_verdict: bool = False) -> int:
     verdict = next((line for line in done.stdout.splitlines() if line.startswith(("PASS ", "FAIL "))), "(no verdict line)")
-    judged = done.returncode in (0, 1)
+    decided = done.returncode in (0, 1)
     shown = verdict if reason_in_verdict else done.stdout
-    ok = judged and (done.returncode == 0) == expect_pass and (reason is None or reason in shown)
+    ok = decided and (done.returncode == 0) == expect_pass and (reason is None or reason in shown)
     print(f"{'ok  ' if ok else 'MISS'} {label}: exit {done.returncode}, {verdict[:300]}")
-    if judged and reason is not None and reason not in shown:
+    if decided and reason is not None and reason not in shown:
         print(f"     the output does not show {reason!r}, so it failed for another reason: {done.stdout[-1200:]}")
-    if not judged:
-        print(f"     judge did not decide (exit {done.returncode}): {done.stdout[-1200:]}{done.stderr[-600:]}")
+    if not decided:
+        print(f"     the check did not decide (exit {done.returncode}): {done.stdout[-1200:]}{done.stderr[-600:]}")
     return 0 if ok else 1
 
 

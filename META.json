@@ -45,6 +45,8 @@
       "diff",
       "merge",
       "row level",
-      "development workflow"
+      "development workflow",
+      "postgresql",
+      "postgresql-extension"
    ]
 }

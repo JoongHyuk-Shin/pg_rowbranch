@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 18
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-18 postgresql-server-dev-18 libipc-run-perl
+
+      - name: Build
+        run: make PG_CONFIG="$PG_CONFIG"
+
+      - name: Test
+        run: test/run.sh
+
+      - name: Install
+        run: sudo make PG_CONFIG="$PG_CONFIG" install
+
+      - name: Keep the output of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-out
+          path: tmp/test-out/
+          if-no-files-found: ignore

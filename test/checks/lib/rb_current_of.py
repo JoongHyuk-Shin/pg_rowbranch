@@ -33,7 +33,7 @@ def main() -> int:
     try:
         cluster.open()
         CHECKS[name](cluster)
-    except rb.JudgeFailure as failure:
+    except rb.CheckFailure as failure:
         print(f"FAIL {name}: {failure}")
         return 1
     finally:

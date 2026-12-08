@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Callable
 
 REPO = Path(__file__).resolve().parents[2]
-PG = Path(os.environ.get("BURN_PG", ""))
-WORK = REPO / ".burn" / "runner-test"
-SKIPPED = {".git", ".burn", "test", "results", "tmp_check", "output_iso", "log"}
+PG_CONFIG = shutil.which(os.environ.get("PG_CONFIG") or "pg_config")
+PG = Path(subprocess.run([PG_CONFIG, "--bindir"], capture_output=True, text=True).stdout.strip()).parent if PG_CONFIG else Path("/nonexistent")
+WORK = REPO / "tmp" / "runner-test"
+SKIPPED = {".git", "tmp", "test", "results", "tmp_check", "output_iso", "log"}
 CASES: dict[str, Callable[[Path], None]] = {}
 
 PLAIN_SQL = """\\set VERBOSITY sqlstate
@@ -88,7 +89,7 @@ done_testing();
 
 def main(argv: list[str]) -> int:
     if not (PG / "bin" / "postgres").exists():
-        print("BURN_PG must point at a PostgreSQL 18 install")
+        print("PG_CONFIG must name the pg_config of a PostgreSQL 18 install")
         return 2
     wanted = argv or list(CASES)
     unknown = [name for name in wanted if name not in CASES]
@@ -139,7 +140,7 @@ def sandbox(tree: Path, argv: list[str], pg: Path = PG, env: dict[str, str] | No
 def sandbox_command(tree: Path, argv: list[str], pg: Path, env: dict[str, str], hidden: tuple[str, ...] = (),
                     program: tuple[str, ...] = ("bash", "test/run.sh")) -> list[str]:
     home = os.environ.get("HOME", "/tmp")
-    return ["env", "-i", "PATH=/usr/bin:/bin", f"HOME={home}", f"BURN_PG={PG}", "TMPDIR=/tmp", "LANG=C.UTF-8",
+    return ["env", "-i", "PATH=/usr/bin:/bin", f"HOME={home}", f"PG_CONFIG={PG / 'bin' / 'pg_config'}", "TMPDIR=/tmp", "LANG=C.UTF-8",
             *[f"{key}={value}" for key, value in env.items()],
             "bwrap", "--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc",
             *[part for path in hidden for part in ("--ro-bind", "/dev/null", path)],
@@ -202,7 +203,7 @@ def sql_passes_and_fails(tree: Path) -> None:
     code, output = sandbox(tree, ["plain"])
     expect(code, output, 1, "FAIL plain")
     assert "+++ " in output and "ready to accept connections" in output, output[-2000:]
-    assert (tree / ".burn" / "test-out" / "plain" / "regression.diffs").is_file()
+    assert (tree / "tmp" / "test-out" / "plain" / "regression.diffs").is_file()
 
 
 @case
@@ -350,7 +351,7 @@ def missing_tools_are_broken(tree: Path) -> None:
     write(tree, "test/expected/plain.out", shown.replace(" a\n", " b\n"))
     write(tree, "test/t/restart.pl", TAP.replace("{answer}", "1"))
     partial = WORK / "pg-partial"
-    for removed, names, wanted in (("bin/pg_config", ["plain"], "BROKEN: BURN_PG lacks"), ("bin/pgbench", ["plain"], "BROKEN: BURN_PG lacks"),
+    for removed, names, wanted in (("bin/pg_config", ["plain"], "BROKEN: PG_CONFIG"), ("bin/pgbench", ["plain"], "BROKEN: the install of PG_CONFIG"),
                                    ("lib/postgresql/pgxs/src/test/perl/PostgreSQL/Test/Cluster.pm", ["plain", "restart"],
                                     "BROKEN: the Perl module PostgreSQL::Test::Cluster is missing")):
         shutil.rmtree(partial, ignore_errors=True)
@@ -364,6 +365,14 @@ def missing_tools_are_broken(tree: Path) -> None:
     for tool in ("make", "perl", "prove"):
         code, output = sandbox(tree, ["plain"], hidden=(f"/usr/bin/{tool}",))
         assert code == 3 and any(line.startswith("BROKEN: /usr/bin:/bin lacks") and tool in line for line in lines(output)), f"without {tool}: exit {code}: {output[-1500:]}"
+
+
+@case
+def pg_config_from_path(tree: Path) -> None:
+    add_sql(tree, "plain", PLAIN_SQL)
+    expect(*sandbox(tree, ["plain"], env={"PG_CONFIG": "", "PATH": f"{PG / 'bin'}:/usr/bin:/bin"}), 0)
+    code, output = sandbox(tree, ["plain"], env={"PG_CONFIG": "/nonexistent/pg_config"})
+    assert code == 3 and any(line.startswith("BROKEN: PG_CONFIG (/nonexistent/pg_config)") for line in lines(output)), f"exit {code}: {output[-1500:]}"
 
 
 @case
@@ -398,6 +407,14 @@ def server_ended_by_the_test_is_a_failure(tree: Path) -> None:
     write(tree, "test/sql/ends.sql", ends)
     write(tree, "test/expected/ends.out", ends)
     expect(*sandbox(tree, ["ends"]), 1, "FAIL ends")
+
+
+@case
+def server_process_crashed_by_the_test_is_a_failure(tree: Path) -> None:
+    crashes = "DO $$ BEGIN EXECUTE format('COPY (SELECT 1) TO PROGRAM %L', 'kill -KILL ' || pg_backend_pid()); END $$;\nSELECT 1;\n"
+    write(tree, "test/sql/crashes.sql", crashes)
+    write(tree, "test/expected/crashes.out", crashes)
+    expect(*sandbox(tree, ["crashes"]), 1, "FAIL crashes", "a server process crashed during the test")
 
 
 @case
@@ -470,7 +487,7 @@ def list_and_forms(tree: Path) -> None:
     expect(code, output, 0)
     assert lines(output) == ["plain"], output
     assert not list(tree.glob("*.so")), "--list built the extension"
-    assert not any((tree / ".burn" / "run").glob("*")), "--list left a run folder"
+    assert not any((tree / "tmp" / "run").glob("*")), "--list left a run folder"
     code, output = sandbox(tree, ["--forms"])
     assert code == 0 and lines(output) == ["sql", "specs", "t", "checks"], output
 
@@ -519,23 +536,23 @@ def expected_at_the_root_is_ignored(tree: Path) -> None:
 
 @case
 def timing_reaches_python(tree: Path) -> None:
-    write(tree, "test/checks/timed.sh", "[ \"${BURN_TIMING:-}\" = 1 ] || { echo 'FAIL timed: BURN_TIMING is not 1'; exit 1; }\n")
+    write(tree, "test/checks/timed.sh", "[ \"${PG_ROWBRANCH_TIMING:-}\" = 1 ] || { echo 'FAIL timed: PG_ROWBRANCH_TIMING is not 1'; exit 1; }\n")
     expect(*sandbox(tree, ["timed"]), 1, "FAIL timed")
-    expect(*sandbox(tree, ["timed"], env={"BURN_TIMING": "1"}), 0)
+    expect(*sandbox(tree, ["timed"], env={"PG_ROWBRANCH_TIMING": "1"}), 0)
 
 
 @case
 def servers_end_with_the_runner(tree: Path) -> None:
     add_sql(tree, "plain", PLAIN_SQL)
     expect(*sandbox(tree, ["plain"]), 0)
-    assert not any((tree / ".burn" / "run").glob("*")), list((tree / ".burn" / "run").glob("*"))
+    assert not any((tree / "tmp" / "run").glob("*")), list((tree / "tmp" / "run").glob("*"))
     write(tree, "test/sql/slow.sql", "SELECT pg_sleep(60);\n")
     write(tree, "test/expected/slow.out", "SELECT pg_sleep(60);\n")
     proc = subprocess.Popen(sandbox_command(tree, ["slow"], PG, {}), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     deadline = time.monotonic() + 120
-    while time.monotonic() < deadline and not list((tree / ".burn" / "run").glob("*/data-slow/postmaster.pid")):
+    while time.monotonic() < deadline and not list((tree / "tmp" / "run").glob("*/data-slow/postmaster.pid")):
         time.sleep(0.5)
-    pids = [int(path.read_text().split()[0]) for path in (tree / ".burn" / "run").glob("*/data-slow/postmaster.pid")]
+    pids = [int(path.read_text().split()[0]) for path in (tree / "tmp" / "run").glob("*/data-slow/postmaster.pid")]
     assert pids, "the server of slow never started"
     os.killpg(proc.pid, signal.SIGKILL)
     proc.wait()

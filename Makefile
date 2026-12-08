@@ -1,5 +1,8 @@
 MODULE_big = pg_rowbranch
-OBJS = pg_rowbranch.o upsert.o locks.o utility.o generated.o alter.o writes.o triggers.o storage_rows.o current_branch.o indexes.o branch_calls.o writer.o constraints.o fkeys.o maintenance.o deferred.o policies.o like.o errors.o keyed.o estimates.o counter.o identity.o live_checks.o dead_nulls.o proposed.o restore.o same.o fast_insert.o
+OBJS = src/pg_rowbranch.o src/upsert.o src/locks.o src/utility.o src/generated.o src/alter.o src/writes.o src/triggers.o src/storage_rows.o \
+	src/current_branch.o src/indexes.o src/branch_calls.o src/writer.o src/constraints.o src/fkeys.o src/maintenance.o src/deferred.o \
+	src/policies.o src/like.o src/errors.o src/keyed.o src/estimates.o src/counter.o src/identity.o src/live_checks.o src/dead_nulls.o \
+	src/proposed.o src/restore.o src/same.o src/fast_insert.o
 EXTENSION = pg_rowbranch
 DATA = pg_rowbranch--0.1.sql
 

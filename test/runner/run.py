@@ -25,6 +25,7 @@ PASSED, FAILED, MALFORMED, BROKEN = 0, 1, 2, 3
 HOST_TOOLS = ("make", "perl", "prove")
 HOST_PATH = "/usr/bin:/bin"
 OUTSIDE_FORMS = ("sql", "specs", "t")
+CRASHED = "terminating any other active server processes"
 
 
 class Broken(Exception):
@@ -46,14 +47,15 @@ def main(argv: list[str]) -> int:
         for form in ("sql", "specs", "t", "checks"):
             print(form)
         return PASSED
-    pg = Path(os.environ.get("BURN_PG", ""))
-    if not (pg / "bin" / "postgres").exists():
-        print("BROKEN: BURN_PG must point at a PostgreSQL 18 install")
+    pg, problem = install_root()
+    if pg is None:
+        print(f"BROKEN: {problem}")
         return BROKEN
     missing = missing_tools(pg)
     if missing:
-        print(f"BROKEN: BURN_PG lacks {', '.join(missing)}")
+        print(f"BROKEN: the install of PG_CONFIG ({pg}) lacks {', '.join(missing)}")
         return BROKEN
+    os.environ["PG_CONFIG"] = str(pg / "bin" / "pg_config")
     absent = [tool for tool in HOST_TOOLS if shutil.which(tool, path=HOST_PATH) is None]
     if absent:
         print(f"BROKEN: {HOST_PATH} lacks {', '.join(absent)}")
@@ -79,8 +81,30 @@ def main(argv: list[str]) -> int:
     return BROKEN if runner.stuck else code
 
 
+def install_root() -> tuple[Path | None, str]:
+    named = os.environ.get("PG_CONFIG") or "pg_config"
+    found = shutil.which(named)
+    if found is None:
+        return None, f"PG_CONFIG ({named}) is not an executable pg_config; set PG_CONFIG to the pg_config of a PostgreSQL 18 install"
+    asked = subprocess.run([found, "--bindir"], capture_output=True, text=True)
+    pg = Path(asked.stdout.strip()).parent
+    if asked.returncode != 0 or not (pg / "bin" / "postgres").exists():
+        return None, f"PG_CONFIG ({found}) does not name the pg_config of a PostgreSQL 18 install"
+    return pg, ""
+
+
+def pg_config(pg: Path, flag: str) -> str:
+    return subprocess.run([str(pg / "bin" / "pg_config"), flag], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def pgxs_test_dir(pg: Path) -> Path:
+    return Path(pg_config(pg, "--pgxs")).parents[1] / "test"
+
+
 def missing_tools(pg: Path) -> list[str]:
-    test = pg / "lib" / "postgresql" / "pgxs" / "src" / "test"
+    if not os.access(pg / "bin" / "pg_config", os.X_OK):
+        return [str(pg / "bin" / "pg_config")]
+    test = pgxs_test_dir(pg)
     needed = [pg / "bin" / tool for tool in ("postgres", "pg_config", "initdb", "pg_ctl", "psql", "createdb", "pg_dump", "pg_restore",
                                               "pg_upgrade", "pgbench")]
     needed += [test / "regress" / "pg_regress", test / "isolation" / "pg_isolation_regress", test / "isolation" / "isolationtester"]
@@ -188,8 +212,8 @@ def utf8(path: Path) -> str | None:
 class Runner:
     def __init__(self, pg: Path) -> None:
         self.pg = pg
-        self.pgxs_test = pg / "lib" / "postgresql" / "pgxs" / "src" / "test"
-        self.run_dir = ROOT / ".burn" / "run" / f"{os.getpid()}-{os.urandom(4).hex()}"
+        self.pgxs_test = pgxs_test_dir(pg)
+        self.run_dir = ROOT / "tmp" / "run" / f"{os.getpid()}-{os.urandom(4).hex()}"
         self.socket = Path(tempfile.mkdtemp(prefix="rb", dir="/tmp"))
         self.servers: list[Path] = []
         self.installed = False
@@ -236,12 +260,20 @@ class Runner:
         results = Path(tempfile.mkdtemp(prefix="out", dir=self.run_dir))
         code = self.regress(name, form, results, TEST)
         died = not self.running(data)
-        left = self.leftovers(name, data) if code in (PASSED, FAILED) and not died else []
+        try:
+            left = self.leftovers(name, data) if code in (PASSED, FAILED) and not died else []
+        except Broken:
+            if not self.crashed(name):
+                raise
+            left = []
+        crashed = self.crashed(name)
         self.stop_server(data)
         if self.stuck:
             raise Broken(f"pg_ctl could not stop the server of {name}")
         if died:
             return self.failed(name, data, results, "the server died during the test")
+        if crashed:
+            return self.failed(name, data, results, "a server process crashed during the test")
         if code == 2:
             raise Broken(f"{'pg_regress' if form == 'sql' else 'pg_isolation_regress'} bailed out on {name}: {self.tail(results / 'regression.out')}")
         if form == "specs" and code != 0 and not self.parsed(results, name):
@@ -258,7 +290,7 @@ class Runner:
         print(f"FAIL {name}" + (f"\n{why}" if why else ""))
         print(self.head(results / "regression.diffs", 200))
         print(self.tail(data.parent / f"{name}.log"))
-        keep = ROOT / ".burn" / "test-out" / name
+        keep = ROOT / "tmp" / "test-out" / name
         shutil.rmtree(keep, ignore_errors=True)
         shutil.copytree(results, keep)
         return FAILED
@@ -327,12 +359,12 @@ class Runner:
         return ""
 
     def check_not_shadowed(self) -> None:
-        for found in [self.pg / "share" / "postgresql" / "extension" / "pg_rowbranch.control", self.pg / "lib" / "postgresql" / "pg_rowbranch.so"]:
+        for found in [Path(self.config("--sharedir")) / "extension" / "pg_rowbranch.control", Path(self.config("--pkglibdir")) / "pg_rowbranch.so"]:
             if found.exists():
                 raise Broken(f"{found} exists, so the extension under test would be shadowed")
 
     def config(self, flag: str) -> str:
-        return subprocess.run([str(self.pg / "bin" / "pg_config"), flag], capture_output=True, text=True, check=True).stdout.strip()
+        return pg_config(self.pg, flag)
 
     def env(self) -> dict[str, str]:
         kept = {key: os.environ[key] for key in ("PGOPTIONS",) if key in os.environ}
@@ -471,6 +503,10 @@ class Runner:
         if data in self.servers:
             self.servers.remove(data)
 
+    def crashed(self, name: str) -> bool:
+        log = self.run_dir / f"{name}.log"
+        return log.exists() and CRASHED in log.read_text(errors="replace")
+
     def running(self, data: Path) -> bool:
         return subprocess.run([str(self.pg / "bin" / "pg_ctl"), "-D", str(data), "status"], capture_output=True, env=self.env()).returncode == 0
 
@@ -496,7 +532,7 @@ class Runner:
         done = subprocess.run(["prove", "-I", str(self.pgxs_test / "perl"), str(script)], cwd=ROOT, capture_output=True, text=True, env=env)
         if done.returncode != 0:
             print(f"FAIL {name}\n{done.stdout[-6000:]}{done.stderr[-3000:]}")
-            keep = ROOT / ".burn" / "test-out" / name
+            keep = ROOT / "tmp" / "test-out" / name
             shutil.rmtree(keep, ignore_errors=True)
             if (work / "log").exists():
                 shutil.copytree(work / "log", keep)
