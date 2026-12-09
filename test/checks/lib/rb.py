@@ -188,7 +188,17 @@ class Cluster:
     def close(self) -> None:
         if (self.data_dir / "postmaster.pid").exists():
             subprocess.run(["pg_ctl", "-D", str(self.data_dir),"-m", "immediate", "-w", "stop"], env=self.env, capture_output=True)
+        keep_logs(self.root)
         shutil.rmtree(self.root, ignore_errors=True)
+
+
+def keep_logs(root: Path) -> None:
+    keep = os.environ.get("PG_ROWBRANCH_KEEP")
+    if not keep:
+        return
+    Path(keep).mkdir(parents=True, exist_ok=True)
+    for log in root.glob("*.log"):
+        shutil.copy2(log, Path(keep) / f"{root.name}-{log.name}")
 
 
 def setup_items(cluster: Cluster, rows: list[tuple[int, str]]) -> None:

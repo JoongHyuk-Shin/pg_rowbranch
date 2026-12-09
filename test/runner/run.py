@@ -242,7 +242,7 @@ class Runner:
     def run_one(self, name: str, form: str) -> int:
         self.check_not_shadowed()
         if form == "checks":
-            return self.verdict(name, subprocess.run(["bash", str(TEST / "checks" / f"{name}.sh")], cwd=ROOT).returncode == 0)
+            return self.run_check(name)
         if form == "t":
             return self.run_tap(name)
         if form in ("sql", "specs"):
@@ -294,6 +294,16 @@ class Runner:
         shutil.rmtree(keep, ignore_errors=True)
         shutil.copytree(results, keep)
         return FAILED
+
+    def run_check(self, name: str) -> int:
+        keep = self.run_dir / f"keep-{name}"
+        keep.mkdir(parents=True, exist_ok=True)
+        done = subprocess.run(["bash", str(TEST / "checks" / f"{name}.sh")], cwd=ROOT, env={**os.environ, "PG_ROWBRANCH_KEEP": str(keep)})
+        if done.returncode != 0:
+            out = ROOT / "tmp" / "test-out" / name
+            shutil.rmtree(out, ignore_errors=True)
+            shutil.copytree(keep, out)
+        return self.verdict(name, done.returncode == 0)
 
     def verdict(self, name: str, passed: bool) -> int:
         if not passed:

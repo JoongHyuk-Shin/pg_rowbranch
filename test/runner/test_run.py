@@ -240,6 +240,19 @@ def python_name_passes_and_fails(tree: Path) -> None:
     write(tree, "test/checks/broken.sh", "echo 'FAIL broken: on purpose'\nexit 1\n")
     expect(*sandbox(tree, ["tiny"]), 0, "PASS tiny")
     expect(*sandbox(tree, ["broken"]), 1, "FAIL broken: on purpose", "FAIL broken")
+    assert not (tree / "tmp" / "test-out" / "tiny").exists()
+
+
+@case
+def failed_check_keeps_its_server_log(tree: Path) -> None:
+    shutil.copytree(REPO / "test" / "checks" / "lib", tree / "test" / "checks" / "lib", ignore=shutil.ignore_patterns("__pycache__"))
+    for name, server in (("cluster_log", "import rb; cluster = rb.Cluster(with_extension=True); cluster.open(); cluster.close()"),
+                         ("timing_log", "import rb_timing as timing; server = timing.Server(timing.install(), timing.PORT); server.start(); server.stop()")):
+        write(tree, f"test/checks/{name}.sh", f"python3 -I -c 'import sys; sys.path.insert(0, \"test/checks/lib\"); {server}'\n"
+                                              f"echo 'FAIL {name}: on purpose'\nexit 1\n")
+        expect(*sandbox(tree, [name]), 1, f"FAIL {name}")
+        kept = list((tree / "tmp" / "test-out" / name).glob("*server.log"))
+        assert len(kept) == 1 and "ready to accept connections" in kept[0].read_text(), kept
 
 
 @case

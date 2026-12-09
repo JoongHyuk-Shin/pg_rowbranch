@@ -8,6 +8,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rb
+
 TREE = Path(".").resolve()
 ROOT = Path(tempfile.mkdtemp(prefix="rb-timing-"))
 EXT = ROOT / "ext"
@@ -260,6 +263,7 @@ class Server:
     def stop(self) -> None:
         if (self.data_dir / "postmaster.pid").exists():
             subprocess.run(["pg_ctl", "-D", str(self.data_dir), "-m", "fast", "-w", "stop"], env=self.env, capture_output=True)
+        rb.keep_logs(ROOT)
 
     def psql(self, sql: str, db: str = "postgres") -> list[str]:
         done = self.attempt(sql, db)

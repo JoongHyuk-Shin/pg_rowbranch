@@ -2,7 +2,7 @@
 
 pg_rowbranch adds branches to the rows of ordinary PostgreSQL tables. After `rowbranch.enable('accounts')`, the table keeps its name and its existing rows, which become the rows of branch `main`. A session picks a branch with `SET rowbranch.branch = 'feature'`, and from then on plain `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `accounts` read and write that branch's rows only. `rowbranch.diff` lists the rows a branch changed, `rowbranch.merge` applies those changes to the branch it was made from, and a merge that would overwrite a change made there in the meantime is refused, with `rowbranch.conflicts` listing the rows row by row. Creating a branch copies no rows, and several branches exist side by side in one database, so an application can try changes on real data without a copy of the database and without changing its SQL.
 
-pg_rowbranch is written for PostgreSQL 18 and has not had a release yet. What an enabled table does differently from a plain table, and what is left out, is listed under [Not supported](#not-supported).
+pg_rowbranch is written for PostgreSQL 18; its releases are listed in [CHANGELOG.md](CHANGELOG.md). What an enabled table does differently from a plain table, and what is left out, is listed under [Not supported](#not-supported).
 
 ## Installation
 
