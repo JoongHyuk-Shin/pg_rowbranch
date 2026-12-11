@@ -1,0 +1,135 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_write_twin km_key_twin hm_commit hm_read_twin
+step hm_begin: BEGIN;
+step hm_write_twin: UPDATE twin SET pid = 7, note = 'next' WHERE id = 700;
+step km_key_twin: UPDATE twin SET id = id + 1000 WHERE id = 700; <waiting ...>
+step hm_commit: COMMIT;
+step km_key_twin: <... completed>
+step hm_read_twin: SELECT id, pid, note, twice FROM twin WHERE id IN (700, 1700) ORDER BY id;
+  id|pid|note|twice
+----+---+----+-----
+1700|  7|next|   14
+(1 row)
+
+
+starting permutation: hm_begin hm_write km_key hm_commit hm_read
+step hm_begin: BEGIN;
+step hm_write: UPDATE shop SET pid = 7, note = 'next' WHERE id = 700;
+step km_key: UPDATE shop SET id = id + 1000 WHERE id = 700; <waiting ...>
+step hm_commit: COMMIT;
+step km_key: <... completed>
+step hm_read: SELECT id, pid, note, twice FROM shop WHERE id IN (700, 1700) ORDER BY id;
+  id|pid|note|twice
+----+---+----+-----
+1700|  7|next|   14
+(1 row)
+
+
+starting permutation: hm_begin hm_write_twin_stored km_key_twin_stored hm_commit hm_read_twin_stored
+step hm_begin: BEGIN;
+step hm_write_twin_stored: UPDATE twin_s SET pid = 7, note = 'next' WHERE id = 700;
+step km_key_twin_stored: UPDATE twin_s SET id = id + 1000 WHERE id = 700; <waiting ...>
+step hm_commit: COMMIT;
+step km_key_twin_stored: <... completed>
+step hm_read_twin_stored: SELECT id, pid, note, twice FROM twin_s WHERE id IN (700, 1700) ORDER BY id;
+  id|pid|note|twice
+----+---+----+-----
+1700|  7|next|   14
+(1 row)
+
+
+starting permutation: hm_begin hm_write_stored km_key_stored hm_commit hm_read_stored
+step hm_begin: BEGIN;
+step hm_write_stored: UPDATE shop_s SET pid = 7, note = 'next' WHERE id = 700;
+step km_key_stored: UPDATE shop_s SET id = id + 1000 WHERE id = 700; <waiting ...>
+step hm_commit: COMMIT;
+step km_key_stored: <... completed>
+step hm_read_stored: SELECT id, pid, note, twice FROM shop_s WHERE id IN (700, 1700) ORDER BY id;
+  id|pid|note|twice
+----+---+----+-----
+1700|  7|next|   14
+(1 row)
+
+
+starting permutation: hm_begin hm_write_twin_policy km_key_twin_policy hm_commit hm_read_twin_policy
+step hm_begin: BEGIN;
+step hm_write_twin_policy: UPDATE twin_p SET pid = 7, note = 'next' WHERE id = 700;
+step km_key_twin_policy: SET ROLE bob; UPDATE twin_p SET id = id + 1000 WHERE id = 700; <waiting ...>
+step hm_commit: COMMIT;
+step km_key_twin_policy: <... completed>
+step hm_read_twin_policy: SELECT id, pid, note, twice FROM twin_p WHERE id IN (700, 1700) ORDER BY id;
+  id|pid|note|twice
+----+---+----+-----
+1700|  7|next|   14
+(1 row)
+
+
+starting permutation: hm_begin hm_write_policy km_key_policy hm_commit hm_read_policy
+step hm_begin: BEGIN;
+step hm_write_policy: UPDATE shop_p SET pid = 7, note = 'next' WHERE id = 700;
+step km_key_policy: SET ROLE bob; UPDATE shop_p SET id = id + 1000 WHERE id = 700; <waiting ...>
+step hm_commit: COMMIT;
+step km_key_policy: <... completed>
+step hm_read_policy: SELECT id, pid, note, twice FROM shop_p WHERE id IN (700, 1700) ORDER BY id;
+  id|pid|note|twice
+----+---+----+-----
+1700|  7|next|   14
+(1 row)
+
+
+starting permutation: hm_begin hm_write_twin_inherited km_key_twin_inherited hm_commit hm_read_twin_branch
+step hm_begin: BEGIN;
+step hm_write_twin_inherited: UPDATE twin SET pid = 7, note = 'next' WHERE id = 800;
+step km_key_twin_inherited: UPDATE twin SET id = id + 1000 WHERE id = 800; <waiting ...>
+step hm_commit: COMMIT;
+step km_key_twin_inherited: <... completed>
+step hm_read_twin_branch: SELECT id, pid, note, twice FROM twin WHERE id IN (800, 900, 1800, 1900) ORDER BY id;
+  id|pid|note|twice
+----+---+----+-----
+ 900|  5|item|   10
+1800|  7|next|   14
+(2 rows)
+
+
+starting permutation: hf_begin hf_write_inherited kf_key_inherited hf_commit hf_read
+step hf_begin: BEGIN;
+step hf_write_inherited: UPDATE shop SET pid = 7, note = 'next' WHERE id = 800;
+step kf_key_inherited: UPDATE shop SET id = id + 1000 WHERE id = 800; <waiting ...>
+step hf_commit: COMMIT;
+step kf_key_inherited: <... completed>
+step hf_read: SELECT id, pid, note, twice FROM shop WHERE id IN (800, 900, 1800, 1900) ORDER BY id;
+  id|pid|note|twice
+----+---+----+-----
+ 900|  5|item|   10
+1800|  7|next|   14
+(2 rows)
+
+
+starting permutation: hm_begin hm_write_twin_own km_key_twin_own hm_commit hm_read_twin_branch
+step hm_begin: BEGIN;
+step hm_write_twin_own: UPDATE twin SET pid = 7, note = 'next' WHERE id = 900;
+step km_key_twin_own: UPDATE twin SET id = id + 1000 WHERE id = 900; <waiting ...>
+step hm_commit: COMMIT;
+step km_key_twin_own: <... completed>
+step hm_read_twin_branch: SELECT id, pid, note, twice FROM twin WHERE id IN (800, 900, 1800, 1900) ORDER BY id;
+  id|pid|note|twice
+----+---+----+-----
+ 800|  5|item|   10
+1900|  7|next|   14
+(2 rows)
+
+
+starting permutation: hf_begin hf_write_own kf_key_own hf_commit hf_read
+step hf_begin: BEGIN;
+step hf_write_own: UPDATE shop SET pid = 7, note = 'next' WHERE id = 900;
+step kf_key_own: UPDATE shop SET id = id + 1000 WHERE id = 900; <waiting ...>
+step hf_commit: COMMIT;
+step kf_key_own: <... completed>
+step hf_read: SELECT id, pid, note, twice FROM shop WHERE id IN (800, 900, 1800, 1900) ORDER BY id;
+  id|pid|note|twice
+----+---+----+-----
+ 800|  5|item|   10
+1900|  7|next|   14
+(2 rows)
+

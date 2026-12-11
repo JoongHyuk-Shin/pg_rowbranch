@@ -1,0 +1,113 @@
+Parsed test spec with 4 sessions
+
+starting permutation: hm_begin hm_hide_twin bm_lock_twin hm_commit
+step hm_begin: BEGIN;
+step hm_hide_twin: UPDATE twin SET secret = 25 WHERE id = 700;
+step bm_lock_twin: SET ROLE bob; SELECT id, pid, note FROM twin WHERE id = 700 FOR UPDATE; <waiting ...>
+step hm_commit: COMMIT;
+step bm_lock_twin: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+
+starting permutation: hm_begin hm_hide bm_lock hm_commit
+step hm_begin: BEGIN;
+step hm_hide: UPDATE shop SET secret = 25 WHERE id = 700;
+step bm_lock: SET ROLE bob; SELECT id, pid, note FROM shop WHERE id = 700 FOR UPDATE; <waiting ...>
+step hm_commit: COMMIT;
+step bm_lock: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+
+starting permutation: hm_begin hm_hide_twin_share bm_share_twin hm_commit
+step hm_begin: BEGIN;
+step hm_hide_twin_share: UPDATE twin SET secret = 25 WHERE id = 701;
+step bm_share_twin: SET ROLE bob; SELECT id, pid, note FROM twin WHERE id = 701 FOR SHARE; <waiting ...>
+step hm_commit: COMMIT;
+step bm_share_twin: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+
+starting permutation: hm_begin hm_hide_share bm_share hm_commit
+step hm_begin: BEGIN;
+step hm_hide_share: UPDATE shop SET secret = 25 WHERE id = 701;
+step bm_share: SET ROLE bob; SELECT id, pid, note FROM shop WHERE id = 701 FOR SHARE; <waiting ...>
+step hm_commit: COMMIT;
+step bm_share: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+
+starting permutation: hm_begin hm_keep_twin bm_kept_twin hm_commit
+step hm_begin: BEGIN;
+step hm_keep_twin: UPDATE twin SET pid = 7 WHERE id = 702;
+step bm_kept_twin: SET ROLE bob; SELECT id, pid, note FROM twin WHERE id = 702 FOR UPDATE; <waiting ...>
+step hm_commit: COMMIT;
+step bm_kept_twin: <... completed>
+ id|pid|note
+---+---+----
+702|  7|item
+(1 row)
+
+
+starting permutation: hm_begin hm_keep bm_kept hm_commit
+step hm_begin: BEGIN;
+step hm_keep: UPDATE shop SET pid = 7 WHERE id = 702;
+step bm_kept: SET ROLE bob; SELECT id, pid, note FROM shop WHERE id = 702 FOR UPDATE; <waiting ...>
+step hm_commit: COMMIT;
+step bm_kept: <... completed>
+ id|pid|note
+---+---+----
+702|  7|item
+(1 row)
+
+
+starting permutation: hm_begin hm_hide_twin_inherited bm_lock_twin_inherited hm_commit
+step hm_begin: BEGIN;
+step hm_hide_twin_inherited: UPDATE twin SET secret = 25 WHERE id = 800;
+step bm_lock_twin_inherited: SET ROLE bob; SELECT id, pid, note FROM twin WHERE id = 800 FOR UPDATE; <waiting ...>
+step hm_commit: COMMIT;
+step bm_lock_twin_inherited: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+
+starting permutation: hf_begin hf_hide_inherited bf_lock_inherited hf_commit
+step hf_begin: BEGIN;
+step hf_hide_inherited: UPDATE shop SET secret = 25 WHERE id = 800;
+step bf_lock_inherited: SET ROLE bob; SELECT id, pid, note FROM shop WHERE id = 800 FOR UPDATE; <waiting ...>
+step hf_commit: COMMIT;
+step bf_lock_inherited: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+
+starting permutation: hm_begin hm_hide_twin_own bm_lock_twin_own hm_commit
+step hm_begin: BEGIN;
+step hm_hide_twin_own: UPDATE twin SET secret = 25 WHERE id = 900;
+step bm_lock_twin_own: SET ROLE bob; SELECT id, pid, note FROM twin WHERE id = 900 FOR UPDATE; <waiting ...>
+step hm_commit: COMMIT;
+step bm_lock_twin_own: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+
+
+starting permutation: hf_begin hf_hide_own bf_lock_own hf_commit
+step hf_begin: BEGIN;
+step hf_hide_own: UPDATE shop SET secret = 25 WHERE id = 900;
+step bf_lock_own: SET ROLE bob; SELECT id, pid, note FROM shop WHERE id = 900 FOR UPDATE; <waiting ...>
+step hf_commit: COMMIT;
+step bf_lock_own: <... completed>
+id|pid|note
+--+---+----
+(0 rows)
+

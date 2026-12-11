@@ -1,0 +1,98 @@
+\set VERBOSITY sqlstate
+SET client_min_messages = warning;
+\pset format unaligned
+\pset footer off
+CREATE EXTENSION pg_rowbranch;
+CREATE ROLE rb_owner;
+CREATE ROLE rb_guest;
+GRANT CREATE ON SCHEMA public TO rb_owner;
+SELECT has_function_privilege('public', 'rowbranch.enable(regclass)', 'EXECUTE') AS public_may_enable, has_function_privilege('public', 'rowbranch.disable(regclass)', 'EXECUTE') AS public_may_disable;
+public_may_enable|public_may_disable
+f|f
+SELECT has_function_privilege('rb_owner', 'rowbranch.enable(regclass)', 'EXECUTE') AS owner_may_enable, has_function_privilege('rb_owner', 'rowbranch.disable(regclass)', 'EXECUTE') AS owner_may_disable;
+owner_may_enable|owner_may_disable
+f|f
+SET ROLE rb_owner;
+CREATE TABLE mine (id int PRIMARY KEY, v text);
+INSERT INTO mine VALUES (1, 'a'), (2, 'b');
+CREATE TABLE second (id int PRIMARY KEY, v text);
+INSERT INTO second VALUES (1, 'a');
+RESET ROLE;
+CREATE TABLE theirs (id int PRIMARY KEY, v text);
+INSERT INTO theirs VALUES (1, 'a');
+SELECT rowbranch.enable('second') \g /dev/null
+SET ROLE rb_owner;
+SELECT rowbranch.enable('mine');
+ERROR:  42501
+SELECT rowbranch.disable('second');
+ERROR:  42501
+RESET ROLE;
+GRANT USAGE ON SCHEMA rowbranch TO rb_owner, rb_guest;
+SET ROLE rb_owner;
+SELECT rowbranch.enable('mine');
+ERROR:  42501
+SELECT rowbranch.disable('second');
+ERROR:  42501
+RESET ROLE;
+SELECT count(*) AS enabled_tables FROM rowbranch.enabled;
+enabled_tables
+1
+GRANT EXECUTE ON FUNCTION rowbranch.disable(regclass) TO rb_owner;
+SET ROLE rb_owner;
+SELECT rowbranch.enable('mine');
+ERROR:  42501
+RESET ROLE;
+SELECT count(*) AS enabled_tables FROM rowbranch.enabled;
+enabled_tables
+1
+REVOKE EXECUTE ON FUNCTION rowbranch.disable(regclass) FROM rb_owner;
+GRANT EXECUTE ON FUNCTION rowbranch.enable(regclass) TO rb_owner, rb_guest;
+SET ROLE rb_owner;
+SELECT rowbranch.enable('mine') \g /dev/null
+SELECT rowbranch.enable('theirs');
+ERROR:  42501
+SELECT rowbranch.disable('second');
+ERROR:  42501
+SELECT id, v FROM mine ORDER BY id;
+id|v
+1|a
+2|b
+RESET ROLE;
+SET ROLE rb_guest;
+SELECT rowbranch.enable('mine');
+ERROR:  42501
+SELECT rowbranch.enable('theirs');
+ERROR:  42501
+RESET ROLE;
+SELECT count(*) AS enabled_tables FROM rowbranch.enabled;
+enabled_tables
+2
+GRANT EXECUTE ON FUNCTION rowbranch.disable(regclass) TO rb_owner, rb_guest;
+SET ROLE rb_guest;
+SELECT rowbranch.disable('mine');
+ERROR:  42501
+RESET ROLE;
+SET ROLE rb_owner;
+SELECT rowbranch.disable('second') \g /dev/null
+SELECT rowbranch.disable('mine') \g /dev/null
+SELECT id, v FROM mine ORDER BY id;
+id|v
+1|a
+2|b
+RESET ROLE;
+SELECT count(*) AS enabled_tables FROM rowbranch.enabled;
+enabled_tables
+0
+REVOKE EXECUTE ON FUNCTION rowbranch.enable(regclass), rowbranch.disable(regclass) FROM rb_owner, rb_guest;
+REVOKE USAGE ON SCHEMA rowbranch FROM rb_owner, rb_guest;
+SELECT has_function_privilege('rb_owner', 'rowbranch.enable(regclass)', 'EXECUTE') AS owner_may_enable, has_function_privilege('rb_owner', 'rowbranch.disable(regclass)', 'EXECUTE') AS owner_may_disable;
+owner_may_enable|owner_may_disable
+f|f
+SELECT rowbranch.enable('theirs') \g /dev/null
+SELECT rowbranch.disable('theirs') \g /dev/null
+DROP TABLE mine, second, theirs;
+REVOKE CREATE ON SCHEMA public FROM rb_owner;
+DROP ROLE rb_owner;
+DROP ROLE rb_guest;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;

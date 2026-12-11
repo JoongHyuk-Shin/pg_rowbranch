@@ -1,0 +1,142 @@
+\set VERBOSITY sqlstate
+SET client_min_messages = warning;
+\pset format unaligned
+\pset footer off
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE other (n int PRIMARY KEY, label text);
+INSERT INTO other VALUES (1, 'one'), (2, 'two'), (3, 'three');
+CREATE TABLE twin (id int PRIMARY KEY, val text, qty int);
+INSERT INTO twin SELECT k, 'v' || k, k FROM generate_series(1, 20) k;
+CREATE TABLE shop (id int PRIMARY KEY, val text, qty int);
+INSERT INTO shop SELECT k, 'v' || k, k FROM generate_series(1, 20) k;
+SELECT rowbranch.enable('shop') \g /dev/null
+SELECT rowbranch.create_branch('f') \g /dev/null
+UPDATE twin SET qty = qty + 1 WHERE id = 1 RETURNING val, (SELECT count(*) FROM other);
+val|count
+v1|3
+UPDATE shop SET qty = qty + 1 WHERE id = 1 RETURNING val, (SELECT count(*) FROM other);
+val|count
+v1|3
+UPDATE twin SET qty = qty + 1 WHERE id = 2 RETURNING (SELECT max(n) FROM other), (SELECT o.label FROM other o WHERE o.n = twin.id), val;
+max|label|val
+3|two|v2
+UPDATE shop SET qty = qty + 1 WHERE id = 2 RETURNING (SELECT max(n) FROM other), (SELECT o.label FROM other o WHERE o.n = shop.id), val;
+max|label|val
+3|two|v2
+UPDATE twin SET qty = qty + 1 WHERE id = 3 RETURNING upper(val), val::varchar, COALESCE(val, 'x'), CASE WHEN qty > 0 THEN 'some' END, EXISTS (SELECT 1 FROM other), ARRAY(SELECT n FROM other ORDER BY n), qty + 1, NULLIF(qty, 0), GREATEST(qty, id), ROW(id, val);
+upper|val|coalesce|case|exists|array|?column?|nullif|greatest|row
+V3|v3|v3|some|t|{1,2,3}|5|4|4|(3,v3)
+UPDATE shop SET qty = qty + 1 WHERE id = 3 RETURNING upper(val), val::varchar, COALESCE(val, 'x'), CASE WHEN qty > 0 THEN 'some' END, EXISTS (SELECT 1 FROM other), ARRAY(SELECT n FROM other ORDER BY n), qty + 1, NULLIF(qty, 0), GREATEST(qty, id), ROW(id, val);
+upper|val|coalesce|case|exists|array|?column?|nullif|greatest|row
+V3|v3|v3|some|t|{1,2,3}|5|4|4|(3,v3)
+UPDATE twin SET qty = qty + 1 WHERE id IN (4, 5) RETURNING id, (SELECT count(*) FROM other), (SELECT min(label) FROM other) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|count|min
+4|3|one
+5|3|one
+UPDATE shop SET qty = qty + 1 WHERE id IN (4, 5) RETURNING id, (SELECT count(*) FROM other), (SELECT min(label) FROM other) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|count|min
+4|3|one
+5|3|one
+UPDATE twin SET qty = o.n FROM other o WHERE twin.id = o.n + 5 AND o.n = 1 RETURNING twin.id, (SELECT count(*) FROM other), o.label;
+id|count|label
+6|3|one
+UPDATE shop SET qty = o.n FROM other o WHERE shop.id = o.n + 5 AND o.n = 1 RETURNING shop.id, (SELECT count(*) FROM other), o.label;
+id|count|label
+6|3|one
+DELETE FROM twin WHERE id = 7 RETURNING val, (SELECT count(*) FROM other);
+val|count
+v7|3
+DELETE FROM shop WHERE id = 7 RETURNING val, (SELECT count(*) FROM other);
+val|count
+v7|3
+DELETE FROM twin WHERE id IN (8, 9) RETURNING id, (SELECT max(n) FROM other), lower(val) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|max|lower
+8|3|v8
+9|3|v9
+DELETE FROM shop WHERE id IN (8, 9) RETURNING id, (SELECT max(n) FROM other), lower(val) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|max|lower
+8|3|v8
+9|3|v9
+INSERT INTO twin VALUES (30, 'new', 1) RETURNING val, (SELECT count(*) FROM other);
+val|count
+new|3
+INSERT INTO shop VALUES (30, 'new', 1) RETURNING val, (SELECT count(*) FROM other);
+val|count
+new|3
+INSERT INTO twin VALUES (10, 'up', 1) ON CONFLICT (id) DO UPDATE SET qty = twin.qty + 1 RETURNING val, (SELECT count(*) FROM other), (SELECT min(n) FROM other);
+val|count|min
+v10|3|1
+INSERT INTO shop VALUES (10, 'up', 1) ON CONFLICT (id) DO UPDATE SET qty = shop.qty + 1 RETURNING val, (SELECT count(*) FROM other), (SELECT min(n) FROM other);
+val|count|min
+v10|3|1
+INSERT INTO twin VALUES (11, 'up', 1) ON CONFLICT DO NOTHING RETURNING val, (SELECT count(*) FROM other);
+val|count
+INSERT INTO shop VALUES (11, 'up', 1) ON CONFLICT DO NOTHING RETURNING val, (SELECT count(*) FROM other);
+val|count
+MERGE INTO twin USING (VALUES (12)) v(id) ON twin.id = v.id WHEN MATCHED THEN UPDATE SET qty = qty + 1 RETURNING twin.val, (SELECT count(*) FROM other);
+val|count
+v12|3
+MERGE INTO shop USING (VALUES (12)) v(id) ON shop.id = v.id WHEN MATCHED THEN UPDATE SET qty = qty + 1 RETURNING shop.val, (SELECT count(*) FROM other);
+val|count
+v12|3
+WITH moved AS (UPDATE twin SET qty = qty + 1 WHERE id = 13 RETURNING val, (SELECT count(*) FROM other)) SELECT * FROM moved;
+val|count
+v13|3
+WITH moved AS (UPDATE shop SET qty = qty + 1 WHERE id = 13 RETURNING val, (SELECT count(*) FROM other)) SELECT * FROM moved;
+val|count
+v13|3
+UPDATE twin SET qty = qty + 1 WHERE id = 14 RETURNING old.qty, new.qty, (SELECT count(*) FROM other), (SELECT sum(n) FROM other) AS total;
+qty|qty|count|total
+14|15|3|6
+UPDATE shop SET qty = qty + 1 WHERE id = 14 RETURNING old.qty, new.qty, (SELECT count(*) FROM other), (SELECT sum(n) FROM other) AS total;
+qty|qty|count|total
+14|15|3|6
+SET rowbranch.branch = 'f';
+UPDATE twin SET qty = qty + 1 WHERE id = 15 RETURNING val, (SELECT count(*) FROM other);
+val|count
+v15|3
+UPDATE shop SET qty = qty + 1 WHERE id = 15 RETURNING val, (SELECT count(*) FROM other);
+val|count
+v15|3
+UPDATE twin SET qty = qty + 1 WHERE id = 15 RETURNING val, (SELECT max(label) FROM other), upper(val);
+val|max|upper
+v15|two|V15
+UPDATE shop SET qty = qty + 1 WHERE id = 15 RETURNING val, (SELECT max(label) FROM other), upper(val);
+val|max|upper
+v15|two|V15
+UPDATE twin SET qty = qty + 1 WHERE id IN (15, 16) RETURNING id, (SELECT count(*) FROM other) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|count
+15|3
+16|3
+UPDATE shop SET qty = qty + 1 WHERE id IN (15, 16) RETURNING id, (SELECT count(*) FROM other) \g (format=unaligned footer=off) | (IFS= read -r h; printf '%s\n' "$h"; LC_ALL=C sort)
+id|count
+15|3
+16|3
+DELETE FROM twin WHERE id = 17 RETURNING val, (SELECT count(*) FROM other);
+val|count
+v17|3
+DELETE FROM shop WHERE id = 17 RETURNING val, (SELECT count(*) FROM other);
+val|count
+v17|3
+INSERT INTO twin VALUES (31, 'new', 1) RETURNING val, (SELECT count(*) FROM other);
+val|count
+new|3
+INSERT INTO shop VALUES (31, 'new', 1) RETURNING val, (SELECT count(*) FROM other);
+val|count
+new|3
+INSERT INTO twin VALUES (18, 'up', 1) ON CONFLICT (id) DO UPDATE SET qty = twin.qty + 1 RETURNING val, (SELECT count(*) FROM other);
+val|count
+v18|3
+INSERT INTO shop VALUES (18, 'up', 1) ON CONFLICT (id) DO UPDATE SET qty = shop.qty + 1 RETURNING val, (SELECT count(*) FROM other);
+val|count
+v18|3
+MERGE INTO twin USING (VALUES (19)) v(id) ON twin.id = v.id WHEN MATCHED THEN DELETE RETURNING twin.val, (SELECT count(*) FROM other);
+val|count
+v19|3
+MERGE INTO shop USING (VALUES (19)) v(id) ON shop.id = v.id WHEN MATCHED THEN DELETE RETURNING shop.val, (SELECT count(*) FROM other);
+val|count
+v19|3
+RESET rowbranch.branch;
+DROP TABLE shop, twin, other;
+DROP EXTENSION pg_rowbranch;
+DROP SCHEMA rowbranch;
