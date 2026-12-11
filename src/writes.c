@@ -278,9 +278,10 @@ plan_write(Query *parse, const char *query_string, int cursorOptions, ParamListI
 	CmdType		command;
 	const char *marker;
 	bool		depends_on_role;
+	List	   *inlined_dependencies;
 	Oid			chain_source;
 
-	depends_on_role = rowbranch_policies_before_plan(parse);
+	depends_on_role = rowbranch_policies_before_plan(parse, boundParams, &inlined_dependencies);
 	chain_source = rowbranch_prune_arms(parse);
 	rowbranch_expand_virtual_columns(parse);
 	if (prev_planner_hook)
@@ -289,6 +290,7 @@ plan_write(Query *parse, const char *query_string, int cursorOptions, ParamListI
 		plan = standard_planner(parse, query_string, cursorOptions, boundParams);
 	rowbranch_swap_serial_sequence(plan);
 	plan->dependsOnRole |= depends_on_role;
+	plan->invalItems = list_concat(plan->invalItems, inlined_dependencies);
 	if (OidIsValid(chain_source))
 		plan->relationOids = lappend_oid(plan->relationOids, chain_source);
 	command = rowbranch_rewritten_command(plan);

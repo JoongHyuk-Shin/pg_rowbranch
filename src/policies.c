@@ -14,7 +14,9 @@
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "nodes/pathnodes.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/prep.h"
 #include "parser/parse_coerce.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
@@ -67,11 +69,18 @@ typedef struct TableNames
 	char	   *storage_name;
 } TableNames;
 
+typedef struct PlanWalk
+{
+	bool		depends_on_role;
+	PlannerInfo *root;
+} PlanWalk;
+
 static void policies_for(Oid view, Oid data, CmdType command, AclMode required, Oid check_as, OnConflictExpr *conflict,
 						 bool has_returning, List **quals, List **checks, bool *has_security);
 static List *on_view(List *quals, Oid view, Oid data, int rt_index);
 static bool rewrite_sublinks(Node *node, void *context);
 static bool plan_walker(Node *node, void *context);
+static void inline_function_reads(Query *query, PlanWalk *walk);
 static bool is_lock_recheck(RangeTblEntry *rte, RangeTblEntry **candidate, Query **candidates);
 static void lock_recheck_policies(Query *query, RangeTblEntry *rte, int rt_index, RangeTblEntry *candidate, Query *candidates,
 								  void *context);
@@ -785,20 +794,27 @@ add_output(Query *query, Node *expr)
 }
 
 bool
-rowbranch_policies_before_plan(Query *parse)
+rowbranch_policies_before_plan(Query *parse, ParamListInfo bound_params, List **inval_items)
 {
-	bool		depends_on_role = false;
+	PlanWalk	walk;
 	List	   *outer = applying_policies;
 
+	walk.depends_on_role = false;
+	walk.root = makeNode(PlannerInfo);
+	walk.root->glob = makeNode(PlannerGlobal);
+	walk.root->glob->boundParams = bound_params;
 	applying_policies = NIL;
-	plan_walker((Node *) parse, &depends_on_role);
+	plan_walker((Node *) parse, &walk);
 	applying_policies = outer;
-	return depends_on_role;
+	*inval_items = walk.root->glob->invalItems;
+	return walk.depends_on_role || walk.root->glob->dependsOnRole;
 }
 
 static bool
 plan_walker(Node *node, void *context)
 {
+	PlanWalk   *walk = (PlanWalk *) context;
+
 	if (node == NULL)
 		return false;
 	if (IsA(node, Query))
@@ -807,11 +823,12 @@ plan_walker(Node *node, void *context)
 		RangeTblEntry *result = query->resultRelation > 0 ? rt_fetch(query->resultRelation, query->rtable) : NULL;
 		int			rt_index = 0;
 
+		inline_function_reads(query, walk);
 		unforce_storage(query, result);
 		if (result != NULL && result->rtekind == RTE_RELATION && result->relkind == RELKIND_VIEW && result->perminfoindex != 0 &&
 			(query->commandType == CMD_INSERT || query->commandType == CMD_UPDATE) && query->onConflict == NULL &&
 			OidIsValid(rowbranch_data_of(result->relid)))
-			*(bool *) context |= trigger_checks(query, result, rowbranch_data_of(result->relid));
+			walk->depends_on_role |= trigger_checks(query, result, rowbranch_data_of(result->relid));
 		foreach_node(RangeTblEntry, rte, query->rtable)
 		{
 			Oid			data;
@@ -835,7 +852,7 @@ plan_walker(Node *node, void *context)
 				bool		is_target = result != NULL && result != rte && result->relid == rte->relid &&
 					result->perminfoindex == rte->perminfoindex;
 
-				*(bool *) context |= view_policies(query, rte, rt_index, data, is_target ? query->commandType : CMD_SELECT);
+				walk->depends_on_role |= view_policies(query, rte, rt_index, data, is_target ? query->commandType : CMD_SELECT);
 				if (checkExprHasSubLink((Node *) rte->securityQuals))
 					walk_policy_reads(rte->securityQuals, rte->relid, data, context);
 			}
@@ -845,6 +862,16 @@ plan_walker(Node *node, void *context)
 		return query_tree_walker(query, plan_walker, context, 0);
 	}
 	return expression_tree_walker(node, plan_walker, context);
+}
+
+static void
+inline_function_reads(Query *query, PlanWalk *walk)
+{
+	if (!OidIsValid(get_namespace_oid("rowbranch", true)))
+		return;
+	walk->root->parse = query;
+	preprocess_function_rtes(walk->root);
+	walk->root->parse = NULL;
 }
 
 static bool
@@ -885,7 +912,7 @@ lock_recheck_policies(Query *query, RangeTblEntry *rte, int rt_index, RangeTblEn
 	policies_for(candidate->relid, data, CMD_SELECT, perms->requiredPerms, perms->checkAsUser, NULL, false, &quals, &checks,
 				 &has_security);
 	query->hasRowSecurity |= has_security;
-	*(bool *) context |= has_security;
+	((PlanWalk *) context)->depends_on_role |= has_security;
 	quals = stored_columns_only(quals, data);
 	rte->securityQuals = on_view(quals, candidate->relid, data, rt_index);
 	if (checkExprHasSubLink((Node *) rte->securityQuals))

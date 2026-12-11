@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `SELECT ... FOR UPDATE` and `FOR SHARE` that waited for another session's change no longer return and lock a row that the change hid from a row-level security policy reading a column the role may not select.
+- A read of an enabled table through a set-returning `LANGUAGE sql` function in `FROM` that PostgreSQL inlines now gets the table's row-level security policies, on `main` and on every branch, as the same function over a plain table does; before, a role under a policy read every row that way, and under `FORCE` a branch could show a row the policy hides.
 
 ## [0.1.0] - 2026-12-09
 
