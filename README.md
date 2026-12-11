@@ -495,6 +495,79 @@ INSERT INTO c VALUES (1, 99);
 ERROR:  23503
 ```
 
+### Statements an enabled table accepts where a plain table refuses them
+
+An `UPDATE` that gives two rows each other's primary key in one statement goes through, on `main` and on a branch, and the rows keep their keys swapped. A plain table checks a key that is not `DEFERRABLE` at each row it writes, and raises `23505`. An `UPDATE` that leaves two rows with one key raises `23505` on both.
+
+```sql
+CREATE TABLE t (id int PRIMARY KEY, v text);
+INSERT INTO t VALUES (1, 'a'), (2, 'b');
+SELECT rowbranch.enable('t');
+UPDATE t SET id = 1;
+UPDATE t SET id = 3 - id;
+SELECT id, v FROM t ORDER BY id;
+```
+
+```text
+ERROR:  23505
+1|b
+2|a
+```
+
+A `WITH` that deletes a row while the statement around it inserts a row with the same key stores the new row, on `main` and on a branch. A plain table raises `23505` and keeps the old row.
+
+```sql
+CREATE TABLE t (id int PRIMARY KEY, v text);
+INSERT INTO t VALUES (1, 'a'), (2, 'b');
+SELECT rowbranch.enable('t');
+WITH gone AS (DELETE FROM t WHERE id = 1 RETURNING id) INSERT INTO t VALUES (1, 'z');
+SELECT id, v FROM t ORDER BY id;
+```
+
+```text
+1|z
+2|b
+```
+
+`ALTER INDEX` with the name of an enabled table's index written with another database in front, as `nowhere.public.t_v_i`, acts on the index: `RENAME TO` renames it and `SET (...)` sets its options. A plain table raises `0A000`, since PostgreSQL does not take a name of another database.
+
+```sql
+CREATE TABLE t (id int PRIMARY KEY, v text);
+INSERT INTO t VALUES (1, 'a'), (2, 'b');
+CREATE INDEX t_v_i ON t (v);
+SELECT rowbranch.enable('t');
+ALTER INDEX nowhere.public.t_v_i RENAME TO t_v_j;
+ALTER INDEX nowhere.public.t_v_j SET (fillfactor = 70);
+SELECT reloptions FROM pg_class WHERE relname = 't_v_j';
+SELECT 'renamed' FROM pg_class WHERE relname = 't_v_j';
+```
+
+```text
+{fillfactor=70}
+renamed
+```
+
+### A user's trigger and a foreign key check
+
+When a `DELETE` removes a row of an enabled table that a row of another enabled table references, a user's `AFTER DELETE` row trigger on the first table runs before the foreign key is checked: below, the trigger's notice comes before `23503`. On a plain table the triggers of one event run in the order of their names, and the key's own triggers are named `RI_ConstraintTrigger_...`, so a trigger named `p_after` runs after the key check and the statement raises `23503` without running it (a trigger whose name sorts before `RI_`, as `A_after`, runs first on both).
+
+```sql
+CREATE TABLE p (id int PRIMARY KEY);
+INSERT INTO p VALUES (1);
+CREATE TABLE t (id int PRIMARY KEY, pid int REFERENCES p);
+INSERT INTO t VALUES (1, 1);
+CREATE FUNCTION say() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE NOTICE 'after row'; RETURN NULL; END $f$;
+CREATE TRIGGER p_after AFTER DELETE ON p FOR EACH ROW EXECUTE FUNCTION say();
+SELECT rowbranch.enable('p');
+SELECT rowbranch.enable('t');
+DELETE FROM p WHERE id = 1;
+```
+
+```text
+NOTICE:  00000
+ERROR:  23503
+```
+
 ### What the system says about an enabled table
 
 An enabled table is a view over storage tables in schema `rowbranch`. The catalogs and `information_schema` show the view: `relkind` is `v`, `table_type` is `VIEW`, the table has no index of its own in `pg_index` and only its primary key in `pg_constraint`, and `ALTER TABLE ... SET UNLOGGED` changes the storage but not the view's `relpersistence`. A plain table shows `r`, `BASE TABLE`, its index and its constraints.
@@ -546,6 +619,43 @@ SELECT bool_or(line LIKE '% on t %' OR line LIKE '% on t') FROM plan_of('SELECT 
 
 ```text
 f
+```
+
+`information_schema.columns` says `YES` in `is_nullable` for every column of an enabled table, the primary key and `NOT NULL` columns included, and `pg_attribute` has `attnotnull` false for them. The table still refuses a null in those columns (`23502`). A plain table says `NO` and `true`.
+
+```sql
+CREATE TABLE t (id int PRIMARY KEY, v text NOT NULL);
+INSERT INTO t VALUES (1, 'a'), (2, 'b');
+SELECT rowbranch.enable('t');
+INSERT INTO t VALUES (NULL, 'c');
+INSERT INTO t VALUES (3, NULL);
+SELECT attnotnull FROM pg_attribute WHERE attrelid = 't'::regclass AND attname = 'v';
+SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 't' AND column_name = 'v';
+SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 't' AND column_name = 'id';
+```
+
+```text
+ERROR:  23502
+ERROR:  23502
+f
+YES
+YES
+```
+
+`pg_indexes` lists no index under an enabled table's schema and name. Its primary key's index and the indexes made on it, before or after `enable()`, are listed in schema `rowbranch` under their own names. A plain table lists them under its own schema and name.
+
+```sql
+CREATE TABLE t (id int PRIMARY KEY, v text);
+INSERT INTO t VALUES (1, 'a'), (2, 'b');
+SELECT rowbranch.enable('t');
+CREATE INDEX t_v_i ON t (v);
+SELECT schemaname, count(*) FROM pg_indexes WHERE indexname IN ('t_pkey', 't_v_i') GROUP BY schemaname;
+SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 't';
+```
+
+```text
+rowbranch|2
+0
 ```
 
 ### An owner without `USAGE` on schema `rowbranch`
@@ -751,11 +861,31 @@ These need two sessions at once, so they have no script.
 - An `INSERT` into a plain table that references an enabled table, when it waits for a session that deleted the referenced key and inserted it again, stores the row; a plain table raises `23503`. The key exists afterwards.
 - On a branch, `SELECT ... FOR SHARE` of a row the branch reads from its source makes another session's `FOR SHARE` of the same row wait for the first session (with `NOWAIT`: `55P03`); a plain table grants both locks at once.
 - On a branch, a session that holds many `FOR KEY SHARE` row locks (200 in one run, with `max_locks_per_transaction` 64) makes another session's `DELETE` of a row it did not lock wait until it ends.
+- `INSERT ... ON CONFLICT DO NOTHING`, with or without a conflict target, of a key whose row another session has updated and not committed does not wait for that session, on `main` and on a branch: it inserts nothing at once and raises no error. A plain table waits, and then: when the other session commits an update that left the key as it was, it inserts nothing at `READ COMMITTED` and raises `40001` at `REPEATABLE READ`; when the other session commits an update that moved the row to another key, it inserts the row at both levels, where the enabled table has inserted nothing and the key is missing afterwards; when the other session rolls back, it inserts nothing, as the enabled table did. A key that the other session inserted, or that its update moved a row onto, makes the statement wait as on a plain table.
+- At `REPEATABLE READ` or `SERIALIZABLE`, on a branch, `INSERT ... ON CONFLICT DO NOTHING` of a value of a `UNIQUE` column other than the primary key, held by a row the branch reads from its source, while another session's uncommitted `UPDATE` gives that row another value, waits for that session as on a plain table. When that session commits, the statement raises `23505` and inserts nothing, where a plain table inserts the row; when it rolls back, both insert nothing. On `main`, at `READ COMMITTED`, and when the branch has already written that row itself, the statement inserts the row as a plain table does.
 
 ### Texts of errors
 
 - An enabled table that references a plain table by a key made before `enable()`: the missing-key `DETAIL` shows the key's values only to the table's owner and to superusers (`Key is not present in table "pp".`), where a plain table shows them to every role that may read the key columns (`Key (ppid)=(99) is not present in table "pp".`).
 - A plain table that references an enabled table: the missing-key `DETAIL` on `main` ends with `on branch "main"`, which a plain table does not add.
+
+A duplicate key raises `23505` with a plain table's message, but its `DETAIL` differs: a duplicate primary key has none, on `main` and on a branch, where a plain table adds `Key (id)=(1) already exists.`; and on `main` the `DETAIL` of a `UNIQUE` constraint names a column `rb_branch` before the table's columns, as `Key (rb_branch, u)=(1, 10) already exists.` (on a branch it is a plain table's). The `CONTEXT` lines of these errors show the extension's own statements and functions. The script below sets `VERBOSITY` to `default` to print the texts, and `SHOW_CONTEXT` to `never`.
+
+```sql
+CREATE TABLE t (id int PRIMARY KEY, v text, u int UNIQUE);
+INSERT INTO t VALUES (1, 'a', 10), (2, 'b', 20);
+SELECT rowbranch.enable('t');
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+INSERT INTO t VALUES (3, 'c', 10);
+INSERT INTO t VALUES (1, 'again');
+```
+
+```text
+ERROR:  duplicate key value violates unique constraint "t_u_key"
+DETAIL:  Key (rb_branch, u)=(1, 10) already exists.
+ERROR:  duplicate key value violates unique constraint "t_pkey"
+```
 
 ### Merging
 
