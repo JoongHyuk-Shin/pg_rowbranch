@@ -460,3 +460,4 @@ write_to_three_below
 inherited_rows_from_two_sessions
 not_supported_statements
 later_view_wait_entry
+locked_read_policy_unreadable_column

@@ -59,12 +59,6 @@ typedef struct ColumnSwap
 	int			levels_up;
 } ColumnSwap;
 
-typedef struct ColumnRefs
-{
-	Bitmapset  *attnos;
-	int			depth;
-} ColumnRefs;
-
 typedef struct TableNames
 {
 	char	   *schema;
@@ -82,8 +76,6 @@ static bool is_lock_recheck(RangeTblEntry *rte, RangeTblEntry **candidate, Query
 static void lock_recheck_policies(Query *query, RangeTblEntry *rte, int rt_index, RangeTblEntry *candidate, Query *candidates,
 								  void *context);
 static List *stored_columns_only(List *quals, Oid data);
-static bool is_locked_row_readable(List *quals, Oid view, Oid data);
-static bool collect_columns(Node *node, ColumnRefs *refs);
 static void walk_policy_reads(List *quals, Oid view, Oid data, void *context);
 
 static List *applying_policies = NIL;
@@ -895,8 +887,6 @@ lock_recheck_policies(Query *query, RangeTblEntry *rte, int rt_index, RangeTblEn
 	query->hasRowSecurity |= has_security;
 	*(bool *) context |= has_security;
 	quals = stored_columns_only(quals, data);
-	if (!is_locked_row_readable(quals, candidate->relid, data))
-		return;
 	rte->securityQuals = on_view(quals, candidate->relid, data, rt_index);
 	if (checkExprHasSubLink((Node *) rte->securityQuals))
 	{
@@ -917,51 +907,6 @@ stored_columns_only(List *quals, Oid data)
 		expanded = lappend(expanded, expand_generated_columns_in_expr(qual, storage, 1));
 	table_close(storage, AccessShareLock);
 	return expanded;
-}
-
-static bool
-is_locked_row_readable(List *quals, Oid view, Oid data)
-{
-	ColumnRefs	refs = {NULL, 0};
-	Oid			user = GetUserId();
-	int			member = -1;
-
-	if (pg_class_aclcheck(view, user, ACL_SELECT) == ACLCHECK_OK)
-		return true;
-	collect_columns((Node *) quals, &refs);
-	while ((member = bms_next_member(refs.attnos, member)) >= 0)
-	{
-		AttrNumber	attno = member + FirstLowInvalidHeapAttributeNumber;
-		AttrNumber	view_attno;
-
-		if (attno <= 0)
-			return false;
-		view_attno = get_attnum(view, get_attname(data, attno, false));
-		if (view_attno == InvalidAttrNumber || pg_attribute_aclcheck(view, view_attno, user, ACL_SELECT) != ACLCHECK_OK)
-			return false;
-	}
-	return true;
-}
-
-static bool
-collect_columns(Node *node, ColumnRefs *refs)
-{
-	bool		found;
-
-	if (node == NULL)
-		return false;
-	if (IsA(node, Var))
-	{
-		if (((Var *) node)->varno == 1 && ((Var *) node)->varlevelsup == refs->depth)
-			refs->attnos = bms_add_member(refs->attnos, ((Var *) node)->varattno - FirstLowInvalidHeapAttributeNumber);
-		return false;
-	}
-	if (!IsA(node, Query))
-		return expression_tree_walker(node, collect_columns, refs);
-	refs->depth++;
-	found = query_tree_walker((Query *) node, collect_columns, refs, 0);
-	refs->depth--;
-	return found;
 }
 
 static void
