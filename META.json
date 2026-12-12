@@ -2,7 +2,7 @@
    "name": "pg_rowbranch",
    "abstract": "Git-style branches for table rows inside PostgreSQL",
    "description": "pg_rowbranch keeps branches of an enabled table's rows inside the database: the table keeps its name, the session's branch decides which rows it reads and writes, rowbranch.diff lists the rows a branch changed, rowbranch.conflicts the rows that would make its merge fail, and rowbranch.merge applies it to the branch it came from.",
-   "version": "0.1.0",
+   "version": "0.1.1",
    "maintainer": [
       "JoongHyuk Shin <sjh910805@gmail.com>"
    ],
@@ -12,7 +12,7 @@
          "abstract": "Git-style branches for table rows inside PostgreSQL",
          "file": "pg_rowbranch--0.1.sql",
          "docfile": "README.md",
-         "version": "0.1.0"
+         "version": "0.1.1"
       }
    },
    "prereqs": {

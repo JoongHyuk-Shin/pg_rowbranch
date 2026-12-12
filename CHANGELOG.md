@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
 ### Fixed
 
 - `SELECT ... FOR UPDATE` and `FOR SHARE` that waited for another session's change no longer return and lock a row that the change hid from a row-level security policy reading a column the role may not select.
