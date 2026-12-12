@@ -22,7 +22,7 @@
          }
       }
    },
-   "release_status": "testing",
+   "release_status": "stable",
    "resources": {
       "bugtracker": {
          "web": "https://github.com/JoongHyuk-Shin/pg_rowbranch/issues"
