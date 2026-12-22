@@ -25,14 +25,14 @@ These raise an error on a branch:
 - A branch made from a tag
 - `SELECT ... FOR UPDATE` and the other locking clauses
 - `MERGE`, `INSERT ... ON CONFLICT` on another unique key, and `WHERE CURRENT OF`
-- `UPDATE` of a key column with `RETURNING` of `old` values or of another table's columns, or with `SET (a, b) = (SELECT ...)`
+- `UPDATE` of a key column with `RETURNING` of `old` values or of another table's columns, or with `SET (a, b) = (SELECT ...)`, or by the `DO UPDATE` of an `INSERT ... ON CONFLICT`
 - `TABLESAMPLE`
 - `diff`, `conflicts`, `merge` and `drop_branch` for a role that a row-level security policy applies to
 
 These go through on a branch and differ from a plain table:
 
 - A write on a branch is checked against the table's primary key, `NOT NULL` and the types of its columns. `CHECK`, unique and exclusion constraints, foreign keys and the table's triggers are not applied on a branch: `merge` into `main` writes the table itself, which applies them then and takes nothing of the merge when a row breaks one
-- An `UPDATE` or `DELETE` that finds a row by a column other than its key, and waits for another session on the same branch that is moving that row to another key, changes no row; on a plain table it writes the row at its new key
+- An `UPDATE` of a key column holds back the other writes of its branch, on any table, until its transaction ends, and waits itself for the transactions that have written on the branch; a plain table holds back only writes of the same rows. A write that waited finds the row at its new key, as on a plain table. Of two transactions that each wrote on a branch and then each update a key, one ends with `40P01`
 
 ## Build and test
 

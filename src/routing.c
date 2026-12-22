@@ -170,9 +170,9 @@ static bool assigns_from_one_subquery(Query *write);
 static bool returns_more_than_the_new_row(Query *write);
 static bool other_value_walker(Node *node, void *context_pointer);
 static bool current_of_walker(Node *node, void *context);
-static Oid	lock_branch_for_write(void);
+static Oid	lock_branch_for_write(LOCKMODE mode);
 static Oid	lock_relation_of_the_branch_now(void);
-static RangeTblEntry *branch_lock_holder_of(Oid lock_oid);
+static RangeTblEntry *branch_lock_holder_of(Oid lock_oid, LOCKMODE mode);
 static CommonTableExpr *claim_of(Query *write, Relation table, RouteContext *context);
 static bool reaches_through_volatile_function(Query *write);
 static void claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, Query *write, Relation table,
@@ -368,6 +368,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	Query	   *layer_write;
 	CommonTableExpr *claim = NULL;
 	Oid			branch_lock;
+	LOCKMODE	lock_mode;
 	bool		moves_keys;
 
 	if (write->resultRelation == 0)
@@ -381,8 +382,9 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 		table_close(table, NoLock);
 		return write;
 	}
-	branch_lock = lock_branch_for_write();
 	moves_keys = write->commandType == CMD_UPDATE && assigns_key(write, table);
+	lock_mode = moves_keys ? ShareRowExclusiveLock : RowExclusiveLock;
+	branch_lock = lock_branch_for_write(lock_mode);
 	layer_write = template_of(RelationGetRelid(table), moves_keys ? LAYER_MOVE : LAYER_WRITE);
 	if (write->commandType != CMD_INSERT)
 		claim = claim_of(write, table, context);
@@ -419,7 +421,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 		write->hasModifyingCTE = true;
 	}
 	if (OidIsValid(branch_lock))
-		write->rtable = lappend(write->rtable, branch_lock_holder_of(branch_lock));
+		write->rtable = lappend(write->rtable, branch_lock_holder_of(branch_lock, lock_mode));
 	table_close(table, NoLock);
 	return write;
 }
@@ -574,7 +576,7 @@ current_of_walker(Node *node, void *context)
 }
 
 static Oid
-lock_branch_for_write(void)
+lock_branch_for_write(LOCKMODE mode)
 {
 	for (;;)
 	{
@@ -582,10 +584,10 @@ lock_branch_for_write(void)
 
 		if (!OidIsValid(lock_oid))
 			return InvalidOid;
-		LockRelationOid(lock_oid, RowExclusiveLock);
+		LockRelationOid(lock_oid, mode);
 		if (lock_relation_of_the_branch_now() == lock_oid)
 			return lock_oid;
-		UnlockRelationOid(lock_oid, RowExclusiveLock);
+		UnlockRelationOid(lock_oid, mode);
 	}
 }
 
@@ -615,14 +617,14 @@ lock_relation_of_the_branch_now(void)
 }
 
 static RangeTblEntry *
-branch_lock_holder_of(Oid lock_oid)
+branch_lock_holder_of(Oid lock_oid, LOCKMODE mode)
 {
 	RangeTblEntry *holder = makeNode(RangeTblEntry);
 
 	holder->rtekind = RTE_RELATION;
 	holder->relid = lock_oid;
 	holder->relkind = RELKIND_VIEW;
-	holder->rellockmode = RowExclusiveLock;
+	holder->rellockmode = mode;
 	holder->inh = false;
 	holder->inFromCl = false;
 	holder->eref = makeAlias(BRANCH_LOCK_MARK, NIL);

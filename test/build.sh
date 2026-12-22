@@ -160,8 +160,17 @@ case "$mutation" in
     sed -i "/^CREATE FUNCTION rowbranch.merge_body(/,/^\\\$\\\$;/s/^    EXECUTE format('LOCK TABLE .*\$/    EXECUTE (SELECT string_agg(format('LOCK TABLE %s IN SHARE ROW EXCLUSIVE MODE', e.layer), '; ' ORDER BY e.relid) FROM rowbranch.enabled e);/" pg_rowbranch--0.2.sql
     grep -c "^    EXECUTE (SELECT string_agg(format('LOCK TABLE" pg_rowbranch--0.2.sql ;;
   writes_without_the_lock_of_the_branch)
-    sed -i 's/^\tbranch_lock = lock_branch_for_write();$/\tbranch_lock = InvalidOid;/' src/routing.c
+    sed -i 's/^\tbranch_lock = lock_branch_for_write(lock_mode);$/\tbranch_lock = InvalidOid;/' src/routing.c
     grep -c '^	branch_lock = InvalidOid;$' src/routing.c ;;
+  update_of_a_key_planned_with_the_lock_of_a_write)
+    sed -i 's/^\tbranch_lock = lock_branch_for_write(lock_mode);$/\tbranch_lock = lock_branch_for_write(RowExclusiveLock);/' src/routing.c
+    grep -c '^	branch_lock = lock_branch_for_write(RowExclusiveLock);$' src/routing.c ;;
+  kept_plan_of_an_update_of_a_key_with_the_lock_of_a_write)
+    sed -i 's/branch_lock_holder_of(branch_lock, lock_mode));$/branch_lock_holder_of(branch_lock, RowExclusiveLock));/' src/routing.c
+    grep -c 'branch_lock_holder_of(branch_lock, RowExclusiveLock));$' src/routing.c ;;
+  every_write_with_the_lock_of_an_update_of_a_key)
+    sed -i 's/^\tlock_mode = moves_keys ? ShareRowExclusiveLock : RowExclusiveLock;$/\tlock_mode = ShareRowExclusiveLock;/' src/routing.c
+    grep -c '^	lock_mode = ShareRowExclusiveLock;$' src/routing.c ;;
   lock_of_the_branch_before_it_was_made_again)
     sed -i 's/^\t\tif (lock_relation_of_the_branch_now() == lock_oid)$/\t\tif (lock_oid != InvalidOid)/' src/routing.c
     grep -c '^		if (lock_oid != InvalidOid)$' src/routing.c ;;

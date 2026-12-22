@@ -1888,6 +1888,10 @@ EXECUTE shift(20, 21);
 (1 row)
 
 UPDATE 1
+CREATE FUNCTION pg_temp.held_on_the_lock_of(branch name) RETURNS SETOF text LANGUAGE sql AS $$ SELECT l.mode FROM pg_locks l JOIN rowbranch.branch_list b ON b.name = branch WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.relation = ('rowbranch.branch_' || b.layer)::regclass ORDER BY 1 $$;
+CREATE FUNCTION
+BEGIN;
+BEGIN
 EXECUTE shift(21, 1);
  id 
 ----
@@ -1895,6 +1899,14 @@ EXECUTE shift(21, 1);
 (1 row)
 
 UPDATE 1
+SELECT pg_temp.held_on_the_lock_of('rekeyed') AS held_by_a_kept_plan_of_an_update_of_a_key;
+ held_by_a_kept_plan_of_an_update_of_a_key 
+-------------------------------------------
+ ShareRowExclusiveLock
+(1 row)
+
+COMMIT;
+COMMIT
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 BEGIN
 SAVEPOINT before_the_move;
@@ -1909,6 +1921,12 @@ SELECT v FROM moved WHERE id = 8;
     v    
 ---------
  again+a
+(1 row)
+
+SELECT pg_temp.held_on_the_lock_of('rekeyed') AS held_by_an_update_of_a_key;
+ held_by_an_update_of_a_key 
+----------------------------
+ ShareRowExclusiveLock
 (1 row)
 
 UPDATE moved SET id = 9 WHERE id = 8;

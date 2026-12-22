@@ -13,7 +13,7 @@ dropdb --if-exists "$db" 2>/dev/null
 createdb "$db"
 q > /dev/null <<SQL
 create extension pg_rowbranch;
-create table t (id int primary key, v int not null);
+create table t (id int primary key, v int not null, touched int not null default 0);
 insert into t select g, 0 from generate_series(1, 100) g;
 select rowbranch.enable('t');
 SQL
@@ -21,6 +21,7 @@ printf 'UPDATE t SET v = v + 1 WHERE id = 1;\n' > "$w/one.sql"
 printf 'INSERT INTO t VALUES (2, 1) ON CONFLICT (id) DO UPDATE SET v = t.v + 1;\nINSERT INTO t VALUES (200, 1) ON CONFLICT (id) DO UPDATE SET v = t.v + 1;\nINSERT INTO t VALUES (201, 7) ON CONFLICT DO NOTHING;\n' > "$w/upsert.sql"
 printf 'UPDATE t SET id = id + 1000 WHERE id = 60;\n' > "$w/move_once.sql"
 printf '\\set k random(70, 89)\nUPDATE t SET id = CASE WHEN id < 1000 THEN id + 1000 ELSE id - 1000 END, v = v + 1 WHERE id IN (:k, :k + 1000);\n' > "$w/move.sql"
+printf '\\set k random(70, 89)\nUPDATE t SET touched = touched + 1 WHERE id %% 1000 = :k;\n' > "$w/touch.sql"
 
 short=0
 moves_off=0
@@ -37,9 +38,15 @@ for round in $(seq "$rounds"); do
 done
 
 q -c "select rowbranch.create_branch('moving')" > /dev/null
+PGOPTIONS="-c rowbranch.branch=moving" pgbench -n -c 4 -j 4 -T "$secs" -f "$w/touch.sql" "$db" > "$w/touching.log" 2>&1 &
+touching=$!
 PGOPTIONS="-c rowbranch.branch=moving" pgbench -n -c "$writers" -j "$writers" -T "$secs" -f "$w/move.sql" "$db" > "$w/moving.log" 2>&1 || failed=$((failed + 1))
+wait "$touching" || failed=$((failed + 1))
+touches=$(sed -n 's/^number of transactions actually processed: \([0-9]*\).*/\1/p' "$w/touching.log")
+touch_errors=$(sed -n 's/^number of failed transactions: \([0-9]*\).*/\1/p' "$w/touching.log")
 move_errors=$(sed -n 's/^number of failed transactions: \([0-9]*\).*/\1/p' "$w/moving.log")
 moved=$(on_branch moving "select format('rows=%s keys=%s moves=%s rows_at_a_key_their_count_of_moves_does_not_give=%s', count(*), count(distinct id % 1000), sum(v), count(*) filter (where (id > 1000) <> (v % 2 = 1))) from t where id % 1000 between 70 and 89")
+touched=$(on_branch moving "select sum(touched) from t")
 
 q -c "select rowbranch.create_branch('hot')" > /dev/null
 PGOPTIONS="-c rowbranch.branch=hot" pgbench -n -c "$writers" -j "$writers" -T "$secs" -f "$w/one.sql" "$db" > "$w/hot.log" 2>&1 || failed=$((failed + 1))
@@ -48,10 +55,10 @@ errors=$(sed -n 's/^number of failed transactions: \([0-9]*\).*/\1/p' "$w/hot.lo
 value=$(on_branch hot "select v from t where id = 1")
 main_sum=$(q -c "select sum(v) from t")
 
-echo "branch_writers: first writes of one inherited row by $writers sessions: rounds=$rounds rounds_short_of_$writers=$short; upserts of an inherited key, a new key and a key for DO NOTHING by $writers sessions: rounds_with_another_value=$upserts_short; ${secs}s of $writers sessions on one row: transactions=${processed:-none} value=$value errors=${errors:-none}; pgbench_failures=$failed main_sum=$main_sum; one inherited row moved to another key by $writers sessions: rounds_with_the_row_elsewhere=$moves_off; ${secs}s of $writers sessions moving 20 rows between two keys: $moved errors=${move_errors:-none}"
-if [ "$short" != 0 ] || [ "$upserts_short" != 0 ] || [ "$failed" != 0 ] || [ -z "$processed" ] || [ "$processed" != "$value" ] || [ "${errors:-1}" != 0 ] || [ "$main_sum" != 0 ] || [ "$moves_off" != 0 ] || [ "${move_errors:-1}" != 0 ] ||
+echo "branch_writers: first writes of one inherited row by $writers sessions: rounds=$rounds rounds_short_of_$writers=$short; upserts of an inherited key, a new key and a key for DO NOTHING by $writers sessions: rounds_with_another_value=$upserts_short; ${secs}s of $writers sessions on one row: transactions=${processed:-none} value=$value errors=${errors:-none}; pgbench_failures=$failed main_sum=$main_sum; one inherited row moved to another key by $writers sessions: rounds_with_the_row_elsewhere=$moves_off; ${secs}s of $writers sessions moving 20 rows between two keys: $moved errors=${move_errors:-none}, beside 4 sessions that find one of those rows by its key modulo 1000: writes=${touches:-none} rows_written=$touched errors=${touch_errors:-none}"
+if [ "$short" != 0 ] || [ "$upserts_short" != 0 ] || [ "$failed" != 0 ] || [ -z "$processed" ] || [ "$processed" != "$value" ] || [ "${errors:-1}" != 0 ] || [ "$main_sum" != 0 ] || [ "$moves_off" != 0 ] || [ "${move_errors:-1}" != 0 ] || [ -z "$touches" ] || [ "$touches" != "$touched" ] || [ "${touch_errors:-1}" != 0 ] ||
    ! [[ "$moved" =~ ^rows=20\ keys=20\ moves=[1-9][0-9]*\ rows_at_a_key_their_count_of_moves_does_not_give=0$ ]]; then
-  tail -n 5 "$w/round.log" "$w/hot.log" "$w/move_once.log" "$w/moving.log"
+  tail -n 5 "$w/round.log" "$w/hot.log" "$w/move_once.log" "$w/moving.log" "$w/touching.log"
   echo "branch_writers: FAIL"
   exit 1
 fi
