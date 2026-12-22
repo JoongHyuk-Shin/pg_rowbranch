@@ -5,6 +5,7 @@
 
 extern void rowbranch_install_shared_memory_hooks(void);
 extern void rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid);
+extern void rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments);
 extern void rowbranch_install_routing(void);
 extern void rowbranch_install_copy_routing(void);
 extern const char *rowbranch_branch_of_the_session(void);

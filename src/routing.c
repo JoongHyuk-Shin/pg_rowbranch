@@ -79,6 +79,7 @@ StaticAssertDecl(sizeof(PERMISSION_HOLDER_MARK) > NAMEDATALEN, "a statement must
 StaticAssertDecl(sizeof(GIVEN_MARK) > NAMEDATALEN, "a statement must not be able to name a WITH query as the given rows are named");
 #define LAYER_NUMBER_ATTNO 1
 #define LAYER_DEAD_ATTNO 2
+#define TEMPLATE_CHECKS_AHEAD_OF_VALUES 2
 #define PARKED_INDEX 1000000
 
 typedef enum TemplateKind
@@ -189,6 +190,7 @@ static List *values_at_the_new_key(List *assignments, Relation table, Index targ
 static void check_as_an_inserted_row(Query *put, List *checks_of_the_update, Index target_index);
 static Query *move_target_to_layer(Query *write, Relation table, Query *layer_write, RouteContext *context);
 static RangeTblEntry *permission_holder_of(Oid table_oid, Index permission_index);
+static List *names_for_errors(Relation table, Oid layer_oid, Query *layer_write);
 static Bitmapset *layer_columns_of(Bitmapset *table_columns);
 static void add_layer_columns(Query *write, Query *layer_write);
 static void add_branch_key_checks(Query *write, Query *layer_write, RouteContext *context);
@@ -197,6 +199,8 @@ static AttrMap *layer_attnos_of(int table_columns);
 static Expr *choose_by_tombstone(Var *tombstone_flag, Expr *of_a_tombstone, Expr *of_a_row);
 static Var *tombstone_flag_of(Index target_index, Index sublevels_up, VarReturningType side);
 static void keep_to_own_rows(Query *write, Query *layer_write);
+static void hold_unique_values(Query *write, Query *layer_write, RouteContext *context);
+static bool assigns_column_of(Query *write, Oid index_oid);
 static void mark_dead_instead_of_delete(Query *write);
 static void return_null_for(Query *write, VarReturningType absent_side, bool only_of_a_tombstone);
 static Node *absent_side_mutator(Node *node, void *context_pointer);
@@ -229,6 +233,10 @@ static void refuse_write_on_a_tag(void);
 static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
 static bool is_layer(Oid relation_oid);
 static void claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count);
+static void raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context);
+static void raise_not_null_of_the_table(ErrorData *raised, List *names);
+static void raise_unique_of_the_table(ErrorData *raised, List *names);
+static char *without_leading_values(const char *detail, const char *opening, int values);
 static List *claims_not_run(EState *estate);
 static List *puts_not_prepared(QueryDesc *query_desc);
 static TupleTableSlot *put_after_the_move(PlanState *put);
@@ -401,6 +409,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 
 		add_layer_columns(write, layer_write);
 		add_branch_key_checks(write, layer_write, context);
+		hold_unique_values(write, layer_write, context);
 		if (stated != NULL)
 			fold_stated_conflict(write, stated, table);
 		return_null_for(write, VAR_RETURNING_OLD, stated != NULL && stated->action == ONCONFLICT_UPDATE);
@@ -408,6 +417,8 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	else
 	{
 		keep_to_own_rows(write, layer_write);
+		if (write->commandType == CMD_UPDATE)
+			hold_unique_values(write, layer_write, context);
 		if (write->commandType == CMD_DELETE)
 		{
 			mark_dead_instead_of_delete(write);
@@ -906,6 +917,7 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	key_is_free->qual = inherits_key;
 	put->withCheckOptions = list_make1(key_is_free);
 	check_as_an_inserted_row(put, write->withCheckOptions, target_index);
+	hold_unique_values(put, put, context);
 	put->returningList = write->returningList;
 	ChangeVarNodes((Node *) put->returningList, target_index, put->resultRelation, 0);
 	put->cteList = list_concat(write->cteList, put->cteList);
@@ -1013,6 +1025,7 @@ move_target_to_layer(Query *write, Relation table, Query *layer_write, RouteCont
 	write->rteperminfos = lappend(write->rteperminfos, layer_permission);
 	target = rt_fetch(target_index, write->rtable);
 	holder = permission_holder_of(RelationGetRelid(table), target->perminfoindex);
+	holder->eref->colnames = names_for_errors(table, layer_oid, layer_write);
 	context->permission_holders = lappend(context->permission_holders, holder);
 	write->rtable = lappend(write->rtable, holder);
 	target->relid = layer_oid;
@@ -1035,6 +1048,23 @@ permission_holder_of(Oid table_oid, Index permission_index)
 	holder->inFromCl = false;
 	holder->eref = makeAlias(PERMISSION_HOLDER_MARK, NIL);
 	return holder;
+}
+
+static List *
+names_for_errors(Relation table, Oid layer_oid, Query *layer_write)
+{
+	List	   *names = list_make3(makeString(get_namespace_name(RelationGetNamespace(table))),
+								   makeString(pstrdup(RelationGetRelationName(table))),
+								   makeString(get_rel_name(layer_oid)));
+
+	for (int nth = TEMPLATE_CHECKS_AHEAD_OF_VALUES; nth < list_length(layer_write->returningList); nth++)
+	{
+		char	   *carried = list_nth_node(TargetEntry, layer_write->returningList, nth)->resname;
+
+		names = lappend(names, makeString(pstrdup(strchr(carried, ' ') + 1)));
+		names = lappend(names, makeString(get_rel_name((Oid) strtoul(carried, NULL, 10))));
+	}
+	return names;
 }
 
 static Bitmapset *
@@ -1181,6 +1211,63 @@ keep_to_own_rows(Query *write, Query *layer_write)
 
 	ChangeVarNodes(own_rows, layer_write->resultRelation, write->resultRelation, 0);
 	write->jointree->quals = make_and_qual(write->jointree->quals, own_rows);
+}
+
+static void
+hold_unique_values(Query *write, Query *layer_write, RouteContext *context)
+{
+	for (int nth = TEMPLATE_CHECKS_AHEAD_OF_VALUES; nth < list_length(layer_write->returningList); nth++)
+	{
+		TargetEntry *carried = list_nth_node(TargetEntry, layer_write->returningList, nth);
+		CaseWhen   *when_held = linitial_node(CaseWhen, castNode(CaseExpr, carried->expr)->args);
+		Query	   *probe = castNode(Query, castNode(SubLink, when_held->expr)->subselect);
+		Query	   *inherited_with_values = linitial_node(RangeTblEntry, probe->rtable)->subquery;
+		WithCheckOption *value_is_free;
+
+		if (write->commandType == CMD_UPDATE && !assigns_column_of(write, (Oid) strtoul(carried->resname, NULL, 10)))
+			continue;
+		context->routed_reads = lappend(context->routed_reads, linitial_node(RangeTblEntry, inherited_with_values->rtable)->subquery);
+		if (layer_write->resultRelation != write->resultRelation)
+			ChangeVarNodes((Node *) carried->expr, layer_write->resultRelation, write->resultRelation, 0);
+		value_is_free = makeNode(WithCheckOption);
+		value_is_free->kind = WCO_VIEW_CHECK;
+		value_is_free->relname = get_rel_name(rt_fetch(write->resultRelation, write->rtable)->relid);
+		value_is_free->qual = (Node *) carried->expr;
+		write->withCheckOptions = lappend(write->withCheckOptions, value_is_free);
+		write->hasSubLinks = true;
+	}
+}
+
+static bool
+assigns_column_of(Query *write, Oid index_oid)
+{
+	Relation	held_by = index_open(index_oid, AccessShareLock);
+	Bitmapset  *read_attnos = NULL;
+	bool		assigns = false;
+	ListCell   *cell;
+
+	for (int place = 0; place < held_by->rd_index->indnkeyatts; place++)
+		if (held_by->rd_index->indkey.values[place] != 0)
+			read_attnos = bms_add_member(read_attnos, held_by->rd_index->indkey.values[place] - FirstLowInvalidHeapAttributeNumber);
+	pull_varattnos((Node *) RelationGetIndexExpressions(held_by), 1, &read_attnos);
+	pull_varattnos((Node *) RelationGetIndexPredicate(held_by), 1, &read_attnos);
+	for (int member = -1; (member = bms_next_member(read_attnos, member)) >= 0;)
+	{
+		AttrNumber	attno = member + FirstLowInvalidHeapAttributeNumber;
+
+		if (attno > 0 && get_attgenerated(held_by->rd_index->indrelid, attno) != '\0')
+			assigns = true;
+	}
+	index_close(held_by, AccessShareLock);
+	foreach(cell, write->targetList)
+	{
+		TargetEntry *assignment = lfirst_node(TargetEntry, cell);
+
+		if (!assignment->resjunk &&
+			bms_is_member(assignment->resno - LAYER_FIXED_COLUMNS - FirstLowInvalidHeapAttributeNumber, read_attnos))
+			assigns = true;
+	}
+	return assigns;
 }
 
 static void
@@ -1492,7 +1579,7 @@ build_template(Oid table_oid, TemplateKind kind, int64 *built_for_pin)
 								  2, argument_types, false);
 	pin_sql = LookupFuncName(list_make2(makeString("rowbranch"), makeString("branch_pin")), 1, &argument_types[1], false);
 	PushActiveSnapshot(snapshot_of_the_branch_list());
-	(void) set_config_option("search_path", "pg_catalog", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	(void) set_config_option("search_path", "pg_catalog, pg_temp", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 	template_text = TextDatumGetCString(OidFunctionCall2(template_sql, ObjectIdGetDatum(table_oid), branch));
 	*built_for_pin = DatumGetInt64(OidFunctionCall1(pin_sql, branch));
 	rewritten = pg_analyze_and_rewrite_fixedparams(linitial_node(RawStmt, pg_parse_query(template_text)),
@@ -1780,6 +1867,7 @@ claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 	EState	   *estate = query_desc->estate;
 	List	   *claims = claims_not_run(estate);
 	List	   *puts = puts_not_prepared(query_desc);
+	MemoryContext caller_context = CurrentMemoryContext;
 
 	if (claims != NIL || puts != NIL)
 	{
@@ -1799,10 +1887,105 @@ claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 		foreach(cell, claims)
 			run_claim(lfirst(cell), estate, claim_command);
 	}
-	if (previous_executor_run_hook)
-		previous_executor_run_hook(query_desc, direction, count);
-	else
-		standard_ExecutorRun(query_desc, direction, count);
+	PG_TRY();
+	{
+		if (previous_executor_run_hook)
+			previous_executor_run_hook(query_desc, direction, count);
+		else
+			standard_ExecutorRun(query_desc, direction, count);
+	}
+	PG_CATCH();
+	{
+		raise_as_of_the_table(query_desc, caller_context);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
+static void
+raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context)
+{
+	MemoryContext error_context = MemoryContextSwitchTo(caller_context);
+	ErrorData  *raised = CopyErrorData();
+	ListCell   *cell;
+
+	foreach(cell, query_desc->plannedstmt->rtable)
+	{
+		RangeTblEntry *holder = lfirst_node(RangeTblEntry, cell);
+
+		if (raised->schema_name == NULL || raised->table_name == NULL || strcmp(raised->schema_name, "rowbranch_storage") != 0)
+			break;
+		if (!is_marked(holder, PERMISSION_HOLDER_MARK) || list_length(holder->eref->colnames) < 3 ||
+			strcmp(strVal(lthird(holder->eref->colnames)), raised->table_name) != 0)
+			continue;
+		raise_not_null_of_the_table(raised, holder->eref->colnames);
+		raise_unique_of_the_table(raised, holder->eref->colnames);
+	}
+	FreeErrorData(raised);
+	MemoryContextSwitchTo(error_context);
+}
+
+static void
+raise_not_null_of_the_table(ErrorData *raised, List *names)
+{
+	char	   *detail = raised->detail;
+
+	if (raised->sqlerrcode != ERRCODE_NOT_NULL_VIOLATION || raised->column_name == NULL)
+		return;
+	if (detail != NULL && strstr(detail, "(rb_layer, rb_dead, ") != NULL)
+		detail = without_leading_values(without_leading_values(detail, ") = (", LAYER_FIXED_COLUMNS), "(", LAYER_FIXED_COLUMNS);
+	else if (detail != NULL && strstr(detail, ") = (") == NULL)
+		detail = without_leading_values(detail, "(", LAYER_FIXED_COLUMNS);
+	FlushErrorState();
+	ereport(ERROR,
+			(errcode(ERRCODE_NOT_NULL_VIOLATION),
+			 errmsg("null value in column \"%s\" of relation \"%s\" violates not-null constraint", raised->column_name, strVal(lsecond(names))),
+			 detail ? errdetail_internal("%s", detail) : 0,
+			 err_generic_string(PG_DIAG_SCHEMA_NAME, strVal(linitial(names))),
+			 err_generic_string(PG_DIAG_TABLE_NAME, strVal(lsecond(names))),
+			 err_generic_string(PG_DIAG_COLUMN_NAME, raised->column_name)));
+}
+
+static void
+raise_unique_of_the_table(ErrorData *raised, List *names)
+{
+	for (int nth = 3; raised->sqlerrcode == ERRCODE_UNIQUE_VIOLATION && raised->constraint_name != NULL && nth + 1 < list_length(names); nth += 2)
+	{
+		char	   *detail = raised->detail;
+
+		if (strcmp(strVal(list_nth(names, nth)), raised->constraint_name) != 0)
+			continue;
+		if (detail != NULL && strstr(detail, "(rb_layer, ") != NULL)
+			detail = without_leading_values(without_leading_values(detail, "=(", 1), "(", 1);
+		FlushErrorState();
+		ereport(ERROR,
+				(errcode(ERRCODE_UNIQUE_VIOLATION),
+				 errmsg("duplicate key value violates unique constraint \"%s\"", strVal(list_nth(names, nth + 1))),
+				 detail ? errdetail_internal("%s", detail) : 0,
+				 err_generic_string(PG_DIAG_SCHEMA_NAME, strVal(linitial(names))),
+				 err_generic_string(PG_DIAG_TABLE_NAME, strVal(lsecond(names))),
+				 err_generic_string(PG_DIAG_CONSTRAINT_NAME, strVal(list_nth(names, nth + 1)))));
+	}
+}
+
+static char *
+without_leading_values(const char *detail, const char *opening, int values)
+{
+	const char *opened = strstr(detail, opening);
+	const char *rest;
+
+	if (opened == NULL)
+		return pstrdup(detail);
+	rest = opened + strlen(opening);
+	for (int value = 0; value < values; value++)
+	{
+		const char *next = strstr(rest, ", ");
+
+		if (next == NULL)
+			return pstrdup(detail);
+		rest = next + 2;
+	}
+	return psprintf("%.*s%s", (int) (opened + strlen(opening) - detail), detail, rest);
 }
 
 static List *

@@ -1,16 +1,21 @@
 #include "postgres.h"
 
+#include "access/stratnum.h"
+#include "catalog/pg_am.h"
 #include "catalog/pg_type.h"
 #include "fmgr.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "nodes/pathnodes.h"
 #include "nodes/supportnodes.h"
+#include "optimizer/optimizer.h"
 #include "parser/parse_coerce.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/typcache.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_same_key_support);
+PG_FUNCTION_INFO_V1(rowbranch_same_value_support);
 PG_FUNCTION_INFO_V1(rowbranch_same_key);
 
 static Expr *as_operand(Node *key, Oid operand_type);
@@ -37,6 +42,34 @@ rowbranch_same_key_support(PG_FUNCTION_ARGS)
 	op_input_types(equality, &left_type, &right_type);
 	PG_RETURN_POINTER(make_opclause(equality, BOOLOID, false, as_operand(left, left_type), as_operand(right, right_type),
 									InvalidOid, call->inputcollid));
+}
+
+Datum
+rowbranch_same_value_support(PG_FUNCTION_ARGS)
+{
+	Node	   *request = (Node *) PG_GETARG_POINTER(0);
+	SupportRequestIndexCondition *asked;
+	FuncExpr   *call;
+	Node	   *indexed;
+	Node	   *other;
+	Oid			indexed_type;
+	Oid			equality;
+
+	if (!IsA(request, SupportRequestIndexCondition))
+		PG_RETURN_POINTER(NULL);
+	asked = (SupportRequestIndexCondition *) request;
+	call = castNode(FuncExpr, asked->node);
+	indexed = list_nth(call->args, asked->indexarg);
+	other = list_nth(call->args, 1 - asked->indexarg);
+	indexed_type = asked->index->opcintype[asked->indexcol];
+	equality = get_opfamily_member(asked->opfamily, indexed_type, indexed_type, BTEqualStrategyNumber);
+	if (!OidIsValid(equality) || asked->index->relam != BTREE_AM_OID ||
+		(OidIsValid(asked->indexcollation) && asked->indexcollation != call->inputcollid) ||
+		bms_is_member(asked->index->rel->relid, pull_varnos(asked->root, other)) || contain_volatile_functions(other))
+		PG_RETURN_POINTER(NULL);
+	asked->lossy = false;
+	PG_RETURN_POINTER(list_make1(make_opclause(equality, BOOLOID, false, as_operand(indexed, indexed_type), as_operand(other, indexed_type),
+											   InvalidOid, call->inputcollid)));
 }
 
 Datum

@@ -57,6 +57,7 @@ typedef struct CopyOutOfStep
 	Oid			beside;
 	char	   *named;
 	Oid			to_drop;
+	bool		unique_among_live_rows;
 } CopyOutOfStep;
 
 typedef struct EnabledHere
@@ -77,7 +78,8 @@ static void require_owner(Oid relation_oid);
 static List *copies_out_of_step(Oid table_oid, MemoryContext kept_in);
 static void start_the_next_transaction(MemoryContext of_the_portal);
 static void drop_concurrently(Oid copy_oid);
-static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool concurrently);
+static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, bool concurrently);
+static AttrMap *places_beside(Relation table, Oid beside_oid);
 
 Datum
 rowbranch_enable(PG_FUNCTION_ARGS)
@@ -308,7 +310,7 @@ rowbranch_copy_index(PG_FUNCTION_ARGS)
 	Oid			beside_oid = PG_GETARG_OID(1);
 
 	require_own_storage_relation(beside_oid);
-	make_copy(index_oid, IndexGetRelation(index_oid, true), beside_oid, NameStr(*PG_GETARG_NAME(2)), false);
+	make_copy(index_oid, IndexGetRelation(index_oid, true), beside_oid, NameStr(*PG_GETARG_NAME(2)), PG_GETARG_BOOL(3), false);
 	PG_RETURN_VOID();
 }
 
@@ -344,8 +346,16 @@ rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid)
 		start_the_next_transaction(of_the_portal);
 		if (OidIsValid(one->to_drop))
 			drop_concurrently(one->to_drop);
+		else if (one->unique_among_live_rows)
+		{
+			Oid			argument_types[2] = {REGCLASSOID, REGCLASSOID};
+			Datum		arguments[2] = {ObjectIdGetDatum(one->table), ObjectIdGetDatum(one->to_copy)};
+
+			rowbranch_call_as_the_owner_of_the_schema("refuse_values_held_twice", 2, argument_types, arguments);
+			make_copy(one->to_copy, one->table, one->beside, one->named, true, false);
+		}
 		else
-			make_copy(one->to_copy, one->table, one->beside, one->named, true);
+			make_copy(one->to_copy, one->table, one->beside, one->named, false, true);
 	}
 }
 
@@ -363,7 +373,7 @@ copies_out_of_step(Oid table_oid, MemoryContext kept_in)
 	PG_TRY();
 	{
 		SPI_connect();
-		if (SPI_execute_with_args("SELECT e.relid, s.to_copy, s.beside, s.named, s.to_drop"
+		if (SPI_execute_with_args("SELECT e.relid, s.to_copy, s.beside, s.named, s.to_drop, s.unique_among_live_rows"
 								  "  FROM rowbranch.enabled e"
 								  " CROSS JOIN LATERAL rowbranch.copies_out_of_step(e.relid, e.history, e.layer, e.layer_history) AS s"
 								  " WHERE e.relid = $1",
@@ -384,6 +394,7 @@ copies_out_of_step(Oid table_oid, MemoryContext kept_in)
 			named = SPI_getbinval(listed, columns, 4, &is_null);
 			one->named = is_null ? NULL : pstrdup(NameStr(*DatumGetName(named)));
 			one->to_drop = DatumGetObjectId(SPI_getbinval(listed, columns, 5, &is_null));
+			one->unique_among_live_rows = DatumGetBool(SPI_getbinval(listed, columns, 6, &is_null)) && !is_null;
 			found = lappend(found, one);
 			MemoryContextSwitchTo(of_the_query);
 		}
@@ -426,11 +437,10 @@ drop_concurrently(Oid copy_oid)
 }
 
 static void
-make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool concurrently)
+make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, bool concurrently)
 {
 	Relation	table = try_table_open(table_oid, AccessShareLock);
 	Relation	index_of_the_table;
-	AttrMap    *unmoved;
 	IndexStmt  *copy;
 
 	if (table == NULL)
@@ -449,15 +459,22 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool concur
 		index_close(index_of_the_table, NoLock);
 		return;
 	}
-	unmoved = make_attrmap(RelationGetDescr(table)->natts);
+	copy = generateClonedIndexStmt(NULL, index_of_the_table, places_beside(table, beside_oid), NULL);
 	table_close(table, NoLock);
-	for (int place = 0; place < unmoved->maplen; place++)
-		unmoved->attnums[place] = place + 1;
-	copy = generateClonedIndexStmt(NULL, index_of_the_table, unmoved, NULL);
 	copy->idxname = named;
 	copy->concurrent = concurrently;
-	copy->unique = false;
-	copy->nulls_not_distinct = false;
+	if (unique_among_live_rows)
+	{
+		Node	   *is_live = (Node *) makeBoolExpr(NOT_EXPR, list_make1(makeVar(1, get_attnum(beside_oid, "rb_dead"), BOOLOID, -1, InvalidOid, 0)), -1);
+
+		copy->whereClause = copy->whereClause == NULL ? is_live : (Node *) makeBoolExpr(AND_EXPR, list_make2(is_live, copy->whereClause), -1);
+	}
+	else
+	{
+		copy->unique = false;
+		copy->nulls_not_distinct = false;
+		copy->whereClause = NULL;
+	}
 	copy->iswithoutoverlaps = false;
 	copy->isconstraint = false;
 	copy->deferrable = false;
@@ -475,6 +492,19 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool concur
 	}
 	index_close(index_of_the_table, NoLock);
 	DefineIndex(beside_oid, copy, InvalidOid, InvalidOid, InvalidOid, -1, false, false, true, false, true);
+}
+
+static AttrMap *
+places_beside(Relation table, Oid beside_oid)
+{
+	AttrMap    *places = make_attrmap(RelationGetDescr(table)->natts);
+	Relation	beside = table_open(beside_oid, NoLock);
+	int			fixed_columns = RelationGetDescr(beside)->natts - RelationGetDescr(table)->natts;
+
+	table_close(beside, NoLock);
+	for (int place = 0; place < places->maplen; place++)
+		places->attnums[place] = place + 1 + fixed_columns;
+	return places;
 }
 
 static CreateTrigStmt *

@@ -229,8 +229,8 @@ case "$mutation" in
     sed -i "s/^    base_is_absent text := '(rb_base.rb_there IS NULL)';\$/    base_is_absent text := '(' || rowbranch.key_list(tbl, 'rb_base.%I IS NULL', ' AND ') || ')';/" pg_rowbranch--0.2.sql
     grep -c "^    base_is_absent text := '(' || rowbranch.key_list" pg_rowbranch--0.2.sql ;;
   absent_parent_rows_by_a_null_key)
-    sed -i "s/^    parent_is_absent text := '(rb_parent.tableoid IS NULL)';\$/    parent_is_absent text := '(' || rowbranch.key_list(tbl, 'rb_parent.%I IS NULL', ' AND ') || ')';/" pg_rowbranch--0.2.sql
-    grep -c "^    parent_is_absent text := '(' || rowbranch.key_list" pg_rowbranch--0.2.sql ;;
+    sed -i "s/^    parent_is_absent text := '(' || rowbranch.key_list(tbl, 'rb_parent.%1\$I IS NOT DISTINCT FROM NULL', ' AND ') || ')';\$/    parent_is_absent text := '(' || rowbranch.key_list(tbl, 'rb_parent.%1\$I IS NULL', ' AND ') || ')';/" pg_rowbranch--0.2.sql
+    grep -c "^    parent_is_absent text := '(' || rowbranch.key_list(tbl, 'rb_parent.%1\$I IS NULL'" pg_rowbranch--0.2.sql ;;
   merge_over_an_identity_it_does_not_write)
     sed -i 's/^    IF unwritable > 0 THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
@@ -487,8 +487,11 @@ case "$mutation" in
     sed -i 's/if (!reaches_through_volatile_function(write))/if (true)/' src/routing.c
     grep -c 'if (true)' src/routing.c ;;
   texts_under_the_session_search_path)
-    sed -i 's/^\t(void) set_config_option("search_path", "pg_catalog", .*$/\t(void) settings_level;/' src/routing.c
+    sed -i 's/^\t(void) set_config_option("search_path", "pg_catalog, pg_temp", .*$/\t(void) settings_level;/' src/routing.c
     grep -c '(void) settings_level;' src/routing.c ;;
+  texts_read_with_temporary_tables_ahead_of_the_catalogs)
+    sed -i 's/^\t(void) set_config_option("search_path", "pg_catalog, pg_temp", /\t(void) set_config_option("search_path", "pg_catalog", /' src/routing.c
+    grep -c '(void) set_config_option("search_path", "pg_catalog", ' src/routing.c ;;
   write_without_table_privileges)
     sed -i 's/^\twrite->rtable = lappend(write->rtable, holder);$/\t(void) holder;/' src/routing.c
     grep -c '(void) holder;' src/routing.c ;;
@@ -562,7 +565,7 @@ case "$mutation" in
     sed -i 's/overwrite_trailing = rowbranch_no_pin_can_need(/overwrite_trailing = true || rowbranch_no_pin_can_need(/' src/history.c
     grep -c 'overwrite_trailing = true ||' src/history.c ;;
   rewrites_beside_a_branch_let_through)
-    sed -i 's/^\tcall_as_the_owner_of_the_schema("refuse_beside_a_branch", 2, argument_types, arguments);$/\t(void) argument_types;/' src/columns.c
+    sed -i 's/^\trowbranch_call_as_the_owner_of_the_schema("refuse_beside_a_branch", 2, argument_types, arguments);$/\t(void) argument_types;/' src/columns.c
     grep -c '(void) argument_types;' src/columns.c ;;
   rewrites_that_keep_values_let_through)
     sed -i 's/^\tif (!rowbranch_is_enabled_table(table_oid))$/\tif (!rowbranch_is_enabled_table(table_oid) || (DatumGetInt32(OidFunctionCall0(F_PG_EVENT_TRIGGER_TABLE_REWRITE_REASON)) \& 6) == 0)/' src/columns.c
@@ -586,7 +589,7 @@ case "$mutation" in
     sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_enabled_tables_apart ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
     echo $((3 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
   columns_followed_as_the_caller)
-    sed -i '/^call_as_the_owner_of_the_schema(/,/^}$/s/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\t(void) rowbranch_owner_of_the_extension_schema;/' src/columns.c
+    sed -i '/^rowbranch_call_as_the_owner_of_the_schema(/,/^}$/s/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\t(void) rowbranch_owner_of_the_extension_schema;/' src/columns.c
     grep -c '(void) rowbranch_owner_of_the_extension_schema;' src/columns.c ;;
   column_gate_inside_its_own_statements)
     sed -i 's/^\tif (keeping_in_step)$/\tif (false)/' src/columns.c
@@ -832,23 +835,29 @@ case "$mutation" in
     sed -i 's/^        PERFORM rowbranch.note_rows_without_history();$/        PERFORM rowbranch.note_rows_without_history(); RETURN;/' pg_rowbranch--0.2.sql
     grep -c '^        PERFORM rowbranch.note_rows_without_history(); RETURN;$' pg_rowbranch--0.2.sql ;;
   indexes_on_expressions_copied)
-    sed -i 's/ AND i.indisvalid AND i.indexprs IS NULL$/ AND i.indisvalid/' pg_rowbranch--0.2.sql
-    grep -c ' AND i.indisvalid$' pg_rowbranch--0.2.sql ;;
+    sed -i 's/^       AND (i.indexprs IS NULL OR (held.on_a_branch AND relation_beside.oid = layer))$/       AND (i.indexprs IS NULL OR relation_beside.oid = layer)/' pg_rowbranch--0.2.sql
+    grep -c '^       AND (i.indexprs IS NULL OR relation_beside.oid = layer)$' pg_rowbranch--0.2.sql ;;
+  held_expressions_copied_beside_the_history)
+    sed -i 's/^       AND (i.indexprs IS NULL OR (held.on_a_branch AND relation_beside.oid = layer))$/       AND (i.indexprs IS NULL OR held.on_a_branch)/' pg_rowbranch--0.2.sql
+    grep -c '^       AND (i.indexprs IS NULL OR held.on_a_branch)$' pg_rowbranch--0.2.sql ;;
   copies_kept_unique)
-    sed -i 's/^\tcopy->unique = false;$/\tcopy->idxcomment = NULL;/' src/storage.c
+    sed -i 's/^\t\tcopy->unique = false;$/\t\tcopy->idxcomment = NULL;/' src/storage.c
     grep -c 'copy->idxcomment = NULL;' src/storage.c ;;
   copies_in_the_tablespace_of_the_session)
     sed -i 's/^\tcopy->reset_default_tblspc = true;$/\tcopy->idxcomment = NULL;/' src/storage.c
     grep -c 'copy->idxcomment = NULL;' src/storage.c ;;
   partial_indexes_copied)
-    sed -i 's/^           AND i.indpred IS NULL$/           AND true/' pg_rowbranch--0.2.sql
-    grep -c '^           AND true$' pg_rowbranch--0.2.sql ;;
+    sed -i 's/^       AND (i.indpred IS NULL OR held.on_a_branch)$/       AND (true OR held.on_a_branch)/' pg_rowbranch--0.2.sql
+    grep -c '^       AND (true OR held.on_a_branch)$' pg_rowbranch--0.2.sql ;;
   indexes_of_operator_classes_that_are_not_of_postgresql_copied)
-    sed -i 's/^           AND NOT EXISTS (SELECT 1 FROM unnest(i.indclass::oid\[\]) AS class(oid) WHERE class.oid >= 16384)$/           AND true/' pg_rowbranch--0.2.sql
-    grep -c '^           AND true$' pg_rowbranch--0.2.sql ;;
+    sed -i 's/^       AND NOT EXISTS (SELECT 1 FROM unnest(i.indclass::oid\[\]) AS class(oid) WHERE class.oid >= 16384)$/       AND true/' pg_rowbranch--0.2.sql
+    grep -c '^       AND true$' pg_rowbranch--0.2.sql ;;
   indexes_on_columns_of_types_that_are_not_of_postgresql_copied)
-    sed -i 's/^           AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (i.indkey) AND a.atttypid >= 16384)$/           AND true/' pg_rowbranch--0.2.sql
-    grep -c '^           AND true$' pg_rowbranch--0.2.sql ;;
+    sed -i 's/^       AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (i.indkey) AND a.atttypid >= 16384)$/       AND true/' pg_rowbranch--0.2.sql
+    grep -c '^       AND true$' pg_rowbranch--0.2.sql ;;
+  indexes_on_expressions_of_types_that_are_not_of_postgresql_copied)
+    sed -i 's/^       AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = i.indexrelid AND a.atttypid >= 16384)$/       AND true/' pg_rowbranch--0.2.sql
+    grep -c '^       AND true$' pg_rowbranch--0.2.sql ;;
   layer_behind_the_columns_of_a_copy)
     sed -i 's/^\t\tcopy->indexParams = lcons(layer, copy->indexParams);$/\t\tcopy->indexParams = lappend(copy->indexParams, layer);/' src/storage.c
     grep -c 'copy->indexParams = lappend(copy->indexParams, layer);' src/storage.c ;;
@@ -860,25 +869,25 @@ case "$mutation" in
     grep -c ' < INDEX_MAX_KEYS + 1)$' src/storage.c ;;
   column_numbers_left_out_of_the_name_of_a_copy)
     sed -i "s/concat_ws('\/', i.indkey, i.indclass, /concat_ws('\/', i.indclass, /" pg_rowbranch--0.2.sql
-    grep -c "concat_ws('/', i.indclass, i.indcollation, i.indoption, c.reloptions)" pg_rowbranch--0.2.sql ;;
+    grep -c "concat_ws('/', i.indclass, i.indcollation, i.indoption, c.reloptions, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
   operator_classes_left_out_of_the_name_of_a_copy)
     sed -i "s/i.indkey, i.indclass, i.indcollation, /i.indkey, i.indcollation, /" pg_rowbranch--0.2.sql
-    grep -c "concat_ws('/', i.indkey, i.indcollation, i.indoption, c.reloptions)" pg_rowbranch--0.2.sql ;;
+    grep -c "concat_ws('/', i.indkey, i.indcollation, i.indoption, c.reloptions, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
   collations_left_out_of_the_name_of_a_copy)
     sed -i "s/i.indclass, i.indcollation, i.indoption, /i.indclass, i.indoption, /" pg_rowbranch--0.2.sql
-    grep -c "concat_ws('/', i.indkey, i.indclass, i.indoption, c.reloptions)" pg_rowbranch--0.2.sql ;;
+    grep -c "concat_ws('/', i.indkey, i.indclass, i.indoption, c.reloptions, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
   directions_left_out_of_the_name_of_a_copy)
-    sed -i "s/i.indcollation, i.indoption, c.reloptions)/i.indcollation, c.reloptions)/" pg_rowbranch--0.2.sql
-    grep -c "concat_ws('/', i.indkey, i.indclass, i.indcollation, c.reloptions)" pg_rowbranch--0.2.sql ;;
+    sed -i "s/i.indcollation, i.indoption, c.reloptions, i.indexprs::text,\$/i.indcollation, c.reloptions, i.indexprs::text,/" pg_rowbranch--0.2.sql
+    grep -c "concat_ws('/', i.indkey, i.indclass, i.indcollation, c.reloptions, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
   storage_parameters_left_out_of_the_name_of_a_copy)
-    sed -i "s/i.indoption, c.reloptions)/i.indoption)/" pg_rowbranch--0.2.sql
-    grep -c "concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption)" pg_rowbranch--0.2.sql ;;
+    sed -i "s/i.indoption, c.reloptions, i.indexprs::text,\$/i.indoption, i.indexprs::text,/" pg_rowbranch--0.2.sql
+    grep -c "concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
   oid_of_the_index_in_the_name_of_a_copy)
     sed -i "s/concat_ws('\/', i.indkey, /concat_ws('\/', i.indexrelid, i.indkey, /" pg_rowbranch--0.2.sql
     grep -c "concat_ws('/', i.indexrelid, i.indkey, " pg_rowbranch--0.2.sql ;;
   copies_wanted_for_an_index_that_is_not_valid)
-    sed -i 's/ AND NOT i.indisprimary AND i.indisvalid AND i.indexprs IS NULL$/ AND NOT i.indisprimary AND i.indexprs IS NULL/' pg_rowbranch--0.2.sql
-    grep -c ' AND NOT i.indisprimary AND i.indexprs IS NULL$' pg_rowbranch--0.2.sql ;;
+    sed -i 's/^     WHERE i.indrelid = tbl AND NOT i.indisprimary AND i.indisvalid$/     WHERE i.indrelid = tbl AND NOT i.indisprimary/' pg_rowbranch--0.2.sql
+    grep -c '^     WHERE i.indrelid = tbl AND NOT i.indisprimary$' pg_rowbranch--0.2.sql ;;
   copy_that_is_not_valid_kept)
     sed -i 's/^     WHERE NOT made.indisvalid OR NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)$/     WHERE NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)/' pg_rowbranch--0.2.sql
     grep -c '^     WHERE NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)$' pg_rowbranch--0.2.sql ;;
@@ -1168,8 +1177,8 @@ case "$mutation" in
     sed -i "s/written.layers_under, written.pins_under), key_columns, inherited_columns, same_key);\$/'{}', '{}'), key_columns, inherited_columns, same_key);/" pg_rowbranch--0.2.sql
     grep -c "'{}', '{}'), key_columns, inherited_columns, same_key);\$" pg_rowbranch--0.2.sql ;;
   duplicate_of_a_key_of_the_parent_taken_by_a_branch_of_a_branch)
-    sed -i "s/written.layers_under, written.pins_under), inherits_key);\$/'{}', '{}'), inherits_key);/" pg_rowbranch--0.2.sql
-    grep -c "'{}', '{}'), inherits_key);\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/^    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under);\$/    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, '{}', '{}');/" pg_rowbranch--0.2.sql
+    grep -c "^    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, '{}', '{}');\$" pg_rowbranch--0.2.sql ;;
   base_of_a_branch_of_a_branch_read_from_the_table_alone)
     sed -i 's/rowbranch.read_sql(tbl, changed.pin, NULL, true, changed.layers_under, changed.pins_under),$/rowbranch.as_of_sql(tbl, changed.pin),/' pg_rowbranch--0.2.sql
     grep -c 'rowbranch.as_of_sql(tbl, changed.pin),$' pg_rowbranch--0.2.sql ;;
@@ -1221,6 +1230,153 @@ case "$mutation" in
   texts_run_without_asking_for_the_schema_of_a_table)
     sed -i 's/^\t\t\telse if (OidIsValid(role_to_run_as) \&\&$/\t\t\telse if (false \&\&/' src/routing.c
     grep -c 'else if (false &&$' src/routing.c ;;
+  copy_of_a_unique_index_left_plain)
+    sed -i 's/^\tif (unique_among_live_rows)$/\tif (false)/' src/storage.c
+    grep -c '^	if (false)$' src/storage.c ;;
+  dead_rows_hold_their_values)
+    sed -i 's/^\t\tcopy->whereClause = copy->whereClause == NULL ? is_live : .*$/\t\t(void) is_live;/' src/storage.c
+    grep -c '^		(void) is_live;$' src/storage.c ;;
+  copy_of_a_unique_index_without_its_predicate)
+    sed -i 's/^\t\tcopy->whereClause = copy->whereClause == NULL ? is_live : .*$/\t\tcopy->whereClause = is_live;/' src/storage.c
+    grep -c '^		copy->whereClause = is_live;$' src/storage.c ;;
+  copy_of_a_unique_index_that_tells_nulls_apart)
+    sed -i 's/^\tcopy->iswithoutoverlaps = false;$/\tcopy->iswithoutoverlaps = copy->nulls_not_distinct = false;/' src/storage.c
+    grep -c '^	copy->iswithoutoverlaps = copy->nulls_not_distinct = false;$' src/storage.c ;;
+  copies_beside_keep_the_predicate)
+    sed -i 's/^\t\tcopy->whereClause = NULL;$/\t\t(void) copy;/' src/storage.c
+    grep -c '^		(void) copy;$' src/storage.c ;;
+  expressions_of_a_copy_read_the_places_of_the_table)
+    sed -i 's/^\t\tplaces->attnums\[place\] = place + 1 + fixed_columns;$/\t\tplaces->attnums[place] = place + 1 + fixed_columns * 0;/' src/storage.c
+    grep -c 'place + 1 + fixed_columns \* 0;$' src/storage.c ;;
+  unique_copy_behind_a_concurrent_statement_made_without_asking)
+    sed -i 's/^\t\telse if (one->unique_among_live_rows)$/\t\telse if (false)/' src/storage.c
+    grep -c '^		else if (false)$' src/storage.c ;;
+  inherited_values_not_checked_on_insert)
+    sed -i 's/^\t\thold_unique_values(write, layer_write, context);$/\t\t(void) hold_unique_values;/' src/routing.c
+    grep -c '^		(void) hold_unique_values;$' src/routing.c ;;
+  inherited_values_not_checked_on_update)
+    sed -i 's/^\t\t\thold_unique_values(write, layer_write, context);$/\t\t\t(void) hold_unique_values;/' src/routing.c
+    grep -c '^			(void) hold_unique_values;$' src/routing.c ;;
+  inherited_values_not_checked_for_moved_rows)
+    sed -i 's/^\thold_unique_values(put, put, context);$/\t(void) hold_unique_values;/' src/routing.c
+    grep -c '^	(void) hold_unique_values;$' src/routing.c ;;
+  inherited_values_checked_ahead_of_the_write)
+    sed -i 's/^\t\tvalue_is_free->kind = WCO_VIEW_CHECK;$/\t\tvalue_is_free->kind = WCO_RLS_INSERT_CHECK;/' src/routing.c
+    grep -c '^		value_is_free->kind = WCO_RLS_INSERT_CHECK;$' src/routing.c ;;
+  every_update_checked_against_every_unique_index)
+    sed -i 's/^\t\tif (write->commandType == CMD_UPDATE \&\& !assigns_column_of(write, .*$/\t\tif (false \&\& assigns_column_of(write, InvalidOid))/' src/routing.c
+    grep -c '^		if (false && assigns_column_of(write, InvalidOid))$' src/routing.c ;;
+  update_of_a_column_under_an_expression_not_checked)
+    sed -i 's/^\tpull_varattnos((Node \*) RelationGetIndexExpressions(held_by), 1, \&read_attnos);$/\t(void) RelationGetIndexExpressions;/' src/routing.c
+    grep -c '^	(void) RelationGetIndexExpressions;$' src/routing.c ;;
+  update_of_a_column_under_a_predicate_not_checked)
+    sed -i 's/^\tpull_varattnos((Node \*) RelationGetIndexPredicate(held_by), 1, \&read_attnos);$/\t(void) RelationGetIndexPredicate;/' src/routing.c
+    grep -c '^	(void) RelationGetIndexPredicate;$' src/routing.c ;;
+  update_under_a_generated_column_not_checked)
+    sed -i "s/^\t\tif (attno > 0 \&\& get_attgenerated(held_by->rd_index->indrelid, attno) != '\\\\0')\$/\t\tif (false)/" src/routing.c
+    grep -c '^		if (false)$' src/routing.c ;;
+  not_null_of_the_layer_raised_as_it_is)
+    sed -i 's/^\t\traise_not_null_of_the_table(raised, holder->eref->colnames);$/\t\t(void) raise_not_null_of_the_table;/' src/routing.c
+    grep -c '^		(void) raise_not_null_of_the_table;$' src/routing.c ;;
+  duplicate_of_the_layer_raised_as_it_is)
+    sed -i 's/^\t\traise_unique_of_the_table(raised, holder->eref->colnames);$/\t\t(void) raise_unique_of_the_table;/' src/routing.c
+    grep -c '^		(void) raise_unique_of_the_table;$' src/routing.c ;;
+  duplicate_of_the_layer_shown_with_its_layer)
+    sed -i 's/^\t\t\tdetail = without_leading_values(without_leading_values(detail, "=(", 1), "(", 1);$/\t\t\t(void) without_leading_values;/' src/routing.c
+    grep -c '^			(void) without_leading_values;$' src/routing.c ;;
+  failing_row_shown_with_the_columns_of_the_layer)
+    sed -i 's/^\t\tdetail = without_leading_values(detail, "(", LAYER_FIXED_COLUMNS);$/\t\t(void) without_leading_values;/' src/routing.c
+    grep -c '^		(void) without_leading_values;$' src/routing.c ;;
+  failing_row_named_with_the_columns_of_the_layer)
+    sed -i 's/^\t\tdetail = without_leading_values(without_leading_values(detail, ") = (", LAYER_FIXED_COLUMNS), "(", LAYER_FIXED_COLUMNS);$/\t\t(void) without_leading_values;/' src/routing.c
+    grep -c '^		(void) without_leading_values;$' src/routing.c ;;
+  value_refused_for_a_row_outside_the_predicate)
+    sed -i "s/' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3\$s)'\$/' WHERE rb_inherited.rb_in AND %3\$s)'/" pg_rowbranch--0.2.sql
+    grep -c "' WHERE rb_inherited.rb_in AND %3\$s)'\$" pg_rowbranch--0.2.sql ;;
+  inherited_row_outside_the_predicate_holds_its_value)
+    sed -i "s/' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3\$s)'\$/' WHERE rb_new.rb_in AND %3\$s)'/" pg_rowbranch--0.2.sql
+    grep -c "' WHERE rb_new.rb_in AND %3\$s)'\$" pg_rowbranch--0.2.sql ;;
+  nulls_of_inherited_rows_told_apart)
+    sed -i 's/SELECT string_agg(format(CASE WHEN i.indnullsnotdistinct$/SELECT string_agg(format(CASE WHEN false/' pg_rowbranch--0.2.sql
+    grep -c 'SELECT string_agg(format(CASE WHEN false$' pg_rowbranch--0.2.sql ;;
+  nulls_as_one_value_compared_without_an_index)
+    sed -i "s/THEN '(rowbranch.same_value(rb_inherited.rb_v%1\$s, rb_new.rb_v%1\$s) OR (rb_inherited.rb_v%1\$s IS NULL AND rb_new.rb_v%1\$s IS NULL))'\$/THEN 'rb_inherited.rb_v%1\$s IS NOT DISTINCT FROM rb_new.rb_v%1\$s'/" pg_rowbranch--0.2.sql
+    grep -c "THEN 'rb_inherited.rb_v%1\$s IS NOT DISTINCT FROM rb_new.rb_v%1\$s'\$" pg_rowbranch--0.2.sql ;;
+  values_compared_ahead_of_the_predicate)
+    sed -i 's/ PARALLEL SAFE COST 1000000 SUPPORT rowbranch.same_value_support AS / PARALLEL SAFE SUPPORT rowbranch.same_value_support AS /' pg_rowbranch--0.2.sql
+    grep -c ' PARALLEL SAFE SUPPORT rowbranch.same_value_support AS ' pg_rowbranch--0.2.sql ;;
+  values_compared_without_reading_an_index)
+    sed -i 's/ PARALLEL SAFE COST 1000000 SUPPORT rowbranch.same_value_support AS / PARALLEL SAFE COST 1000000 AS /' pg_rowbranch--0.2.sql
+    grep -c ' PARALLEL SAFE COST 1000000 AS ' pg_rowbranch--0.2.sql ;;
+  values_compared_through_an_index_without_equality)
+    sed -i 's/^\tif (!OidIsValid(equality) || asked->index->relam != BTREE_AM_OID ||$/\tif (asked->index->relam != BTREE_AM_OID ||/' src/keys.c
+    grep -c '^	if (asked->index->relam != BTREE_AM_OID ||$' src/keys.c ;;
+  values_compared_through_an_index_that_is_not_a_btree)
+    sed -i 's/^\tif (!OidIsValid(equality) || asked->index->relam != BTREE_AM_OID ||$/\tif (!OidIsValid(equality) ||/' src/keys.c
+    grep -c '^	if (!OidIsValid(equality) ||$' src/keys.c ;;
+  values_compared_through_an_index_of_another_collation)
+    sed -i 's/^\t\t(OidIsValid(asked->indexcollation) \&\& asked->indexcollation != call->inputcollid) ||$/\t\tfalse ||/' src/keys.c
+    grep -c '^		false ||$' src/keys.c ;;
+  values_compared_through_an_index_with_a_column_of_its_table)
+    sed -i 's/^\t\tbms_is_member(asked->index->rel->relid, pull_varnos(asked->root, other)) || contain_volatile_functions(other))$/\t\tcontain_volatile_functions(other))/' src/keys.c
+    grep -c '^		contain_volatile_functions(other))$' src/keys.c ;;
+  values_compared_through_an_index_with_a_volatile_value)
+    sed -i 's/^\t\tbms_is_member(asked->index->rel->relid, pull_varnos(asked->root, other)) || contain_volatile_functions(other))$/\t\tbms_is_member(asked->index->rel->relid, pull_varnos(asked->root, other)))/' src/keys.c
+    grep -c '^		bms_is_member(asked->index->rel->relid, pull_varnos(asked->root, other)))$' src/keys.c ;;
+  unique_index_asks_the_branches_about_rows_outside_its_predicate)
+    sed -i 's/^\( *held.value_names, rowbranch.held_values_sql(held_by,\) true),$/\1 false),/' pg_rowbranch--0.2.sql
+    grep -c 'held.value_names, rowbranch.held_values_sql(held_by, false),$' pg_rowbranch--0.2.sql ;;
+  duplicate_raised_under_the_search_path_of_the_session)
+    sed -i '/^CREATE FUNCTION rowbranch.duplicate_value(/,/^\$\$;$/ s/^LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS \$\$$/LANGUAGE plpgsql AS $$/' pg_rowbranch--0.2.sql
+    sed -n '/^CREATE FUNCTION rowbranch.duplicate_value(/,/^\$\$;$/p' pg_rowbranch--0.2.sql | grep -c '^LANGUAGE plpgsql AS \$\$$' ;;
+  constraint_without_overlaps_held_as_a_unique_index)
+    sed -i 's/^     CROSS JOIN LATERAL (SELECT i.indisunique AND i.indimmediate AND NOT i.indisexclusion$/     CROSS JOIN LATERAL (SELECT i.indisunique AND i.indimmediate/' pg_rowbranch--0.2.sql
+    grep -c '^     CROSS JOIN LATERAL (SELECT i.indisunique AND i.indimmediate$' pg_rowbranch--0.2.sql ;;
+  values_compared_without_the_collation_of_the_index)
+    sed -i "s/^                                     (SELECT format(' COLLATE %I.%I', n.nspname, c.collname)\$/                                     (SELECT ''::text/" pg_rowbranch--0.2.sql
+    grep -c "^                                     (SELECT ''::text\$" pg_rowbranch--0.2.sql ;;
+  key_shown_to_a_role_under_row_security)
+    sed -i 's/^           NOT row_security_active(t.oid)$/           true/' pg_rowbranch--0.2.sql
+    grep -c '^           true$' pg_rowbranch--0.2.sql ;;
+  key_shown_to_a_role_that_cannot_read_the_table)
+    sed -i "s/^           AND (has_table_privilege(t.oid, 'SELECT')\$/           AND (true/" pg_rowbranch--0.2.sql
+    grep -c '^           AND (true$' pg_rowbranch--0.2.sql ;;
+  constraint_that_can_be_deferred_held_at_once)
+    sed -i 's/^     CROSS JOIN LATERAL (SELECT i.indisunique AND i.indimmediate AND NOT i.indisexclusion$/     CROSS JOIN LATERAL (SELECT i.indisunique AND NOT i.indisexclusion/' pg_rowbranch--0.2.sql
+    grep -c '^     CROSS JOIN LATERAL (SELECT i.indisunique AND NOT i.indisexclusion$' pg_rowbranch--0.2.sql ;;
+  unique_copy_of_an_index_that_fills_the_keys)
+    sed -i "s/^                                AND i.indnatts < current_setting('max_index_keys')::integer\$/                                AND true/" pg_rowbranch--0.2.sql
+    grep -c '^                                AND true$' pg_rowbranch--0.2.sql ;;
+  copy_of_an_index_on_the_whole_row)
+    sed -i "s/^                                AND concat(i.indexprs::text, i.indpred::text) !~ ':varattno 0 ') AS held(on_a_branch)\$/                                AND true) AS held(on_a_branch)/" pg_rowbranch--0.2.sql
+    grep -c '^                                AND true) AS held(on_a_branch)$' pg_rowbranch--0.2.sql ;;
+  copies_named_without_their_expressions)
+    sed -i 's/i.indoption, c.reloptions, i.indexprs::text,$/i.indoption, c.reloptions,/' pg_rowbranch--0.2.sql
+    grep -c 'i.indoption, c.reloptions,$' pg_rowbranch--0.2.sql ;;
+  unique_copies_named_without_their_predicate)
+    sed -i "s/THEN concat_ws('\\/', 'unique', i.indnullsnotdistinct, i.indpred::text) END),\$/THEN concat_ws('\\/', 'unique', i.indnullsnotdistinct) END),/" pg_rowbranch--0.2.sql
+    grep -c "THEN concat_ws('/', 'unique', i.indnullsnotdistinct) END),\$" pg_rowbranch--0.2.sql ;;
+  unique_index_made_without_asking_the_branches)
+    sed -i 's/^    PERFORM rowbranch.refuse_values_held_twice(e.relid, out_of_step.to_copy)$/    PERFORM 1/' pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1$' pg_rowbranch--0.2.sql ;;
+  unique_index_asks_the_tags)
+    sed -i 's/^    FOR branch IN SELECT \* FROM rowbranch.branch_list b WHERE NOT b.is_tag ORDER BY b.name LOOP$/    FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE true ORDER BY b.name LOOP/' pg_rowbranch--0.2.sql
+    grep -c '^    FOR branch IN SELECT \* FROM rowbranch.branch_list b WHERE true ORDER BY b.name LOOP$' pg_rowbranch--0.2.sql ;;
+  unique_index_made_above_read_committed)
+    sed -i '/^CREATE FUNCTION rowbranch.refuse_values_held_twice(/,/^\$\$;$/s/^    IF current_setting(.transaction_isolation.) NOT IN (.read committed., .read uncommitted.) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  unique_index_asks_the_branches_of_a_table_just_enabled)
+    sed -i 's/^    IF pg_relation_size(storage.layer) = 0 AND pg_relation_size(storage.history) = 0 THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  unique_index_asks_the_branches_while_they_write)
+    sed -i "s/^    EXECUTE format('LOCK TABLE %s IN SHARE MODE', storage.layer);\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+  unique_index_asks_the_branches_as_the_owner_of_the_schema)
+    sed -i "s/^          FROM rowbranch.rows_as(held.table_owner,\$/          FROM rowbranch.rows_as((SELECT nspowner FROM pg_namespace WHERE nspname = 'rowbranch'),/" pg_rowbranch--0.2.sql
+    grep -c "^          FROM rowbranch.rows_as((SELECT nspowner FROM pg_namespace WHERE nspname = 'rowbranch'),\$" pg_rowbranch--0.2.sql ;;
+  unique_index_asks_the_branches_under_the_policies_of_the_owner)
+    sed -i "s/ SET rowbranch.branch = 'main' SET row_security = off SET search_path / SET rowbranch.branch = 'main' SET row_security = on SET search_path /" pg_rowbranch--0.2.sql
+    grep -c " SET row_security = on " pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

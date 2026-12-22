@@ -597,10 +597,123 @@ SELECT count(*) FROM copies WHERE of_table = 'indexed'::regclass;
 SELECT rowbranch.drop_branch('reader');
 ALTER TABLE indexed ALTER COLUMN w TYPE bigint;
 SELECT count(*) FROM copies WHERE of_table = 'indexed'::regclass;
+CREATE TABLE singled (id integer PRIMARY KEY, code text, tag text, note text);
+INSERT INTO singled VALUES (1, 'c1', 't1', 'x'), (2, 'c2', 't2', 'x'), (3, 'c3', 't3', 'y');
+SELECT rowbranch.enable('singled');
+SELECT rowbranch.create_tag('before_singled');
+SELECT rowbranch.create_branch('twice');
+SET rowbranch.branch = 'twice';
+INSERT INTO singled VALUES (4, 'c4', 'T1', 'z'), (5, 'c4', 't5', 'v');
+RESET rowbranch.branch;
+UPDATE singled SET note = 'w' WHERE id = 2;
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+CREATE UNIQUE INDEX singled_code ON singled (code);
+CREATE UNIQUE INDEX singled_tag ON singled (lower(tag)) WHERE id > 0;
+CREATE UNIQUE INDEX singled_note ON singled (note);
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+CREATE UNIQUE INDEX singled_code ON singled (code);
+ROLLBACK;
+\set VERBOSITY terse
+SELECT count(*) AS indexes_left_by_the_refused_statements FROM pg_index WHERE indrelid = 'singled'::regclass AND NOT indisprimary;
+SET rowbranch.branch = 'twice';
+UPDATE singled SET code = 'c5' WHERE id = 5;
+UPDATE singled SET tag = 't4' WHERE id = 4;
+UPDATE singled SET note = 'x2' WHERE id = 1;
+PREPARE noted(integer, text) AS INSERT INTO singled (id, note) VALUES ($1, $2);
+EXECUTE noted(6, 'n6');
+RESET rowbranch.branch;
+UPDATE singled SET note = '' WHERE id = 1;
+UPDATE singled SET note = 'x' WHERE id = 1;
+CREATE UNIQUE INDEX singled_code ON singled (code);
+CREATE UNIQUE INDEX singled_tag ON singled (lower(tag)) WHERE id > 0;
+CREATE UNIQUE INDEX singled_tag_below ON singled (lower(tag)) WHERE id <= 0;
+CREATE UNIQUE INDEX singled_code_folded ON singled (lower(code));
+CREATE UNIQUE INDEX singled_share ON singled ((100 / (id - 3))) WHERE id <> 3;
+CREATE UNIQUE INDEX singled_note ON singled (note);
+CREATE UNIQUE INDEX singled_tag_spared ON singled (tag) WHERE 100 / length(note) > 0;
+ALTER TABLE singled ADD CONSTRAINT singled_late UNIQUE (id, code) DEFERRABLE;
+CREATE FUNCTION note_of(noted singled) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT (noted).note $$;
+CREATE UNIQUE INDEX singled_row ON singled (note_of(singled));
+SELECT made_as FROM copies WHERE of_table = 'singled'::regclass ORDER BY made_as COLLATE "C";
+SET rowbranch.branch = 'twice';
+EXECUTE noted(7, 'n6');
+EXECUTE noted(7, 'x');
+INSERT INTO singled VALUES (7, 'c1', 't7', 'n7');
+INSERT INTO singled VALUES (7, 'c7', 'T4', 'n7');
+INSERT INTO singled VALUES (7, 'c7', 't7', 'Y');
+DEALLOCATE noted;
+RESET rowbranch.branch;
+CREATE INDEX singled_ending ON singled (right(code, 1));
+SELECT layer AS singled_layer FROM rowbranch.enabled WHERE relid = 'singled'::regclass \gset
+\setenv ROWBRANCH_LAYER :singled_layer
+\! (echo "SET rowbranch.branch = 'twice'; BEGIN; INSERT INTO singled VALUES (8, 'd3', 't8', 'n8'); DO \$\$ BEGIN FOR i IN 1..200 LOOP EXIT WHEN EXISTS (SELECT 1 FROM pg_locks WHERE relation = '$ROWBRANCH_LAYER'::regclass AND mode = 'ShareLock' AND NOT granted); PERFORM pg_sleep(0.05); END LOOP; END \$\$; COMMIT;") | psql -X -q > /dev/null 2>&1 &
+DO $$
+BEGIN
+    FOR attempt IN 1..200 LOOP
+        EXIT WHEN EXISTS (SELECT 1 FROM pg_locks l JOIN rowbranch.enabled e ON e.layer = l.relation
+                           WHERE e.relid = 'singled'::regclass AND l.mode = 'RowExclusiveLock' AND l.pid <> pg_backend_pid());
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+END
+$$;
+SELECT rowbranch.refuse_values_held_twice('singled', 'singled_ending') AS asked_while_a_branch_writes;
+DROP INDEX singled_ending;
+CREATE TABLE fresh (id integer PRIMARY KEY, email text UNIQUE);
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT rowbranch.enable('fresh');
+COMMIT;
+SELECT count(*) AS unique_copies_of_a_table_enabled_above_read_committed FROM copies WHERE of_table = 'fresh'::regclass AND made_as LIKE 'CREATE UNIQUE INDEX layer\_N\_copy%';
+DROP TABLE fresh;
+CREATE TABLE booked (id integer PRIMARY KEY, room int4range, during daterange, UNIQUE (room, during WITHOUT OVERLAPS));
+SELECT rowbranch.enable('booked');
+SELECT count(*) AS copies_of_a_constraint_without_overlaps, count(*) FILTER (WHERE made_as LIKE 'CREATE UNIQUE%') AS unique_ones
+  FROM copies WHERE of_table = 'booked'::regclass AND made_as LIKE '%during%';
+DROP TABLE booked;
+CREATE ROLE regress_rb_folder;
+CREATE FUNCTION folded(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+    IF current_user <> 'regress_rb_folder' THEN
+        RAISE EXCEPTION 'folded() ran as %', current_user;
+    END IF;
+    RETURN lower(v);
+END
+$$;
+CREATE TABLE cased (id integer PRIMARY KEY, email text);
+INSERT INTO cased VALUES (1, 'A'), (2, 'B');
+ALTER TABLE cased OWNER TO regress_rb_folder;
+SELECT rowbranch.enable('cased');
+SELECT rowbranch.create_branch('beside_cased');
+UPDATE cased SET email = 'B2' WHERE id = 2;
+CREATE UNIQUE INDEX cased_folded ON cased (folded(email));
+ALTER TABLE cased ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cased FORCE ROW LEVEL SECURITY;
+CREATE POLICY no_row ON cased USING (false);
+CREATE UNIQUE INDEX cased_email ON cased (email);
+SELECT rowbranch.drop_branch('beside_cased');
+DROP TABLE cased;
+DROP FUNCTION folded(text);
+DROP ROLE regress_rb_folder;
+\set VERBOSITY default
+CREATE UNIQUE INDEX CONCURRENTLY singled_upper ON singled (upper(note));
+\set VERBOSITY terse
+SELECT (SELECT indisvalid FROM pg_index WHERE indexrelid = 'singled_upper'::regclass) AS the_index_of_the_table_is_valid,
+       count(*) AS copies_of_it_on_the_layer FROM copies WHERE of_table = 'singled'::regclass AND made_as LIKE '%layer\_N\_copy%upper(note)%';
+DROP INDEX singled_upper;
+CREATE UNIQUE INDEX CONCURRENTLY singled_pair ON singled (code, tag);
+SELECT made_as, valid FROM copies WHERE of_table = 'singled'::regclass AND made_as LIKE '%code, tag)%' ORDER BY made_as COLLATE "C";
+DROP INDEX singled_code;
+SELECT count(*) AS copies_on_code FROM copies WHERE of_table = 'singled'::regclass AND made_as ~ '\((rb_layer, )?code\)';
+SELECT rowbranch.drop_branch('twice');
+SELECT rowbranch.drop_tag('before_singled');
+DROP FUNCTION note_of(singled) CASCADE;
+DROP TABLE singled;
 CREATE TABLE wide (id integer PRIMARY KEY, c1 integer, c2 integer, c3 integer, c4 integer, c5 integer, c6 integer, c7 integer, c8 integer, c9 integer, c10 integer, c11 integer, c12 integer, c13 integer, c14 integer, c15 integer, c16 integer, c17 integer, c18 integer, c19 integer, c20 integer, c21 integer, c22 integer, c23 integer, c24 integer, c25 integer, c26 integer, c27 integer, c28 integer, c29 integer, c30 integer, c31 integer, c32 integer);
 CREATE INDEX wide_all ON wide (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32);
 SELECT rowbranch.enable('wide');
 SELECT count(*) FROM copies WHERE of_table = 'wide'::regclass;
+SELECT format('CREATE UNIQUE INDEX wide_once ON wide (%s DESC)', string_agg('c' || i, ', ' ORDER BY i)) FROM generate_series(1, 32) AS i \gexec
+SELECT count(*), count(*) FILTER (WHERE made_as LIKE 'CREATE UNIQUE INDEX layer\_N\_copy%') AS unique_copies_that_cannot_lead_with_the_layer FROM copies WHERE of_table = 'wide'::regclass;
 SELECT '/tmp/rowbranch_columns_' || pg_backend_pid() AS scratch \gset
 \setenv ROWBRANCH_SCRATCH :scratch
 CREATE FUNCTION sessions_holding(held regclass, in_mode text) RETURNS bigint LANGUAGE plpgsql AS $$
@@ -618,7 +731,8 @@ $$;
 CREATE TYPE mood AS ENUM ('low', 'high');
 CREATE FUNCTION backwards(integer, integer) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT btint4cmp($2, $1)';
 CREATE OPERATOR CLASS backwards_ops FOR TYPE integer USING btree AS OPERATOR 1 >, OPERATOR 2 >=, OPERATOR 3 =, OPERATOR 4 <=, OPERATOR 5 <, FUNCTION 1 backwards(integer, integer);
-CREATE TABLE shaped (id integer PRIMARY KEY, a text, b text, m mood);
+CREATE DOMAIN handle AS name;
+CREATE TABLE shaped (id integer PRIMARY KEY, a text, b text, m mood, h handle);
 CREATE VIEW copies_of_shaped AS
 SELECT made_as, valid FROM copies WHERE of_table = 'shaped'::regclass AND made_as LIKE '%\_copy ON %';
 CREATE INDEX shaped_a ON shaped (a);
@@ -630,10 +744,12 @@ CREATE INDEX shaped_a_loose ON shaped (a) WITH (fillfactor = 70);
 CREATE INDEX shaped_a_again ON shaped (a);
 CREATE INDEX shaped_m ON shaped (m);
 CREATE INDEX shaped_id_backwards ON shaped (id backwards_ops);
+CREATE INDEX shaped_h ON shaped (h);
+CREATE UNIQUE INDEX shaped_m_once ON shaped ((CASE WHEN id < 0 THEN m END));
 INSERT INTO shaped VALUES (1, 'twice', 'twice'), (2, 'twice', 'twice');
 SELECT rowbranch.enable('shaped');
-SELECT made_as FROM copies_of_shaped WHERE made_as LIKE 'CREATE INDEX hist%' ORDER BY made_as COLLATE "C";
-SELECT rowbranch.copy_index('shaped_a', 'shaped', 'made_by_hand');
+SELECT made_as FROM copies_of_shaped WHERE made_as LIKE 'CREATE INDEX hist%' OR made_as LIKE 'CREATE UNIQUE%' ORDER BY made_as COLLATE "C";
+SELECT rowbranch.copy_index('shaped_a', 'shaped', 'made_by_hand', false);
 BEGIN;
 LOCK TABLE shaped IN ACCESS EXCLUSIVE MODE;
 SELECT rowbranch.drop_copy('shaped', 'shaped_a');

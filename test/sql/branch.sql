@@ -819,6 +819,140 @@ DROP TABLE moved, paired;
 DROP SEQUENCE moved_key;
 DROP ROLE regress_rb_mover;
 
+CREATE TABLE held (id integer PRIMARY KEY, email text NOT NULL UNIQUE, login text, slot integer, live boolean DEFAULT true, a integer, b integer,
+                   n integer, doubled integer GENERATED ALWAYS AS (n * 2) STORED, code text UNIQUE DEFERRABLE, per integer);
+CREATE TABLE plain_held (id integer PRIMARY KEY, email text NOT NULL UNIQUE, login text, slot integer, live boolean DEFAULT true, a integer, b integer,
+                         n integer, doubled integer GENERATED ALWAYS AS (n * 2) STORED, code text UNIQUE DEFERRABLE, per integer);
+SELECT format('CREATE UNIQUE INDEX %1$s_login ON %1$s (lower(login) COLLATE "C"); CREATE UNIQUE INDEX %1$s_slot ON %1$s (slot) WHERE live;'
+              ' CREATE UNIQUE INDEX %1$s_pair ON %1$s (a, b) NULLS NOT DISTINCT WHERE a IS NOT NULL; CREATE UNIQUE INDEX %1$s_doubled ON %1$s (doubled);'
+              ' CREATE UNIQUE INDEX %1$s_rate ON %1$s ((100 / per)) WHERE per <> 0;'
+              ' INSERT INTO %1$s VALUES (1, ''a@x'', ''Ann'', 1, true, 1, 1, 1, DEFAULT, ''c1'', 4), (2, ''b@x'', ''Bob'', 2, true, 1, NULL, 2, DEFAULT, ''c2'', 0),'
+              ' (3, ''c@x'', ''Cy'', 3, false, 3, NULL, 3, DEFAULT, ''c3'', NULL), (4, ''d@x'', ''Di'', 4, true, 2, 2, 4, DEFAULT, ''c4'', NULL);'
+              ' INSERT INTO %1$s (id, email, per) VALUES (5, ''r@x'', 0)', t)
+  FROM unnest(ARRAY['held', 'plain_held']) AS t \gexec
+CREATE FUNCTION pg_temp.tried(statement text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    state text;
+    message text;
+    detail text;
+    named text;
+    of_table text;
+    of_schema text;
+    of_column text;
+    rows_written bigint;
+BEGIN
+    EXECUTE statement;
+    GET DIAGNOSTICS rows_written = ROW_COUNT;
+    RETURN format('%s written', rows_written);
+EXCEPTION WHEN unique_violation OR not_null_violation THEN
+    GET STACKED DIAGNOSTICS state = RETURNED_SQLSTATE, message = MESSAGE_TEXT, detail = PG_EXCEPTION_DETAIL, named = CONSTRAINT_NAME,
+                            of_table = TABLE_NAME, of_schema = SCHEMA_NAME, of_column = COLUMN_NAME;
+    RETURN concat_ws(' / ', state, message, nullif(detail, ''), nullif(named, ''), of_schema || '.' || of_table, nullif(of_column, ''));
+END
+$$;
+CREATE FUNCTION pg_temp.on_both(statement text) RETURNS TABLE (as_on_a_plain_table boolean, on_the_branch text) LANGUAGE sql AS $$
+    SELECT replace(pg_temp.tried(format(statement, 'plain_held')), 'plain_held', 'held') = on_the_branch.outcome, on_the_branch.outcome
+      FROM (SELECT pg_temp.tried(format(statement, 'held'))) AS on_the_branch(outcome)
+$$;
+SELECT rowbranch.enable('held');
+SELECT rowbranch.create_branch('holds');
+UPDATE held SET n = n WHERE id = 5;
+SET rowbranch.branch = 'holds';
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, per) VALUES (45, 'r1@x', 0)$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, per) VALUES (46, 'r2@x', 50)$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, per) VALUES (47, 'r3@x', 4)$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, slot, live) VALUES (40, 'p1@x', 3, true)$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, slot, live) VALUES (41, 'p2@x', 1, false)$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET live = true WHERE id = 41$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, slot, live) VALUES (42, 'p3@x', 3, false)$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, slot) VALUES (43, 'p4@x', 19), (44, 'p5@x', 19)$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (10, 'n@x'), (11, 'n@x')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (10, 'n@x'), (12, 'm@x')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (11, 'n@x')$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET email = 'n@x' WHERE id = 12$$);
+SELECT * FROM pg_temp.on_both($$DELETE FROM %s WHERE id = 10$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (13, 'n@x')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (14, 'a@x')$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET email = 'b@x' WHERE id = 12$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET email = 'a@x' WHERE id = 2$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET id = 20, email = 'a@x' WHERE id = 12$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET id = 21 WHERE id = 12$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET email = 'a2@x' WHERE id = 1$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (15, 'a@x')$$);
+SELECT * FROM pg_temp.on_both($$DELETE FROM %s WHERE id = 4$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (16, 'd@x')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (2, 'c@x') ON CONFLICT (id) DO UPDATE SET a = 7$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, login) VALUES (17, 'e@x', 'CY')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, login) VALUES (17, 'e@x', 'Zed')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, login) VALUES (18, 'f@x', 'ZED')$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET login = 'cy' WHERE id = 17$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, a, b) VALUES (23, 'i@x', 3, 2), (24, 'j@x', 3, NULL)$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, a, b) VALUES (25, 'k@x', 5, NULL), (26, 'l@x', 5, NULL)$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET n = 3 WHERE id = 13$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET email = lower(email) WHERE id = 3$$);
+SELECT count(*) FILTER (WHERE of_an_update_of = 'code') AS reads_under_an_update_of_no_held_column,
+       count(*) FILTER (WHERE of_an_update_of = 'email') AS reads_under_an_update_of_one_held_column
+  FROM unnest(ARRAY['code', 'email']) AS of_an_update_of,
+       pg_temp.explained('COSTS OFF', format('UPDATE held SET %I = %L WHERE id = 13', of_an_update_of, 'c9')) AS line
+ WHERE line ~ 'SubPlan';
+BEGIN;
+SET LOCAL enable_seqscan = off;
+SELECT count(*) FILTER (WHERE line ~ 'Index Scan using held_login on held') AS scans_of_the_index_with_a_collation_of_its_own,
+       count(*) FILTER (WHERE line ~ 'BitmapOr') AS reads_by_the_value_or_by_null_where_nulls_are_one_value
+  FROM pg_temp.explained('COSTS OFF', $$INSERT INTO held (id, email, login, a, b) VALUES (50, 'z@x', 'new', 9, 9)$$) AS line;
+COMMIT;
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (27, NULL)$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET email = NULL WHERE id = 13$$);
+SELECT rowbranch.create_branch('holds_more', 'holds');
+SET rowbranch.branch = 'holds_more';
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (30, 'n@x')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (30, 'b@x')$$);
+SET rowbranch.branch = 'holds';
+SELECT rowbranch.drop_branch('holds_more');
+CREATE ROLE regress_rb_holder;
+GRANT INSERT, UPDATE ON held, plain_held TO regress_rb_holder;
+SET ROLE regress_rb_holder;
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (31, 'r@x')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (31, 'q@x'), (32, 'q@x')$$);
+SELECT pg_temp.tried('INSERT INTO plain_held (id, email) VALUES (31, NULL)') AS on_the_plain_table, pg_temp.tried('INSERT INTO held (id, email) VALUES (31, NULL)') AS on_the_branch;
+RESET ROLE;
+\! psql -X -q -At -v SHOW_CONTEXT=never -c "SET SESSION AUTHORIZATION regress_rb_holder" -c "CREATE TEMP TABLE read_by_the_holder (id integer, email text, login text, slot integer, live boolean)" -c "CREATE TEMP TABLE pg_index AS SELECT * FROM pg_catalog.pg_index" -c "UPDATE pg_temp.pg_index SET indrelid = 'read_by_the_holder'::regclass, indpred = (SELECT indpred FROM pg_catalog.pg_index WHERE indexrelid = 'held_slot'::regclass) WHERE indexrelid = 'held_email_key'::regclass" -c "SET rowbranch.branch = 'holds'" -c "INSERT INTO held (id, email, live) VALUES (34, 'r@x', false) RETURNING 'written by a session that hides a catalog under a temporary table'" 2>&1
+GRANT SELECT ON held, plain_held TO regress_rb_holder;
+ALTER TABLE held ENABLE ROW LEVEL SECURITY;
+ALTER TABLE plain_held ENABLE ROW LEVEL SECURITY;
+CREATE POLICY rows_above ON held TO regress_rb_holder USING (id > 100) WITH CHECK (true);
+CREATE POLICY rows_above ON plain_held TO regress_rb_holder USING (id > 100) WITH CHECK (true);
+SET ROLE regress_rb_holder;
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (31, 'r@x')$$);
+RESET ROLE;
+SELECT count(*) AS rows_of_the_branch_that_differ_from_the_plain_table
+  FROM (TABLE held EXCEPT TABLE plain_held) AS only_on_the_branch FULL JOIN (TABLE plain_held EXCEPT TABLE held) AS only_on_the_plain_table ON false;
+SELECT pg_temp.tried($$INSERT INTO plain_held (id, email, code) VALUES (33, 'u@x', 'c1')$$) AS on_the_plain_table,
+       pg_temp.tried($$INSERT INTO held (id, email, code) VALUES (33, 'u@x', 'c1')$$) AS on_the_branch_for_a_constraint_that_can_be_deferred;
+DELETE FROM held WHERE id = 33;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('holds');
+SELECT count(*) AS rows_of_main_that_differ_from_the_plain_table
+  FROM (TABLE held EXCEPT TABLE plain_held) AS only_on_main FULL JOIN (TABLE plain_held EXCEPT TABLE held) AS only_on_the_plain_table ON false;
+SELECT rowbranch.drop_branch('holds');
+DROP TABLE held, plain_held;
+DROP ROLE regress_rb_holder;
+CREATE OPERATOR CLASS without_equality_ops FOR TYPE integer USING btree AS OPERATOR 1 <, FUNCTION 1 btint4cmp(integer, integer);
+CREATE TABLE compared (n integer, label text, span int4range);
+CREATE INDEX compared_n ON compared (n without_equality_ops);
+CREATE INDEX compared_label ON compared (label COLLATE "C");
+CREATE INDEX compared_span ON compared USING gist (span);
+BEGIN;
+SET LOCAL enable_seqscan = off;
+SELECT asked, count(*) FILTER (WHERE line ~ 'Index Cond') AS read_through_an_index
+  FROM unnest(ARRAY[$$label COLLATE "C", 'x'$$, $$label COLLATE "POSIX", 'x'$$, $$label COLLATE "C", n::text$$, $$label COLLATE "C", random()::text$$,
+                    $$span, int4range(1, 2)$$, $$n, 1$$]) AS asked,
+       pg_temp.explained('COSTS OFF', format('SELECT * FROM compared WHERE rowbranch.same_value(%s)', asked)) AS line
+ GROUP BY asked ORDER BY asked COLLATE "C";
+COMMIT;
+DROP TABLE compared;
+DROP OPERATOR FAMILY without_equality_ops USING btree;
+
 SELECT current_user AS boot, current_database() AS home \gset
 CREATE ROLE regress_rb_installer SUPERUSER LOGIN;
 CREATE ROLE regress_rb_reader;

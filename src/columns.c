@@ -28,7 +28,6 @@ static TransactionId rows_without_history_since = InvalidTransactionId;
 static void run_the_gate(bool ahead_of_a_branch);
 static void run_past_the_gate(char *statement);
 static bool is_kept_beside_a_table(Oid relation_oid);
-static void call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments);
 
 Datum
 rowbranch_keep_in_step(PG_FUNCTION_ARGS)
@@ -74,7 +73,7 @@ rowbranch_keep_rewrites_from_branches(PG_FUNCTION_ARGS)
 		PG_RETURN_NULL();
 	arguments[0] = ObjectIdGetDatum(table_oid);
 	arguments[1] = CStringGetTextDatum("be rewritten");
-	call_as_the_owner_of_the_schema("refuse_beside_a_branch", 2, argument_types, arguments);
+	rowbranch_call_as_the_owner_of_the_schema("refuse_beside_a_branch", 2, argument_types, arguments);
 	rows_without_history_since = GetTopTransactionId();
 	PG_RETURN_NULL();
 }
@@ -104,7 +103,7 @@ run_the_gate(bool ahead_of_a_branch)
 	keeping_in_step = true;
 	PG_TRY();
 	{
-		call_as_the_owner_of_the_schema("bring_in_step", 1, argument_types, arguments);
+		rowbranch_call_as_the_owner_of_the_schema("bring_in_step", 1, argument_types, arguments);
 	}
 	PG_FINALLY();
 	{
@@ -144,8 +143,8 @@ is_kept_beside_a_table(Oid relation_oid)
 	return strncmp(name, "hist_", 5) == 0 || strncmp(name, "layer_", 6) == 0 || strncmp(name, "lhist_", 6) == 0;
 }
 
-static void
-call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments)
+void
+rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments)
 {
 	Oid			caller;
 	int			caller_security_context;

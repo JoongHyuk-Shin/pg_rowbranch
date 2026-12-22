@@ -794,7 +794,9 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  record_history
  same_key
  same_key_support
-(9 rows)
+ same_value
+ same_value_support
+(11 rows)
 
 SELECT rowbranch.changed_columns(row_now, row_was)
   FROM (VALUES (ROW(1, 2), ROW(1, 3)), (ROW('x'::text), ROW('y'::text))) pairs(row_now, row_was);
@@ -1989,6 +1991,69 @@ SELECT (SELECT count(*) - :pins_before_the_branches FROM rowbranch.pins) AS pins
          0 |                      0 |                         0
 (1 row)
 
+CREATE TABLE mailed (id integer PRIMARY KEY, email text UNIQUE);
+INSERT INTO mailed SELECT i, 'u' || i FROM generate_series(1, 3) i;
+SELECT rowbranch.enable('mailed');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('stock');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('scion', 'stock');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'scion';
+INSERT INTO mailed VALUES (20, 'both');
+UPDATE mailed SET email = 'scion' WHERE id = 1;
+INSERT INTO mailed VALUES (21, 'u1');
+SET rowbranch.branch = 'stock';
+INSERT INTO mailed VALUES (30, 'both');
+RESET rowbranch.branch;
+SELECT rowbranch.merge('scion');
+ERROR:  duplicate key value violates unique constraint "mailed_email_key"
+SET rowbranch.branch = 'stock';
+SELECT count(*) AS rows_of_the_parent_after_the_refused_merge FROM mailed;
+ rows_of_the_parent_after_the_refused_merge 
+--------------------------------------------
+                                          4
+(1 row)
+
+DELETE FROM mailed WHERE id = 30;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('scion');
+ merge 
+-------
+     3
+(1 row)
+
+SET rowbranch.branch = 'stock';
+SELECT * FROM mailed ORDER BY id;
+ id | email 
+----+-------
+  1 | scion
+  2 | u2
+  3 | u3
+ 20 | both
+ 21 | u1
+(5 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('scion'), rowbranch.drop_branch('stock');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+DROP TABLE mailed;
 CREATE TABLE kept (id integer PRIMARY KEY, v text);
 INSERT INTO kept VALUES (1, 'main'), (2, 'main'), (3, 'main');
 SELECT rowbranch.enable('kept');
