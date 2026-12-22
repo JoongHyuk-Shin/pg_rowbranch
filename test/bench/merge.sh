@@ -33,8 +33,8 @@ for i in $(seq "$reps"); do
   merged+=("$(ms main "select rowbranch.merge('work')")")
   if [ -n "$analyze_once" ] && [ "$i" = 1 ]; then q -c "analyze" > /dev/null; fi
 done
-echo "10000 rows changed on a branch by one statement, then counted and merged, ms: update=${changed[*]} median=$(median "${changed[@]}"); count of diff=${diffed[*]} median=$(median "${diffed[@]}"); count of conflicts=${conflicted[*]} median=$(median "${conflicted[@]}"); merge=${merged[*]} median=$(median "${merged[@]}")"
-echo "check: main sum=$(q -c 'select sum(v) from t') expected=$((reps * 10000)); rows left in the diff=$(q -c "select count(*) from rowbranch.diff('work')")"
+echo "$((rows / 100)) rows changed on a branch by one statement, then counted and merged, ms: update=${changed[*]} median=$(median "${changed[@]}"); count of diff=${diffed[*]} median=$(median "${diffed[@]}"); count of conflicts=${conflicted[*]} median=$(median "${conflicted[@]}"); merge=${merged[*]} median=$(median "${merged[@]}")"
+echo "check: main sum=$(q -c 'select sum(v) from t') expected=$((reps * (rows / 100))); rows left in the diff=$(q -c "select count(*) from rowbranch.diff('work')")"
 
 printf '\\set id random(1, 1000)\nUPDATE t SET v = v + 1 WHERE id = :id * 7;\n' > "$w/other.sql"
 on other "update t set v = v where id <= 7000 and id % 7 = 0" > /dev/null

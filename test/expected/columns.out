@@ -22,7 +22,7 @@ LANGUAGE sql AS $$
 $$;
 CREATE FUNCTION not_null_beside(tbl regclass) RETURNS TABLE (relation text, not_null text)
 LANGUAGE sql AS $$
-    SELECT substring(a.attrelid::regclass::text from '[a-z]+_'), string_agg(a.attname, ', ' ORDER BY a.attnum)
+    SELECT substring(a.attrelid::regclass::text from '\.([a-z]+_)'), string_agg(a.attname, ', ' ORDER BY a.attnum)
       FROM rowbranch.enabled e
       JOIN pg_attribute a ON a.attrelid IN (e.history, e.layer, e.layer_history)
      WHERE e.relid = tbl AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull AND a.attname NOT LIKE 'rb\_%'
@@ -1335,17 +1335,17 @@ SELECT rowbranch.enable('indexed');
 (1 row)
 
 SELECT made_as FROM copies WHERE of_table = 'indexed'::regclass ORDER BY made_as COLLATE "C";
-                                     made_as                                      
-----------------------------------------------------------------------------------
- CREATE INDEX hist_N_copy ON rowbranch.hist_N USING btree (email)
- CREATE INDEX hist_N_copy ON rowbranch.hist_N USING hash (h)
- CREATE INDEX hist_N_key ON rowbranch.hist_N USING btree (id)
- CREATE INDEX layer_N_copy ON rowbranch.layer_N USING btree (rb_layer, email)
- CREATE INDEX layer_N_copy ON rowbranch.layer_N USING hash (h)
- CREATE INDEX lhist_N_copy ON rowbranch.lhist_N USING btree (rb_layer, email)
- CREATE INDEX lhist_N_copy ON rowbranch.lhist_N USING hash (h)
- CREATE INDEX lhist_N_key ON rowbranch.lhist_N USING btree (rb_layer, id)
- CREATE UNIQUE INDEX layer_N_pkey ON rowbranch.layer_N USING btree (rb_layer, id)
+                                         made_as                                          
+------------------------------------------------------------------------------------------
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (email)
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING hash (h)
+ CREATE INDEX hist_N_key ON rowbranch_storage.hist_N USING btree (id)
+ CREATE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, email)
+ CREATE INDEX layer_N_copy ON rowbranch_storage.layer_N USING hash (h)
+ CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, email)
+ CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING hash (h)
+ CREATE INDEX lhist_N_key ON rowbranch_storage.lhist_N USING btree (rb_layer, id)
+ CREATE UNIQUE INDEX layer_N_pkey ON rowbranch_storage.layer_N USING btree (rb_layer, id)
 (9 rows)
 
 SELECT rowbranch.create_branch('reader');
@@ -1474,14 +1474,14 @@ SELECT rowbranch.enable('shaped');
 (1 row)
 
 SELECT made_as FROM copies_of_shaped WHERE made_as LIKE 'CREATE INDEX hist%' ORDER BY made_as COLLATE "C";
-                                      made_as                                       
-------------------------------------------------------------------------------------
- CREATE INDEX hist_N_copy ON rowbranch.hist_N USING btree (a COLLATE "C")
- CREATE INDEX hist_N_copy ON rowbranch.hist_N USING btree (a DESC)
- CREATE INDEX hist_N_copy ON rowbranch.hist_N USING btree (a text_pattern_ops)
- CREATE INDEX hist_N_copy ON rowbranch.hist_N USING btree (a)
- CREATE INDEX hist_N_copy ON rowbranch.hist_N USING btree (a) WITH (fillfactor='N')
- CREATE INDEX hist_N_copy ON rowbranch.hist_N USING btree (b)
+                                          made_as                                           
+--------------------------------------------------------------------------------------------
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (a COLLATE "C")
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (a DESC)
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (a text_pattern_ops)
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (a)
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (a) WITH (fillfactor='N')
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (b)
 (6 rows)
 
 SELECT rowbranch.copy_index('shaped_a', 'shaped', 'made_by_hand');

@@ -36,6 +36,7 @@
 #include "storage/bufpage.h"
 #include "storage/lmgr.h"
 #include "tcop/tcopprot.h"
+#include "utils/acl.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/guc.h"
@@ -144,6 +145,7 @@ static bool cache_callbacks_registered = false;
 static uint64 pins_taken_before_this_transaction = 0;
 static bool next_statement_is_own = false;
 static const char *path_the_next_own_statement_runs_under = NULL;
+static Oid	role_the_next_own_statement_runs_as = InvalidOid;
 
 static void branch_changed(const char *new_value, void *extra);
 static void end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState *jstate);
@@ -252,10 +254,11 @@ branch_changed(const char *new_value, void *extra)
 }
 
 void
-rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under)
+rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as)
 {
 	next_statement_is_own = marked;
 	path_the_next_own_statement_runs_under = marked ? path_to_run_under : NULL;
+	role_the_next_own_statement_runs_as = marked ? role_to_run_as : InvalidOid;
 }
 
 static void
@@ -263,11 +266,21 @@ end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState 
 {
 	bool		is_own = next_statement_is_own;
 	const char *path_to_run_under = path_the_next_own_statement_runs_under;
+	Oid			role_to_run_as = role_the_next_own_statement_runs_as;
 
 	next_statement_is_own = false;
 	path_the_next_own_statement_runs_under = NULL;
+	role_the_next_own_statement_runs_as = InvalidOid;
 	if (is_own)
-		(void) own_statement_walker((Node *) statement, NULL);
+		(void) own_statement_walker((Node *) statement, &role_to_run_as);
+	if (OidIsValid(role_to_run_as))
+	{
+		Oid			analysing_role;
+		int			security_context;
+
+		GetUserIdAndSecContext(&analysing_role, &security_context);
+		SetUserIdAndSecContext(role_to_run_as, security_context | SECURITY_LOCAL_USERID_CHANGE);
+	}
 	if (path_to_run_under != NULL)
 		(void) set_config_option("search_path", path_to_run_under, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 	if (previous_post_parse_analyze_hook)
@@ -283,14 +296,20 @@ own_statement_walker(Node *node, void *context)
 	{
 		Query	   *statement = (Query *) node;
 		Oid			extension_schema = get_namespace_oid("rowbranch", false);
+		Oid			storage_schema = get_namespace_oid("rowbranch_storage", false);
+		Oid			role_to_run_as = *(Oid *) context;
 		ListCell   *cell;
 
 		foreach(cell, statement->rteperminfos)
 		{
 			RTEPermissionInfo *permission = lfirst_node(RTEPermissionInfo, cell);
+			Oid			schema_of_relation = get_rel_namespace(permission->relid);
 
-			if (get_rel_namespace(permission->relid) == extension_schema)
+			if (schema_of_relation == extension_schema || schema_of_relation == storage_schema)
 				permission->checkAsUser = owner_of_relation(permission->relid);
+			else if (OidIsValid(role_to_run_as) &&
+					 object_aclcheck(NamespaceRelationId, schema_of_relation, role_to_run_as, ACL_USAGE) != ACLCHECK_OK)
+				aclcheck_error(ACLCHECK_NO_PRIV, OBJECT_SCHEMA, get_namespace_name(schema_of_relation));
 		}
 		return query_tree_walker(statement, own_statement_walker, context, 0);
 	}
@@ -1586,7 +1605,7 @@ is_layer(Oid relation_oid)
 {
 	char	   *relation_name;
 
-	if (get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch", true))
+	if (get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))
 		return false;
 	relation_name = get_rel_name(relation_oid);
 	return relation_name != NULL && strncmp(relation_name, "layer_", strlen("layer_")) == 0;
@@ -1708,7 +1727,7 @@ rowbranch_branch_of_the_session(void)
 bool
 rowbranch_is_enabled_table(Oid table_oid)
 {
-	Oid			storage_namespace = get_namespace_oid("rowbranch", true);
+	Oid			storage_namespace = get_namespace_oid("rowbranch_storage", true);
 	char		layer_name[NAMEDATALEN];
 
 	if (!OidIsValid(storage_namespace))

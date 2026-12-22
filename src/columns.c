@@ -139,7 +139,7 @@ is_kept_beside_a_table(Oid relation_oid)
 {
 	char	   *name = get_rel_name(relation_oid);
 
-	if (name == NULL || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch", true))
+	if (name == NULL || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))
 		return false;
 	return strncmp(name, "hist_", 5) == 0 || strncmp(name, "layer_", 6) == 0 || strncmp(name, "lhist_", 6) == 0;
 }

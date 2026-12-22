@@ -499,7 +499,8 @@ add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, Obje
 static void
 require_own_storage_relation(Oid beside_oid)
 {
-	if (get_rel_namespace(beside_oid) != get_namespace_oid("rowbranch", false))
+	if (get_rel_namespace(beside_oid) != get_namespace_oid("rowbranch", false) &&
+		get_rel_namespace(beside_oid) != get_namespace_oid("rowbranch_storage", false))
 		ereport(ERROR,
 				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
 				 errmsg("\"%s\" is not a relation pg_rowbranch keeps beside a table", get_rel_name(beside_oid))));

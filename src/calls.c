@@ -266,8 +266,7 @@ run_as(Oid running_role, const char *statement, const char *path_to_run_under, b
 	int			owner_security_context;
 
 	GetUserIdAndSecContext(&owner, &owner_security_context);
-	SetUserIdAndSecContext(running_role, owner_security_context | SECURITY_LOCAL_USERID_CHANGE);
-	rowbranch_mark_next_statement_own(true, path_to_run_under);
+	rowbranch_mark_next_statement_own(true, path_to_run_under, running_role);
 	PG_TRY();
 	{
 		SPI_connect();
@@ -278,7 +277,7 @@ run_as(Oid running_role, const char *statement, const char *path_to_run_under, b
 	}
 	PG_FINALLY();
 	{
-		rowbranch_mark_next_statement_own(false, NULL);
+		rowbranch_mark_next_statement_own(false, NULL, InvalidOid);
 		SetUserIdAndSecContext(owner, owner_security_context);
 	}
 	PG_END_TRY();

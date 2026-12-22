@@ -1,5 +1,7 @@
 \echo Use "CREATE EXTENSION pg_rowbranch" to load this file. \quit
 
+CREATE SCHEMA rowbranch_storage;
+
 CREATE SEQUENCE rowbranch.write_seq CACHE 1;
 
 CREATE VIEW rowbranch.enabled AS
@@ -11,7 +13,7 @@ SELECT tbl.oid::regclass AS relid,
   JOIN pg_class layer ON layer.relname = 'layer_' || tbl.oid
   JOIN pg_class history ON history.relnamespace = layer.relnamespace AND history.relname = 'hist_' || tbl.oid
   JOIN pg_class layer_history ON layer_history.relnamespace = layer.relnamespace AND layer_history.relname = 'lhist_' || tbl.oid
- WHERE layer.relnamespace = 'rowbranch'::regnamespace;
+ WHERE layer.relnamespace = 'rowbranch_storage'::regnamespace;
 
 CREATE FUNCTION rowbranch.bind_to_table(beside regclass, tbl regclass) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_bind_to_table';
@@ -111,34 +113,34 @@ BEGIN
     END IF;
     table_columns := rowbranch.columns_like(tbl);
     placeholders := ARRAY(SELECT attnum::integer FROM pg_attribute WHERE attrelid = tbl AND attnum > 0 AND attgenerated <> '' ORDER BY attnum);
-    EXECUTE format('CREATE TABLE rowbranch.%I (%s, %s) WITH (fillfactor = 85)', history_name, stamp_columns, table_columns);
-    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch.%I', history_name)::regclass, 5)
+    EXECUTE format('CREATE TABLE rowbranch_storage.%I (%s, %s) WITH (fillfactor = 85)', history_name, stamp_columns, table_columns);
+    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch_storage.%I', history_name)::regclass, 5)
        FROM unnest(placeholders) AS placeholder_attnum;
-    EXECUTE format('CREATE INDEX %I ON rowbranch.%I (%s)', history_name || '_key', history_name, key_columns);
-    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch', 'relname', history_name, 'attname', a.attname::text, 'inherited', false,
+    EXECUTE format('CREATE INDEX %I ON rowbranch_storage.%I (%s)', history_name || '_key', history_name, key_columns);
+    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch_storage', 'relname', history_name, 'attname', a.attname::text, 'inherited', false,
                                        'null_frac', 0::real, 'avg_width', CASE WHEN a.attlen > 0 THEN a.attlen::integer ELSE 32 END, 'n_distinct', -1::real)
        FROM pg_index i
       CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
       WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts AND i.indnkeyatts = 1;
-    EXECUTE format('CREATE TABLE rowbranch.%I (rb_layer integer NOT NULL, rb_dead boolean NOT NULL DEFAULT false, %s)', layer_name, table_columns);
-    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch.%I', layer_name)::regclass, 2)
+    EXECUTE format('CREATE TABLE rowbranch_storage.%I (rb_layer integer NOT NULL, rb_dead boolean NOT NULL DEFAULT false, %s)', layer_name, table_columns);
+    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch_storage.%I', layer_name)::regclass, 2)
        FROM unnest(placeholders) AS placeholder_attnum;
-    EXECUTE format('ALTER TABLE rowbranch.%I ADD PRIMARY KEY (rb_layer, %s)', layer_name, key_columns);
-    EXECUTE format('CREATE TABLE rowbranch.%I (%s, rb_layer integer NOT NULL, rb_dead boolean NOT NULL, %s) WITH (fillfactor = 85)',
+    EXECUTE format('ALTER TABLE rowbranch_storage.%I ADD PRIMARY KEY (rb_layer, %s)', layer_name, key_columns);
+    EXECUTE format('CREATE TABLE rowbranch_storage.%I (%s, rb_layer integer NOT NULL, rb_dead boolean NOT NULL, %s) WITH (fillfactor = 85)',
                    last_made_as, stamp_columns, table_columns);
-    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch.%I', last_made_as)::regclass, 7)
+    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch_storage.%I', last_made_as)::regclass, 7)
        FROM unnest(placeholders) AS placeholder_attnum;
-    EXECUTE format('ALTER TABLE rowbranch.%I RENAME TO %I', last_made_as, layer_history_name);
-    EXECUTE format('CREATE INDEX %I ON rowbranch.%I (rb_layer, %s)', layer_history_name || '_key', layer_history_name, key_columns);
-    EXECUTE format('ALTER TABLE rowbranch.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_name);
-    EXECUTE format('ALTER TABLE rowbranch.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_history_name);
-    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch', 'relname', layer_name, 'attname', 'rb_layer', 'inherited', false, 'null_frac', 0::real, 'avg_width', 4, 'n_distinct', 1::real);
-    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch', 'relname', layer_history_name, 'attname', 'rb_layer', 'inherited', false, 'null_frac', 0::real, 'avg_width', 4, 'n_distinct', 1::real);
+    EXECUTE format('ALTER TABLE rowbranch_storage.%I RENAME TO %I', last_made_as, layer_history_name);
+    EXECUTE format('CREATE INDEX %I ON rowbranch_storage.%I (rb_layer, %s)', layer_history_name || '_key', layer_history_name, key_columns);
+    EXECUTE format('ALTER TABLE rowbranch_storage.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_name);
+    EXECUTE format('ALTER TABLE rowbranch_storage.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_history_name);
+    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch_storage', 'relname', layer_name, 'attname', 'rb_layer', 'inherited', false, 'null_frac', 0::real, 'avg_width', 4, 'n_distinct', 1::real);
+    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch_storage', 'relname', layer_history_name, 'attname', 'rb_layer', 'inherited', false, 'null_frac', 0::real, 'avg_width', 4, 'n_distinct', 1::real);
     FOR loosened IN SELECT a.attrelid::regclass AS beside, a.attname
                       FROM pg_attribute a
                       JOIN pg_class c ON c.oid = a.attrelid
-                     WHERE c.relnamespace = 'rowbranch'::regnamespace AND c.relname IN (history_name, layer_history_name)
+                     WHERE c.relnamespace = 'rowbranch_storage'::regnamespace AND c.relname IN (history_name, layer_history_name)
                        AND a.attnum > 0 AND a.attnotnull AND a.attname NOT LIKE 'rb\_%'
                        AND NOT EXISTS (SELECT 1
                                          FROM pg_index i
@@ -150,17 +152,27 @@ BEGIN
     FOR placeholder IN SELECT a.attrelid::regclass AS beside, a.attname
                          FROM pg_attribute a
                          JOIN pg_class c ON c.oid = a.attrelid
-                        WHERE c.relnamespace = 'rowbranch'::regnamespace AND c.relname IN (history_name, layer_name, layer_history_name)
+                        WHERE c.relnamespace = 'rowbranch_storage'::regnamespace AND c.relname IN (history_name, layer_name, layer_history_name)
                           AND a.attname LIKE 'rb\_gone\_%' AND NOT a.attisdropped LOOP
         EXECUTE format('ALTER TABLE %s DROP COLUMN %I', placeholder.beside, placeholder.attname);
     END LOOP;
-    PERFORM rowbranch.add_system_triggers(tbl, format('rowbranch.%I', history_name)::regclass,
-                                          format('rowbranch.%I', history_name), format('rowbranch.%I', history_name || '_key'));
-    EXECUTE format('CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE ON rowbranch.%I FOR EACH ROW EXECUTE FUNCTION rowbranch.record_history(%L, %L)',
-                   layer_name, format('rowbranch.%I', layer_history_name), format('rowbranch.%I', layer_history_name || '_key'));
-    EXECUTE format('ALTER TABLE rowbranch.%I ENABLE ALWAYS TRIGGER rowbranch_history', layer_name);
-    PERFORM rowbranch.bind_to_table(format('rowbranch.%I', beside_name)::regclass, tbl)
+    PERFORM rowbranch.add_system_triggers(tbl, format('rowbranch_storage.%I', history_name)::regclass,
+                                          format('rowbranch_storage.%I', history_name), format('rowbranch_storage.%I', history_name || '_key'));
+    EXECUTE format('CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE ON rowbranch_storage.%I FOR EACH ROW EXECUTE FUNCTION rowbranch.record_history(%L, %L)',
+                   layer_name, format('rowbranch_storage.%I', layer_history_name), format('rowbranch_storage.%I', layer_history_name || '_key'));
+    EXECUTE format('ALTER TABLE rowbranch_storage.%I ENABLE ALWAYS TRIGGER rowbranch_history', layer_name);
+    PERFORM rowbranch.bind_to_table(format('rowbranch_storage.%I', beside_name)::regclass, tbl)
        FROM unnest(ARRAY[history_name, layer_name, layer_history_name]) AS beside_name;
+    PERFORM rowbranch.give_to_the_owner_of(tbl, format('rowbranch_storage.%I', beside_name)::regclass)
+       FROM unnest(ARRAY[history_name, layer_name, layer_history_name]) AS beside_name;
+END
+$$;
+
+CREATE FUNCTION rowbranch.give_to_the_owner_of(tbl regclass, beside regclass) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    EXECUTE format('ALTER TABLE %s OWNER TO %s', beside, (SELECT c.relowner::regrole FROM pg_class c WHERE c.oid = tbl));
+    EXECUTE format('GRANT ALL ON TABLE %s TO %s', beside, (SELECT n.nspowner::regrole FROM pg_namespace n WHERE n.nspname = 'rowbranch'));
 END
 $$;
 
@@ -199,7 +211,7 @@ BEGIN
            SELECT i.inhrelid FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = command.objid AND c.relispartition) link
      WHERE command.classid = 'pg_class'::regclass
        AND EXISTS (SELECT 1 FROM pg_class layer
-                    WHERE layer.relnamespace = 'rowbranch'::regnamespace AND layer.relname = 'layer_' || link.enabled_table::oid)
+                    WHERE layer.relnamespace = 'rowbranch_storage'::regnamespace AND layer.relname = 'layer_' || link.enabled_table::oid)
      LIMIT 1;
     IF joined IS NOT NULL THEN
         RAISE EXCEPTION 'table % is enabled for branching and cannot be a partition or have children', joined USING ERRCODE = '42809';
@@ -457,6 +469,10 @@ BEGIN
         PERFORM rowbranch.enable_body(storage.relid, storage.relid::text);
         PERFORM rowbranch.note_rows_without_history();
     END LOOP;
+    PERFORM rowbranch.give_to_the_owner_of(enabled_table.oid, beside.oid)
+       FROM pg_class beside
+       JOIN pg_class enabled_table ON enabled_table.oid = substring(beside.relname from '[0-9]+$')::oid
+      WHERE beside.relnamespace = 'rowbranch_storage'::regnamespace AND beside.relkind = 'r' AND beside.relowner <> enabled_table.relowner;
     PERFORM CASE WHEN out_of_step.to_drop IS NULL THEN rowbranch.copy_index(out_of_step.to_copy, out_of_step.beside, out_of_step.named)
                  ELSE rowbranch.drop_copy(e.relid, out_of_step.to_drop) END
        FROM rowbranch.enabled e

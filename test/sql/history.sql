@@ -188,10 +188,10 @@ BEGIN
     RETURN (plan -> 0 -> 'Plan' ->> 'Plan Rows')::numeric;
 END
 $$;
-SELECT 'rowbranch.hist_' || 'logged'::regclass::oid AS history \gset
+SELECT 'rowbranch_storage.hist_' || 'logged'::regclass::oid AS history \gset
 SELECT count(*) AS rows_of_the_history FROM :history;
 SELECT estimated_rows('SELECT 1 FROM ' || :'history' || ' h WHERE h.id = ''7''') AS estimated_for_one_key_before_any_analyze;
-SELECT 'rowbranch.hist_' || 'logged_by_two'::regclass::oid AS history_by_two \gset
+SELECT 'rowbranch_storage.hist_' || 'logged_by_two'::regclass::oid AS history_by_two \gset
 SELECT estimated_rows('SELECT 1 FROM ' || :'history_by_two' || ' h WHERE h.tenant = 1') > 1 AS the_first_column_of_a_key_of_two_is_not_estimated_at_one_row;
 DROP FUNCTION estimated_rows(text);
 DROP TABLE logged, logged_by_two;
@@ -240,12 +240,54 @@ SET session_replication_role = replica;
 TRUNCATE owned;
 RESET session_replication_role;
 SELECT history AS owned_history, layer AS owned_layer FROM rowbranch.enabled WHERE relid = 'owned'::regclass \gset
-SELECT bool_and(c.relowner = n.nspowner) AS the_relations_beside_belong_to_the_owner_of_the_schema,
-       bool_or(has_table_privilege('regress_rb_owner', c.oid, 'SELECT, INSERT, UPDATE, DELETE')) AS the_owner_of_the_table_may_touch_them
-  FROM rowbranch.enabled e
-  JOIN pg_class c ON c.oid IN (e.history, e.layer, e.layer_history)
-  JOIN pg_namespace n ON n.oid = c.relnamespace
- WHERE e.relid = 'owned'::regclass;
+CREATE FUNCTION owners_beside_owned() RETURNS TABLE (relations_and_indexes_beside bigint, owner regrole) LANGUAGE sql AS $$
+    SELECT count(*), c.relowner::regrole
+      FROM rowbranch.enabled e
+      JOIN pg_class c ON c.oid IN (e.history, e.layer, e.layer_history)
+                      OR c.oid IN (SELECT i.indexrelid FROM pg_index i WHERE i.indrelid IN (e.history, e.layer, e.layer_history))
+     WHERE e.relid = 'owned'::regclass
+     GROUP BY c.relowner
+$$;
+SELECT * FROM owners_beside_owned();
+SET ROLE regress_rb_owner;
+CREATE TRIGGER of_the_owner BEFORE DELETE ON :owned_layer FOR EACH ROW EXECUTE FUNCTION public.owners_own();
+RESET ROLE;
+ALTER TABLE owned OWNER TO regress_rb_other;
+SELECT * FROM owners_beside_owned();
+ALTER TABLE owned OWNER TO regress_rb_owner;
+SELECT * FROM owners_beside_owned();
+DROP FUNCTION owners_beside_owned();
+CREATE SCHEMA regress_rb_apart;
+CREATE TABLE regress_rb_apart.kept_apart (id integer PRIMARY KEY, v integer);
+INSERT INTO regress_rb_apart.kept_apart VALUES (1, 10);
+SELECT rowbranch.enable('regress_rb_apart.kept_apart');
+GRANT SELECT ON regress_rb_apart.kept_apart TO regress_rb_other;
+GRANT EXECUTE ON FUNCTION rowbranch.history(regclass, jsonb) TO regress_rb_other;
+SELECT 'regress_rb_apart.kept_apart'::regclass::oid AS kept_apart \gset
+SET ROLE regress_rb_other;
+SELECT count(*) AS past_read_by_a_role_that_may_not_use_the_schema_of_the_table FROM rowbranch.history(:kept_apart, '{"id": 1}');
+RESET ROLE;
+REVOKE EXECUTE ON FUNCTION rowbranch.history(regclass, jsonb) FROM regress_rb_other;
+DROP SCHEMA regress_rb_apart CASCADE;
+SET ROLE regress_rb_owner;
+CREATE FUNCTION public.told(a integer, b integer) RETURNS float8 LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+    RAISE EXCEPTION 'the code of the type of a column ran as %', current_user;
+END
+$$;
+CREATE TYPE public.spans AS RANGE (subtype = integer, subtype_diff = public.told);
+CREATE TABLE spanned (id integer PRIMARY KEY, span public.spans);
+INSERT INTO spanned SELECT n, public.spans(n, n + 10) FROM generate_series(1, 20) AS n;
+RESET ROLE;
+SET event_triggers = off;
+SELECT rowbranch.enable('spanned');
+RESET event_triggers;
+UPDATE spanned SET span = public.spans(id, id + 20);
+SELECT history AS spanned_history FROM rowbranch.enabled WHERE relid = 'spanned'::regclass \gset
+ANALYZE :spanned_history;
+DROP TABLE spanned;
+DROP TYPE public.spans;
+DROP FUNCTION public.told(integer, integer);
 SET ROLE regress_rb_other;
 SELECT rowbranch.enable('owned');
 SELECT rowbranch.disable('owned');

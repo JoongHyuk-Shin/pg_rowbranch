@@ -741,7 +741,7 @@ DECLARE
     layer_rows bigint;
 BEGIN
     BEGIN
-        EXECUTE pg_catalog.format('SELECT count(*) FROM rowbranch.%I', 'layer_' || TG_RELID::oid) INTO layer_rows;
+        EXECUTE pg_catalog.format('SELECT count(*) FROM rowbranch_storage.%I', 'layer_' || TG_RELID::oid) INTO layer_rows;
         RAISE NOTICE 'a trigger of % read the layer', TG_TABLE_NAME;
     EXCEPTION WHEN insufficient_privilege THEN
         RAISE NOTICE 'the write of % ran as %, and its trigger could not read the layer', TG_TABLE_NAME, current_user;

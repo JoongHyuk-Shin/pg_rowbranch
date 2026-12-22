@@ -15,6 +15,7 @@ pg_rowbranch adds branches to the rows of ordinary PostgreSQL 18 tables. After `
 - `create_tag`, `drop_tag` and `tags()`: a session on a tag reads every enabled table as `main` was at that moment
 - `history(table, key)`: the row as each tag saw it, and as it is now
 - Row-level security and table privileges for reads and writes on a branch
+- The history and the layers of an enabled table belong to the table's owner and are kept in schema `rowbranch_storage`, which no role is granted: `ANALYZE`, `VACUUM` and `REINDEX` run the code of the table's types with the owner's rights, and the owner cannot add triggers or indexes of its own to them
 
 ## What does not work yet
 

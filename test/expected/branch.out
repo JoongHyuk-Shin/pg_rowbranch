@@ -1385,7 +1385,7 @@ SELECT DISTINCT indexes_the_layer_is_read_by('UPDATE sought SET v = 4 WHERE id =
 (1 row)
 
 RESET rowbranch.branch;
-SELECT a.attrelid::regclass::text ~ '^rowbranch.layer_' AS layer, a.attstattarget AS statistics_kept_of_the_layer_number
+SELECT a.attrelid::regclass::text ~ '^rowbranch_storage.layer_' AS layer, a.attstattarget AS statistics_kept_of_the_layer_number
   FROM pg_attribute a JOIN rowbranch.enabled e ON a.attrelid IN (e.layer, e.layer_history)
  WHERE e.relid = 'sought'::regclass AND a.attname = 'rb_layer' ORDER BY 1;
  layer | statistics_kept_of_the_layer_number 
@@ -1746,6 +1746,12 @@ SELECT count(*) AS rows_read_through_a_text_made_by_an_owner_under_another_polic
 
 RESET rowbranch.branch;
 RESET ROLE;
+SELECT rowbranch.drop_branch('kept');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 \c :home :boot
 DROP DATABASE regress_rb_installed;
 DROP ROLE regress_rb_installer, regress_rb_reader;

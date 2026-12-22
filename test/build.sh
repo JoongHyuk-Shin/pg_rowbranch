@@ -79,13 +79,13 @@ case "$mutation" in
     sed -i "s/ AND attgenerated <> '' ORDER BY attnum);\$/ AND attgenerated = 's' ORDER BY attnum);/" pg_rowbranch--0.2.sql
     grep -c " AND attgenerated = 's' ORDER BY attnum);\$" pg_rowbranch--0.2.sql ;;
   generation_expression_not_copied_to_the_layer)
-    sed -i "s/^    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch.%I', layer_name)::regclass, 2)\$/    PERFORM 1/" pg_rowbranch--0.2.sql
+    sed -i "s/^    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch_storage.%I', layer_name)::regclass, 2)\$/    PERFORM 1/" pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1$' pg_rowbranch--0.2.sql ;;
   column_numbers_of_a_copied_expression_not_moved)
     sed -i 's/^\t\tplaces->attnums\[place\] = place + 1 + fixed;$/\t\tplaces->attnums[place] = place + 1;/' src/storage.c
     grep -c 'places->attnums\[place\] = place + 1;$' src/storage.c ;;
   last_relation_made_under_its_own_name)
-    sed -i -e "s/^    last_made_as constant text := 'lhist_' || tbl::oid || '_making';\$/    last_made_as constant text := 'lhist_' || tbl::oid;/" -e "/^    EXECUTE format('ALTER TABLE rowbranch.%I RENAME TO %I', last_made_as, layer_history_name);\$/d" pg_rowbranch--0.2.sql
+    sed -i -e "s/^    last_made_as constant text := 'lhist_' || tbl::oid || '_making';\$/    last_made_as constant text := 'lhist_' || tbl::oid;/" -e "/^    EXECUTE format('ALTER TABLE rowbranch_storage.%I RENAME TO %I', last_made_as, layer_history_name);\$/d" pg_rowbranch--0.2.sql
     echo $(($(grep -c "^    last_made_as constant text := 'lhist_' || tbl::oid;\$" pg_rowbranch--0.2.sql) - $(grep -c "RENAME TO %I', last_made_as, layer_history_name" pg_rowbranch--0.2.sql))) ;;
   dropped_places_of_the_table_copied)
     sed -i 's/^\t\t\trecord->tts_isnull\[FIXED_COLUMNS + column\] = true;$/\t\t\t(void) column;/' src/history.c
@@ -184,8 +184,8 @@ case "$mutation" in
     sed -i "s/^       AND CASE kept WHEN 'compared' THEN a.attgenerated = ''\$/       AND CASE kept WHEN 'compared' THEN a.attgenerated <> 'v'/" pg_rowbranch--0.2.sql
     grep -c "^       AND CASE kept WHEN 'compared' THEN a.attgenerated <> 'v'$" pg_rowbranch--0.2.sql ;;
   deletes_of_layer_rows_recorded)
-    sed -i "s/CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE ON rowbranch.%I/CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE OR DELETE ON rowbranch.%I/" pg_rowbranch--0.2.sql
-    grep -c "CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE OR DELETE ON rowbranch.%I" pg_rowbranch--0.2.sql ;;
+    sed -i "s/CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE ON rowbranch_storage.%I/CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE OR DELETE ON rowbranch_storage.%I/" pg_rowbranch--0.2.sql
+    grep -c "CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE OR DELETE ON rowbranch_storage.%I" pg_rowbranch--0.2.sql ;;
   upserts_without_the_claim)
     sed -i '/^claim_of_given_keys/,/^}/s/^\treturn with_query;$/\treturn (CommonTableExpr *) NULL;/' src/routing.c
     grep -c 'return (CommonTableExpr \*) NULL;' src/routing.c ;;
@@ -256,8 +256,8 @@ case "$mutation" in
     sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), .* FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
     grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
   statements_of_a_call_run_as_the_owner)
-    sed -i 's/^\tSetUserIdAndSecContext(running_role, owner_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\tSetUserIdAndSecContext(owner, owner_security_context | SECURITY_LOCAL_USERID_CHANGE);/' src/calls.c
-    grep -c '^	SetUserIdAndSecContext(owner, owner_security_context | SECURITY_LOCAL_USERID_CHANGE);$' src/calls.c ;;
+    sed -i 's/^\t\tSetUserIdAndSecContext(role_to_run_as, security_context | SECURITY_LOCAL_USERID_CHANGE);$/\t\t(void) security_context;/' src/routing.c
+    grep -c '(void) security_context;' src/routing.c ;;
   relations_of_a_call_checked_for_the_caller)
     sed -i 's/^\tif (is_own)$/\tif (is_own \&\& false)/' src/routing.c
     grep -c '^	if (is_own && false)$' src/routing.c ;;
@@ -271,8 +271,8 @@ case "$mutation" in
     sed -i '/^rowbranch_keep_rows(/,/^}$/s/^\tAtEOXact_GUC(true, settings_level);$/\t(void) settings_level;/' src/calls.c
     grep -c '^	(void) settings_level;$' src/calls.c ;;
   statements_of_a_call_parsed_under_the_path_of_the_caller)
-    sed -i 's/^\trowbranch_mark_next_statement_own(true, path_to_run_under);$/\tif (path_to_run_under != NULL) (void) set_config_option("search_path", path_to_run_under, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);\n\trowbranch_mark_next_statement_own(true, NULL);/' src/calls.c
-    grep -c '^	rowbranch_mark_next_statement_own(true, NULL);$' src/calls.c ;;
+    sed -i 's/^\trowbranch_mark_next_statement_own(true, path_to_run_under, running_role);$/\tif (path_to_run_under != NULL) (void) set_config_option("search_path", path_to_run_under, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);\n\trowbranch_mark_next_statement_own(true, NULL, running_role);/' src/calls.c
+    grep -c '^	rowbranch_mark_next_statement_own(true, NULL, running_role);$' src/calls.c ;;
   statements_of_a_call_run_under_the_path_of_their_writer)
     sed -i 's/^\tif (path_to_run_under != NULL)$/\tif (false)/' src/routing.c
     grep -c '^	if (false)$' src/routing.c ;;
@@ -916,16 +916,16 @@ case "$mutation" in
     sed -i 's/^\tenabled = hash_search(tables_enabled_here, \&table_oid, HASH_ENTER, NULL);$/\t{ bool found; enabled = hash_search(tables_enabled_here, \&table_oid, HASH_ENTER, \&found); if (found \&\& FullTransactionIdEquals(enabled->enabled_by, GetTopFullTransactionId())) return; }/' src/storage.c
     grep -c 'bool found; enabled = hash_search(tables_enabled_here' src/storage.c ;;
   statistics_kept_of_the_layer_number_on_the_layer)
-    sed -i "s/^    EXECUTE format('ALTER TABLE rowbranch.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_name);\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
+    sed -i "s/^    EXECUTE format('ALTER TABLE rowbranch_storage.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_name);\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
   statistics_kept_of_the_layer_number_on_its_history)
-    sed -i "s/^    EXECUTE format('ALTER TABLE rowbranch.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_history_name);\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
+    sed -i "s/^    EXECUTE format('ALTER TABLE rowbranch_storage.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_history_name);\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
   a_layer_number_not_assumed_to_hold_the_layer)
-    sed -i "s/^    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch', 'relname', layer_name, 'attname', 'rb_layer', .*\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
+    sed -i "s/^    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch_storage', 'relname', layer_name, 'attname', 'rb_layer', .*\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
   a_layer_number_not_assumed_to_hold_the_history_of_the_layer)
-    sed -i "s/^    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch', 'relname', layer_history_name, 'attname', 'rb_layer', .*\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
+    sed -i "s/^    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch_storage', 'relname', layer_history_name, 'attname', 'rb_layer', .*\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
   dropped_tag_leaves_its_pin)
     sed -i '/^CREATE FUNCTION rowbranch.drop_tag(/,/^\$\$;$/ s/^    DELETE FROM rowbranch.pins WHERE seq = dropped.pin;$/    PERFORM 1;/' pg_rowbranch--0.2.sql
@@ -1128,6 +1128,21 @@ case "$mutation" in
   view_of_a_moved_layer_not_bound)
     sed -i "s/^        PERFORM rowbranch.bind_to_table(format('rowbranch.branch_%s', new_layer)::regclass, 'rowbranch.branch_list'::regclass);\$/        PERFORM 1;/" pg_rowbranch--0.2.sql
     grep -c '^        PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+  relations_beside_kept_by_the_owner_of_the_schema_at_enable)
+    sed -i "s/^    PERFORM rowbranch.give_to_the_owner_of(tbl, format('rowbranch_storage.%I', beside_name)::regclass)\$/    PERFORM 1/" pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1$' pg_rowbranch--0.2.sql ;;
+  relations_beside_not_given_to_a_new_owner_of_the_table)
+    sed -i 's/^    PERFORM rowbranch.give_to_the_owner_of(enabled_table.oid, beside.oid)$/    PERFORM 1/' pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1$' pg_rowbranch--0.2.sql ;;
+  owner_of_the_schema_without_rights_on_what_it_gave_away)
+    sed -i "s/^    EXECUTE format('GRANT ALL ON TABLE %s TO %s', beside, .*\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+  schema_of_the_relations_beside_open_to_every_role)
+    sed -i 's/^CREATE SCHEMA rowbranch_storage;$/CREATE SCHEMA rowbranch_storage; GRANT USAGE ON SCHEMA rowbranch_storage TO PUBLIC;/' pg_rowbranch--0.2.sql
+    grep -c 'GRANT USAGE ON SCHEMA rowbranch_storage TO PUBLIC;$' pg_rowbranch--0.2.sql ;;
+  texts_run_without_asking_for_the_schema_of_a_table)
+    sed -i 's/^\t\t\telse if (OidIsValid(role_to_run_as) \&\&$/\t\t\telse if (false \&\&/' src/routing.c
+    grep -c 'else if (false &&$' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

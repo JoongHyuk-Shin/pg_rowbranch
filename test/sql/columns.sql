@@ -22,7 +22,7 @@ LANGUAGE sql AS $$
 $$;
 CREATE FUNCTION not_null_beside(tbl regclass) RETURNS TABLE (relation text, not_null text)
 LANGUAGE sql AS $$
-    SELECT substring(a.attrelid::regclass::text from '[a-z]+_'), string_agg(a.attname, ', ' ORDER BY a.attnum)
+    SELECT substring(a.attrelid::regclass::text from '\.([a-z]+_)'), string_agg(a.attname, ', ' ORDER BY a.attnum)
       FROM rowbranch.enabled e
       JOIN pg_attribute a ON a.attrelid IN (e.history, e.layer, e.layer_history)
      WHERE e.relid = tbl AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull AND a.attname NOT LIKE 'rb\_%'

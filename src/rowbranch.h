@@ -10,7 +10,7 @@ extern void rowbranch_install_copy_routing(void);
 extern const char *rowbranch_branch_of_the_session(void);
 extern bool rowbranch_is_enabled_table(Oid table_oid);
 extern Oid	rowbranch_owner_of_the_extension_schema(void);
-extern void rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under);
+extern void rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as);
 extern bool rowbranch_no_pin_can_need(int64 born_seq);
 extern bool rowbranch_this_transaction_pinned_after(int64 seq);
 extern uint64 rowbranch_pins_taken_by_this_session(void);
