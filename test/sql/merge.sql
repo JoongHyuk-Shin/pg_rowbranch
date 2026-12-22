@@ -300,7 +300,6 @@ COMMIT;
 \! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.read_beside_made_again.out && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.read_beside_made_again.out
 SELECT rowbranch.drop_branch('again');
 DROP TABLE shown;
-DROP FUNCTION waiters(text);
 
 \set VERBOSITY terse
 CREATE TABLE ledger (id integer PRIMARY KEY, amount integer, memo text);
@@ -596,7 +595,7 @@ DELETE FROM folding WHERE w = 5;
 SELECT rowbranch.merge('folds');
 SELECT (k).v, w FROM folding ORDER BY w;
 SELECT rowbranch.drop_branch('folds');
-CREATE TYPE tone AS ENUM ('a1', 'a2');
+CREATE TYPE tone AS ENUM ('a1', 'a2', 'a3', 'a4');
 CREATE FUNCTION tone_number(tone) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT ascii($1::text)';
 CREATE CAST (tone AS integer) WITH FUNCTION tone_number(tone) AS IMPLICIT;
 CREATE DOMAIN shop_tone AS tone;
@@ -634,4 +633,159 @@ UNION ALL SELECT 'spotted', k::text, w FROM spotted ORDER BY 1, 3;
 SELECT tag, row_seen FROM rowbranch.history('shop_toned', '{"k": "a2"}');
 SELECT rowbranch.drop_tag('cast_first'), rowbranch.drop_tag('cast_second');
 SELECT rowbranch.drop_branch('casting');
+INSERT INTO shop_toned VALUES ('a3', 3), ('a4', 4);
+SELECT rowbranch.create_branch('cast');
+SET rowbranch.branch = 'cast';
+UPDATE shop_toned SET w = w + 100 WHERE w IN (10, 3);
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('recast', 'cast');
+SET rowbranch.branch = 'cast';
+UPDATE shop_toned SET w = w + 1000 WHERE w IN (103, 22);
+SET rowbranch.branch = 'recast';
+SELECT k, w FROM shop_toned ORDER BY w;
+UPDATE shop_toned SET w = 0 WHERE w = 110;
+SELECT k, w FROM shop_toned ORDER BY w;
+RESET rowbranch.branch;
+SELECT pk FROM rowbranch.conflicts('recast');
+SELECT rowbranch.merge('recast');
+SET rowbranch.branch = 'cast';
+SELECT k, w FROM shop_toned ORDER BY w;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('recast'), rowbranch.drop_branch('cast');
+
+\set VERBOSITY terse
+CREATE TABLE nest (id integer PRIMARY KEY, gone integer, v text, n integer);
+ALTER TABLE nest DROP COLUMN gone;
+INSERT INTO nest SELECT g, 'main', g FROM generate_series(1, 7) g;
+SELECT rowbranch.enable('nest');
+SELECT count(*) AS pins_before_the_branches FROM rowbranch.pins \gset
+SELECT rowbranch.create_branch('trunk');
+UPDATE nest SET v = 'main later' WHERE id = 1;
+INSERT INTO nest VALUES (10, 'main later', 10);
+SET rowbranch.branch = 'trunk';
+UPDATE nest SET v = 'trunk' WHERE id IN (2, 6);
+DELETE FROM nest WHERE id IN (3, 5);
+INSERT INTO nest VALUES (8, 'trunk', NULL);
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('twig', 'trunk');
+SET rowbranch.branch = 'trunk';
+UPDATE nest SET v = 'trunk later' WHERE id IN (2, 4);
+UPDATE nest SET v = 'trunk latest' WHERE id IN (2, 4);
+INSERT INTO nest VALUES (3, 'trunk later', 3), (9, 'trunk later', 9);
+DELETE FROM nest WHERE id = 8;
+RESET rowbranch.branch;
+UPDATE nest SET v = 'main latest' WHERE id IN (1, 7);
+SELECT name, parent FROM rowbranch.branches() ORDER BY name;
+SET rowbranch.branch = 'twig';
+SELECT * FROM nest ORDER BY id;
+SET rowbranch.branch = 'trunk';
+SELECT * FROM nest ORDER BY id;
+RESET rowbranch.branch;
+ALTER TABLE nest ALTER COLUMN n SET NOT NULL;
+SET rowbranch.branch = 'twig';
+UPDATE nest SET n = n + 100 WHERE id = 2;
+UPDATE nest SET n = n + 100 WHERE v = 'trunk' AND n < 100;
+INSERT INTO nest VALUES (8, 'twig', 8);
+INSERT INTO nest VALUES (3, 'twig', 3);
+DELETE FROM nest WHERE id = 4;
+SELECT * FROM nest ORDER BY id;
+RESET rowbranch.branch;
+SELECT pk, op, old_row, new_row FROM rowbranch.diff('twig') ORDER BY pk::text;
+SELECT pk, base_row, branch_row, parent_row FROM rowbranch.conflicts('twig') ORDER BY pk::text;
+SELECT rowbranch.merge('twig');
+SET rowbranch.branch = 'trunk';
+UPDATE nest SET v = 'trunk' WHERE id = 2;
+UPDATE nest SET v = 'main' WHERE id = 4;
+DELETE FROM nest WHERE id = 3;
+RESET rowbranch.branch;
+SELECT pk FROM rowbranch.conflicts('twig');
+SELECT rowbranch.merge('twig');
+SET rowbranch.branch = 'trunk';
+SELECT * FROM nest ORDER BY id;
+SET rowbranch.branch = 'twig';
+SELECT * FROM nest ORDER BY id;
+RESET rowbranch.branch;
+SELECT * FROM nest ORDER BY id;
+SELECT count(*) AS changes_of_twig_after_its_merge FROM rowbranch.diff('twig');
+SELECT rowbranch.create_branch('bud', 'twig');
+SET rowbranch.branch = 'twig';
+UPDATE nest SET v = 'twig later' WHERE id = 9;
+SET rowbranch.branch = 'bud';
+INSERT INTO nest VALUES (6, 'given', 0) ON CONFLICT (id) DO UPDATE SET n = nest.n + 1000;
+SELECT * FROM nest ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('trunk');
+SELECT rowbranch.create_branch('leaf', 'bud');
+SELECT rowbranch.drop_branch('leaf');
+SELECT * FROM nest ORDER BY id;
+SET rowbranch.branch = 'trunk';
+SELECT * FROM nest ORDER BY id;
+SET rowbranch.branch = 'twig';
+SELECT * FROM nest ORDER BY id;
+SET rowbranch.branch = 'bud';
+SELECT * FROM nest ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('bud');
+SET rowbranch.branch = 'bud';
+SELECT * FROM nest ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('twig');
+SELECT rowbranch.merge('trunk');
+SELECT * FROM nest ORDER BY id;
+SELECT rowbranch.drop_branch('bud'), rowbranch.drop_branch('twig'), rowbranch.drop_branch('trunk');
+SELECT layer AS nest_layer, layer_history AS nest_layer_history FROM rowbranch.enabled WHERE relid = 'nest'::regclass \gset
+SELECT (SELECT count(*) - :pins_before_the_branches FROM rowbranch.pins) AS pins_kept, (SELECT count(*) FROM :nest_layer) AS rows_kept_in_the_layer, (SELECT count(*) FROM :nest_layer_history) AS records_kept_of_the_layer;
+CREATE TABLE kept (id integer PRIMARY KEY, v text);
+INSERT INTO kept VALUES (1, 'main'), (2, 'main'), (3, 'main');
+SELECT rowbranch.enable('kept');
+SELECT layer AS kept_layer, layer_history AS kept_layer_history FROM rowbranch.enabled WHERE relid = 'kept'::regclass \gset
+SELECT count(*) AS pins_before_stem FROM rowbranch.pins \gset
+SELECT rowbranch.create_branch('stem');
+SET rowbranch.branch = 'stem';
+UPDATE kept SET v = 'stem' WHERE id = 2;
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('shoot', 'stem'), rowbranch.create_branch('spur', 'stem');
+UPDATE kept SET v = 'main later' WHERE id = 1;
+SELECT rowbranch.merge('stem');
+SELECT format('rowbranch.branch_%s', layer) AS view_of_stem FROM rowbranch.branch_list WHERE name = 'stem' \gset
+\set VERBOSITY sqlstate
+DROP VIEW :view_of_stem;
+\set VERBOSITY terse
+SET rowbranch.branch = 'shoot';
+SELECT * FROM kept ORDER BY id;
+RESET rowbranch.branch;
+BEGIN;
+SELECT rowbranch.merge('shoot');
+\! psql -X -q -At -v VERBOSITY=terse -c "SELECT 'the merge beside ended with ' || rowbranch.merge('spur')" > $ROWBRANCH_SCRATCH.merge_beside.out 2>&1 &
+SELECT waiters('transactionid') AS merges_waiting_for_the_merge_beside;
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.merge_beside.out && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.merge_beside.out
+SET rowbranch.branch = 'shoot';
+SELECT * FROM kept ORDER BY id;
+RESET rowbranch.branch;
+SELECT (SELECT count(*) - :pins_before_stem FROM rowbranch.pins) AS pins_kept,
+       (SELECT count(*) FROM :kept_layer l WHERE NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.layer = l.rb_layer OR l.rb_layer = ANY (b.layers_under))) AS rows_no_branch_reads,
+       (SELECT count(*) FROM :kept_layer_history l WHERE NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.layer = l.rb_layer OR l.rb_layer = ANY (b.layers_under))) AS records_no_branch_reads;
+SET rowbranch.branch = 'stem';
+SET plan_cache_mode = force_generic_plan;
+PREPARE read_of_stem AS SELECT * FROM kept ORDER BY id;
+UPDATE kept SET v = 'stem again' WHERE id = 3;
+EXECUTE read_of_stem;
+\! psql -X -q -At -v VERBOSITY=terse -c "SELECT 'another session merged ' || rowbranch.merge('stem')"
+EXECUTE read_of_stem;
+DEALLOCATE read_of_stem;
+RESET plan_cache_mode;
+RESET rowbranch.branch;
+BEGIN;
+SELECT rowbranch.drop_branch('shoot');
+\! psql -X -q -At -v VERBOSITY=terse -c "SELECT 'the drop beside ended' FROM rowbranch.drop_branch('spur')" > $ROWBRANCH_SCRATCH.drop_beside.out 2>&1 &
+SELECT waiters('transactionid') AS drops_waiting_for_the_drop_beside;
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.drop_beside.out && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.drop_beside.out
+SELECT (SELECT count(*) - :pins_before_stem FROM rowbranch.pins) AS pins_kept,
+       (SELECT count(*) FROM :kept_layer l WHERE NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.layer = l.rb_layer OR l.rb_layer = ANY (b.layers_under))) AS rows_no_branch_reads,
+       (SELECT count(*) FROM :kept_layer_history l WHERE NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.layer = l.rb_layer OR l.rb_layer = ANY (b.layers_under))) AS records_no_branch_reads;
+SELECT rowbranch.drop_branch('stem');
+DROP FUNCTION waiters(text);
+\set VERBOSITY default
 \! rm -f $ROWBRANCH_SCRATCH.*

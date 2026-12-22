@@ -400,7 +400,7 @@ BEGIN
     LOCK TABLE rowbranch.branch_list IN SHARE MODE;
     FOR branch IN SELECT * FROM rowbranch.branch_list ORDER BY name LOOP
         EXECUTE format('SELECT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) rb_read_at_the_pin OFFSET 0) at_the_pin WHERE at_the_pin.%I IS NOT DISTINCT FROM NULL)',
-                       rowbranch.as_of_sql(tbl, branch.pin), column_name)
+                       rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name)
            INTO is_null_at_the_pin;
         IF is_null_at_the_pin THEN
             RAISE EXCEPTION 'column "%" of table % is null in a row that branch "%" reads or changed', column_name, tbl, branch.name USING ERRCODE = '23502';
@@ -474,20 +474,26 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_keep_rewrites_from_branches';
 CREATE FUNCTION rowbranch.forget_plans(layer_relation regclass) RETURNS void
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_forget_plans';
 
-CREATE FUNCTION rowbranch.read_sql(tbl regclass, pin bigint, layer_id integer, with_own_rows boolean DEFAULT true) RETURNS text
+CREATE FUNCTION rowbranch.read_sql(tbl regclass, pin bigint, layer_id integer, with_own_rows boolean DEFAULT true,
+                                   layers_under integer[] DEFAULT '{}', pins_under bigint[] DEFAULT '{}') RETURNS text
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     storage rowbranch.enabled;
-    stored_pin rowbranch.pins;
+    pins bigint[] := pin || pins_under;
+    levels_under integer := cardinality(layers_under);
     table_columns text;
     history_columns text;
     layer_columns text;
+    under_columns text;
+    under_history_columns text;
+    read_under_columns text;
     same_key text;
     layer_has_table_key text;
     layer_has_history_key text;
     died_after_pin text;
     born_after_pin text;
     layer_rows text := '';
+    under_rows text := '';
     table_key_not_in_layer text := '';
     history_key_not_in_layer text := '';
 BEGIN
@@ -495,14 +501,12 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'table % is not enabled for branching', tbl USING ERRCODE = '55000';
     END IF;
-    SELECT * INTO stored_pin FROM rowbranch.pins WHERE seq = pin;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'pin % does not exist', pin USING ERRCODE = '42704';
-    END IF;
     SELECT string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('rb_main.%I', attname) END, ', ' ORDER BY attnum),
            string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('h.%I', attname) END, ', ' ORDER BY attnum),
-           string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('l.%I', attname) END, ', ' ORDER BY attnum)
-      INTO table_columns, history_columns, layer_columns
+           string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('l.%I', attname) END, ', ' ORDER BY attnum),
+           string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('u.%I', attname) END, ', ' ORDER BY attnum),
+           string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('uh.%I', attname) END, ', ' ORDER BY attnum)
+      INTO table_columns, history_columns, layer_columns, under_columns, under_history_columns
       FROM pg_attribute
      WHERE attrelid = tbl AND attnum > 0;
     SELECT string_agg(format('rowbranch.same_key(h.%1$I, rb_main.%1$I)', a.attname), ' AND '),
@@ -513,10 +517,8 @@ BEGIN
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
      WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
-    died_after_pin := format('(h.rb_died_seq > %s OR (h.rb_died_xid <> %L::xid8 AND NOT pg_visible_in_snapshot(h.rb_died_xid, %L::pg_snapshot)))',
-                             stored_pin.seq, stored_pin.xid, stored_pin.snapshot);
-    born_after_pin := format('(h.rb_born_seq > %s OR (h.rb_born_xid <> %L::xid8 AND NOT pg_visible_in_snapshot(h.rb_born_xid, %L::pg_snapshot)))',
-                             stored_pin.seq, stored_pin.xid, stored_pin.snapshot);
+    died_after_pin := rowbranch.after_pin_sql('h', 'died', pins[levels_under + 1]);
+    born_after_pin := rowbranch.after_pin_sql('h', 'born', pins[levels_under + 1]);
     IF layer_id IS NOT NULL THEN
         IF with_own_rows THEN
             layer_rows := format('SELECT %s FROM %s l WHERE l.rb_layer = %s AND NOT l.rb_dead UNION ALL ',
@@ -527,9 +529,65 @@ BEGIN
         history_key_not_in_layer := format(' AND NOT EXISTS (SELECT 1 FROM %s l WHERE l.rb_layer = %s AND %s)',
                                            storage.layer, layer_id, layer_has_history_key);
     END IF;
-    RETURN format('%sSELECT %s FROM %s rb_main WHERE NOT EXISTS (SELECT 1 FROM %s h WHERE %s AND %s)%s UNION ALL SELECT %s FROM %s h WHERE %s AND NOT %s AND NOT h.rb_absent%s',
-                  layer_rows, table_columns, tbl, storage.history, same_key, died_after_pin, table_key_not_in_layer,
-                  history_columns, storage.history, died_after_pin, born_after_pin, history_key_not_in_layer);
+    IF levels_under = 0 THEN
+        RETURN format('%sSELECT %s FROM %s rb_main WHERE NOT EXISTS (SELECT 1 FROM %s h WHERE %s AND %s)%s UNION ALL SELECT %s FROM %s h WHERE %s AND NOT %s AND NOT h.rb_absent%s',
+                      layer_rows, table_columns, tbl, storage.history, same_key, died_after_pin, table_key_not_in_layer,
+                      history_columns, storage.history, died_after_pin, born_after_pin, history_key_not_in_layer);
+    END IF;
+    SELECT string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('rb_under.%I', attname) END, ', ' ORDER BY attnum)
+      INTO read_under_columns
+      FROM pg_attribute
+     WHERE attrelid = tbl AND attnum > 0;
+    under_rows := format('SELECT %s FROM %s rb_main WHERE NOT EXISTS (SELECT 1 FROM %s h WHERE %s AND %s) UNION ALL SELECT %s FROM %s h WHERE %s AND NOT %s AND NOT h.rb_absent',
+                         table_columns, tbl, storage.history, same_key, died_after_pin,
+                         history_columns, storage.history, died_after_pin, born_after_pin);
+    FOR level IN REVERSE levels_under .. 1 LOOP
+        under_rows := format(
+            'SELECT %1$s FROM %2$s u WHERE u.rb_layer = %3$s AND NOT u.rb_dead'
+            ' AND NOT EXISTS (SELECT 1 FROM %4$s uh WHERE uh.rb_layer = %3$s AND %5$s AND %6$s)'
+            ' UNION ALL SELECT %7$s FROM %4$s uh WHERE uh.rb_layer = %3$s AND %6$s AND NOT %8$s AND NOT uh.rb_absent AND NOT uh.rb_dead'
+            ' UNION ALL SELECT %9$s FROM (%10$s) AS rb_under WHERE %11$s',
+            under_columns, storage.layer, layers_under[level], storage.layer_history,
+            rowbranch.key_list(tbl, 'rowbranch.same_key(uh.%1$I, u.%1$I)', ' AND '), rowbranch.after_pin_sql('uh', 'died', pins[level]),
+            under_history_columns, rowbranch.after_pin_sql('uh', 'born', pins[level]),
+            read_under_columns, under_rows, rowbranch.not_in_layer_at_pin_sql(tbl, 'rb_under', layers_under[level], pins[level]));
+    END LOOP;
+    IF layer_id IS NULL THEN
+        RETURN under_rows;
+    END IF;
+    RETURN format('%sSELECT %s FROM (%s) AS rb_under WHERE NOT EXISTS (SELECT 1 FROM %s l WHERE l.rb_layer = %s AND %s)',
+                  layer_rows, read_under_columns, under_rows, storage.layer, layer_id,
+                  rowbranch.key_list(tbl, 'rowbranch.same_key(l.%1$I, rb_under.%1$I)', ' AND '));
+END
+$$;
+
+CREATE FUNCTION rowbranch.after_pin_sql(record_alias text, stamp text, pin bigint) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    stored_pin rowbranch.pins;
+BEGIN
+    SELECT * INTO stored_pin FROM rowbranch.pins WHERE seq = pin;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'pin % does not exist', pin USING ERRCODE = '42704';
+    END IF;
+    RETURN format('(%1$s.rb_%2$s_seq > %3$s OR (%1$s.rb_%2$s_xid <> %4$L::xid8 AND NOT pg_visible_in_snapshot(%1$s.rb_%2$s_xid, %5$L::pg_snapshot)))',
+                  record_alias, stamp, stored_pin.seq, stored_pin.xid, stored_pin.snapshot);
+END
+$$;
+
+CREATE FUNCTION rowbranch.not_in_layer_at_pin_sql(tbl regclass, row_alias text, layer_id integer, pin bigint) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    storage rowbranch.enabled;
+BEGIN
+    SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
+    RETURN format(
+        'NOT EXISTS (SELECT 1 FROM %1$s x WHERE x.rb_layer = %2$s AND %3$s'
+        ' AND NOT EXISTS (SELECT 1 FROM %4$s xh WHERE xh.rb_layer = %2$s AND %5$s AND %6$s))'
+        ' AND NOT EXISTS (SELECT 1 FROM %4$s xh WHERE xh.rb_layer = %2$s AND %7$s AND %6$s AND NOT %8$s AND NOT xh.rb_absent)',
+        storage.layer, layer_id, rowbranch.key_list(tbl, 'rowbranch.same_key(x.%1$I, ' || row_alias || '.%1$I)', ' AND '),
+        storage.layer_history, rowbranch.key_list(tbl, 'rowbranch.same_key(xh.%1$I, x.%1$I)', ' AND '), rowbranch.after_pin_sql('xh', 'died', pin),
+        rowbranch.key_list(tbl, 'rowbranch.same_key(xh.%1$I, ' || row_alias || '.%1$I)', ' AND '), rowbranch.after_pin_sql('xh', 'born', pin));
 END
 $$;
 
@@ -543,7 +601,9 @@ CREATE TABLE rowbranch.branch_list (
     layer integer NOT NULL UNIQUE,
     source text NOT NULL,
     pin bigint NOT NULL,
-    is_tag boolean NOT NULL DEFAULT false
+    is_tag boolean NOT NULL DEFAULT false,
+    layers_under integer[] NOT NULL DEFAULT '{}',
+    pins_under bigint[] NOT NULL DEFAULT '{}'
 );
 
 CREATE FUNCTION rowbranch.keep_in_step_ahead_of_a_branch() RETURNS void
@@ -556,6 +616,9 @@ CREATE FUNCTION rowbranch.create_branch(branch text, source text DEFAULT 'main')
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     layer_id integer := nextval('rowbranch.layer_seq');
+    parent rowbranch.branch_list;
+    layers_of_the_source integer[] := '{}';
+    pins_of_the_source bigint[] := '{}';
 BEGIN
     IF branch IS NULL OR branch = '' THEN
         RAISE EXCEPTION 'a branch name cannot be empty or NULL' USING ERRCODE = 'RB400';
@@ -564,17 +627,19 @@ BEGIN
         RAISE EXCEPTION 'branch "%" already exists', branch USING ERRCODE = 'RB400';
     END IF;
     IF create_branch.source <> 'main' THEN
-        IF NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.name = create_branch.source) THEN
+        UPDATE rowbranch.branch_list b SET name = b.name WHERE b.name = create_branch.source RETURNING * INTO parent;
+        IF NOT FOUND THEN
             RAISE EXCEPTION 'branch "%" does not exist', create_branch.source USING ERRCODE = 'RB404';
         END IF;
-        IF (SELECT b.is_tag FROM rowbranch.branch_list b WHERE b.name = create_branch.source) THEN
+        IF parent.is_tag THEN
             RAISE EXCEPTION 'a branch at a tag is not supported yet' USING ERRCODE = '0A000';
         END IF;
-        RAISE EXCEPTION 'a branch of a branch is not supported yet' USING ERRCODE = '0A000';
+        layers_of_the_source := parent.layer || parent.layers_under;
+        pins_of_the_source := parent.pin || parent.pins_under;
     END IF;
     PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
-    INSERT INTO rowbranch.branch_list (name, layer, source, pin)
-    VALUES (branch, layer_id, create_branch.source, rowbranch.take_pin());
+    INSERT INTO rowbranch.branch_list (name, layer, source, pin, layers_under, pins_under)
+    VALUES (branch, layer_id, create_branch.source, rowbranch.take_pin(), layers_of_the_source, pins_of_the_source);
     PERFORM rowbranch.make_view_of_a_branch(layer_id);
     PERFORM rowbranch.bind_to_table(format('rowbranch.branch_%s', layer_id)::regclass, 'rowbranch.branch_list'::regclass);
 END
@@ -595,6 +660,7 @@ BEGIN
     IF branch = 'main' THEN
         RAISE EXCEPTION 'main cannot be dropped' USING ERRCODE = 'RB400';
     END IF;
+    PERFORM rowbranch.lock_branches_of_one_branch_of_main(branch);
     DELETE FROM rowbranch.branch_list b WHERE b.name = branch AND NOT b.is_tag RETURNING * INTO dropped;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'branch "%" does not exist', branch USING ERRCODE = 'RB404';
@@ -607,8 +673,44 @@ BEGIN
                 USING ERRCODE = '42501', DETAIL = format('drop_branch(%L) would delete rows of this table.', branch);
         END IF;
     END LOOP;
-    PERFORM rowbranch.empty_layer(dropped.layer);
-    DELETE FROM rowbranch.pins WHERE seq = dropped.pin;
+    IF EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.source = branch) THEN
+        RAISE EXCEPTION 'branch "%" has branches made from it', branch USING ERRCODE = 'RB400';
+    END IF;
+    PERFORM rowbranch.drop_what_no_branch_reads(dropped.layer || dropped.layers_under, dropped.pin || dropped.pins_under);
+END
+$$;
+
+CREATE FUNCTION rowbranch.lock_branches_of_one_branch_of_main(branch text) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    first_under_main text;
+    locked text;
+BEGIN
+    LOOP
+        WITH RECURSIVE line AS (
+            SELECT b.name, b.source FROM rowbranch.branch_list b WHERE b.name = branch
+            UNION ALL
+            SELECT up.name, up.source FROM line JOIN rowbranch.branch_list up ON up.name = line.source)
+        SELECT line.name INTO first_under_main FROM line WHERE line.source = 'main';
+        EXIT WHEN first_under_main IS NULL OR first_under_main = locked;
+        UPDATE rowbranch.branch_list b SET name = b.name WHERE b.name = first_under_main;
+        locked := first_under_main;
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.drop_what_no_branch_reads(layers integer[], pins bigint[]) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    unread_layer integer;
+BEGIN
+    FOR unread_layer IN SELECT l.layer FROM unnest(layers) AS l(layer)
+                         WHERE NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.layer = l.layer OR l.layer = ANY (b.layers_under)) LOOP
+        PERFORM rowbranch.empty_layer(unread_layer);
+    END LOOP;
+    DELETE FROM rowbranch.pins p
+     WHERE p.seq = ANY (pins)
+       AND NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.pin = p.seq OR p.seq = ANY (b.pins_under));
 END
 $$;
 
@@ -661,7 +763,8 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'branch "%" does not exist', branch USING ERRCODE = 'RB404';
     END IF;
-    RETURN rowbranch.read_sql(tbl, read_branch.pin, CASE WHEN NOT read_branch.is_tag THEN read_branch.layer END);
+    RETURN rowbranch.read_sql(tbl, read_branch.pin, CASE WHEN NOT read_branch.is_tag THEN read_branch.layer END, true,
+                              read_branch.layers_under, read_branch.pins_under);
 END
 $$;
 
@@ -813,7 +916,7 @@ BEGIN
      WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
     RETURN format('INSERT INTO %1$s AS rb_claim (rb_layer, rb_dead, %2$s) SELECT %3$s, false, %2$s FROM (%4$s) AS rb_inherited ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = rb_claim.rb_dead',
                   storage.layer, table_columns, written.layer,
-                  rowbranch.read_sql(tbl, written.pin, written.layer, false), key_columns);
+                  rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), key_columns);
 END
 $$;
 
@@ -853,7 +956,7 @@ BEGIN
                   ' CROSS JOIN LATERAL (SELECT * FROM (%4$s) AS rb_read WHERE %7$s OFFSET 0) AS rb_inherited'
                   ' ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = rb_claim.rb_dead',
                   storage.layer, table_columns, written.layer,
-                  rowbranch.read_sql(tbl, written.pin, written.layer, false), key_columns, inherited_columns, same_key);
+                  rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), key_columns, inherited_columns, same_key);
 END
 $$;
 
@@ -924,7 +1027,7 @@ BEGIN
                   ' RETURNING CASE WHEN EXISTS (SELECT 1 FROM (%8$s) AS rb_inherited WHERE %9$s) THEN rowbranch.duplicate_key(%7$L::regclass) ELSE true END,'
                   ' rb_row.rb_layer = %3$s AND NOT rb_row.rb_dead',
                   storage.layer, table_columns, written.layer, null_columns, key_columns, taken_columns, tbl::oid,
-                  rowbranch.read_sql(tbl, written.pin, written.layer, false), inherits_key);
+                  rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), inherits_key);
 END
 $$;
 
@@ -988,14 +1091,21 @@ DECLARE
     changed_differently bigint;
     kept_out bigint;
     new_pin bigint;
+    new_layer integer;
+    parent rowbranch.branch_list;
 BEGIN
     IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN
         RAISE EXCEPTION 'rowbranch.merge() runs under READ COMMITTED only' USING ERRCODE = '0A000';
     END IF;
+    PERFORM rowbranch.lock_branches_of_one_branch_of_main(merge_body.branch);
     PERFORM 1 FROM rowbranch.branch_list b WHERE b.name = merge_body.branch FOR UPDATE;
     merged := rowbranch.branch_under_a_parent(merge_body.branch);
     EXECUTE format('LOCK TABLE rowbranch.branch_%s IN SHARE ROW EXCLUSIVE MODE', merged.layer);
-    SELECT 'WITH ' || string_agg(rowbranch.merge_sql(e.relid, kept.changes, e.relid::oid, needed.deletes, needed.inserts, needed.updated), ', ' ORDER BY e.relid)
+    new_layer := merged.layer;
+    IF merged.source <> 'main' THEN
+        SELECT * INTO parent FROM rowbranch.branch_list b WHERE b.name = merged.source;
+    END IF;
+    SELECT 'WITH ' || string_agg(rowbranch.merge_sql(e.relid, kept.changes, e.relid::oid, needed.deletes, needed.inserts, needed.updated, merged.source = 'main'), ', ' ORDER BY e.relid)
            || format(' SELECT %s, %s, %s, %s',
                      string_agg(format('(SELECT count(*) FROM c_%s)', e.relid::oid), ' + '),
                      string_agg(format('(SELECT count(*) FROM c_%s c WHERE NOT c.rb_parent_is_branch)', e.relid::oid), ' + '),
@@ -1006,6 +1116,7 @@ BEGIN
       FROM rowbranch.held_tables(merged.layer, caller, 'merge') e
      CROSS JOIN LATERAL rowbranch.keep_rows(caller, rowbranch.changes_sql(e.relid, merged, false), caller_path) kept(changes)
      CROSS JOIN LATERAL rowbranch.needed_writes(kept.changes, caller) needed;
+    PERFORM set_config('rowbranch.branch', merged.source, true);
     IF writes IS NOT NULL THEN
         SELECT counted.c1, counted.c2, counted.c3, counted.c4 INTO listed, due, applied, unwritable
           FROM rowbranch.rows_as(caller, writes, caller_path, false) AS counted(c1 bigint, c2 bigint, c3 bigint, c4 bigint);
@@ -1015,7 +1126,7 @@ BEGIN
             USING ERRCODE = '0A000';
     END IF;
     IF applied <> due THEN
-        SELECT 'WITH ' || string_agg(format('r_%s AS MATERIALIZED (%s)', e.relid::oid, rowbranch.kept_changes_sql(e.relid, e.changes)), ', ')
+        SELECT 'WITH ' || string_agg(format('r_%s AS MATERIALIZED (%s)', e.relid::oid, rowbranch.kept_changes_sql(e.relid, e.changes, merged.source = 'main')), ', ')
                || format(' SELECT %s, %s',
                          string_agg(format('(SELECT count(*) FROM r_%s r WHERE NOT r.rb_parent_is_branch AND NOT r.rb_parent_is_base)', e.relid::oid), ' + '),
                          string_agg(format('(SELECT count(*) FROM r_%s r WHERE NOT r.rb_parent_is_branch AND r.rb_parent_is_base)', e.relid::oid), ' + '))
@@ -1032,10 +1143,23 @@ BEGIN
                 USING ERRCODE = '09000';
         END IF;
     END IF;
-    PERFORM rowbranch.empty_layer(merged.layer);
+    IF EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE merged.layer = ANY (b.layers_under)) THEN
+        new_layer := nextval('rowbranch.layer_seq');
+        PERFORM rowbranch.unbind_from_table(format('rowbranch.branch_%s', merged.layer)::regclass);
+        PERFORM rowbranch.drop_view_of_a_branch(merged.layer);
+        PERFORM rowbranch.make_view_of_a_branch(new_layer);
+        PERFORM rowbranch.bind_to_table(format('rowbranch.branch_%s', new_layer)::regclass, 'rowbranch.branch_list'::regclass);
+        PERFORM rowbranch.forget_plans(e.layer) FROM rowbranch.enabled e;
+    ELSE
+        PERFORM rowbranch.empty_layer(merged.layer);
+    END IF;
     new_pin := rowbranch.take_pin();
-    UPDATE rowbranch.branch_list b SET pin = new_pin WHERE b.name = merge_body.branch;
-    DELETE FROM rowbranch.pins WHERE seq = merged.pin;
+    UPDATE rowbranch.branch_list b
+       SET pin = new_pin, layer = new_layer,
+           layers_under = CASE WHEN merged.source = 'main' THEN '{}' ELSE parent.layer || parent.layers_under END,
+           pins_under = CASE WHEN merged.source = 'main' THEN '{}' ELSE parent.pin || parent.pins_under END
+     WHERE b.name = merge_body.branch;
+    PERFORM rowbranch.drop_what_no_branch_reads(merged.layers_under, merged.pin || merged.pins_under);
     RETURN listed;
 END
 $$;
@@ -1082,7 +1206,7 @@ CREATE AGGREGATE rowbranch.changed_columns(record, record) (
     FINALFUNC = rowbranch.changed_columns_noted
 );
 
-CREATE FUNCTION rowbranch.merge_sql(tbl regclass, kept_changes text, mark oid, deletes boolean, inserts boolean, updated text[]) RETURNS text
+CREATE FUNCTION rowbranch.merge_sql(tbl regclass, kept_changes text, mark oid, deletes boolean, inserts boolean, updated text[], parent_is_main boolean) RETURNS text
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     assignments text := rowbranch.column_list(tbl, '%1$I = (c.rb_now).%1$I', 'updated', updated);
@@ -1117,7 +1241,7 @@ BEGIN
             parent_has_no_row, skips_taken_keys);
     END IF;
     RETURN format('c_%1$s AS MATERIALIZED (%2$s), d_%1$s AS (%3$s), u_%1$s AS (%4$s), i_%1$s AS (%5$s)',
-                  mark, rowbranch.kept_changes_sql(tbl, kept_changes), delete_arm, update_arm, insert_arm);
+                  mark, rowbranch.kept_changes_sql(tbl, kept_changes, parent_is_main), delete_arm, update_arm, insert_arm);
 END
 $$;
 
@@ -1132,7 +1256,8 @@ BEGIN
     SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
     IF with_parent THEN
         parent_columns := rowbranch.parent_columns_sql(tbl, 'rb_base.%I', 'l.%I', base_is_absent, 'l.rb_dead');
-        parent_join := format(' LEFT JOIN %s rb_parent ON %s', tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(rb_parent.%1$I, l.%1$I)', ' AND '));
+        parent_join := rowbranch.parent_join_sql(tbl, 'l', changed.source = 'main',
+                                                 CASE WHEN changed.source <> 'main' THEN format('(%s)', rowbranch.branch_sql(tbl, changed.source)) END);
     END IF;
     RETURN format(
         'SELECT %1$s, l.rb_dead AS rb_gone, %2$s AS rb_new'
@@ -1142,23 +1267,31 @@ BEGIN
         ' WHERE l.rb_layer = %11$s AND CASE WHEN l.rb_dead THEN NOT %2$s WHEN %2$s THEN true'
         ' ELSE NOT (ROW(%12$s)::record OPERATOR(pg_catalog.*=) ROW(%13$s)::record) END',
         rowbranch.key_list(tbl, 'l.%I', ', '), base_is_absent, rowbranch.column_list(tbl, 'l.%I', 'all'), tbl,
-        rowbranch.column_list(tbl, 'rb_base.%I', 'all'), parent_columns, storage.layer, rowbranch.as_of_sql(tbl, changed.pin),
+        rowbranch.column_list(tbl, 'rb_base.%I', 'all'), parent_columns, storage.layer, rowbranch.read_sql(tbl, changed.pin, NULL, true, changed.layers_under, changed.pins_under),
         rowbranch.key_list(tbl, 'rowbranch.same_key(rb_at_pin.%1$I, l.%1$I)', ' AND '), parent_join, changed.layer,
         rowbranch.column_list(tbl, 'l.%I', 'compared'), rowbranch.column_list(tbl, 'rb_base.%I', 'compared'));
 END
 $$;
 
-CREATE FUNCTION rowbranch.kept_changes_sql(tbl regclass, kept_changes text) RETURNS text
+CREATE FUNCTION rowbranch.kept_changes_sql(tbl regclass, kept_changes text, parent_is_main boolean) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT format('SELECT x.*%s FROM %I x LEFT JOIN %s rb_parent ON %s',
+    SELECT format('SELECT x.*%s FROM %I x%s',
                   rowbranch.parent_columns_sql(tbl, '(x.rb_was).%I', '(x.rb_now).%I', 'x.rb_new', 'x.rb_gone'),
-                  kept_changes, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(rb_parent.%1$I, x.%1$I)', ' AND '))
+                  kept_changes, rowbranch.parent_join_sql(tbl, 'x', parent_is_main, tbl::text))
+$$;
+
+CREATE FUNCTION rowbranch.parent_join_sql(tbl regclass, changed_alias text, parent_is_main boolean, rows_of_the_parent text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN parent_is_main
+                THEN format(' LEFT JOIN %s rb_parent ON %s', tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(rb_parent.%1$I, ' || changed_alias || '.%1$I)', ' AND '))
+                ELSE format(' LEFT JOIN LATERAL (SELECT * FROM %s rb_of_parent WHERE %s OFFSET 0) rb_parent ON true',
+                            rows_of_the_parent, rowbranch.key_list(tbl, 'rowbranch.same_key(rb_of_parent.%1$I, ' || changed_alias || '.%1$I)', ' AND ')) END
 $$;
 
 CREATE FUNCTION rowbranch.parent_columns_sql(tbl regclass, base_column text, branch_column text, is_new text, is_gone text) RETURNS text
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    parent_is_absent text := '(rb_parent.tableoid IS NULL)';
+    parent_is_absent text := '(' || rowbranch.key_list(tbl, 'rb_parent.%1$I IS NOT DISTINCT FROM NULL', ' AND ') || ')';
 BEGIN
     RETURN format(
         ', CASE WHEN NOT %1$s THEN ROW(%2$s)::%3$s END AS rb_parent'

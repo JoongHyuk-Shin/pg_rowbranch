@@ -779,7 +779,11 @@ ERROR:  a branch name cannot be empty or NULL
 SELECT rowbranch.create_branch('child', 'nope');
 ERROR:  branch "nope" does not exist
 SELECT rowbranch.create_branch('child', 'feature');
-ERROR:  a branch of a branch is not supported yet
+ create_branch 
+---------------
+ 
+(1 row)
+
 SELECT rowbranch.drop_branch('main');
 ERROR:  main cannot be dropped
 SELECT rowbranch.drop_branch('nope');
@@ -789,6 +793,14 @@ EXECUTE by_id(3);
  qty 
 -----
   33
+(1 row)
+
+SELECT rowbranch.drop_branch('feature');
+ERROR:  branch "feature" has branches made from it
+SELECT rowbranch.drop_branch('child');
+ drop_branch 
+-------------
+ 
 (1 row)
 
 SELECT rowbranch.drop_branch('feature');

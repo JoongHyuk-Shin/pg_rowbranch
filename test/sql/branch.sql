@@ -316,6 +316,8 @@ SELECT rowbranch.drop_branch('nope');
 SET rowbranch.branch = 'feature';
 EXECUTE by_id(3);
 SELECT rowbranch.drop_branch('feature');
+SELECT rowbranch.drop_branch('child');
+SELECT rowbranch.drop_branch('feature');
 EXECUTE by_id(3);
 RESET rowbranch.branch;
 SELECT count(*) FROM :item_layer;

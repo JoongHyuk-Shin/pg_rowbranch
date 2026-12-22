@@ -9,9 +9,9 @@ pg_rowbranch adds branches to the rows of ordinary PostgreSQL 18 tables. After `
 ## What works
 
 - `enable` and `disable`, by a superuser or the table's owner
-- `create_branch`, `drop_branch` and `branches()`, for branches of `main`
+- `create_branch`, `drop_branch` and `branches()`; a branch is made from `main` or from another branch, to any depth
 - `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `COPY ... FROM` and `INSERT ... ON CONFLICT` on the primary key, on a branch
-- `diff`, `conflicts` and `merge`, for branches of `main`
+- `diff`, `conflicts` and `merge` of a branch into the branch it was made from
 - `create_tag`, `drop_tag` and `tags()`: a session on a tag reads every enabled table as `main` was at that moment
 - `history(table, key)`: the row as each tag saw it, and as it is now
 - Row-level security and table privileges for reads and writes on a branch
@@ -20,9 +20,10 @@ pg_rowbranch adds branches to the rows of ordinary PostgreSQL 18 tables. After `
 
 These raise an error on a branch:
 
-- Branches of branches
+- A branch made from a tag
 - `SELECT ... FOR UPDATE` and the other locking clauses
 - `MERGE`, `UPDATE` of a key column, `INSERT ... ON CONFLICT` on another unique key, and `WHERE CURRENT OF`
+- `merge` into a branch other than `main` of a row whose key was written again as an equal value in another form (`1.0` as `1.00`), which takes that `UPDATE` of a key column
 - `TABLESAMPLE`
 - `diff`, `conflicts`, `merge` and `drop_branch` for a role that a row-level security policy applies to
 

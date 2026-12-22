@@ -50,6 +50,7 @@ for name in "${tests[@]}"; do
   test -e "$run/out/results/$name.out" || status=1
 done
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) ROUNDS="${ROUNDS:-10}" WRITER_SECS="${WRITER_SECS:-3}" bash "$run/src/test/checks/branch_writers.sh" || status=1
+PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) WRITER_SECS="${WRITER_SECS:-3}" bash "$run/src/test/checks/branches_of_branches.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/many_databases.sh" || status=1
 grep -E 'TRAP|PANIC' "$run/server.log" | sort | uniq -c | head -5 || true
 grep -cE 'terminated by signal' "$run/server.log" | sed 's/^/backends terminated by a signal: /' || true
