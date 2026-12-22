@@ -1,0 +1,1229 @@
+\echo Use "CREATE EXTENSION pg_rowbranch" to load this file. \quit
+
+CREATE SEQUENCE rowbranch.write_seq CACHE 1;
+
+CREATE VIEW rowbranch.enabled AS
+SELECT tbl.oid::regclass AS relid,
+       history.oid::regclass AS history,
+       layer.oid::regclass AS layer,
+       layer_history.oid::regclass AS layer_history
+  FROM pg_class tbl
+  JOIN pg_class layer ON layer.relname = 'layer_' || tbl.oid
+  JOIN pg_class history ON history.relnamespace = layer.relnamespace AND history.relname = 'hist_' || tbl.oid
+  JOIN pg_class layer_history ON layer_history.relnamespace = layer.relnamespace AND layer_history.relname = 'lhist_' || tbl.oid
+ WHERE layer.relnamespace = 'rowbranch'::regnamespace;
+
+CREATE FUNCTION rowbranch.bind_to_table(beside regclass, tbl regclass) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_bind_to_table';
+
+CREATE FUNCTION rowbranch.unbind_from_table(beside regclass) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_unbind_from_table';
+
+CREATE FUNCTION rowbranch.add_system_triggers(tbl regclass, history regclass, history_name text, history_key_name text) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_add_system_triggers';
+
+CREATE TABLE rowbranch.pins (
+    seq bigint PRIMARY KEY,
+    snapshot pg_snapshot NOT NULL,
+    xid xid8 NOT NULL,
+    taken_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    taken_by name NOT NULL
+);
+
+CREATE FUNCTION rowbranch.record_history() RETURNS trigger
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_record_history';
+
+CREATE FUNCTION rowbranch.pin_reserve() RETURNS void
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_pin_reserve';
+
+CREATE FUNCTION rowbranch.take_pin() RETURNS bigint
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_take_pin';
+
+CREATE FUNCTION rowbranch.pin_state(OUT newest_pin_seq bigint, OUT pins_being_taken integer) RETURNS record
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_pin_state';
+
+CREATE FUNCTION rowbranch.reject_truncate() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'TRUNCATE is not supported on a table enabled for branching'
+        USING ERRCODE = '0A000';
+END
+$$;
+
+CREATE FUNCTION rowbranch.enable(tbl regclass) RETURNS void
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_enable';
+
+CREATE FUNCTION rowbranch.columns_like(tbl regclass) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT string_agg(
+               CASE WHEN a.attisdropped THEN format('rb_gone_%s integer', a.attnum)
+                    ELSE format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod))
+                         || CASE WHEN a.attcollation <> 0 THEN ' COLLATE ' || a.attcollation::regcollation ELSE '' END
+                         || CASE a.attgenerated WHEN 'v' THEN format(' GENERATED ALWAYS AS (NULL::%s) VIRTUAL', format_type(a.atttypid, a.atttypmod))
+                                                WHEN 's' THEN format(' GENERATED ALWAYS AS (NULL::%s) STORED', format_type(a.atttypid, a.atttypmod))
+                                                ELSE '' END
+                         || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END
+               END, ', ' ORDER BY a.attnum)
+      FROM pg_attribute a
+     WHERE a.attrelid = tbl AND a.attnum > 0
+$$;
+
+CREATE FUNCTION rowbranch.enable_body(tbl regclass, shown text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp SET default_tablespace = '' SET default_table_access_method = heap AS $$
+DECLARE
+    history_name text := 'hist_' || tbl::oid;
+    layer_name text := 'layer_' || tbl::oid;
+    layer_history_name text := 'lhist_' || tbl::oid;
+    stamp_columns constant text := 'rb_born_xid xid8 NOT NULL, rb_born_seq bigint NOT NULL, rb_died_xid xid8 NOT NULL, rb_died_seq bigint NOT NULL, rb_absent boolean NOT NULL';
+    key_columns text;
+    table_columns text;
+    last_made_as constant text := 'lhist_' || tbl::oid || '_making';
+    placeholders integer[];
+    loosened record;
+    placeholder record;
+BEGIN
+    IF EXISTS (SELECT 1 FROM rowbranch.enabled WHERE relid = tbl) THEN
+        RAISE EXCEPTION 'table % is already enabled for branching', shown USING ERRCODE = 'RB400';
+    END IF;
+    IF (SELECT relkind <> 'r' OR relpersistence <> 'p' FROM pg_class WHERE oid = tbl) THEN
+        RAISE EXCEPTION '% is not an ordinary permanent table', shown USING ERRCODE = 'RB400';
+    END IF;
+    IF (SELECT relispartition FROM pg_class WHERE oid = tbl) THEN
+        RAISE EXCEPTION 'table % is a partition, and a write through its parent would go around its branches', shown USING ERRCODE = 'RB400';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_inherits WHERE inhparent = tbl) THEN
+        RAISE EXCEPTION 'table % has inheritance children, whose rows its branches could not keep apart', shown USING ERRCODE = 'RB400';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = tbl AND contype = 'p' AND condeferrable) THEN
+        RAISE EXCEPTION 'the primary key of table % is deferrable', shown USING ERRCODE = 'RB400';
+    END IF;
+    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position)
+      INTO key_columns
+      FROM pg_index i
+     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+     WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
+    IF key_columns IS NULL THEN
+        RAISE EXCEPTION 'table % has no primary key', shown USING ERRCODE = 'RB400';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = tbl AND attnum > 0 AND attname LIKE 'rb\_%') THEN
+        RAISE EXCEPTION 'table % has a column whose name starts with rb_', shown USING ERRCODE = 'RB400';
+    END IF;
+    table_columns := rowbranch.columns_like(tbl);
+    placeholders := ARRAY(SELECT attnum::integer FROM pg_attribute WHERE attrelid = tbl AND attnum > 0 AND attgenerated <> '' ORDER BY attnum);
+    EXECUTE format('CREATE TABLE rowbranch.%I (%s, %s) WITH (fillfactor = 85)', history_name, stamp_columns, table_columns);
+    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch.%I', history_name)::regclass, 5)
+       FROM unnest(placeholders) AS placeholder_attnum;
+    EXECUTE format('CREATE INDEX %I ON rowbranch.%I (%s)', history_name || '_key', history_name, key_columns);
+    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch', 'relname', history_name, 'attname', a.attname::text, 'inherited', false,
+                                       'null_frac', 0::real, 'avg_width', CASE WHEN a.attlen > 0 THEN a.attlen::integer ELSE 32 END, 'n_distinct', -1::real)
+       FROM pg_index i
+      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+      WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts AND i.indnkeyatts = 1;
+    EXECUTE format('CREATE TABLE rowbranch.%I (rb_layer integer NOT NULL, rb_dead boolean NOT NULL DEFAULT false, %s)', layer_name, table_columns);
+    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch.%I', layer_name)::regclass, 2)
+       FROM unnest(placeholders) AS placeholder_attnum;
+    EXECUTE format('ALTER TABLE rowbranch.%I ADD PRIMARY KEY (rb_layer, %s)', layer_name, key_columns);
+    EXECUTE format('CREATE TABLE rowbranch.%I (%s, rb_layer integer NOT NULL, rb_dead boolean NOT NULL, %s) WITH (fillfactor = 85)',
+                   last_made_as, stamp_columns, table_columns);
+    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch.%I', last_made_as)::regclass, 7)
+       FROM unnest(placeholders) AS placeholder_attnum;
+    EXECUTE format('ALTER TABLE rowbranch.%I RENAME TO %I', last_made_as, layer_history_name);
+    EXECUTE format('CREATE INDEX %I ON rowbranch.%I (rb_layer, %s)', layer_history_name || '_key', layer_history_name, key_columns);
+    EXECUTE format('ALTER TABLE rowbranch.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_name);
+    EXECUTE format('ALTER TABLE rowbranch.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_history_name);
+    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch', 'relname', layer_name, 'attname', 'rb_layer', 'inherited', false, 'null_frac', 0::real, 'avg_width', 4, 'n_distinct', 1::real);
+    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch', 'relname', layer_history_name, 'attname', 'rb_layer', 'inherited', false, 'null_frac', 0::real, 'avg_width', 4, 'n_distinct', 1::real);
+    FOR loosened IN SELECT a.attrelid::regclass AS beside, a.attname
+                      FROM pg_attribute a
+                      JOIN pg_class c ON c.oid = a.attrelid
+                     WHERE c.relnamespace = 'rowbranch'::regnamespace AND c.relname IN (history_name, layer_history_name)
+                       AND a.attnum > 0 AND a.attnotnull AND a.attname NOT LIKE 'rb\_%'
+                       AND NOT EXISTS (SELECT 1
+                                         FROM pg_index i
+                                        CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+                                         JOIN pg_attribute key_column ON key_column.attrelid = i.indrelid AND key_column.attnum = k.attnum
+                                        WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts AND key_column.attname = a.attname) LOOP
+        EXECUTE format('ALTER TABLE %s ALTER COLUMN %I DROP NOT NULL', loosened.beside, loosened.attname);
+    END LOOP;
+    FOR placeholder IN SELECT a.attrelid::regclass AS beside, a.attname
+                         FROM pg_attribute a
+                         JOIN pg_class c ON c.oid = a.attrelid
+                        WHERE c.relnamespace = 'rowbranch'::regnamespace AND c.relname IN (history_name, layer_name, layer_history_name)
+                          AND a.attname LIKE 'rb\_gone\_%' AND NOT a.attisdropped LOOP
+        EXECUTE format('ALTER TABLE %s DROP COLUMN %I', placeholder.beside, placeholder.attname);
+    END LOOP;
+    PERFORM rowbranch.add_system_triggers(tbl, format('rowbranch.%I', history_name)::regclass,
+                                          format('rowbranch.%I', history_name), format('rowbranch.%I', history_name || '_key'));
+    EXECUTE format('CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE ON rowbranch.%I FOR EACH ROW EXECUTE FUNCTION rowbranch.record_history(%L, %L)',
+                   layer_name, format('rowbranch.%I', layer_history_name), format('rowbranch.%I', layer_history_name || '_key'));
+    EXECUTE format('ALTER TABLE rowbranch.%I ENABLE ALWAYS TRIGGER rowbranch_history', layer_name);
+    PERFORM rowbranch.bind_to_table(format('rowbranch.%I', beside_name)::regclass, tbl)
+       FROM unnest(ARRAY[history_name, layer_name, layer_history_name]) AS beside_name;
+END
+$$;
+
+CREATE FUNCTION rowbranch.disable(tbl regclass) RETURNS void
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_disable';
+
+CREATE FUNCTION rowbranch.disable_body(tbl regclass, shown text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    storage rowbranch.enabled;
+BEGIN
+    SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'table % is not enabled for branching', shown USING ERRCODE = 'RB400';
+    END IF;
+    LOCK TABLE rowbranch.branch_list IN SHARE MODE;
+    IF EXISTS (SELECT 1 FROM rowbranch.branch_list) THEN
+        RAISE EXCEPTION 'table % cannot be disabled while a % exists', shown,
+            CASE WHEN EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE NOT b.is_tag) THEN 'branch' ELSE 'tag' END USING ERRCODE = 'RB400';
+    END IF;
+    PERFORM rowbranch.unbind_from_table(beside) FROM unnest(ARRAY[storage.history, storage.layer, storage.layer_history]) AS beside;
+    EXECUTE format('DROP TABLE %s, %s, %s', storage.history, storage.layer, storage.layer_history);
+END
+$$;
+
+CREATE FUNCTION rowbranch.keep_enabled_tables_apart() RETURNS event_trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+DECLARE
+    joined regclass;
+BEGIN
+    SELECT link.enabled_table INTO joined
+      FROM pg_event_trigger_ddl_commands() command
+     CROSS JOIN LATERAL (
+           SELECT i.inhparent AS enabled_table FROM pg_inherits i WHERE i.inhrelid = command.objid
+            UNION ALL
+           SELECT i.inhrelid FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = command.objid AND c.relispartition) link
+     WHERE command.classid = 'pg_class'::regclass
+       AND EXISTS (SELECT 1 FROM pg_class layer
+                    WHERE layer.relnamespace = 'rowbranch'::regnamespace AND layer.relname = 'layer_' || link.enabled_table::oid)
+     LIMIT 1;
+    IF joined IS NOT NULL THEN
+        RAISE EXCEPTION 'table % is enabled for branching and cannot be a partition or have children', joined USING ERRCODE = '42809';
+    END IF;
+END
+$$;
+
+CREATE EVENT TRIGGER rowbranch_keep_enabled_tables_apart ON ddl_command_end
+    WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE')
+    EXECUTE FUNCTION rowbranch.keep_enabled_tables_apart();
+ALTER EVENT TRIGGER rowbranch_keep_enabled_tables_apart ENABLE ALWAYS;
+
+CREATE FUNCTION rowbranch.generation_expression_is_copied(tbl regclass, table_attnum integer, beside regclass, fixed integer) RETURNS boolean
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_generation_expression_is_copied';
+
+CREATE FUNCTION rowbranch.columns_out_of_step(tbl regclass, beside regclass, fixed integer)
+RETURNS TABLE (attnum integer, table_name name, beside_name name, kind text)
+LANGUAGE sql STABLE AS $$
+    SELECT t.attnum::integer, t.attname, s.attname,
+           CASE WHEN s.attnum IS NULL AND t.attname NOT LIKE 'rb\_%'
+                     AND (SELECT typtype <> 'd' FROM pg_type WHERE oid = t.atttypid) THEN 'added'
+                WHEN t.attisdropped AND NOT s.attisdropped THEN 'dropped'
+                WHEN t.attname NOT LIKE 'rb\_%'
+                     AND (t.atttypid, t.atttypmod, t.attcollation, t.attgenerated) = (s.atttypid, s.atttypmod, s.attcollation, s.attgenerated)
+                     AND table_expression.is_that_of_beside THEN 'renamed'
+                WHEN t.attname = s.attname AND t.attgenerated = '' AND s.attgenerated = ''
+                     AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = t.attrelid AND i.indisprimary AND t.attnum = ANY (i.indkey::smallint[])) THEN 'retyped'
+                WHEN t.attname = s.attname AND t.attgenerated = 'v' AND s.attgenerated = 'v'
+                     AND (t.atttypid, t.atttypmod, t.attcollation) = (s.atttypid, s.atttypmod, s.attcollation) THEN 'expression'
+                ELSE 'other' END
+      FROM pg_attribute t
+      LEFT JOIN pg_attribute s ON s.attrelid = beside AND s.attnum = t.attnum + fixed
+     CROSS JOIN LATERAL (
+           SELECT t.attgenerated = ''
+                  OR coalesce(rowbranch.generation_expression_is_copied(tbl, t.attnum, beside, fixed), false)
+                  AS is_that_of_beside) table_expression
+     WHERE t.attrelid = tbl AND t.attnum > 0
+       AND (s.attnum IS NULL
+            OR t.attisdropped <> s.attisdropped
+            OR NOT t.attisdropped
+               AND ((t.attname, t.atttypid, t.atttypmod, t.attcollation, t.attgenerated) <> (s.attname, s.atttypid, s.atttypmod, s.attcollation, s.attgenerated)
+                    OR NOT table_expression.is_that_of_beside))
+$$;
+
+CREATE FUNCTION rowbranch.key_out_of_step(tbl regclass, history regclass) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    SELECT NOT coalesce(
+           (SELECT array_agg(a.attname ORDER BY k.position)
+              FROM pg_index i
+             CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+              JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+             WHERE i.indrelid = tbl AND i.indisprimary AND i.indimmediate AND k.position <= i.indnkeyatts)
+           =
+           (SELECT array_agg(a.attname ORDER BY k.position)
+              FROM pg_index i
+              JOIN pg_class key_index ON key_index.oid = i.indexrelid
+             CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+              JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+             WHERE i.indrelid = history AND key_index.relname = 'hist_' || tbl::oid || '_key'),
+           false)
+$$;
+
+CREATE FUNCTION rowbranch.copy_missing_value(tbl regclass, table_attnum integer, beside regclass, beside_attnum integer) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_copy_missing_value';
+
+CREATE FUNCTION rowbranch.copy_generation_expression(tbl regclass, table_attnum integer, beside regclass, fixed integer) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_copy_generation_expression';
+
+CREATE FUNCTION rowbranch.copy_index(of_the_table regclass, beside regclass, named name) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_copy_index';
+
+CREATE FUNCTION rowbranch.drop_copy(tbl regclass, copy regclass) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_drop_copy';
+
+CREATE FUNCTION rowbranch.table_is_held(tbl regclass) RETURNS boolean
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_table_is_held';
+
+CREATE FUNCTION rowbranch.copies_out_of_step(tbl regclass, history regclass, layer regclass, layer_history regclass)
+RETURNS TABLE (to_copy regclass, beside regclass, named name, to_drop regclass)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    WITH wanted AS (
+        SELECT i.indexrelid, relation_beside.oid AS beside,
+               (relation_beside.relname || '_copy_' ||
+                substr(encode(sha256(convert_to(concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption, c.reloptions), 'UTF8')), 'hex'), 1, 32))::name AS named
+          FROM pg_index i
+          JOIN pg_class c ON c.oid = i.indexrelid
+          JOIN pg_class relation_beside ON relation_beside.oid IN (history, layer, layer_history)
+         WHERE i.indrelid = tbl AND NOT i.indisprimary AND i.indisvalid AND i.indexprs IS NULL
+           AND i.indpred IS NULL
+           AND NOT EXISTS (SELECT 1 FROM unnest(i.indclass::oid[]) AS class(oid) WHERE class.oid >= 16384)
+           AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (i.indkey) AND a.atttypid >= 16384)
+    ), made AS (
+        SELECT copy.oid, copy.relname, i.indrelid AS beside, i.indisvalid
+          FROM pg_index i
+          JOIN pg_class copy ON copy.oid = i.indexrelid
+          JOIN pg_class relation_beside ON relation_beside.oid = i.indrelid
+         WHERE i.indrelid IN (history, layer, layer_history) AND starts_with(copy.relname, relation_beside.relname || '_copy_')
+    )
+    SELECT NULL::regclass, made.beside::regclass, NULL::name, made.oid::regclass
+      FROM made
+     WHERE NOT made.indisvalid OR NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)
+    UNION ALL
+    SELECT wanted.indexrelid::regclass, wanted.beside::regclass, wanted.named, NULL::regclass
+      FROM wanted
+     WHERE NOT EXISTS (SELECT 1 FROM made WHERE made.relname = wanted.named AND made.indisvalid)
+     ORDER BY 4 NULLS LAST
+$$;
+
+CREATE FUNCTION rowbranch.follow_columns(storage rowbranch.enabled) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    beside record;
+    change record;
+BEGIN
+    FOR beside IN SELECT * FROM (VALUES (storage.history, 5), (storage.layer, 2), (storage.layer_history, 7)) AS relation_beside(relid, fixed) LOOP
+        FOR change IN SELECT string_agg(format('DROP COLUMN %I', o.beside_name), ', ' ORDER BY a.attgenerated = '') AS drops
+                        FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
+                        JOIN pg_attribute a ON a.attrelid = beside.relid AND a.attnum = o.attnum + beside.fixed
+                       WHERE o.kind = 'dropped' HAVING count(*) > 0 LOOP
+            EXECUTE format('ALTER TABLE %s %s', beside.relid, change.drops);
+        END LOOP;
+        FOR change IN SELECT * FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o WHERE o.kind = 'renamed' LOOP
+            EXECUTE format('ALTER TABLE %s RENAME COLUMN %I TO %I', beside.relid, change.beside_name, 'rb_moving_' || change.attnum);
+        END LOOP;
+        FOR change IN SELECT * FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o WHERE o.kind = 'renamed' LOOP
+            EXECUTE format('ALTER TABLE %s RENAME COLUMN %I TO %I', beside.relid, change.beside_name, change.table_name);
+        END LOOP;
+        FOR change IN SELECT o.*, a.atttypid, a.atttypmod, a.attcollation
+                        FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
+                        JOIN pg_attribute a ON a.attrelid = storage.relid AND a.attnum = o.attnum
+                       WHERE o.kind = 'retyped' LOOP
+            BEGIN
+                EXECUTE format('ALTER TABLE %s ALTER COLUMN %I TYPE %s%s', beside.relid, change.table_name, format_type(change.atttypid, change.atttypmod),
+                               CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END);
+            EXCEPTION WHEN SQLSTATE 'RB001' THEN
+                NULL;
+            END;
+        END LOOP;
+        FOR change IN SELECT o.*, a.atttypid, a.atttypmod, a.attcollation
+                        FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
+                        JOIN pg_attribute a ON a.attrelid = storage.relid AND a.attnum = o.attnum
+                       WHERE o.beside_name IS NULL
+                       ORDER BY o.attnum LOOP
+            EXIT WHEN change.kind <> 'added';
+            EXECUTE format('ALTER TABLE %s ADD COLUMN %I %s%s', beside.relid, change.table_name, format_type(change.atttypid, change.atttypmod),
+                           CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END);
+            PERFORM rowbranch.copy_missing_value(storage.relid, change.attnum, beside.relid, change.attnum + beside.fixed);
+        END LOOP;
+        FOR change IN SELECT * FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o WHERE o.kind = 'expression' LOOP
+            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I DROP NOT NULL', beside.relid, change.table_name);
+            PERFORM rowbranch.copy_generation_expression(storage.relid, change.attnum, beside.relid, beside.fixed);
+        END LOOP;
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.follow_not_null(storage rowbranch.enabled) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    change record;
+BEGIN
+    FOR change IN SELECT * FROM rowbranch.not_null_out_of_step(storage.relid, storage.layer) LOOP
+        IF NOT change.table_holds THEN
+            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I DROP NOT NULL', storage.layer, change.layer_name);
+            CONTINUE;
+        END IF;
+        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name);
+        BEGIN
+            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I SET NOT NULL', storage.layer, change.layer_name);
+        EXCEPTION WHEN not_null_violation THEN
+            RAISE EXCEPTION 'column "%" of table % would be null in a row of a branch', change.layer_name, storage.relid USING ERRCODE = '23502';
+        END;
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.not_null_out_of_step(tbl regclass, layer regclass) RETURNS TABLE (layer_name name, table_holds boolean)
+LANGUAGE sql STABLE AS $$
+    SELECT l.attname, t.attnotnull AND unproven.conrelid IS NULL
+      FROM pg_attribute t
+      JOIN pg_attribute l ON l.attrelid = layer AND l.attnum = t.attnum + 2
+      LEFT JOIN pg_constraint unproven ON unproven.conrelid = tbl AND unproven.contype = 'n'
+                                      AND unproven.conkey = ARRAY[t.attnum]
+                                      AND NOT unproven.convalidated
+     WHERE t.attrelid = tbl AND t.attnum > 0 AND (t.attnotnull AND unproven.conrelid IS NULL) <> l.attnotnull
+     ORDER BY t.attnum
+$$;
+
+CREATE FUNCTION rowbranch.refuse_null_at_a_pin(tbl regclass, column_name name) RETURNS void
+LANGUAGE plpgsql SET rowbranch.branch = 'main' SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    branch rowbranch.branch_list;
+    is_null_at_the_pin boolean;
+BEGIN
+    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN
+        RAISE EXCEPTION 'table %, enabled for branching, cannot have a column set NOT NULL in a transaction above READ COMMITTED', tbl USING ERRCODE = '0A000';
+    END IF;
+    LOCK TABLE rowbranch.branch_list IN SHARE MODE;
+    FOR branch IN SELECT * FROM rowbranch.branch_list ORDER BY name LOOP
+        EXECUTE format('SELECT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) rb_read_at_the_pin OFFSET 0) at_the_pin WHERE at_the_pin.%I IS NOT DISTINCT FROM NULL)',
+                       rowbranch.as_of_sql(tbl, branch.pin), column_name)
+           INTO is_null_at_the_pin;
+        IF is_null_at_the_pin THEN
+            RAISE EXCEPTION 'column "%" of table % is null in a row that branch "%" reads or changed', column_name, tbl, branch.name USING ERRCODE = '23502';
+        END IF;
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.refuse_beside_a_branch(tbl regclass, refused text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN
+        RAISE EXCEPTION 'table %, enabled for branching, cannot % in a transaction above READ COMMITTED', tbl, refused USING ERRCODE = '0A000';
+    END IF;
+    LOCK TABLE rowbranch.branch_list IN SHARE MODE;
+    IF EXISTS (SELECT 1 FROM rowbranch.branch_list) THEN
+        RAISE EXCEPTION 'table %, enabled for branching, cannot % while a % exists', tbl, refused,
+            CASE WHEN EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE NOT b.is_tag) THEN 'branch' ELSE 'tag' END USING ERRCODE = '0A000';
+    END IF;
+END
+$$;
+
+CREATE FUNCTION rowbranch.note_rows_without_history() RETURNS void
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_note_rows_without_history';
+
+CREATE FUNCTION rowbranch.bring_in_step(ahead_of_a_branch boolean) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    storage rowbranch.enabled;
+BEGIN
+    FOR storage IN SELECT e.* FROM rowbranch.enabled e JOIN pg_class c ON c.oid = e.relid WHERE c.relpersistence <> 'p' LOOP
+        RAISE EXCEPTION 'table %, enabled for branching, cannot be made unlogged', storage.relid USING ERRCODE = '0A000';
+    END LOOP;
+    FOR storage IN SELECT e.*
+                     FROM rowbranch.enabled e
+                    WHERE rowbranch.key_out_of_step(e.relid, e.history)
+                       OR EXISTS (SELECT 1
+                                    FROM (VALUES (e.history, 5), (e.layer, 2), (e.layer_history, 7)) AS relation_beside(relid, fixed)
+                                   CROSS JOIN LATERAL rowbranch.columns_out_of_step(e.relid, relation_beside.relid, relation_beside.fixed))
+                       OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(e.relid, e.layer)) LOOP
+        PERFORM rowbranch.follow_columns(storage);
+        IF NOT rowbranch.key_out_of_step(storage.relid, storage.history)
+           AND NOT EXISTS (SELECT 1
+                             FROM (VALUES (storage.history, 5), (storage.layer, 2), (storage.layer_history, 7)) AS relation_beside(relid, fixed)
+                            CROSS JOIN LATERAL rowbranch.columns_out_of_step(storage.relid, relation_beside.relid, relation_beside.fixed)) THEN
+            PERFORM rowbranch.follow_not_null(storage);
+            CONTINUE;
+        END IF;
+        IF ahead_of_a_branch THEN
+            RAISE EXCEPTION 'table %, enabled for branching, was changed in a way that cannot be followed, and a branch cannot be made until another DDL statement has made its history again', storage.relid USING ERRCODE = '0A000';
+        END IF;
+        PERFORM rowbranch.refuse_beside_a_branch(storage.relid, 'have its columns or its key changed this way');
+        PERFORM rowbranch.disable_body(storage.relid, storage.relid::text);
+        PERFORM rowbranch.enable_body(storage.relid, storage.relid::text);
+        PERFORM rowbranch.note_rows_without_history();
+    END LOOP;
+    PERFORM CASE WHEN out_of_step.to_drop IS NULL THEN rowbranch.copy_index(out_of_step.to_copy, out_of_step.beside, out_of_step.named)
+                 ELSE rowbranch.drop_copy(e.relid, out_of_step.to_drop) END
+       FROM rowbranch.enabled e
+      CROSS JOIN LATERAL rowbranch.copies_out_of_step(e.relid, e.history, e.layer, e.layer_history) AS out_of_step
+      WHERE rowbranch.table_is_held(e.relid);
+END
+$$;
+
+CREATE FUNCTION rowbranch.keep_in_step() RETURNS event_trigger
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_keep_in_step';
+
+CREATE FUNCTION rowbranch.keep_rewrites_from_branches() RETURNS event_trigger
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_keep_rewrites_from_branches';
+
+CREATE FUNCTION rowbranch.forget_plans(layer_relation regclass) RETURNS void
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_forget_plans';
+
+CREATE FUNCTION rowbranch.read_sql(tbl regclass, pin bigint, layer_id integer, with_own_rows boolean DEFAULT true) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    storage rowbranch.enabled;
+    stored_pin rowbranch.pins;
+    table_columns text;
+    history_columns text;
+    layer_columns text;
+    same_key text;
+    layer_has_table_key text;
+    layer_has_history_key text;
+    died_after_pin text;
+    born_after_pin text;
+    layer_rows text := '';
+    table_key_not_in_layer text := '';
+    history_key_not_in_layer text := '';
+BEGIN
+    SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'table % is not enabled for branching', tbl USING ERRCODE = '55000';
+    END IF;
+    SELECT * INTO stored_pin FROM rowbranch.pins WHERE seq = pin;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'pin % does not exist', pin USING ERRCODE = '42704';
+    END IF;
+    SELECT string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('rb_main.%I', attname) END, ', ' ORDER BY attnum),
+           string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('h.%I', attname) END, ', ' ORDER BY attnum),
+           string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('l.%I', attname) END, ', ' ORDER BY attnum)
+      INTO table_columns, history_columns, layer_columns
+      FROM pg_attribute
+     WHERE attrelid = tbl AND attnum > 0;
+    SELECT string_agg(format('h.%1$I %2$s rb_main.%1$I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), ' AND '),
+           string_agg(format('l.%1$I %2$s rb_main.%1$I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), ' AND '),
+           string_agg(format('l.%1$I %2$s h.%1$I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), ' AND ')
+      INTO same_key, layer_has_table_key, layer_has_history_key
+      FROM pg_index i
+     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+     WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
+    died_after_pin := format('(h.rb_died_seq > %s OR (h.rb_died_xid <> %L::xid8 AND NOT pg_visible_in_snapshot(h.rb_died_xid, %L::pg_snapshot)))',
+                             stored_pin.seq, stored_pin.xid, stored_pin.snapshot);
+    born_after_pin := format('(h.rb_born_seq > %s OR (h.rb_born_xid <> %L::xid8 AND NOT pg_visible_in_snapshot(h.rb_born_xid, %L::pg_snapshot)))',
+                             stored_pin.seq, stored_pin.xid, stored_pin.snapshot);
+    IF layer_id IS NOT NULL THEN
+        IF with_own_rows THEN
+            layer_rows := format('SELECT %s FROM %s l WHERE l.rb_layer = %s AND NOT l.rb_dead UNION ALL ',
+                                 layer_columns, storage.layer, layer_id);
+        END IF;
+        table_key_not_in_layer := format(' AND NOT EXISTS (SELECT 1 FROM %s l WHERE l.rb_layer = %s AND %s)',
+                                         storage.layer, layer_id, layer_has_table_key);
+        history_key_not_in_layer := format(' AND NOT EXISTS (SELECT 1 FROM %s l WHERE l.rb_layer = %s AND %s)',
+                                           storage.layer, layer_id, layer_has_history_key);
+    END IF;
+    RETURN format('%sSELECT %s FROM %s rb_main WHERE NOT EXISTS (SELECT 1 FROM %s h WHERE %s AND %s)%s UNION ALL SELECT %s FROM %s h WHERE %s AND NOT %s AND NOT h.rb_absent%s',
+                  layer_rows, table_columns, tbl, storage.history, same_key, died_after_pin, table_key_not_in_layer,
+                  history_columns, storage.history, died_after_pin, born_after_pin, history_key_not_in_layer);
+END
+$$;
+
+CREATE FUNCTION rowbranch.as_of_sql(tbl regclass, pin bigint) RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT rowbranch.read_sql(tbl, pin, NULL) $$;
+
+CREATE SEQUENCE rowbranch.layer_seq;
+
+CREATE TABLE rowbranch.branch_list (
+    name text PRIMARY KEY,
+    layer integer NOT NULL UNIQUE,
+    source text NOT NULL,
+    pin bigint NOT NULL,
+    is_tag boolean NOT NULL DEFAULT false
+);
+
+CREATE FUNCTION rowbranch.keep_in_step_ahead_of_a_branch() RETURNS void
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_keep_in_step_ahead_of_a_branch';
+
+CREATE FUNCTION rowbranch.make_view_of_a_branch(layer_id integer) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_make_view_of_a_branch';
+
+CREATE FUNCTION rowbranch.create_branch(branch text, source text DEFAULT 'main') RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    layer_id integer := nextval('rowbranch.layer_seq');
+BEGIN
+    IF branch IS NULL OR branch = '' THEN
+        RAISE EXCEPTION 'a branch name cannot be empty or NULL' USING ERRCODE = 'RB400';
+    END IF;
+    IF branch = 'main' OR EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.name = branch) THEN
+        RAISE EXCEPTION 'branch "%" already exists', branch USING ERRCODE = 'RB400';
+    END IF;
+    IF create_branch.source <> 'main' THEN
+        IF NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.name = create_branch.source) THEN
+            RAISE EXCEPTION 'branch "%" does not exist', create_branch.source USING ERRCODE = 'RB404';
+        END IF;
+        IF (SELECT b.is_tag FROM rowbranch.branch_list b WHERE b.name = create_branch.source) THEN
+            RAISE EXCEPTION 'a branch at a tag is not supported yet' USING ERRCODE = '0A000';
+        END IF;
+        RAISE EXCEPTION 'a branch of a branch is not supported yet' USING ERRCODE = '0A000';
+    END IF;
+    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
+    INSERT INTO rowbranch.branch_list (name, layer, source, pin)
+    VALUES (branch, layer_id, create_branch.source, rowbranch.take_pin());
+    PERFORM rowbranch.make_view_of_a_branch(layer_id);
+    PERFORM rowbranch.bind_to_table(format('rowbranch.branch_%s', layer_id)::regclass, 'rowbranch.branch_list'::regclass);
+END
+$$;
+
+CREATE FUNCTION rowbranch.drop_view_of_a_branch(layer_id integer) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_drop_view_of_a_branch';
+
+CREATE FUNCTION rowbranch.drop_branch(branch text) RETURNS void
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_call_body';
+
+CREATE FUNCTION rowbranch.drop_branch_body(branch text, caller oid, caller_path text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    dropped rowbranch.branch_list;
+    held rowbranch.enabled;
+BEGIN
+    IF branch = 'main' THEN
+        RAISE EXCEPTION 'main cannot be dropped' USING ERRCODE = 'RB400';
+    END IF;
+    DELETE FROM rowbranch.branch_list b WHERE b.name = branch AND NOT b.is_tag RETURNING * INTO dropped;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'branch "%" does not exist', branch USING ERRCODE = 'RB404';
+    END IF;
+    PERFORM rowbranch.unbind_from_table(format('rowbranch.branch_%s', dropped.layer)::regclass);
+    PERFORM rowbranch.drop_view_of_a_branch(dropped.layer);
+    FOR held IN SELECT * FROM rowbranch.held_tables(dropped.layer, caller, 'drop_branch') LOOP
+        IF NOT has_table_privilege(caller, held.relid::oid, 'DELETE') THEN
+            RAISE EXCEPTION 'permission denied for table %', (SELECT c.relname FROM pg_class c WHERE c.oid = held.relid)
+                USING ERRCODE = '42501', DETAIL = format('drop_branch(%L) would delete rows of this table.', branch);
+        END IF;
+    END LOOP;
+    PERFORM rowbranch.empty_layer(dropped.layer);
+    DELETE FROM rowbranch.pins WHERE seq = dropped.pin;
+END
+$$;
+
+CREATE FUNCTION rowbranch.held_tables(layer_id integer, caller oid, call text) RETURNS SETOF rowbranch.enabled
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    storage rowbranch.enabled;
+    holds_rows boolean;
+BEGIN
+    FOR storage IN SELECT * FROM rowbranch.enabled e ORDER BY e.relid LOOP
+        EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s l WHERE l.rb_layer = $1)', storage.layer) INTO holds_rows USING layer_id;
+        CONTINUE WHEN NOT holds_rows;
+        IF rowbranch.is_policed(storage.relid, caller) THEN
+            RAISE EXCEPTION 'rowbranch.%() does not apply row-level security policies yet, and those of table % apply to role %',
+                call, storage.relid, caller::regrole USING ERRCODE = '0A000';
+        END IF;
+        RETURN NEXT storage;
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.is_policed(tbl oid, checked_role oid) RETURNS boolean
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_is_policed';
+
+CREATE FUNCTION rowbranch.rows_as(running_role oid, statement text, path text, read_only boolean) RETURNS SETOF record
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_rows_as';
+
+CREATE FUNCTION rowbranch.keep_rows(running_role oid, statement text, path text) RETURNS text
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_keep_rows';
+
+CREATE FUNCTION rowbranch.empty_layer(layer_id integer) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    storage rowbranch.enabled;
+BEGIN
+    FOR storage IN SELECT * FROM rowbranch.enabled LOOP
+        EXECUTE format('DELETE FROM %s WHERE rb_layer = $1', storage.layer) USING layer_id;
+        EXECUTE format('DELETE FROM %s WHERE rb_layer = $1', storage.layer_history) USING layer_id;
+        PERFORM rowbranch.forget_plans(storage.layer);
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.branch_sql(tbl regclass, branch text) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    read_branch rowbranch.branch_list;
+BEGIN
+    SELECT * INTO read_branch FROM rowbranch.branch_list b WHERE b.name = branch;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'branch "%" does not exist', branch USING ERRCODE = 'RB404';
+    END IF;
+    RETURN rowbranch.read_sql(tbl, read_branch.pin, CASE WHEN NOT read_branch.is_tag THEN read_branch.layer END);
+END
+$$;
+
+CREATE FUNCTION rowbranch.branch_pin(branch text) RETURNS bigint
+LANGUAGE sql STABLE AS $$
+    SELECT b.pin FROM rowbranch.branch_list b WHERE b.name = branch
+$$;
+
+CREATE FUNCTION rowbranch.branches() RETURNS TABLE (name text, parent text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    SELECT 'main'::text, NULL::text
+    UNION ALL
+    SELECT b.name, b.source FROM rowbranch.branch_list b WHERE NOT b.is_tag
+$$;
+
+CREATE FUNCTION rowbranch.create_tag(tag text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF tag IS NULL OR tag = '' THEN
+        RAISE EXCEPTION 'a tag name cannot be empty or NULL' USING ERRCODE = 'RB400';
+    END IF;
+    IF tag = 'main' OR EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.name = tag) THEN
+        RAISE EXCEPTION '"%" already names a branch or a tag', tag USING ERRCODE = 'RB400';
+    END IF;
+    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
+    INSERT INTO rowbranch.branch_list (name, layer, source, pin, is_tag)
+    VALUES (tag, nextval('rowbranch.layer_seq'), 'main', rowbranch.take_pin(), true);
+END
+$$;
+
+CREATE FUNCTION rowbranch.drop_tag(tag text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    dropped rowbranch.branch_list;
+BEGIN
+    DELETE FROM rowbranch.branch_list b WHERE b.name = tag AND b.is_tag RETURNING * INTO dropped;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'tag "%" does not exist', tag USING ERRCODE = 'RB404';
+    END IF;
+    DELETE FROM rowbranch.pins WHERE seq = dropped.pin;
+    PERFORM rowbranch.forget_plans(e.history) FROM rowbranch.enabled e;
+END
+$$;
+
+CREATE FUNCTION rowbranch.tags() RETURNS TABLE (name text, taken_at timestamptz, taken_by name)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    SELECT b.name, p.taken_at, p.taken_by
+      FROM rowbranch.branch_list b
+      JOIN rowbranch.pins p ON p.seq = b.pin
+     WHERE b.is_tag
+     ORDER BY b.pin
+$$;
+
+CREATE FUNCTION rowbranch.history(tbl regclass, pk jsonb) RETURNS TABLE (tag text, taken_at timestamptz, taken_by name, row_seen jsonb)
+LANGUAGE c STABLE AS 'MODULE_PATHNAME', 'rowbranch_rows_of_body';
+
+CREATE FUNCTION rowbranch.history_body(tbl regclass, pk jsonb, caller oid, caller_path text)
+RETURNS TABLE (tag text, taken_at timestamptz, taken_by name, row_seen jsonb)
+LANGUAGE plpgsql STABLE SET rowbranch.branch = 'main' SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    storage rowbranch.enabled;
+    key_names text[];
+    key_definitions text;
+    superseded_after_the_pin text;
+    row_in_the_history text;
+BEGIN
+    SELECT * INTO storage FROM rowbranch.enabled e WHERE e.relid = tbl;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'table % is not enabled for branching', tbl USING ERRCODE = '55000';
+    END IF;
+    IF rowbranch.is_policed(tbl, caller) THEN
+        RAISE EXCEPTION 'rowbranch.history() does not apply row-level security policies yet, and those of table % apply to role %',
+            tbl, caller::regrole USING ERRCODE = '0A000';
+    END IF;
+    SELECT array_agg(a.attname::text ORDER BY a.attname::text COLLATE "C"),
+           string_agg(format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod))
+                      || CASE WHEN a.attcollation <> 0 THEN ' COLLATE ' || a.attcollation::regcollation ELSE '' END, ', ' ORDER BY k.position)
+      INTO key_names, key_definitions
+      FROM pg_index i
+     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+     WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
+    IF pk IS NULL OR jsonb_typeof(pk) <> 'object' OR ARRAY(SELECT given.name FROM jsonb_object_keys(pk) AS given(name) ORDER BY given.name COLLATE "C") <> key_names THEN
+        RAISE EXCEPTION 'the key given to rowbranch.history() has to be a JSON object with the key columns of table %: %',
+            tbl, array_to_string(key_names, ', ') USING ERRCODE = 'RB400';
+    END IF;
+    superseded_after_the_pin := format(
+        'EXISTS (SELECT 1 FROM %s h WHERE %s AND (h.rb_died_seq > p.seq OR (h.rb_died_xid <> p.xid AND NOT pg_visible_in_snapshot(h.rb_died_xid, p.snapshot))))',
+        storage.history, rowbranch.key_list(tbl, 'h.%1$I %2$s rb_key.%1$I', ' AND '));
+    row_in_the_history := format(
+        'SELECT to_jsonb(ROW(%s)::%s) FROM %s h WHERE %s'
+        ' AND (h.rb_died_seq > p.seq OR (h.rb_died_xid <> p.xid AND NOT pg_visible_in_snapshot(h.rb_died_xid, p.snapshot)))'
+        ' AND NOT (h.rb_born_seq > p.seq OR (h.rb_born_xid <> p.xid AND NOT pg_visible_in_snapshot(h.rb_born_xid, p.snapshot)))'
+        ' AND NOT h.rb_absent',
+        rowbranch.column_list(tbl, 'h.%I', 'all'), tbl, storage.history, rowbranch.key_list(tbl, 'h.%1$I %2$s rb_key.%1$I', ' AND '));
+    RETURN QUERY SELECT listed.c1, listed.c2, listed.c3, listed.c4 FROM rowbranch.rows_as(caller, format(
+        'SELECT seen.name, seen.taken_at, seen.taken_by, seen.row_seen FROM ('
+        'SELECT b.name, p.taken_at, p.taken_by, p.seq, CASE WHEN %1$s THEN (%2$s) ELSE (SELECT to_jsonb(rb_now) FROM %3$s rb_now WHERE %4$s) END AS row_seen'
+        ' FROM rowbranch.branch_list b JOIN rowbranch.pins p ON p.seq = b.pin'
+        ' CROSS JOIN jsonb_to_record(%5$L::jsonb) AS rb_key(%6$s) WHERE b.is_tag'
+        ' UNION ALL'
+        ' SELECT NULL, NULL, NULL, NULL, (SELECT to_jsonb(rb_now) FROM %3$s rb_now WHERE %4$s)'
+        ' FROM jsonb_to_record(%5$L::jsonb) AS rb_key(%6$s)'
+        ') seen ORDER BY seen.seq NULLS LAST',
+        superseded_after_the_pin, row_in_the_history, tbl, rowbranch.key_list(tbl, 'rb_now.%1$I %2$s rb_key.%1$I', ' AND '), pk, key_definitions),
+        caller_path, true) AS listed(c1 text, c2 timestamptz, c3 name, c4 jsonb);
+END
+$$;
+
+CREATE FUNCTION rowbranch.duplicate_key(tbl regclass) RETURNS boolean
+LANGUAGE plpgsql AS $$
+DECLARE
+    key_name name;
+BEGIN
+    SELECT conname INTO key_name FROM pg_constraint WHERE conrelid = tbl AND contype = 'p';
+    RAISE EXCEPTION 'duplicate key value violates unique constraint "%"', key_name
+        USING ERRCODE = '23505',
+              CONSTRAINT = key_name,
+              TABLE = (SELECT c.relname FROM pg_class c WHERE c.oid = tbl),
+              SCHEMA = (SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = tbl);
+END
+$$;
+
+CREATE FUNCTION rowbranch.claim_sql(tbl regclass, branch text) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    written rowbranch.branch_list;
+    storage rowbranch.enabled;
+    table_columns text;
+    key_columns text;
+BEGIN
+    SELECT * INTO written FROM rowbranch.branch_list b WHERE b.name = branch;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'branch "%" does not exist', branch USING ERRCODE = 'RB404';
+    END IF;
+    SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'table % is not enabled for branching', tbl USING ERRCODE = '55000';
+    END IF;
+    SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum)
+      INTO table_columns
+      FROM pg_attribute
+     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
+    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position)
+      INTO key_columns
+      FROM pg_index i
+     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+     WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
+    RETURN format('INSERT INTO %1$s AS rb_claim (rb_layer, rb_dead, %2$s) SELECT %3$s, false, %2$s FROM (%4$s) AS rb_inherited ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = rb_claim.rb_dead',
+                  storage.layer, table_columns, written.layer,
+                  rowbranch.read_sql(tbl, written.pin, written.layer, false), key_columns);
+END
+$$;
+
+CREATE FUNCTION rowbranch.claim_given_sql(tbl regclass, branch text) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    written rowbranch.branch_list;
+    storage rowbranch.enabled;
+    table_columns text;
+    inherited_columns text;
+    key_columns text;
+    same_key text;
+BEGIN
+    SELECT * INTO written FROM rowbranch.branch_list b WHERE b.name = branch;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'branch "%" does not exist', branch USING ERRCODE = 'RB404';
+    END IF;
+    SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'table % is not enabled for branching', tbl USING ERRCODE = '55000';
+    END IF;
+    SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum),
+           string_agg(format('rb_inherited.%I', attname), ', ' ORDER BY attnum)
+      INTO table_columns, inherited_columns
+      FROM pg_attribute
+     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
+    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position),
+           string_agg(format('rb_read.%1$I %2$s rb_key.%1$I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), ' AND ')
+      INTO key_columns, same_key
+      FROM pg_index i
+     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+     WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
+    RETURN format('WITH rb_given AS (SELECT %2$s FROM %1$s WHERE false)'
+                  ' INSERT INTO %1$s AS rb_claim (rb_layer, rb_dead, %2$s) SELECT %3$s, false, %6$s'
+                  ' FROM (SELECT DISTINCT %5$s FROM rb_given) AS rb_key'
+                  ' CROSS JOIN LATERAL (SELECT * FROM (%4$s) AS rb_read WHERE %7$s OFFSET 0) AS rb_inherited'
+                  ' ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = rb_claim.rb_dead',
+                  storage.layer, table_columns, written.layer,
+                  rowbranch.read_sql(tbl, written.pin, written.layer, false), key_columns, inherited_columns, same_key);
+END
+$$;
+
+CREATE FUNCTION rowbranch.first_given_sql(tbl regclass, branch text) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    storage rowbranch.enabled;
+    table_columns text;
+    key_columns text;
+BEGIN
+    SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'table % is not enabled for branching', tbl USING ERRCODE = '55000';
+    END IF;
+    SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum)
+      INTO table_columns
+      FROM pg_attribute
+     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
+    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position)
+      INTO key_columns
+      FROM pg_index i
+     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+     WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
+    RETURN format('WITH rb_given AS (SELECT %2$s FROM %1$s WHERE false)'
+                  ' SELECT DISTINCT ON (%3$s) %2$s'
+                  ' FROM (SELECT rb_given.*, row_number() OVER () AS rb_nth FROM rb_given) AS rb_numbered'
+                  ' ORDER BY %3$s, rb_nth',
+                  storage.layer, table_columns, key_columns);
+END
+$$;
+
+CREATE FUNCTION rowbranch.write_sql(tbl regclass, branch text) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    written rowbranch.branch_list;
+    storage rowbranch.enabled;
+    table_columns text;
+    null_columns text;
+    taken_columns text;
+    key_columns text;
+    inherits_key text;
+BEGIN
+    SELECT * INTO written FROM rowbranch.branch_list b WHERE b.name = branch;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'branch "%" does not exist', branch USING ERRCODE = 'RB404';
+    END IF;
+    SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'table % is not enabled for branching', tbl USING ERRCODE = '55000';
+    END IF;
+    SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum),
+           string_agg(format('NULL::%s', format_type(atttypid, atttypmod)), ', ' ORDER BY attnum),
+           string_agg(format('%1$I = excluded.%1$I', attname), ', ' ORDER BY attnum)
+      INTO table_columns, null_columns, taken_columns
+      FROM pg_attribute
+     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
+    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position),
+           string_agg(format('rb_inherited.%1$I %2$s rb_row.%1$I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), ' AND ')
+      INTO key_columns, inherits_key
+      FROM pg_index i
+     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+     WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
+    RETURN format('INSERT INTO %1$s AS rb_row (rb_layer, rb_dead, %2$s) SELECT %3$s, false, %4$s'
+                  ' ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = false, %6$s'
+                  ' WHERE CASE WHEN rb_row.rb_dead THEN true ELSE rowbranch.duplicate_key(%7$L::regclass) END'
+                  ' RETURNING CASE WHEN EXISTS (SELECT 1 FROM (%8$s) AS rb_inherited WHERE %9$s) THEN rowbranch.duplicate_key(%7$L::regclass) ELSE true END,'
+                  ' rb_row.rb_layer = %3$s AND NOT rb_row.rb_dead',
+                  storage.layer, table_columns, written.layer, null_columns, key_columns, taken_columns, tbl::oid,
+                  rowbranch.read_sql(tbl, written.pin, written.layer, false), inherits_key);
+END
+$$;
+
+CREATE FUNCTION rowbranch.diff(branch text) RETURNS TABLE (tbl regclass, pk jsonb, op text, old_row jsonb, new_row jsonb)
+LANGUAGE c STABLE AS 'MODULE_PATHNAME', 'rowbranch_rows_of_body';
+
+CREATE FUNCTION rowbranch.diff_body(branch text, caller oid, caller_path text)
+RETURNS TABLE (tbl regclass, pk jsonb, op text, old_row jsonb, new_row jsonb)
+LANGUAGE plpgsql STABLE SET rowbranch.branch = 'main' SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    compared rowbranch.branch_list := rowbranch.branch_under_a_parent(diff_body.branch);
+    storage rowbranch.enabled;
+BEGIN
+    FOR storage IN SELECT * FROM rowbranch.held_tables(compared.layer, caller, 'diff') LOOP
+        RETURN QUERY SELECT * FROM rowbranch.rows_as(caller, format(
+            'SELECT %L::regclass, jsonb_build_object(%s),'
+            ' CASE WHEN x.rb_new THEN ''insert'' WHEN x.rb_gone THEN ''delete'' ELSE ''update'' END,'
+            ' to_jsonb(x.rb_was), to_jsonb(x.rb_now) FROM (%s) x',
+            storage.relid::oid, rowbranch.key_list(storage.relid, '%1$L, x.%1$I', ', '),
+            rowbranch.changes_sql(storage.relid, compared, false)), caller_path, true)
+            AS listed(c1 regclass, c2 jsonb, c3 text, c4 jsonb, c5 jsonb);
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.conflicts(branch text) RETURNS TABLE (tbl regclass, pk jsonb, base_row jsonb, branch_row jsonb, parent_row jsonb)
+LANGUAGE c STABLE AS 'MODULE_PATHNAME', 'rowbranch_rows_of_body';
+
+CREATE FUNCTION rowbranch.conflicts_body(branch text, caller oid, caller_path text)
+RETURNS TABLE (tbl regclass, pk jsonb, base_row jsonb, branch_row jsonb, parent_row jsonb)
+LANGUAGE plpgsql STABLE SET rowbranch.branch = 'main' SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    compared rowbranch.branch_list := rowbranch.branch_under_a_parent(conflicts_body.branch);
+    storage rowbranch.enabled;
+BEGIN
+    FOR storage IN SELECT * FROM rowbranch.held_tables(compared.layer, caller, 'conflicts') LOOP
+        RETURN QUERY SELECT * FROM rowbranch.rows_as(caller, format(
+            'SELECT %L::regclass, jsonb_build_object(%s), to_jsonb(x.rb_was), to_jsonb(x.rb_now), to_jsonb(x.rb_parent)'
+            ' FROM (%s) x WHERE NOT x.rb_parent_is_base AND NOT x.rb_parent_is_branch',
+            storage.relid::oid, rowbranch.key_list(storage.relid, '%1$L, x.%1$I', ', '),
+            rowbranch.changes_sql(storage.relid, compared, true)), caller_path, true)
+            AS listed(c1 regclass, c2 jsonb, c3 jsonb, c4 jsonb, c5 jsonb);
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.merge(branch text) RETURNS bigint
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_call_body';
+
+CREATE FUNCTION rowbranch.merge_body(branch text, caller oid, caller_path text) RETURNS bigint
+LANGUAGE plpgsql SET rowbranch.branch = 'main' SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    merged rowbranch.branch_list := rowbranch.branch_under_a_parent(merge_body.branch);
+    changed_tables regclass[];
+    kept_changes text[];
+    writes text;
+    listed bigint := 0;
+    due bigint := 0;
+    applied bigint := 0;
+    unwritable bigint := 0;
+    changed_differently bigint;
+    kept_out bigint;
+    new_pin bigint;
+BEGIN
+    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN
+        RAISE EXCEPTION 'rowbranch.merge() runs under READ COMMITTED only' USING ERRCODE = '0A000';
+    END IF;
+    PERFORM 1 FROM rowbranch.branch_list b WHERE b.name = merge_body.branch FOR UPDATE;
+    merged := rowbranch.branch_under_a_parent(merge_body.branch);
+    EXECUTE format('LOCK TABLE rowbranch.branch_%s IN SHARE ROW EXCLUSIVE MODE', merged.layer);
+    SELECT 'WITH ' || string_agg(rowbranch.merge_sql(e.relid, kept.changes, e.relid::oid, needed.deletes, needed.inserts, needed.updated), ', ' ORDER BY e.relid)
+           || format(' SELECT %s, %s, %s, %s',
+                     string_agg(format('(SELECT count(*) FROM c_%s)', e.relid::oid), ' + '),
+                     string_agg(format('(SELECT count(*) FROM c_%s c WHERE NOT c.rb_parent_is_branch)', e.relid::oid), ' + '),
+                     string_agg(format('(SELECT count(*) FROM d_%1$s) + (SELECT count(*) FROM u_%1$s) + (SELECT count(*) FROM i_%1$s)', e.relid::oid), ' + '),
+                     string_agg(format('(SELECT count(*) FROM c_%s c WHERE %s)', e.relid::oid, rowbranch.changes_identity_sql(e.relid)), ' + ')),
+           array_agg(e.relid ORDER BY e.relid), array_agg(kept.changes ORDER BY e.relid)
+      INTO writes, changed_tables, kept_changes
+      FROM rowbranch.held_tables(merged.layer, caller, 'merge') e
+     CROSS JOIN LATERAL rowbranch.keep_rows(caller, rowbranch.changes_sql(e.relid, merged, false), caller_path) kept(changes)
+     CROSS JOIN LATERAL rowbranch.needed_writes(kept.changes, caller) needed;
+    IF writes IS NOT NULL THEN
+        SELECT counted.c1, counted.c2, counted.c3, counted.c4 INTO listed, due, applied, unwritable
+          FROM rowbranch.rows_as(caller, writes, caller_path, false) AS counted(c1 bigint, c2 bigint, c3 bigint, c4 bigint);
+    END IF;
+    IF unwritable > 0 THEN
+        RAISE EXCEPTION 'branch "%" changed a GENERATED ALWAYS identity column in % row(s), which rowbranch.merge() does not write yet', merge_body.branch, unwritable
+            USING ERRCODE = '0A000';
+    END IF;
+    IF applied <> due THEN
+        SELECT 'WITH ' || string_agg(format('r_%s AS MATERIALIZED (%s)', e.relid::oid, rowbranch.kept_changes_sql(e.relid, e.changes)), ', ')
+               || format(' SELECT %s, %s',
+                         string_agg(format('(SELECT count(*) FROM r_%s r WHERE NOT r.rb_parent_is_branch AND NOT r.rb_parent_is_base)', e.relid::oid), ' + '),
+                         string_agg(format('(SELECT count(*) FROM r_%s r WHERE NOT r.rb_parent_is_branch AND r.rb_parent_is_base)', e.relid::oid), ' + '))
+          INTO writes
+          FROM unnest(changed_tables, kept_changes) AS e(relid, changes);
+        SELECT counted.c1, counted.c2 INTO changed_differently, kept_out
+          FROM rowbranch.rows_as(caller, writes, caller_path, false) AS counted(c1 bigint, c2 bigint);
+        IF changed_differently > 0 THEN
+            RAISE EXCEPTION 'branch "%" changed rows that its parent changed differently', merge_body.branch
+                USING ERRCODE = 'RB409', HINT = format('rowbranch.conflicts(%L) lists them.', merge_body.branch);
+        END IF;
+        IF kept_out > 0 THEN
+            RAISE EXCEPTION 'rowbranch.merge() could not write % row(s) of branch "%": a trigger, a rule or a policy of the table kept them out', kept_out, merge_body.branch
+                USING ERRCODE = '09000';
+        END IF;
+    END IF;
+    PERFORM rowbranch.empty_layer(merged.layer);
+    new_pin := rowbranch.take_pin();
+    UPDATE rowbranch.branch_list b SET pin = new_pin WHERE b.name = merge_body.branch;
+    DELETE FROM rowbranch.pins WHERE seq = merged.pin;
+    RETURN listed;
+END
+$$;
+
+CREATE FUNCTION rowbranch.branch_under_a_parent(branch text) RETURNS rowbranch.branch_list
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    listed rowbranch.branch_list;
+BEGIN
+    IF branch = 'main' THEN
+        RAISE EXCEPTION 'main has no parent' USING ERRCODE = 'RB400';
+    END IF;
+    SELECT * INTO listed FROM rowbranch.branch_list b WHERE b.name = branch;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'branch "%" does not exist', branch USING ERRCODE = 'RB404';
+    END IF;
+    IF listed.is_tag THEN
+        RAISE EXCEPTION '"%" is a tag, and a tag holds no changes', branch USING ERRCODE = 'RB400';
+    END IF;
+    RETURN listed;
+END
+$$;
+
+CREATE FUNCTION rowbranch.needed_writes(kept_changes text, caller oid, OUT deletes boolean, OUT inserts boolean, OUT updated text[]) RETURNS record
+LANGUAGE plpgsql AS $$
+BEGIN
+    SELECT found.c1, found.c2, found.c3 INTO deletes, inserts, updated
+      FROM rowbranch.rows_as(caller, format(
+               'SELECT coalesce(bool_or(x.rb_gone), false), coalesce(bool_or(x.rb_new), false)'
+               ', coalesce(rowbranch.changed_columns(x.rb_now, x.rb_was), ''{}'') FROM %I x',
+               kept_changes), NULL, false) AS found(c1 boolean, c2 boolean, c3 text[]);
+END
+$$;
+
+CREATE FUNCTION rowbranch.note_changed_columns(internal, record, record) RETURNS internal
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_note_changed_columns';
+
+CREATE FUNCTION rowbranch.changed_columns_noted(internal) RETURNS text[]
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_changed_columns_noted';
+
+CREATE AGGREGATE rowbranch.changed_columns(record, record) (
+    SFUNC = rowbranch.note_changed_columns,
+    STYPE = internal,
+    FINALFUNC = rowbranch.changed_columns_noted
+);
+
+CREATE FUNCTION rowbranch.merge_sql(tbl regclass, kept_changes text, mark oid, deletes boolean, inserts boolean, updated text[]) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    assignments text := rowbranch.column_list(tbl, '%1$I = (c.rb_now).%1$I', 'updated', updated);
+    delete_arm text := 'SELECT 1 WHERE false';
+    update_arm text := format('SELECT 1 WHERE (SELECT count(*) FROM d_%s) < 0', mark);
+    insert_arm text := 'SELECT 1 WHERE false';
+    parent_has_the_base text := format('ROW(%s)::record OPERATOR(pg_catalog.*=) ROW(%s)::record', rowbranch.column_list(tbl, 'm.%I', 'compared'),
+                                       rowbranch.column_list(tbl, '(c.rb_was).%I', 'compared'));
+    skips_taken_keys text := format(' ON CONFLICT (%s) DO NOTHING', rowbranch.key_list(tbl, '%I', ', '));
+    parent_has_no_row text := '';
+BEGIN
+    IF (SELECT i.indisexclusion FROM pg_index i WHERE i.indrelid = tbl AND i.indisprimary) THEN
+        skips_taken_keys := '';
+        parent_has_no_row := ' AND c.rb_parent_is_base';
+    END IF;
+    IF deletes THEN
+        delete_arm := format(
+            'DELETE FROM %2$s m USING c_%1$s c WHERE %3$s AND c.rb_gone AND NOT c.rb_parent_is_branch AND %4$s RETURNING 1',
+            mark, tbl, rowbranch.key_list(tbl, 'm.%1$I %2$s c.%1$I', ' AND '), parent_has_the_base);
+    END IF;
+    IF assignments IS NOT NULL THEN
+        update_arm := format(
+            'UPDATE %2$s m SET %3$s FROM c_%1$s c WHERE %4$s AND NOT c.rb_gone AND NOT c.rb_new AND NOT c.rb_parent_is_branch AND %5$s'
+            ' AND (SELECT count(*) FROM d_%1$s) >= 0 RETURNING 1',
+            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1$I %2$s c.%1$I', ' AND '), parent_has_the_base);
+    END IF;
+    IF inserts THEN
+        insert_arm := format(
+            'INSERT INTO %2$s (%3$s) OVERRIDING SYSTEM VALUE SELECT %4$s FROM c_%1$s c WHERE c.rb_new AND NOT c.rb_parent_is_branch%5$s'
+            ' AND (SELECT count(*) FROM u_%1$s) >= 0%6$s RETURNING 1',
+            mark, tbl, rowbranch.column_list(tbl, '%I', 'written'), rowbranch.column_list(tbl, '(c.rb_now).%I', 'written'),
+            parent_has_no_row, skips_taken_keys);
+    END IF;
+    RETURN format('c_%1$s AS MATERIALIZED (%2$s), d_%1$s AS (%3$s), u_%1$s AS (%4$s), i_%1$s AS (%5$s)',
+                  mark, rowbranch.kept_changes_sql(tbl, kept_changes), delete_arm, update_arm, insert_arm);
+END
+$$;
+
+CREATE FUNCTION rowbranch.changes_sql(tbl regclass, changed rowbranch.branch_list, with_parent boolean) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    storage rowbranch.enabled;
+    base_is_absent text := '(rb_base.rb_there IS NULL)';
+    parent_columns text := '';
+    parent_join text := '';
+BEGIN
+    SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
+    IF with_parent THEN
+        parent_columns := rowbranch.parent_columns_sql(tbl, 'rb_base.%I', 'l.%I', base_is_absent, 'l.rb_dead');
+        parent_join := format(' LEFT JOIN %s rb_parent ON %s', tbl, rowbranch.key_list(tbl, 'rb_parent.%1$I %2$s l.%1$I', ' AND '));
+    END IF;
+    RETURN format(
+        'SELECT %1$s, l.rb_dead AS rb_gone, %2$s AS rb_new'
+        ', CASE WHEN NOT l.rb_dead THEN ROW(%3$s)::%4$s END AS rb_now'
+        ', CASE WHEN NOT %2$s THEN ROW(%5$s)::%4$s END AS rb_was%6$s'
+        ' FROM %7$s l LEFT JOIN LATERAL (SELECT rb_at_pin.*, true AS rb_there FROM (%8$s) rb_at_pin WHERE %9$s OFFSET 0) rb_base ON true%10$s'
+        ' WHERE l.rb_layer = %11$s AND CASE WHEN l.rb_dead THEN NOT %2$s WHEN %2$s THEN true'
+        ' ELSE NOT (ROW(%12$s)::record OPERATOR(pg_catalog.*=) ROW(%13$s)::record) END',
+        rowbranch.key_list(tbl, 'l.%I', ', '), base_is_absent, rowbranch.column_list(tbl, 'l.%I', 'all'), tbl,
+        rowbranch.column_list(tbl, 'rb_base.%I', 'all'), parent_columns, storage.layer, rowbranch.as_of_sql(tbl, changed.pin),
+        rowbranch.key_list(tbl, 'rb_at_pin.%1$I %2$s l.%1$I', ' AND '), parent_join, changed.layer,
+        rowbranch.column_list(tbl, 'l.%I', 'compared'), rowbranch.column_list(tbl, 'rb_base.%I', 'compared'));
+END
+$$;
+
+CREATE FUNCTION rowbranch.kept_changes_sql(tbl regclass, kept_changes text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT format('SELECT x.*%s FROM %I x LEFT JOIN %s rb_parent ON %s',
+                  rowbranch.parent_columns_sql(tbl, '(x.rb_was).%I', '(x.rb_now).%I', 'x.rb_new', 'x.rb_gone'),
+                  kept_changes, tbl, rowbranch.key_list(tbl, 'rb_parent.%1$I %2$s x.%1$I', ' AND '))
+$$;
+
+CREATE FUNCTION rowbranch.parent_columns_sql(tbl regclass, base_column text, branch_column text, is_new text, is_gone text) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    parent_is_absent text := '(rb_parent.tableoid IS NULL)';
+BEGIN
+    RETURN format(
+        ', CASE WHEN NOT %1$s THEN ROW(%2$s)::%3$s END AS rb_parent'
+        ', CASE WHEN %4$s THEN %1$s WHEN %1$s THEN false ELSE ROW(%5$s)::record OPERATOR(pg_catalog.*=) ROW(%6$s)::record END AS rb_parent_is_base'
+        ', CASE WHEN %7$s THEN %1$s WHEN %1$s THEN false ELSE ROW(%5$s)::record OPERATOR(pg_catalog.*=) ROW(%8$s)::record END AS rb_parent_is_branch',
+        parent_is_absent, rowbranch.column_list(tbl, 'rb_parent.%I', 'all'), tbl, is_new,
+        rowbranch.column_list(tbl, 'rb_parent.%I', 'compared'), rowbranch.column_list(tbl, base_column, 'compared'),
+        is_gone, rowbranch.column_list(tbl, branch_column, 'compared'));
+END
+$$;
+
+CREATE FUNCTION rowbranch.column_list(tbl regclass, pattern text, kept text, among text[] DEFAULT NULL) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT string_agg(format(pattern, a.attname), ', ' ORDER BY a.attnum)
+      FROM pg_attribute a
+     WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped AND (among IS NULL OR a.attname = ANY (among))
+       AND CASE kept WHEN 'compared' THEN a.attgenerated = ''
+                     WHEN 'written' THEN a.attgenerated = ''
+                     WHEN 'updated' THEN a.attgenerated = '' AND a.attidentity <> 'a'
+                     WHEN 'always' THEN a.attidentity = 'a'
+                     ELSE true END
+$$;
+
+CREATE FUNCTION rowbranch.changes_identity_sql(tbl regclass) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN rowbranch.column_list(tbl, '%I', 'always') IS NULL THEN 'false'
+                ELSE format('NOT c.rb_new AND NOT c.rb_gone AND NOT c.rb_parent_is_branch AND ROW(%s) IS DISTINCT FROM ROW(%s)',
+                            rowbranch.column_list(tbl, '(c.rb_now).%I', 'always'), rowbranch.column_list(tbl, '(c.rb_was).%I', 'always')) END
+$$;
+
+CREATE FUNCTION rowbranch.key_equality_operator(tbl regclass, key_position integer) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN m.amname = 'btree'
+                THEN (SELECT format('OPERATOR(%I.%s)', n.nspname, o.oprname)
+                        FROM pg_amop p
+                        JOIN pg_operator o ON o.oid = p.amopopr
+                        JOIN pg_namespace n ON n.oid = o.oprnamespace
+                       WHERE p.amopfamily = c.opcfamily AND p.amoplefttype = c.opcintype AND p.amoprighttype = c.opcintype AND p.amopstrategy = 3)
+                ELSE 'OPERATOR(pg_catalog.=)' END
+      FROM pg_index i
+      JOIN pg_opclass c ON c.oid = i.indclass[key_position - 1]
+      JOIN pg_am m ON m.oid = c.opcmethod
+     WHERE i.indrelid = tbl AND i.indisprimary
+$$;
+
+CREATE FUNCTION rowbranch.key_list(tbl regclass, pattern text, separator text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT string_agg(format(pattern, a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), separator ORDER BY k.position)
+      FROM pg_index i
+     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+     WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts
+$$;
+
+REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_branch(text), rowbranch.merge(text), rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.branches() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.add_system_triggers(regclass, regclass, text, text),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.forget_plans(regclass) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.key_out_of_step(regclass, regclass), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name), rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass),rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_beside_a_branch(regclass, text), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
+
+CREATE EVENT TRIGGER rowbranch_keep_in_step ON ddl_command_end
+    EXECUTE FUNCTION rowbranch.keep_in_step();
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
+
+CREATE EVENT TRIGGER rowbranch_keep_rewrites_from_branches ON table_rewrite
+    EXECUTE FUNCTION rowbranch.keep_rewrites_from_branches();
+ALTER EVENT TRIGGER rowbranch_keep_rewrites_from_branches ENABLE ALWAYS;

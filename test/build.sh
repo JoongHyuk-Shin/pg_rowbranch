@@ -1,0 +1,962 @@
+#!/bin/bash
+set -euo pipefail
+mutation=${MUTATION:-none}
+source_tree=${SOURCE_TREE:-$(cd "$(dirname "$0")/.." && pwd)}
+build_tree=${BUILD_TREE:-/tmp/rowbranch-build}
+rm -rf "$build_tree"
+cp -r "$source_tree" "$build_tree"
+cd "$build_tree"
+mutate() {
+case "$mutation" in
+  none) ;;
+  ignore_pins_being_taken)
+    sed -i 's/if (pg_atomic_read_membarrier_u32(&pins->pins_being_taken) != 0)/if (false)/' src/pins.c
+    grep -c 'if (false)' src/pins.c ;;
+  ignore_own_pin)
+    sed -i 's/if (is_own_record \&\& !rowbranch_this_transaction_pinned_after(trailing_died_seq))/if (is_own_record)/' src/history.c
+    grep -c 'if (is_own_record)' src/history.c ;;
+  enable_takes_a_partition)
+    sed -i 's/^    IF (SELECT relispartition FROM pg_class WHERE oid = tbl) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  enable_takes_a_table_with_children)
+    sed -i 's/^    IF EXISTS (SELECT 1 FROM pg_inherits WHERE inhparent = tbl) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  enable_takes_a_deferrable_key)
+    sed -i 's/^    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = tbl AND contype = .p. AND condeferrable) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  let_enabled_tables_be_joined)
+    sed -i 's/^    IF joined IS NOT NULL THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  marks_a_statement_can_write)
+    sed -i 's/^\treturn reference->eref != NULL \&\& strcmp(reference->eref->aliasname, mark) == 0;$/\treturn reference->eref != NULL \&\& strncmp(reference->eref->aliasname, mark, strlen(reference->eref->aliasname)) == 0;/' src/routing.c
+    grep -c 'strncmp(reference->eref->aliasname, mark, strlen(reference->eref->aliasname)) == 0;' src/routing.c ;;
+  system_columns_at_the_top_level_only)
+    sed -i 's/^\t\tfound = query_tree_walker((Query \*) node, system_column_walker, search, 0);$/\t\tfound = false;/' src/routing.c
+    grep -c 'found = false;' src/routing.c ;;
+  row_marks_on_a_branch_read)
+    sed -i 's/^\t\t\tif (get_parse_rowmark(query, range_table_index) != NULL)$/\t\t\tif (false)/' src/routing.c
+    grep -c 'if (false)' src/routing.c ;;
+  sample_every_row_of_a_branch)
+    sed -i 's/^\t\t\tif (reference->tablesample != NULL)$/\t\t\tif ((reference->tablesample = NULL) != NULL)/' src/routing.c
+    grep -c 'if ((reference->tablesample = NULL) != NULL)' src/routing.c ;;
+  route_foreign_key_checks)
+    sed -i '/^route_planner(/,/^}$/s/^\tif (is_on_branch() \&\& !InNoForceRLSOperation())$/\tif (is_on_branch() \&\& true)/' src/routing.c
+    grep -c 'if (is_on_branch() && true)' src/routing.c ;;
+  guard_foreign_key_checks)
+    sed -i '/^refuse_what_is_not_routed(/,/^}$/s/^\tif (is_on_branch() \&\& !InNoForceRLSOperation())$/\tif (is_on_branch() \&\& true)/' src/routing.c
+    grep -c 'if (is_on_branch() && true)' src/routing.c ;;
+  delete_returns_a_new_row)
+    sed -i 's/^\t\t\treturn_null_for(write, VAR_RETURNING_NEW, false);$/\t\t\t(void) write;/' src/routing.c
+    grep -c '(void) write;' src/routing.c ;;
+  insert_returns_an_old_row)
+    sed -i 's/^\t\treturn_null_for(write, VAR_RETURNING_OLD, stated != NULL \&\& stated->action == ONCONFLICT_UPDATE);$/\t\t(void) write;/' src/routing.c
+    grep -c '(void) write;' src/routing.c ;;
+  included_columns_in_the_key_of_enable)
+    sed -i '/^CREATE FUNCTION rowbranch.enable/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
+    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+  included_columns_in_the_key_of_the_read)
+    sed -i '/^CREATE FUNCTION rowbranch.read_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
+    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+  included_columns_in_the_key_of_the_claim)
+    sed -i '/^CREATE FUNCTION rowbranch.claim_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
+    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+  included_columns_in_the_key_of_the_write)
+    sed -i '/^CREATE FUNCTION rowbranch.write_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
+    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+  included_columns_in_the_key_of_the_claim_of_given_keys)
+    sed -i '/^CREATE FUNCTION rowbranch.claim_given_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
+    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+  included_columns_in_the_key_of_the_first_given_row)
+    sed -i '/^CREATE FUNCTION rowbranch.first_given_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
+    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+  stored_columns_plain_beside)
+    sed -i "s/WHEN 's' THEN format(' GENERATED ALWAYS AS (NULL::%s) STORED', format_type(a.atttypid, a.atttypmod))\$/WHEN 's' THEN ''/" pg_rowbranch--0.2.sql
+    grep -c "WHEN 's' THEN ''\$" pg_rowbranch--0.2.sql ;;
+  generation_expression_written_as_text)
+    sed -i "s/^                                                WHEN 's' THEN format(' GENERATED ALWAYS AS (NULL::%s) STORED', format_type(a.atttypid, a.atttypmod))\$/                                                WHEN 's' THEN format(' GENERATED ALWAYS AS (%s) STORED', (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = a.attrelid AND d.adnum = a.attnum))/" pg_rowbranch--0.2.sql
+    grep -c "WHEN 's' THEN format(' GENERATED ALWAYS AS (%s) STORED', (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = a.attrelid AND d.adnum = a.attnum))\$" pg_rowbranch--0.2.sql ;;
+  virtual_expressions_left_as_placeholders)
+    sed -i "s/ AND attgenerated <> '' ORDER BY attnum);\$/ AND attgenerated = 's' ORDER BY attnum);/" pg_rowbranch--0.2.sql
+    grep -c " AND attgenerated = 's' ORDER BY attnum);\$" pg_rowbranch--0.2.sql ;;
+  generation_expression_not_copied_to_the_layer)
+    sed -i "s/^    PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch.%I', layer_name)::regclass, 2)\$/    PERFORM 1/" pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1$' pg_rowbranch--0.2.sql ;;
+  column_numbers_of_a_copied_expression_not_moved)
+    sed -i 's/^\t\tplaces->attnums\[place\] = place + 1 + fixed;$/\t\tplaces->attnums[place] = place + 1;/' src/storage.c
+    grep -c 'places->attnums\[place\] = place + 1;$' src/storage.c ;;
+  last_relation_made_under_its_own_name)
+    sed -i -e "s/^    last_made_as constant text := 'lhist_' || tbl::oid || '_making';\$/    last_made_as constant text := 'lhist_' || tbl::oid;/" -e "/^    EXECUTE format('ALTER TABLE rowbranch.%I RENAME TO %I', last_made_as, layer_history_name);\$/d" pg_rowbranch--0.2.sql
+    echo $(($(grep -c "^    last_made_as constant text := 'lhist_' || tbl::oid;\$" pg_rowbranch--0.2.sql) - $(grep -c "RENAME TO %I', last_made_as, layer_history_name" pg_rowbranch--0.2.sql))) ;;
+  dropped_places_of_the_table_copied)
+    sed -i 's/^\t\t\trecord->tts_isnull\[FIXED_COLUMNS + column\] = true;$/\t\t\t(void) column;/' src/history.c
+    grep -c '(void) column;' src/history.c ;;
+  virtual_columns_plain_beside)
+    sed -i "s/WHEN 'v' THEN format(' GENERATED ALWAYS AS (NULL::%s) VIRTUAL', format_type(a.atttypid, a.atttypmod))\$/WHEN 'v' THEN ''/" pg_rowbranch--0.2.sql
+    grep -c "WHEN 'v' THEN ''\$" pg_rowbranch--0.2.sql ;;
+  type_modifier_left_out_beside)
+    sed -i "s/ELSE format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod))\$/ELSE format('%I %s', a.attname, format_type(a.atttypid, NULL))/" pg_rowbranch--0.2.sql
+    grep -c "ELSE format('%I %s', a.attname, format_type(a.atttypid, NULL))\$" pg_rowbranch--0.2.sql ;;
+  collation_left_out_beside)
+    sed -i "s/^                         || CASE WHEN a.attcollation <> 0 THEN ' COLLATE ' || a.attcollation::regcollation ELSE '' END\$/                         || ''/" pg_rowbranch--0.2.sql
+    grep -c "^                         || ''\$" pg_rowbranch--0.2.sql ;;
+  not_null_left_out_beside)
+    sed -i "s/^                         || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END\$/                         || ''/" pg_rowbranch--0.2.sql
+    grep -c "^                         || ''\$" pg_rowbranch--0.2.sql ;;
+  dropped_places_left_out_beside)
+    sed -i '/^CREATE FUNCTION rowbranch.columns_like(/,/^\$\$;/s/^     WHERE a.attrelid = tbl AND a.attnum > 0$/     WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped/' pg_rowbranch--0.2.sql
+    grep -c '^     WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped$' pg_rowbranch--0.2.sql ;;
+  dropped_places_kept_as_columns)
+    sed -i "s/^        EXECUTE format('ALTER TABLE %s DROP COLUMN %I', placeholder.beside, placeholder.attname);\$/        NULL;/" pg_rowbranch--0.2.sql
+    grep -c '^        NULL;$' pg_rowbranch--0.2.sql ;;
+  dropped_places_left_out_of_the_read)
+    sed -i '/^CREATE FUNCTION rowbranch.read_sql(/,/^\$\$;/s/^     WHERE attrelid = tbl AND attnum > 0;$/     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped;/' pg_rowbranch--0.2.sql
+    grep -c '^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped;$' pg_rowbranch--0.2.sql ;;
+  null_at_a_dropped_place_of_the_read)
+    sed -i "s/format('0 AS rb_gone_%s', attnum)/format('NULL::integer AS rb_gone_%s', attnum)/" pg_rowbranch--0.2.sql
+    echo $(($(grep -c "format('NULL::integer AS rb_gone_%s', attnum)" pg_rowbranch--0.2.sql) - 2)) ;;
+  leave_relations_of_a_dropped_table)
+    sed -i 's/^\trecordDependencyOn(&beside, &table, DEPENDENCY_INTERNAL);$/\t(void) table;/' src/storage.c
+    grep -c '(void) table;' src/storage.c ;;
+  take_a_free_slot_before_the_own)
+    sed -i 's/^\t\tif (shared_state->slots\[slot\].database == MyDatabaseId)$/\t\tif (shared_state->slots[slot].database == InvalidOid) break; else if (shared_state->slots[slot].database == MyDatabaseId)/' src/pins.c
+    grep -c 'database == InvalidOid) break; else if' src/pins.c ;;
+  copy_into_a_column_of_another_type)
+    sed -i 's/^\t\tif (TupleDescAttr(history_columns, column + FIXED_COLUMNS)->atttypid != TupleDescAttr(source_columns, column)->atttypid)$/\t\tif (false)/' src/history.c
+    grep -c 'if (false)' src/history.c ;;
+  keep_slots_of_dropped_databases)
+    sed -i 's/^\t\tfree_slots_of_dropped_databases();$/\t\t(void) 0;/' src/pins.c
+    grep -c '(void) 0;' src/pins.c ;;
+  forget_stored_pins)
+    sed -i 's/if (pg_atomic_read_u32(&pins->newest_pin_seq_loaded) == 0)/if (false)/' src/pins.c
+    grep -c 'if (false)' src/pins.c ;;
+  inline_sql_functions)
+    sed -i 's/return is_sql_language;/return false \&\& is_sql_language;/' src/routing.c
+    grep -c 'return false && is_sql_language;' src/routing.c ;;
+  keep_plans_across_branches)
+    sed -i '/^branch_changed(/,/^}$/s/^\tResetPlanCache();$/\t(void) new_value;/' src/routing.c
+    grep -c '(void) new_value;' src/routing.c ;;
+  keep_plans_of_an_undone_branch)
+    sed -i '/^forget_an_undone_branch(/,/^}$/s/^\tResetPlanCache();$/\t(void) 0;/' src/routing.c
+    grep -c '(void) 0;' src/routing.c ;;
+  texts_under_the_snapshot_of_the_statement)
+    sed -i 's/^\tif (!IsInParallelMode())$/\tif (false)/' src/routing.c
+    grep -c 'if (false)' src/routing.c ;;
+  statements_of_another_pin)
+    sed -i 's/^\t\t\tif (planned_pin != shown_pin \&\& !IsParallelWorker() \&\& !snapshot_shows_pin(query_desc->snapshot, planned_pin))$/\t\t\tif (false)/' src/routing.c
+    grep -c 'if (false)' src/routing.c ;;
+  texts_from_before_a_wait)
+    sed -i 's/^\t\tif (generation_before == cached_reads_generation || is_pin_of_the_branch_now(built_for_pin))$/\t\tif (true)/' src/routing.c
+    grep -c 'if (true)' src/routing.c ;;
+  merge_beside_writers)
+    sed -i "/^CREATE FUNCTION rowbranch.merge_body(/,/^\\\$\\\$;/s/^    EXECUTE format('LOCK TABLE .*\$/    NULL;/" pg_rowbranch--0.2.sql
+    grep -c '^    NULL;$' pg_rowbranch--0.2.sql ;;
+  drop_beside_writers)
+    sed -i "/^CREATE FUNCTION rowbranch.drop_branch_body(/,/^\\\$\\\$;/s/^    PERFORM rowbranch.drop_view_of_a_branch(dropped.layer);\$/    NULL;/" pg_rowbranch--0.2.sql
+    grep -c '^    NULL;$' pg_rowbranch--0.2.sql ;;
+  merge_holds_back_every_branch)
+    sed -i "/^CREATE FUNCTION rowbranch.merge_body(/,/^\\\$\\\$;/s/^    EXECUTE format('LOCK TABLE .*\$/    EXECUTE (SELECT string_agg(format('LOCK TABLE %s IN SHARE ROW EXCLUSIVE MODE', e.layer), '; ' ORDER BY e.relid) FROM rowbranch.enabled e);/" pg_rowbranch--0.2.sql
+    grep -c "^    EXECUTE (SELECT string_agg(format('LOCK TABLE" pg_rowbranch--0.2.sql ;;
+  writes_without_the_lock_of_the_branch)
+    sed -i 's/^\tbranch_lock = lock_branch_for_write();$/\tbranch_lock = InvalidOid;/' src/routing.c
+    grep -c '^	branch_lock = InvalidOid;$' src/routing.c ;;
+  lock_of_the_branch_before_it_was_made_again)
+    sed -i 's/^\t\tif (lock_relation_of_the_branch_now() == lock_oid)$/\t\tif (lock_oid != InvalidOid)/' src/routing.c
+    grep -c '^		if (lock_oid != InvalidOid)$' src/routing.c ;;
+  writes_on_a_branch_whose_lock_is_gone)
+    sed -i 's/^\tif (!OidIsValid(lock_oid))$/\tif (false)/' src/routing.c
+    grep -c '^	if (false)$' src/routing.c ;;
+  locks_of_branches_left_unbound)
+    sed -i "s/^    PERFORM rowbranch.bind_to_table(format('rowbranch.branch_%s', layer_id)::regclass, 'rowbranch.branch_list'::regclass);\$/    NULL;/" pg_rowbranch--0.2.sql
+    grep -c '^    NULL;$' pg_rowbranch--0.2.sql ;;
+  kept_statements_open_to_every_role)
+    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
+    grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
+  names_of_kept_rows_start_again_in_every_call)
+    sed -i 's/^\tuint64\t\tkept_before = kept_rows_named;$/\tuint64\t\tkept_before = kept_rows_named = 0;/' src/calls.c
+    grep -c '^	uint64		kept_before = kept_rows_named = 0;$' src/calls.c ;;
+  kept_rows_left_to_the_end_of_the_transaction)
+    sed -i 's/^\t\tdrop_rows_kept_after(kept_before);$/\t\t(void) kept_before;/' src/calls.c
+    grep -c '^		(void) kept_before;$' src/calls.c ;;
+  generated_columns_compared)
+    sed -i "s/^       AND CASE kept WHEN 'compared' THEN a.attgenerated = ''\$/       AND CASE kept WHEN 'compared' THEN a.attgenerated <> 'v'/" pg_rowbranch--0.2.sql
+    grep -c "^       AND CASE kept WHEN 'compared' THEN a.attgenerated <> 'v'$" pg_rowbranch--0.2.sql ;;
+  deletes_of_layer_rows_recorded)
+    sed -i "s/CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE ON rowbranch.%I/CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE OR DELETE ON rowbranch.%I/" pg_rowbranch--0.2.sql
+    grep -c "CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE OR DELETE ON rowbranch.%I" pg_rowbranch--0.2.sql ;;
+  upserts_without_the_claim)
+    sed -i '/^claim_of_given_keys/,/^}/s/^\treturn with_query;$/\treturn (CommonTableExpr *) NULL;/' src/routing.c
+    grep -c 'return (CommonTableExpr \*) NULL;' src/routing.c ;;
+  statement_set_over_a_tombstone)
+    sed -i 's/^\t\ttaken->expr = choose_by_tombstone(tombstone_flag_of(target_index, 0, VAR_RETURNING_DEFAULT), taken->expr, of_a_row);$/\t\ttaken->expr = of_a_row;/' src/routing.c
+    grep -c 'taken->expr = of_a_row;' src/routing.c ;;
+  statement_condition_over_a_tombstone)
+    sed -i 's/^\tapplies->defresult = stated->onConflictWhere != NULL ? .*$/\tfolded->onConflictWhere = stated->onConflictWhere;/' src/routing.c
+    grep -c 'folded->onConflictWhere = stated->onConflictWhere;' src/routing.c ;;
+  old_row_absent_after_every_upsert)
+    sed -i 's/^\t\tif (!context->only_of_a_tombstone)$/\t\tif (!context->only_of_a_tombstone || true)/' src/routing.c
+    grep -c 'if (!context->only_of_a_tombstone || true)' src/routing.c ;;
+  old_row_of_a_tombstone_returned)
+    sed -i 's/^\t\treturn (Node \*) choose_by_tombstone(tombstone_flag_of(context->target_index, context->sublevels_up, context->side),$/\t\treturn (Node *) choose_by_tombstone((Var *) makeBoolConst(false, false),/' src/routing.c
+    grep -c 'return (Node \*) choose_by_tombstone((Var \*) makeBoolConst(false, false),' src/routing.c ;;
+  every_given_row_passed_on)
+    sed -i 's/^\tif (write->onConflict->action == ONCONFLICT_NOTHING \&\& !gives_one_row)$/\tif (false \&\& !gives_one_row)/' src/routing.c
+    grep -c 'if (false && !gives_one_row)' src/routing.c ;;
+  conflicts_of_any_target_routed)
+    sed -i 's/^\t\t\treturn write->onConflict == NULL || is_conflict_on_the_key(write, table);$/\t\t\treturn write->onConflict == NULL || is_conflict_on_the_key(write, table) || true;/' src/routing.c
+    grep -c 'is_conflict_on_the_key(write, table) || true;' src/routing.c ;;
+  small_layer_planned_at_its_size)
+    sed -i '/^\tget_relation_info_hook = plan_small_layer_as_ten_pages;$/d' src/routing.c
+    echo $((1 - $(grep -c 'get_relation_info_hook = plan_small_layer_as_ten_pages;' src/routing.c))) ;;
+  given_rows_computed_again_for_the_write)
+    sed -i 's/^\twrite->targetList = taken;$/\t(void) taken;/' src/routing.c
+    grep -c '(void) taken;' src/routing.c ;;
+  changed_columns_of_any_row_type)
+    sed -i 's/^\tif (HeapTupleHeaderGetTypeId(row) != seen->row_type || HeapTupleHeaderGetTypMod(row) != seen->row_typmod)$/\tif (false)/' src/changes.c
+    grep -c '^	if (false)$' src/changes.c ;;
+  absent_base_rows_by_a_null_key)
+    sed -i "s/^    base_is_absent text := '(rb_base.rb_there IS NULL)';\$/    base_is_absent text := '(' || rowbranch.key_list(tbl, 'rb_base.%I IS NULL', ' AND ') || ')';/" pg_rowbranch--0.2.sql
+    grep -c "^    base_is_absent text := '(' || rowbranch.key_list" pg_rowbranch--0.2.sql ;;
+  absent_parent_rows_by_a_null_key)
+    sed -i "s/^    parent_is_absent text := '(rb_parent.tableoid IS NULL)';\$/    parent_is_absent text := '(' || rowbranch.key_list(tbl, 'rb_parent.%I IS NULL', ' AND ') || ')';/" pg_rowbranch--0.2.sql
+    grep -c "^    parent_is_absent text := '(' || rowbranch.key_list" pg_rowbranch--0.2.sql ;;
+  merge_over_an_identity_it_does_not_write)
+    sed -i 's/^    IF unwritable > 0 THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  updates_of_a_table_nothing_can_update)
+    sed -i 's/^    IF assignments IS NOT NULL THEN$/    IF true THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF true THEN$' pg_rowbranch--0.2.sql ;;
+  the_same_change_beside_a_merge_is_a_conflict)
+    sed -i 's/^        IF changed_differently > 0 THEN$/        IF true THEN/' pg_rowbranch--0.2.sql
+    grep -c '^        IF true THEN$' pg_rowbranch--0.2.sql ;;
+  merge_over_rows_a_trigger_kept_out)
+    sed -i 's/^        IF kept_out > 0 THEN$/        IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^        IF false THEN$' pg_rowbranch--0.2.sql ;;
+  texts_made_as_the_caller)
+    sed -i 's/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\tSetUserIdAndSecContext(caller, caller_security_context | SECURITY_LOCAL_USERID_CHANGE);/' src/routing.c
+    grep -c '^	SetUserIdAndSecContext(caller, caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$' src/routing.c ;;
+  relations_of_a_text_checked_for_the_caller)
+    sed -i 's/^\t\t\tpermission->checkAsUser = owner_of_relation(permission->relid);$/\t\t\tpermission->checkAsUser = InvalidOid;/' src/routing.c
+    grep -c '^			permission->checkAsUser = InvalidOid;$' src/routing.c ;;
+  table_arm_checked_for_the_caller)
+    sed -i 's/^\t\t\tpermission->checkAsUser = owner_of_relation(permission->relid);$/\t\t\tpermission->checkAsUser = get_rel_namespace(permission->relid) == get_namespace_oid("rowbranch", false) ? owner_of_relation(permission->relid) : InvalidOid;/' src/routing.c
+    grep -c 'get_namespace_oid("rowbranch", false) ? owner_of_relation(permission->relid) : InvalidOid;$' src/routing.c ;;
+  reads_without_the_entry_of_the_statement)
+    sed -i 's/^\tif (reference->perminfoindex != 0)$/\tif (false)/' src/routing.c
+    grep -c '^	if (false)$' src/routing.c ;;
+  branch_functions_open_to_every_role)
+    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), .* FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
+    grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
+  statements_as_a_role_open_to_every_role)
+    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
+    grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
+  unchecked_functions_open_to_every_role)
+    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), .* FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
+    grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
+  statements_of_a_call_run_as_the_owner)
+    sed -i 's/^\tSetUserIdAndSecContext(running_role, owner_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\tSetUserIdAndSecContext(owner, owner_security_context | SECURITY_LOCAL_USERID_CHANGE);/' src/calls.c
+    grep -c '^	SetUserIdAndSecContext(owner, owner_security_context | SECURITY_LOCAL_USERID_CHANGE);$' src/calls.c ;;
+  relations_of_a_call_checked_for_the_caller)
+    sed -i 's/^\tif (is_own)$/\tif (is_own \&\& false)/' src/routing.c
+    grep -c '^	if (is_own && false)$' src/routing.c ;;
+  own_mark_kept_past_its_statement)
+    sed -i 's/^\tnext_statement_is_own = false;$/\t(void) is_own;/' src/routing.c
+    grep -c '^	(void) is_own;$' src/routing.c ;;
+  path_of_the_caller_kept_past_its_statement)
+    sed -i '/^rowbranch_rows_as(/,/^}$/s/^\tAtEOXact_GUC(true, settings_level);$/\t(void) settings_level;/' src/calls.c
+    grep -c '^	(void) settings_level;$' src/calls.c ;;
+  path_of_the_caller_kept_past_the_kept_read)
+    sed -i '/^rowbranch_keep_rows(/,/^}$/s/^\tAtEOXact_GUC(true, settings_level);$/\t(void) settings_level;/' src/calls.c
+    grep -c '^	(void) settings_level;$' src/calls.c ;;
+  statements_of_a_call_parsed_under_the_path_of_the_caller)
+    sed -i 's/^\trowbranch_mark_next_statement_own(true, path_to_run_under);$/\tif (path_to_run_under != NULL) (void) set_config_option("search_path", path_to_run_under, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);\n\trowbranch_mark_next_statement_own(true, NULL);/' src/calls.c
+    grep -c '^	rowbranch_mark_next_statement_own(true, NULL);$' src/calls.c ;;
+  statements_of_a_call_run_under_the_path_of_their_writer)
+    sed -i 's/^\tif (path_to_run_under != NULL)$/\tif (false)/' src/routing.c
+    grep -c '^	if (false)$' src/routing.c ;;
+  diff_read_under_the_path_of_its_writer)
+    sed -i 's/^            rowbranch.changes_sql(storage.relid, compared, false)), caller_path, true)$/            rowbranch.changes_sql(storage.relid, compared, false)), NULL, true)/' pg_rowbranch--0.2.sql
+    grep -c '^            rowbranch.changes_sql(storage.relid, compared, false)), NULL, true)$' pg_rowbranch--0.2.sql ;;
+  conflicts_read_under_the_path_of_its_writer)
+    sed -i 's/^            rowbranch.changes_sql(storage.relid, compared, true)), caller_path, true)$/            rowbranch.changes_sql(storage.relid, compared, true)), NULL, true)/' pg_rowbranch--0.2.sql
+    grep -c '^            rowbranch.changes_sql(storage.relid, compared, true)), NULL, true)$' pg_rowbranch--0.2.sql ;;
+  kept_read_under_the_path_of_its_writer)
+    sed -i "s/^     CROSS JOIN LATERAL rowbranch.keep_rows(caller, rowbranch.changes_sql(e.relid, merged, false), caller_path) kept(changes)\$/     CROSS JOIN LATERAL rowbranch.keep_rows(caller, rowbranch.changes_sql(e.relid, merged, false), 'pg_catalog, pg_temp') kept(changes)/" pg_rowbranch--0.2.sql
+    grep -c "rowbranch.changes_sql(e.relid, merged, false), 'pg_catalog, pg_temp') kept(changes)\$" pg_rowbranch--0.2.sql ;;
+  drop_without_the_privilege_to_delete)
+    sed -i "s/^        IF NOT has_table_privilege(caller, held.relid::oid, 'DELETE') THEN\$/        IF false THEN/" pg_rowbranch--0.2.sql
+    grep -c '^        IF false THEN$' pg_rowbranch--0.2.sql ;;
+  calls_over_the_policies_of_the_role)
+    sed -i 's/^        IF rowbranch.is_policed(storage.relid, caller) THEN$/        IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^        IF false THEN$' pg_rowbranch--0.2.sql ;;
+  merge_under_the_path_of_the_session)
+    sed -i "/^CREATE FUNCTION rowbranch.merge_body(/,/^\\\$\\\$;/s/^LANGUAGE plpgsql SET rowbranch.branch = 'main' SET search_path = pg_catalog, pg_temp AS \\\$\\\$\$/LANGUAGE plpgsql SET rowbranch.branch = 'main' AS \$\$/" pg_rowbranch--0.2.sql
+    grep -c "^LANGUAGE plpgsql SET rowbranch.branch = 'main' AS" pg_rowbranch--0.2.sql ;;
+  create_branch_under_the_path_of_the_session)
+    sed -i '/^CREATE FUNCTION rowbranch.create_branch(/,/^\$\$;$/ s/^LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS \$\$$/LANGUAGE plpgsql SECURITY DEFINER AS $$/' pg_rowbranch--0.2.sql
+    grep -c '^LANGUAGE plpgsql SECURITY DEFINER AS' pg_rowbranch--0.2.sql ;;
+  history_relations_looked_up_as_the_writer)
+    sed -i 's/^\thistory_oid = relation_named(trigger->tgargs\[0\]);$/\thistory_oid = DatumGetObjectId(DirectFunctionCall1(regclassin, CStringGetDatum(trigger->tgargs[0])));/' src/history.c
+    grep -c '^	history_oid = DatumGetObjectId(DirectFunctionCall1(regclassin, CStringGetDatum(trigger->tgargs\[0\])));$' src/history.c ;;
+  layer_writes_checked_for_the_caller)
+    sed -i 's/^\tlayer_permission->checkAsUser = owner_of_relation(layer_oid);$/\tlayer_permission->checkAsUser = InvalidOid;/' src/routing.c
+    grep -c '^	layer_permission->checkAsUser = InvalidOid;$' src/routing.c ;;
+  conflict_clause_for_a_key_without_overlaps)
+    sed -i "s/^        skips_taken_keys := '';\$/        skips_taken_keys := skips_taken_keys || '';/" pg_rowbranch--0.2.sql
+    grep -c "^        skips_taken_keys := skips_taken_keys || '';$" pg_rowbranch--0.2.sql ;;
+  inserts_over_a_parent_row_of_the_key)
+    sed -i "s/^        parent_has_no_row := ' AND c.rb_parent_is_base';\$/        parent_has_no_row := '';/" pg_rowbranch--0.2.sql
+    grep -c "^        parent_has_no_row := '';$" pg_rowbranch--0.2.sql ;;
+  history_key_without_a_distinct_count)
+    sed -i "s/ 'n_distinct', -1::real)\$/ 'n_distinct', 0::real)/" pg_rowbranch--0.2.sql
+    grep -c " 'n_distinct', 0::real)\$" pg_rowbranch--0.2.sql ;;
+  distinct_count_for_each_column_of_a_longer_key)
+    sed -i 's/ AND i.indnkeyatts = 1;$/ AND i.indnkeyatts >= 1;/' pg_rowbranch--0.2.sql
+    grep -c ' AND i.indnkeyatts >= 1;$' pg_rowbranch--0.2.sql ;;
+  merge_deletes_where_the_branch_deleted_nothing)
+    sed -i 's/^    IF deletes THEN$/    IF true THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF true THEN$' pg_rowbranch--0.2.sql ;;
+  merge_inserts_where_the_branch_inserted_nothing)
+    sed -i 's/^    IF inserts THEN$/    IF true THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF true THEN$' pg_rowbranch--0.2.sql ;;
+  merge_assigns_the_columns_no_row_changed)
+    sed -i "s/^\(    assignments text := .*\), 'updated', updated);\$/\1, 'updated');/" pg_rowbranch--0.2.sql
+    grep -c "^    assignments text := .*, 'updated');\$" pg_rowbranch--0.2.sql ;;
+  columns_of_new_and_gone_rows_counted_as_updated)
+    sed -i "s/^               ', \\(coalesce(rowbranch.changed_columns(x.rb_now, x.rb_was), ''{}'')\\) FROM %I x',\$/               ', CASE WHEN bool_or(x.rb_gone OR x.rb_new) THEN NULL ELSE \\1 END FROM %I x',/" pg_rowbranch--0.2.sql
+    grep -c "^               ', CASE WHEN bool_or(x.rb_gone OR x.rb_new) THEN NULL ELSE coalesce(rowbranch.changed_columns(x.rb_now, x.rb_was), ''{}'') END FROM %I x',$" pg_rowbranch--0.2.sql ;;
+  errors_before_the_invalidations)
+    sed -i 's/^\t\t\t\tAcceptInvalidationMessages();$/\t\t\t\t(void) shown_pin;/' src/routing.c
+    grep -c '^				(void) shown_pin;$' src/routing.c ;;
+  kept_plans_without_the_lock_of_the_branch)
+    sed -i 's/^\tif (OidIsValid(branch_lock))$/\tif (false)/' src/routing.c
+    grep -c '^	if (false)$' src/routing.c ;;
+  merge_over_a_changed_parent)
+    sed -i "s/ AND NOT c.rb_new AND NOT c.rb_parent_is_branch AND %5\\\$s'\$/ AND NOT c.rb_new AND NOT c.rb_parent_is_branch'/" pg_rowbranch--0.2.sql
+    grep -c "AND NOT c.rb_new AND NOT c.rb_parent_is_branch'$" pg_rowbranch--0.2.sql ;;
+  merge_keeps_the_old_pin)
+    sed -i 's/^    UPDATE rowbranch.branch_list b SET pin = new_pin WHERE b.name = merge_body.branch;$/    PERFORM new_pin;/' pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM new_pin;$' pg_rowbranch--0.2.sql ;;
+  rows_that_came_and_went_in_the_diff)
+    sed -i 's/AND CASE WHEN l.rb_dead THEN NOT %2\$s WHEN %2\$s THEN true/AND CASE WHEN l.rb_dead THEN true WHEN %2$s THEN true/' pg_rowbranch--0.2.sql
+    grep -c 'AND CASE WHEN l.rb_dead THEN true WHEN' pg_rowbranch--0.2.sql ;;
+  unchanged_copies_in_the_diff)
+    sed -i "s/^        ' ELSE NOT (ROW(%12\\\$s)::record OPERATOR(pg_catalog.\\*=) ROW(%13\\\$s)::record) END',\$/        ' ELSE true END',/" pg_rowbranch--0.2.sql
+    grep -c "^        ' ELSE true END',$" pg_rowbranch--0.2.sql ;;
+  equal_values_are_no_change)
+    sed -i "s/^        ' ELSE NOT (ROW(%12\\\$s)::record OPERATOR(pg_catalog.\\*=) ROW(%13\\\$s)::record) END',\$/        ' ELSE NOT (ROW(%12\$s)::record OPERATOR(pg_catalog.=) ROW(%13\$s)::record) END',/" pg_rowbranch--0.2.sql
+    grep -c 'record OPERATOR(pg_catalog.=) ROW(%13' pg_rowbranch--0.2.sql ;;
+  the_same_change_is_a_conflict)
+    sed -i "s/^        ', CASE WHEN %7\\\$s THEN %1\\\$s WHEN %1\\\$s THEN false ELSE .* END AS rb_parent_is_branch',\$/        ', false AS rb_parent_is_branch',/" pg_rowbranch--0.2.sql
+    grep -c "^        ', false AS rb_parent_is_branch',$" pg_rowbranch--0.2.sql ;;
+  diff_on_the_branch_of_the_session)
+    sed -i "/^CREATE FUNCTION rowbranch.diff_body(/,/^DECLARE\$/s/ SET rowbranch.branch = 'main'//" pg_rowbranch--0.2.sql
+    grep -c "^LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS" pg_rowbranch--0.2.sql ;;
+  disable_beside_a_branch)
+    sed -i '/^CREATE FUNCTION rowbranch.disable_body(/,/^\$\$;/s/^    IF EXISTS (SELECT 1 FROM rowbranch.branch_list) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  keep_plans_of_dropped_branch)
+    sed -i 's/^\tCacheInvalidateRelcacheByRelid(PG_GETARG_OID(0));$/\t(void) fcinfo;/' src/routing.c
+    grep -c '(void) fcinfo;' src/routing.c ;;
+  keep_reads_after_relation_change)
+    sed -i '/^forget_on_relation_change(Datum arg, Oid relation_oid)$/,/^}$/s/^\tforget_cached_reads();$/\t(void) arg;/' src/routing.c
+    grep -c '(void) arg;' src/routing.c ;;
+  keep_reads_after_abort)
+    sed -i 's/^\tbool\t\tis_undone = event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT || event == XACT_EVENT_PREPARE;$/\tbool\t\tis_undone = event == XACT_EVENT_PREPARE;/' src/routing.c
+    grep -c 'is_undone = event == XACT_EVENT_PREPARE;' src/routing.c ;;
+  keep_reads_after_prepare)
+    sed -i 's/^\tbool\t\tis_undone = event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT || event == XACT_EVENT_PREPARE;$/\tbool\t\tis_undone = event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT;/' src/routing.c
+    grep -c 'is_undone = event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT;' src/routing.c ;;
+  keep_reads_after_subtransaction_abort)
+    sed -i 's/^\tif (event == SUBXACT_EVENT_ABORT_SUB \&\& rowbranch_pins_taken_by_this_session() != pins_taken_before_this_transaction)$/\tif (false)/' src/routing.c
+    grep -c 'if (false)' src/routing.c ;;
+  texts_with_the_policies_of_the_role)
+    sed -i 's/^\t\treference->securityQuals = NIL;$/\t\t(void) reference;/' src/routing.c
+    grep -c '(void) reference;' src/routing.c ;;
+  leaky_conditions_below_the_policies_of_a_read)
+    sed -i 's/^\t\tkeep_leaky_conditions_above(reference);$/\t\t(void) reference;/' src/routing.c
+    grep -c '(void) reference;' src/routing.c ;;
+  leaky_conditions_below_the_policies_of_a_claim)
+    sed -i 's/^\t\tkeep_leaky_conditions_above(inherited);$/\t\t(void) inherited;/' src/routing.c
+    grep -c '(void) inherited;' src/routing.c ;;
+  claim_without_touch)
+    sed -i 's/DO UPDATE SET rb_dead = rb_claim.rb_dead/DO NOTHING/' pg_rowbranch--0.2.sql
+    grep -c 'AS rb_inherited ON CONFLICT .* DO NOTHING' pg_rowbranch--0.2.sql ;;
+  claim_after_the_statement)
+    sed -i 's/if (writer != NULL && IsA(writer, ModifyTableState) && !writer->mt_done && is_claim(writer, estate))/if (false)/' src/routing.c
+    grep -c 'if (false)' src/routing.c ;;
+  writes_in_with_not_routed)
+    sed -i 's/^\t\troute_writes_in_with(parse, &context);$/\t\t(void) reports_delete;/' src/routing.c
+    grep -c '(void) reports_delete;' src/routing.c ;;
+  rows_of_a_claim_computed_at_its_command)
+    sed -i 's/^\touterPlanState(claim)->ExecProcNode = compute_at_statement_command;$/\t(void) compute_at_statement_command;/' src/routing.c
+    grep -c '(void) compute_at_statement_command;' src/routing.c ;;
+  claims_in_the_reverse_order)
+    sed -i 's/^\t\t\tclaims = lappend(claims, writer);$/\t\t\tclaims = lcons(writer, claims);/' src/routing.c
+    grep -c 'claims = lcons(writer, claims);' src/routing.c ;;
+  copies_hidden_from_the_next_claim)
+    sed -i -e '/^\t\testate->es_snapshot->curcid = estate->es_output_cid;$/d' -e 's/^\t\t\trun_claim(lfirst(cell), estate, claim_command);$/&\n\t\testate->es_snapshot->curcid = GetCurrentCommandId(true);/' src/routing.c
+    echo $(($(grep -c 'estate->es_snapshot->curcid = GetCurrentCommandId(true);' src/routing.c) - $(grep -c 'estate->es_snapshot->curcid = estate->es_output_cid;' src/routing.c))) ;;
+  with_queries_of_the_statement_not_counted_for_a_claim)
+    sed -i 's/^\t\t\tcount_reference(context->outer_with_queries, reference->ctename);$/\t\t\t(void) reference;/' src/routing.c
+    grep -c '(void) reference;' src/routing.c ;;
+  keep_command_id)
+    sed -i 's/^\t\testate->es_snapshot->curcid = estate->es_output_cid;$/\t\t(void) estate;/' src/routing.c
+    grep -c '(void) estate;' src/routing.c ;;
+  claim_rows_twice)
+    sed -i 's/^\t\tkeep_one_row_per_key(claimed_rows, table);$/\t\t(void) table;/' src/routing.c
+    grep -c '(void) table;' src/routing.c ;;
+  claim_through_volatile)
+    sed -i 's/if (!reaches_through_volatile_function(write))/if (true)/' src/routing.c
+    grep -c 'if (true)' src/routing.c ;;
+  texts_under_the_session_search_path)
+    sed -i 's/^\t(void) set_config_option("search_path", "pg_catalog", .*$/\t(void) settings_level;/' src/routing.c
+    grep -c '(void) settings_level;' src/routing.c ;;
+  write_without_table_privileges)
+    sed -i 's/^\twrite->rtable = lappend(write->rtable, holder);$/\t(void) holder;/' src/routing.c
+    grep -c '(void) holder;' src/routing.c ;;
+  insert_over_inherited_key)
+    sed -i 's/^\twrite->withCheckOptions = lcons(key_is_free, write->withCheckOptions);$/\t(void) key_is_free;/' src/routing.c
+    grep -c '(void) key_is_free;' src/routing.c ;;
+  insert_over_own_row)
+    sed -i 's/ELSE rowbranch.duplicate_key(%7$L::regclass) END'"'"'$/ELSE false END'"'"'/' pg_rowbranch--0.2.sql
+    grep -c 'ELSE false END' pg_rowbranch--0.2.sql ;;
+  no_guard)
+    sed -i 's/^\t*!rowbranch_is_enabled_table(reference->relid))$/true)/' src/routing.c
+    grep -c '^true)$' src/routing.c ;;
+  copy_not_routed)
+    sed -i 's/^\tif (branch != NULL && IsA(copy, CopyStmt) && copy->relation != NULL)$/\tif (false)/' src/copy.c
+    grep -c 'if (false)' src/copy.c ;;
+  rows_copied_without_their_condition)
+    sed -i 's/if (keeps_row == NULL || ExecQual(keeps_row, row_context))/if (true)/' src/copy.c
+    grep -c 'if (true)' src/copy.c ;;
+  rows_skipped_by_on_error_copied)
+    sed -i 's/if (reader->opts.on_error == COPY_ON_ERROR_IGNORE && reader->escontext->error_occurred)/if (false)/' src/copy.c
+    grep -c 'if (false)' src/copy.c ;;
+  copy_without_the_insert_privilege_check)
+    sed -i 's/^\tcheck_role_may_insert(parse_state, table_item, table, copy->attlist);$/\t(void) check_role_may_insert;/' src/copy.c
+    grep -c '(void) check_role_may_insert;' src/copy.c ;;
+  copy_without_the_source_role_check)
+    sed -i 's/^\tcheck_role_may_read_the_source(copy);$/\t(void) check_role_may_read_the_source;/' src/copy.c
+    grep -c '(void) check_role_may_read_the_source;' src/copy.c ;;
+  copy_from_under_row_security_not_refused)
+    sed -i 's/if (check_enable_rls(RelationGetRelid(table), InvalidOid, false) == RLS_ENABLED)/if (false)/' src/copy.c
+    grep -c 'if (false)' src/copy.c ;;
+  copied_identity_not_overriding)
+    sed -i 's/ OVERRIDING SYSTEM VALUE SELECT / SELECT /' src/copy.c
+    grep -c '(%s) SELECT %s FROM' src/copy.c ;;
+  copy_freeze_taken_on_a_branch)
+    sed -i 's/if (strcmp(option->defname, "freeze") == 0 && defGetBoolean(option))/if (false)/' src/copy.c
+    grep -c 'if (false)' src/copy.c ;;
+  generated_columns_in_the_condition_of_a_copy)
+    sed -i 's/if (attno > 0 && TupleDescAttr(RelationGetDescr(table), attno - 1)->attgenerated)/if (false)/' src/copy.c
+    grep -c 'if (false)' src/copy.c ;;
+  enable_without_asking_who_owns_the_table)
+    sed -i '/^call_body_for_the_owner_of(/,/^}$/s/^\trequire_owner(table_oid);$/\t(void) require_owner;/' src/storage.c
+    grep -c '(void) require_owner;' src/storage.c ;;
+  enable_as_the_caller)
+    sed -i '/^call_body_for_the_owner_of(Oid table_oid, char \*body_name)$/,/^}$/s/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\t(void) rowbranch_owner_of_the_extension_schema;/' src/storage.c
+    grep -c '(void) rowbranch_owner_of_the_extension_schema;' src/storage.c ;;
+  user_triggers_on_an_enabled_table)
+    sed -i 's/NULL, true, false, fires_when);$/NULL, false, false, fires_when);/' src/storage.c
+    grep -c 'NULL, false, false, fires_when);' src/storage.c ;;
+  triggers_not_bound_to_the_history)
+    sed -i 's/^\trecordDependencyOn(&made, history, DEPENDENCY_INTERNAL);$/\t(void) made;/' src/storage.c
+    grep -c '(void) made;' src/storage.c ;;
+  enable_under_the_search_path_of_the_caller)
+    sed -i '/^CREATE FUNCTION rowbranch.enable_body(/,/^DECLARE$/s/^LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp SET default_tablespace/LANGUAGE plpgsql  SET default_tablespace/' pg_rowbranch--0.2.sql
+    grep -c '^LANGUAGE plpgsql  SET default_tablespace' pg_rowbranch--0.2.sql ;;
+  enable_in_the_tablespace_of_the_caller)
+    sed -i "s/ SET default_tablespace = '' SET default_table_access_method = heap AS / SET default_table_access_method = heap AS /" pg_rowbranch--0.2.sql
+    grep -c 'pg_temp SET default_table_access_method = heap AS ' pg_rowbranch--0.2.sql ;;
+  enable_with_the_access_method_of_the_caller)
+    sed -i "s/ SET default_tablespace = '' SET default_table_access_method = heap AS / SET default_tablespace = '' AS /" pg_rowbranch--0.2.sql
+    grep -c "SET default_tablespace = '' AS " pg_rowbranch--0.2.sql ;;
+  truncate_let_through_in_replica)
+    sed -i 's/add_system_trigger(table_oid, refusing, TRIGGER_FIRES_ALWAYS, &history);/add_system_trigger(table_oid, refusing, TRIGGER_FIRES_ON_ORIGIN, \&history);/' src/storage.c
+    grep -c 'refusing, TRIGGER_FIRES_ON_ORIGIN' src/storage.c ;;
+  enable_without_asking_whether_the_relation_exists)
+    sed -i 's/^\tif (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(table_oid)))$/\tif (false)/' src/storage.c
+    grep -c 'if (false)' src/storage.c ;;
+  never_overwrite)
+    sed -i 's/overwrite_trailing = rowbranch_no_pin_can_need(/overwrite_trailing = false \&\& rowbranch_no_pin_can_need(/' src/history.c
+    grep -c 'overwrite_trailing = false &&' src/history.c ;;
+  always_overwrite)
+    sed -i 's/overwrite_trailing = rowbranch_no_pin_can_need(/overwrite_trailing = true || rowbranch_no_pin_can_need(/' src/history.c
+    grep -c 'overwrite_trailing = true ||' src/history.c ;;
+  rewrites_beside_a_branch_let_through)
+    sed -i 's/^\tcall_as_the_owner_of_the_schema("refuse_beside_a_branch", 2, argument_types, arguments);$/\t(void) argument_types;/' src/columns.c
+    grep -c '(void) argument_types;' src/columns.c ;;
+  rewrites_that_keep_values_let_through)
+    sed -i 's/^\tif (!rowbranch_is_enabled_table(table_oid))$/\tif (!rowbranch_is_enabled_table(table_oid) || (DatumGetInt32(OidFunctionCall0(F_PG_EVENT_TRIGGER_TABLE_REWRITE_REASON)) \& 6) == 0)/' src/columns.c
+    grep -c 'F_PG_EVENT_TRIGGER_TABLE_REWRITE_REASON' src/columns.c ;;
+  branch_made_in_the_transaction_of_a_rewrite)
+    sed -i 's/^\tif (rowbranch_this_transaction_left_rows_without_history())$/\tif (false)/' src/pins.c
+    grep -c 'if (false)' src/pins.c ;;
+  rewrite_leaves_no_mark)
+    sed -i '/^rowbranch_keep_rewrites_from_branches(/,/^}$/s/^\trows_without_history_since = GetTopTransactionId();$/\t(void) rows_without_history_since;/' src/columns.c
+    grep -c '(void) rows_without_history_since;' src/columns.c ;;
+  history_made_again_leaves_no_mark)
+    sed -i 's/^        PERFORM rowbranch.note_rows_without_history();$/        NULL;/' pg_rowbranch--0.2.sql
+    grep -c '^        NULL;$' pg_rowbranch--0.2.sql ;;
+  rewrite_gate_off_in_replica)
+    sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_rewrites_from_branches ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
+    echo $((3 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
+  column_gate_off_in_replica)
+    sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
+    echo $((3 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
+  tables_joined_in_replica)
+    sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_enabled_tables_apart ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
+    echo $((3 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
+  columns_followed_as_the_caller)
+    sed -i '/^call_as_the_owner_of_the_schema(/,/^}$/s/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\t(void) rowbranch_owner_of_the_extension_schema;/' src/columns.c
+    grep -c '(void) rowbranch_owner_of_the_extension_schema;' src/columns.c ;;
+  column_gate_inside_its_own_statements)
+    sed -i 's/^\tif (keeping_in_step)$/\tif (false)/' src/columns.c
+    grep -c 'if (false)' src/columns.c ;;
+  stored_default_not_copied)
+    sed -i 's/^            PERFORM rowbranch.copy_missing_value(storage.relid, change.attnum, beside.relid, change.attnum + beside.fixed);$/            NULL;/' pg_rowbranch--0.2.sql
+    grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
+  stored_default_copied_to_any_relation)
+    sed -i '/^rowbranch_copy_missing_value(/,/^}$/s/^\trequire_own_storage_relation(beside_oid);$/\t(void) require_own_storage_relation;/' src/storage.c
+    grep -c '(void) require_own_storage_relation;' src/storage.c ;;
+  stored_default_copied_to_another_type)
+    sed -i 's/^\t\tTupleDescAttr(RelationGetDescr(table), table_attnum - 1)->atttypid != TupleDescAttr(RelationGetDescr(beside), beside_attnum - 1)->atttypid)$/\t\tfalse)/' src/storage.c
+    grep -c '^		false)$' src/storage.c ;;
+  null_in_a_not_null_column_of_a_layer)
+    sed -i "s/^            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I SET NOT NULL', storage.layer, change.layer_name);\$/            NULL;/" pg_rowbranch--0.2.sql
+    grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
+  not_null_dropped_on_the_table_kept_on_the_layer)
+    sed -i "s/^            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I DROP NOT NULL', storage.layer, change.layer_name);\$/            NULL;/" pg_rowbranch--0.2.sql
+    grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
+  not_null_set_beside_a_null_at_a_pin)
+    sed -i 's/^        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name);$/        NULL;/' pg_rowbranch--0.2.sql
+    grep -c '^        NULL;$' pg_rowbranch--0.2.sql ;;
+  not_null_set_above_read_committed)
+    sed -i "/^CREATE FUNCTION rowbranch.refuse_null_at_a_pin(/,/^\\\$\\\$;/s/^    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  not_null_alone_not_looked_at)
+    sed -i 's/^                       OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(e.relid, e.layer)) LOOP$/                       OR false LOOP/' pg_rowbranch--0.2.sql
+    grep -c '^                       OR false LOOP$' pg_rowbranch--0.2.sql ;;
+  not_null_followed_before_the_columns_are_in_step)
+    sed -i '/^CREATE FUNCTION rowbranch.bring_in_step(/,/^\$\$;/s/^        PERFORM rowbranch.follow_columns(storage);$/        PERFORM rowbranch.follow_columns(storage); PERFORM rowbranch.follow_not_null(storage);/' pg_rowbranch--0.2.sql
+    grep -c '^        PERFORM rowbranch.follow_columns(storage); PERFORM rowbranch.follow_not_null(storage);$' pg_rowbranch--0.2.sql ;;
+  not_null_set_beside_a_branch_being_made)
+    sed -i '/^CREATE FUNCTION rowbranch.refuse_null_at_a_pin(/,/^\$\$;/s/^    LOCK TABLE rowbranch.branch_list IN SHARE MODE;$/    NULL;/' pg_rowbranch--0.2.sql
+    grep -c '^    NULL;$' pg_rowbranch--0.2.sql ;;
+  not_null_kept_in_the_histories)
+    sed -i "s/^        EXECUTE format('ALTER TABLE %s ALTER COLUMN %I DROP NOT NULL', loosened.beside, loosened.attname);\$/        NULL;/" pg_rowbranch--0.2.sql
+    grep -c '^        NULL;$' pg_rowbranch--0.2.sql ;;
+  not_null_not_valid_followed)
+    sed -i 's/^                                      AND NOT unproven.convalidated$/                                      AND false/' pg_rowbranch--0.2.sql
+    grep -c '^                                      AND false$' pg_rowbranch--0.2.sql ;;
+  not_null_of_a_column_held_back_by_another)
+    sed -i 's/^                                      AND unproven.conkey = ARRAY\[t.attnum\]$/                                      AND true/' pg_rowbranch--0.2.sql
+    grep -c '^                                      AND true$' pg_rowbranch--0.2.sql ;;
+  null_at_a_pin_read_on_the_branch_of_the_session)
+    sed -i "/^CREATE FUNCTION rowbranch.refuse_null_at_a_pin(/,/^\\\$\\\$;/s/^LANGUAGE plpgsql SET rowbranch.branch = 'main' SET search_path/LANGUAGE plpgsql  SET search_path/" pg_rowbranch--0.2.sql
+    grep -c '^LANGUAGE plpgsql  SET search_path' pg_rowbranch--0.2.sql ;;
+  null_of_a_row_of_nulls_refused)
+    sed -i 's/ WHERE at_the_pin.%I IS NOT DISTINCT FROM NULL)/ WHERE at_the_pin.%I IS NULL)/' pg_rowbranch--0.2.sql
+    grep -c ' WHERE at_the_pin.%I IS NULL)' pg_rowbranch--0.2.sql ;;
+  renames_followed_before_drops)
+    sed -i -z "s/\(        FOR change IN SELECT string_agg(format('DROP COLUMN %I'[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n        END LOOP;\n\)\(        FOR change IN SELECT \* FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o WHERE o.kind = 'renamed' LOOP\n[^\n]*\n        END LOOP;\n        FOR change IN SELECT \* FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o WHERE o.kind = 'renamed' LOOP\n[^\n]*\n        END LOOP;\n\)/\2\1/" pg_rowbranch--0.2.sql
+    awk "/o.kind = 'renamed' LOOP\$/ { renames = NR } /SELECT string_agg\(format\('DROP COLUMN %I'/ { drops = NR } END { print (renames < drops) ? 1 : 0 }" pg_rowbranch--0.2.sql ;;
+  renamed_columns_followed_in_one_round)
+    sed -i "s/^            EXECUTE format('ALTER TABLE %s RENAME COLUMN %I TO %I', beside.relid, change.beside_name, 'rb_moving_' || change.attnum);\$/            NULL;/" pg_rowbranch--0.2.sql
+    grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
+  pin_asked_before_its_rows_are_chosen)
+    sed -i 's/ FROM (SELECT \* FROM (%s) rb_read_at_the_pin OFFSET 0) at_the_pin WHERE/ FROM (SELECT * FROM (%s) rb_read_at_the_pin) at_the_pin WHERE/' pg_rowbranch--0.2.sql
+    grep -c ' rb_read_at_the_pin) at_the_pin WHERE' pg_rowbranch--0.2.sql ;;
+  only_the_first_branch_asked_for_a_null)
+    sed -i '/^CREATE FUNCTION rowbranch.refuse_null_at_a_pin(/,/^\$\$;/s/^    FOR branch IN SELECT \* FROM rowbranch.branch_list ORDER BY name LOOP$/    FOR branch IN SELECT * FROM rowbranch.branch_list ORDER BY name LIMIT 1 LOOP/' pg_rowbranch--0.2.sql
+    grep -c '^    FOR branch IN SELECT \* FROM rowbranch.branch_list ORDER BY name LIMIT 1 LOOP$' pg_rowbranch--0.2.sql ;;
+  null_asked_of_the_rows_a_branch_reads)
+    sed -i 's/rowbranch.as_of_sql(tbl, branch.pin), column_name)$/rowbranch.read_sql(tbl, branch.pin, branch.layer), column_name)/' pg_rowbranch--0.2.sql
+    grep -c 'rowbranch.read_sql(tbl, branch.pin, branch.layer), column_name)$' pg_rowbranch--0.2.sql ;;
+  not_null_dropped_only_after_the_pins_are_asked)
+    sed -i 's/^        IF NOT change.table_holds THEN$/        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name); IF NOT change.table_holds THEN/' pg_rowbranch--0.2.sql
+    grep -c '^        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name); IF NOT change.table_holds THEN$' pg_rowbranch--0.2.sql ;;
+  collation_of_a_new_column_not_followed)
+    sed -i "s/^                           CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END);\$/                           '');/" pg_rowbranch--0.2.sql
+    grep -c "^                           '');\$" pg_rowbranch--0.2.sql ;;
+  columns_named_like_ours_followed)
+    sed -i "s/^\(           CASE WHEN s.attnum IS NULL\) AND t.attname NOT LIKE 'rb._%'\$/\1/" pg_rowbranch--0.2.sql
+    grep -c "^           CASE WHEN s.attnum IS NULL\$" pg_rowbranch--0.2.sql ;;
+  columns_of_a_domain_followed)
+    sed -i "s/^                     AND (SELECT typtype <> 'd' FROM pg_type WHERE oid = t.atttypid) THEN 'added'\$/                     AND true THEN 'added'/" pg_rowbranch--0.2.sql
+    grep -c "^                     AND true THEN 'added'\$" pg_rowbranch--0.2.sql ;;
+  renamed_columns_not_followed)
+    sed -i "s/^                     AND table_expression.is_that_of_beside THEN 'renamed'\$/                     AND table_expression.is_that_of_beside THEN 'other'/" pg_rowbranch--0.2.sql
+    grep -c "^                     AND table_expression.is_that_of_beside THEN 'other'\$" pg_rowbranch--0.2.sql ;;
+  columns_renamed_like_ours_followed)
+    sed -i "s/^                WHEN t.attname NOT LIKE 'rb._%'\$/                WHEN true/" pg_rowbranch--0.2.sql
+    grep -c '^                WHEN true$' pg_rowbranch--0.2.sql ;;
+  dropped_columns_in_step)
+    sed -i 's/^            OR t.attisdropped <> s.attisdropped$/            OR false/' pg_rowbranch--0.2.sql
+    grep -c '^            OR false$' pg_rowbranch--0.2.sql ;;
+  dropped_columns_not_followed)
+    sed -i "s/^                WHEN t.attisdropped AND NOT s.attisdropped THEN 'dropped'\$/                WHEN t.attisdropped AND NOT s.attisdropped THEN 'other'/" pg_rowbranch--0.2.sql
+    grep -c "^                WHEN t.attisdropped AND NOT s.attisdropped THEN 'other'\$" pg_rowbranch--0.2.sql ;;
+  dropped_columns_given_to_an_upsert)
+    sed -i 's/^\t\tif (attribute->attisdropped || attribute->attgenerated != /\t\tif (attribute->attgenerated != /' src/routing.c
+    grep -c 'if (attribute->attgenerated != ' src/routing.c ;;
+  dropped_columns_named_by_a_copy)
+    sed -i 's/^\t\tif (column->attisdropped || column->attgenerated)$/\t\tif (column->attgenerated)/' src/copy.c
+    grep -c 'if (column->attgenerated)$' src/copy.c ;;
+  dropped_columns_claimed)
+    sed -i "/^CREATE FUNCTION rowbranch.claim_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
+    grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
+  dropped_columns_claimed_for_an_upsert)
+    sed -i "/^CREATE FUNCTION rowbranch.claim_given_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
+    grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
+  dropped_columns_of_the_first_given_rows)
+    sed -i "/^CREATE FUNCTION rowbranch.first_given_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
+    grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
+  dropped_columns_written)
+    sed -i "/^CREATE FUNCTION rowbranch.write_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
+    grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
+  dropped_columns_listed_for_a_comparison)
+    sed -i 's/^     WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped AND (among IS NULL OR a.attname = ANY (among))$/     WHERE a.attrelid = tbl AND a.attnum > 0 AND (among IS NULL OR a.attname = ANY (among))/' pg_rowbranch--0.2.sql
+    grep -c '^     WHERE a.attrelid = tbl AND a.attnum > 0 AND (among IS NULL OR a.attname = ANY (among))$' pg_rowbranch--0.2.sql ;;
+  plain_columns_dropped_before_generated_ones)
+    sed -i "s/, ', ' ORDER BY a.attgenerated = '') AS drops\$/, ', ' ORDER BY a.attgenerated <> '') AS drops/" pg_rowbranch--0.2.sql
+    grep -c ", ', ' ORDER BY a.attgenerated <> '') AS drops\$" pg_rowbranch--0.2.sql ;;
+  retyped_columns_not_followed)
+    sed -i "s/ = ANY (i.indkey::smallint\[\])) THEN 'retyped'\$/ = ANY (i.indkey::smallint[])) THEN 'other'/" pg_rowbranch--0.2.sql
+    grep -c " = ANY (i.indkey::smallint\[\])) THEN 'other'\$" pg_rowbranch--0.2.sql ;;
+  key_columns_retyped)
+    sed -i "s/^                     AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = t.attrelid AND i.indisprimary AND t.attnum = ANY (i.indkey::smallint\[\])) THEN 'retyped'\$/                     AND true THEN 'retyped'/" pg_rowbranch--0.2.sql
+    grep -c "^                     AND true THEN 'retyped'\$" pg_rowbranch--0.2.sql ;;
+  generated_columns_retyped)
+    sed -i "s/^                WHEN t.attname = s.attname AND t.attgenerated = '' AND s.attgenerated = ''\$/                WHEN t.attname = s.attname AND t.attgenerated = s.attgenerated/" pg_rowbranch--0.2.sql
+    grep -c '^                WHEN t.attname = s.attname AND t.attgenerated = s.attgenerated$' pg_rowbranch--0.2.sql ;;
+  virtual_expressions_not_followed)
+    sed -i "s/ = (s.atttypid, s.atttypmod, s.attcollation) THEN 'expression'\$/ = (s.atttypid, s.atttypmod, s.attcollation) THEN 'other'/" pg_rowbranch--0.2.sql
+    grep -c " = (s.atttypid, s.atttypmod, s.attcollation) THEN 'other'\$" pg_rowbranch--0.2.sql ;;
+  collation_of_a_retyped_column_not_followed)
+    sed -i "s/^                               CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END);\$/                               '');/" pg_rowbranch--0.2.sql
+    grep -c "^                               '');\$" pg_rowbranch--0.2.sql ;;
+  refused_rewrite_of_a_relation_not_caught)
+    sed -i "s/^            EXCEPTION WHEN SQLSTATE 'RB001' THEN\$/            EXCEPTION WHEN SQLSTATE 'RB002' THEN/" pg_rowbranch--0.2.sql
+    grep -c "^            EXCEPTION WHEN SQLSTATE 'RB002' THEN\$" pg_rowbranch--0.2.sql ;;
+  relations_beside_a_table_rewritten)
+    sed -i 's/^\tif (is_kept_beside_a_table(table_oid))$/\tif (false)/' src/columns.c
+    grep -c 'if (false)' src/columns.c ;;
+  table_without_a_key_in_step)
+    sed -i '/^CREATE FUNCTION rowbranch.key_out_of_step(/,/^\$\$;/s/^           =$/           IS NOT DISTINCT FROM/' pg_rowbranch--0.2.sql
+    grep -c '^           IS NOT DISTINCT FROM$' pg_rowbranch--0.2.sql ;;
+  history_key_compared_by_a_bare_operator)
+    sed -i "s/format('h.%1.I %2.s rb_main.%1.I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer))/format('h.%1\$I = rb_main.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
+    grep -c "format('h.%1.I = rb_main.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
+  layer_key_compared_with_the_table_by_a_bare_operator)
+    sed -i "s/format('l.%1.I %2.s rb_main.%1.I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer))/format('l.%1\$I = rb_main.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
+    grep -c "format('l.%1.I = rb_main.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
+  layer_key_compared_with_the_history_by_a_bare_operator)
+    sed -i "s/format('l.%1.I %2.s h.%1.I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer))/format('l.%1\$I = h.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
+    grep -c "format('l.%1.I = h.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
+  given_keys_compared_by_a_bare_operator)
+    sed -i "s/format('rb_read.%1.I %2.s rb_key.%1.I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer))/format('rb_read.%1\$I = rb_key.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
+    grep -c "format('rb_read.%1.I = rb_key.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
+  inherited_keys_compared_by_a_bare_operator)
+    sed -i "s/format('rb_inherited.%1.I %2.s rb_row.%1.I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer))/format('rb_inherited.%1\$I = rb_row.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
+    grep -c "format('rb_inherited.%1.I = rb_row.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
+  merged_deletes_compared_by_a_bare_operator)
+    sed -i "s/^            mark, tbl, rowbranch.key_list(tbl, 'm.%1.I %2.s c.%1.I', ' AND '), parent_has_the_base);\$/            mark, tbl, rowbranch.key_list(tbl, 'm.%1\$I = c.%1\$I', ' AND '), parent_has_the_base);/" pg_rowbranch--0.2.sql
+    grep -c "^            mark, tbl, rowbranch.key_list(tbl, 'm.%1.I = c.%1.I', ' AND '), parent_has_the_base);\$" pg_rowbranch--0.2.sql ;;
+  merged_updates_compared_by_a_bare_operator)
+    sed -i "s/^            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1.I %2.s c.%1.I', ' AND '), parent_has_the_base);\$/            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1\$I = c.%1\$I', ' AND '), parent_has_the_base);/" pg_rowbranch--0.2.sql
+    grep -c "^            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1.I = c.%1.I', ' AND '), parent_has_the_base);\$" pg_rowbranch--0.2.sql ;;
+  parent_rows_of_changes_compared_by_a_bare_operator)
+    sed -i "s/rowbranch.key_list(tbl, 'rb_parent.%1.I %2.s l.%1.I', ' AND ')/rowbranch.key_list(tbl, 'rb_parent.%1\$I = l.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
+    grep -c "rowbranch.key_list(tbl, 'rb_parent.%1.I = l.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
+  base_rows_of_changes_compared_by_a_bare_operator)
+    sed -i "s/rowbranch.key_list(tbl, 'rb_at_pin.%1.I %2.s l.%1.I', ' AND ')/rowbranch.key_list(tbl, 'rb_at_pin.%1\$I = l.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
+    grep -c "rowbranch.key_list(tbl, 'rb_at_pin.%1.I = l.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
+  parent_rows_of_kept_changes_compared_by_a_bare_operator)
+    sed -i "s/rowbranch.key_list(tbl, 'rb_parent.%1.I %2.s x.%1.I', ' AND ')/rowbranch.key_list(tbl, 'rb_parent.%1\$I = x.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
+    grep -c "rowbranch.key_list(tbl, 'rb_parent.%1.I = x.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
+  new_columns_wait_for_a_column_that_is_there)
+    sed -i '/^                       WHERE o.beside_name IS NULL$/d' pg_rowbranch--0.2.sql
+    echo $((1 - $(grep -c '^                       WHERE o.beside_name IS NULL$' pg_rowbranch--0.2.sql))) ;;
+  not_null_of_the_layer_kept_under_a_new_expression)
+    sed -i "s/^            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I DROP NOT NULL', beside.relid, change.table_name);\$/            NULL;/" pg_rowbranch--0.2.sql
+    grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
+  expressions_compared_by_their_text)
+    sed -i "s/^                  OR coalesce(rowbranch.generation_expression_is_copied(tbl, t.attnum, beside, fixed), false)\$/                  OR (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = t.attrelid AND d.adnum = t.attnum) IS NOT DISTINCT FROM (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = s.attrelid AND d.adnum = s.attnum)/" pg_rowbranch--0.2.sql
+    grep -c '^                  OR (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = t.attrelid AND d.adnum = t.attnum) IS NOT DISTINCT FROM ' pg_rowbranch--0.2.sql ;;
+  expressions_followed_by_their_text)
+    sed -i "s/^            PERFORM rowbranch.copy_generation_expression(storage.relid, change.attnum, beside.relid, beside.fixed);\$/            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I SET EXPRESSION AS (%s)', beside.relid, change.table_name, (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = storage.relid AND d.adnum = change.attnum));/" pg_rowbranch--0.2.sql
+    grep -c "^            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I SET EXPRESSION AS (%s)', beside.relid, change.table_name, " pg_rowbranch--0.2.sql ;;
+  expression_compared_without_moving_its_columns)
+    sed -i 's/is_copied = equal(map_variable_attnos(expression_of_table, 1, 0, places, InvalidOid, &found_whole_row), expression_beside);/is_copied = equal(expression_of_table, expression_beside);/' src/storage.c
+    grep -c 'is_copied = equal(expression_of_table, expression_beside);' src/storage.c ;;
+  new_columns_followed_past_one_that_is_not)
+    sed -i "s/^            EXIT WHEN change.kind <> 'added';\$/            CONTINUE WHEN change.kind <> 'added';/" pg_rowbranch--0.2.sql
+    grep -c "^            CONTINUE WHEN change.kind <> 'added';\$" pg_rowbranch--0.2.sql ;;
+  columns_changed_beside_a_branch)
+    sed -i '/^CREATE FUNCTION rowbranch.refuse_beside_a_branch(/,/^\$\$;/s/^    IF EXISTS (SELECT 1 FROM rowbranch.branch_list) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  columns_changed_above_read_committed)
+    sed -i "/^CREATE FUNCTION rowbranch.refuse_beside_a_branch(/,/^\\\$\\\$;/s/^    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  key_not_kept_in_step)
+    sed -i 's/^                    WHERE rowbranch.key_out_of_step(e.relid, e.history)$/                    WHERE false/' pg_rowbranch--0.2.sql
+    grep -c '^                    WHERE false$' pg_rowbranch--0.2.sql ;;
+  enabled_table_made_unlogged)
+    sed -i "s/ WHERE c.relpersistence <> 'p' LOOP\$/ WHERE false LOOP/" pg_rowbranch--0.2.sql
+    grep -c ' WHERE false LOOP$' pg_rowbranch--0.2.sql ;;
+  column_functions_open_to_every_role)
+    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), .* FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
+    grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
+  view_of_a_dropped_branch_dropped_through_the_gate)
+    sed -i "s/^    PERFORM rowbranch.drop_view_of_a_branch(dropped.layer);\$/    EXECUTE format('DROP VIEW rowbranch.branch_%s', dropped.layer);/" pg_rowbranch--0.2.sql
+    grep -c "^    EXECUTE format('DROP VIEW rowbranch.branch_%s', dropped.layer);\$" pg_rowbranch--0.2.sql ;;
+  gate_left_off_after_a_branch_is_dropped)
+    sed -i 's/keeping_in_step = was_keeping_in_step;/keeping_in_step = was_keeping_in_step || true;/' src/columns.c
+    grep -c 'keeping_in_step = was_keeping_in_step || true;' src/columns.c ;;
+  gate_left_off_after_a_dropped_branch_ends_in_an_error)
+    sed -i -z 's/PG_FINALLY();\n\t{\n\t\tkeeping_in_step = was_keeping_in_step;\n\t}\n\tPG_END_TRY();/PG_CATCH();\n\t{\n\t\tPG_RE_THROW();\n\t}\n\tPG_END_TRY();\n\tkeeping_in_step = was_keeping_in_step;/' src/columns.c
+    grep -c 'PG_RE_THROW();' src/columns.c ;;
+  branch_made_without_asking_the_gate_first)
+    sed -i '/^CREATE FUNCTION rowbranch.create_branch(/,/^\$\$;$/ s/^    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();$/    PERFORM 1;/' pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+  history_made_again_ahead_of_a_branch)
+    sed -i 's/^        IF ahead_of_a_branch THEN$/        IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^        IF false THEN$' pg_rowbranch--0.2.sql ;;
+  gate_asked_ahead_of_a_branch_without_its_flag)
+    sed -i '/^CREATE FUNCTION rowbranch.create_branch(/,/^\$\$;$/ s/^    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();$/    PERFORM rowbranch.bring_in_step(true);/' pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM rowbranch.bring_in_step(true);$' pg_rowbranch--0.2.sql ;;
+  followed_tables_refused_ahead_of_a_branch)
+    sed -i 's/^        IF NOT rowbranch.key_out_of_step(storage.relid, storage.history)$/        IF NOT ahead_of_a_branch AND NOT rowbranch.key_out_of_step(storage.relid, storage.history)/' pg_rowbranch--0.2.sql
+    grep -c '^        IF NOT ahead_of_a_branch AND NOT ' pg_rowbranch--0.2.sql ;;
+  indexes_not_copied)
+    sed -i 's/^      WHERE rowbranch.table_is_held(e.relid);$/      WHERE false;/' pg_rowbranch--0.2.sql
+    grep -c '^      WHERE false;$' pg_rowbranch--0.2.sql ;;
+  relations_made_again_left_without_copies)
+    sed -i 's/^        PERFORM rowbranch.note_rows_without_history();$/        PERFORM rowbranch.note_rows_without_history(); RETURN;/' pg_rowbranch--0.2.sql
+    grep -c '^        PERFORM rowbranch.note_rows_without_history(); RETURN;$' pg_rowbranch--0.2.sql ;;
+  indexes_on_expressions_copied)
+    sed -i 's/ AND i.indisvalid AND i.indexprs IS NULL$/ AND i.indisvalid/' pg_rowbranch--0.2.sql
+    grep -c ' AND i.indisvalid$' pg_rowbranch--0.2.sql ;;
+  copies_kept_unique)
+    sed -i 's/^\tcopy->unique = false;$/\tcopy->idxcomment = NULL;/' src/storage.c
+    grep -c 'copy->idxcomment = NULL;' src/storage.c ;;
+  copies_in_the_tablespace_of_the_session)
+    sed -i 's/^\tcopy->reset_default_tblspc = true;$/\tcopy->idxcomment = NULL;/' src/storage.c
+    grep -c 'copy->idxcomment = NULL;' src/storage.c ;;
+  partial_indexes_copied)
+    sed -i 's/^           AND i.indpred IS NULL$/           AND true/' pg_rowbranch--0.2.sql
+    grep -c '^           AND true$' pg_rowbranch--0.2.sql ;;
+  indexes_of_operator_classes_that_are_not_of_postgresql_copied)
+    sed -i 's/^           AND NOT EXISTS (SELECT 1 FROM unnest(i.indclass::oid\[\]) AS class(oid) WHERE class.oid >= 16384)$/           AND true/' pg_rowbranch--0.2.sql
+    grep -c '^           AND true$' pg_rowbranch--0.2.sql ;;
+  indexes_on_columns_of_types_that_are_not_of_postgresql_copied)
+    sed -i 's/^           AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (i.indkey) AND a.atttypid >= 16384)$/           AND true/' pg_rowbranch--0.2.sql
+    grep -c '^           AND true$' pg_rowbranch--0.2.sql ;;
+  layer_behind_the_columns_of_a_copy)
+    sed -i 's/^\t\tcopy->indexParams = lcons(layer, copy->indexParams);$/\t\tcopy->indexParams = lappend(copy->indexParams, layer);/' src/storage.c
+    grep -c 'copy->indexParams = lappend(copy->indexParams, layer);' src/storage.c ;;
+  layer_in_front_of_every_copy)
+    sed -i 's/^\tif (index_of_the_table->rd_rel->relam == BTREE_AM_OID \&\& get_attnum/\tif (get_attnum/' src/storage.c
+    grep -c '^	if (get_attnum(beside_oid, "rb_layer") != InvalidAttrNumber &&$' src/storage.c ;;
+  layer_in_front_of_a_copy_with_every_column_taken)
+    sed -i 's/ + list_length(copy->indexIncludingParams) < INDEX_MAX_KEYS)$/ + list_length(copy->indexIncludingParams) < INDEX_MAX_KEYS + 1)/' src/storage.c
+    grep -c ' < INDEX_MAX_KEYS + 1)$' src/storage.c ;;
+  column_numbers_left_out_of_the_name_of_a_copy)
+    sed -i "s/concat_ws('\/', i.indkey, i.indclass, /concat_ws('\/', i.indclass, /" pg_rowbranch--0.2.sql
+    grep -c "concat_ws('/', i.indclass, i.indcollation, i.indoption, c.reloptions)" pg_rowbranch--0.2.sql ;;
+  operator_classes_left_out_of_the_name_of_a_copy)
+    sed -i "s/i.indkey, i.indclass, i.indcollation, /i.indkey, i.indcollation, /" pg_rowbranch--0.2.sql
+    grep -c "concat_ws('/', i.indkey, i.indcollation, i.indoption, c.reloptions)" pg_rowbranch--0.2.sql ;;
+  collations_left_out_of_the_name_of_a_copy)
+    sed -i "s/i.indclass, i.indcollation, i.indoption, /i.indclass, i.indoption, /" pg_rowbranch--0.2.sql
+    grep -c "concat_ws('/', i.indkey, i.indclass, i.indoption, c.reloptions)" pg_rowbranch--0.2.sql ;;
+  directions_left_out_of_the_name_of_a_copy)
+    sed -i "s/i.indcollation, i.indoption, c.reloptions)/i.indcollation, c.reloptions)/" pg_rowbranch--0.2.sql
+    grep -c "concat_ws('/', i.indkey, i.indclass, i.indcollation, c.reloptions)" pg_rowbranch--0.2.sql ;;
+  storage_parameters_left_out_of_the_name_of_a_copy)
+    sed -i "s/i.indoption, c.reloptions)/i.indoption)/" pg_rowbranch--0.2.sql
+    grep -c "concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption)" pg_rowbranch--0.2.sql ;;
+  oid_of_the_index_in_the_name_of_a_copy)
+    sed -i "s/concat_ws('\/', i.indkey, /concat_ws('\/', i.indexrelid, i.indkey, /" pg_rowbranch--0.2.sql
+    grep -c "concat_ws('/', i.indexrelid, i.indkey, " pg_rowbranch--0.2.sql ;;
+  copies_wanted_for_an_index_that_is_not_valid)
+    sed -i 's/ AND NOT i.indisprimary AND i.indisvalid AND i.indexprs IS NULL$/ AND NOT i.indisprimary AND i.indexprs IS NULL/' pg_rowbranch--0.2.sql
+    grep -c ' AND NOT i.indisprimary AND i.indexprs IS NULL$' pg_rowbranch--0.2.sql ;;
+  copy_that_is_not_valid_kept)
+    sed -i 's/^     WHERE NOT made.indisvalid OR NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)$/     WHERE NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)/' pg_rowbranch--0.2.sql
+    grep -c '^     WHERE NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)$' pg_rowbranch--0.2.sql ;;
+  copy_that_is_not_valid_counted_as_made)
+    sed -i 's/ WHERE made.relname = wanted.named AND made.indisvalid)$/ WHERE made.relname = wanted.named)/' pg_rowbranch--0.2.sql
+    grep -c ' WHERE made.relname = wanted.named)$' pg_rowbranch--0.2.sql ;;
+  copies_made_ahead_of_the_drops)
+    sed -i 's/^     ORDER BY 4 NULLS LAST$/     ORDER BY 4 NULLS FIRST/' pg_rowbranch--0.2.sql
+    grep -c '^     ORDER BY 4 NULLS FIRST$' pg_rowbranch--0.2.sql ;;
+  every_index_beside_a_table_but_its_key_taken_for_a_copy)
+    sed -i "s/ AND starts_with(copy.relname, relation_beside.relname || '_copy_')\$/ AND NOT i.indisprimary AND right(copy.relname, 4) <> '_key'/" pg_rowbranch--0.2.sql
+    grep -c " AND NOT i.indisprimary AND right(copy.relname, 4) <> '_key'\$" pg_rowbranch--0.2.sql ;;
+  copies_made_without_the_lock_on_the_table)
+    sed -i 's/^      WHERE rowbranch.table_is_held(e.relid);$/      WHERE true;/' pg_rowbranch--0.2.sql
+    grep -c '^      WHERE true;$' pg_rowbranch--0.2.sql ;;
+  copies_dropped_without_the_lock_on_the_table)
+    sed -i 's/^\tif (!OidIsValid(beside_oid) || !CheckRelationOidLockedByMe(table_oid, AccessExclusiveLock, true))$/\tif (!OidIsValid(beside_oid) || !OidIsValid(table_oid))/' src/storage.c
+    grep -c '^	if (!OidIsValid(beside_oid) || !OidIsValid(table_oid))$' src/storage.c ;;
+  copy_made_under_a_name_that_is_taken)
+    sed -i 's/^\t\tOidIsValid(get_relname_relid(named, get_rel_namespace(beside_oid))))$/\t\tfalse)/' src/storage.c
+    grep -c '^		false)$' src/storage.c ;;
+  copy_made_beside_a_relation_outside_the_schema)
+    sed -i '/^rowbranch_copy_index(/,/^}$/s/^\trequire_own_storage_relation(beside_oid);$/\t(void) require_own_storage_relation;/' src/storage.c
+    grep -c '(void) require_own_storage_relation;' src/storage.c ;;
+  copy_dropped_from_a_relation_outside_the_schema)
+    sed -i '/^rowbranch_drop_copy(/,/^}$/s/^\trequire_own_storage_relation(beside_oid);$/\t(void) require_own_storage_relation;/' src/storage.c
+    grep -c '(void) require_own_storage_relation;' src/storage.c ;;
+  copies_left_as_they_are_behind_a_concurrent_build)
+    sed -i 's/^\tif (IsA(utility, IndexStmt) \&\& ((IndexStmt \*) utility)->concurrent)$/\tif (IsA(utility, IndexStmt) \&\& false)/' src/copy.c
+    grep -c '^	if (IsA(utility, IndexStmt) && false)$' src/copy.c ;;
+  copies_left_as_they_are_behind_a_concurrent_drop)
+    sed -i 's/^\tif (IsA(utility, DropStmt) \&\& ((DropStmt \*) utility)->concurrent)$/\tif (IsA(utility, DropStmt) \&\& false)/' src/copy.c
+    grep -c '^	if (IsA(utility, DropStmt) && false)$' src/copy.c ;;
+  concurrent_reindex_of_a_table_taken_for_one_of_an_index)
+    sed -i 's/^\t\t\treturn reindex->kind == REINDEX_OBJECT_INDEX ? IndexGetRelation(named, true) : named;$/\t\t\treturn IndexGetRelation(named, true);/' src/copy.c
+    grep -c '^			return IndexGetRelation(named, true);$' src/copy.c ;;
+  concurrent_reindex_of_an_index_taken_for_one_of_a_table)
+    sed -i 's/^\t\t\treturn reindex->kind == REINDEX_OBJECT_INDEX ? IndexGetRelation(named, true) : named;$/\t\t\treturn named;/' src/copy.c
+    grep -c '^			return named;$' src/copy.c ;;
+  statement_read_behind_the_call_that_may_free_it)
+    sed -i 's/^\tif (OidIsValid(table_of_a_concurrent_index_statement) \&\&$/\tif (OidIsValid(table_named_by_a_concurrent_index_statement(statement->utilityStmt)) \&\&/' src/copy.c
+    grep -c '^	if (OidIsValid(table_named_by_a_concurrent_index_statement(statement->utilityStmt)) &&$' src/copy.c ;;
+  catalogs_read_behind_a_statement_that_names_no_table)
+    sed -i 's/^\tif (OidIsValid(table_of_a_concurrent_index_statement) \&\&$/\tif (true \&\&/' src/copy.c
+    grep -c '^	if (true &&$' src/copy.c ;;
+  copies_left_as_they_are_behind_a_concurrent_reindex)
+    sed -i 's/^\t\t\t\tconcurrently = defGetBoolean(option);$/\t\t\t\tconcurrently = false \&\& defGetBoolean(option);/' src/copy.c
+    grep -c 'concurrently = false && defGetBoolean(option);$' src/copy.c ;;
+  reindex_that_is_not_concurrent_taken_for_one_that_is)
+    sed -i 's/^\t\t\t\tconcurrently = defGetBoolean(option);$/\t\t\t\tconcurrently = true || defGetBoolean(option);/' src/copy.c
+    grep -c 'concurrently = true || defGetBoolean(option);$' src/copy.c ;;
+  copies_out_of_step_listed_as_the_caller)
+    sed -i '/^copies_out_of_step(Oid table_oid, MemoryContext kept_in)$/,/^}$/s/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\t(void) rowbranch_owner_of_the_extension_schema;/' src/storage.c
+    grep -c '^	(void) rowbranch_owner_of_the_extension_schema;$' src/storage.c ;;
+  copies_brought_in_step_without_a_snapshot_of_their_transaction)
+    sed -i 's/^\tEnsurePortalSnapshotExists();$/\t(void) EnsurePortalSnapshotExists;/' src/storage.c
+    grep -c '^	(void) EnsurePortalSnapshotExists;$' src/storage.c ;;
+  copies_brought_in_step_in_the_transaction_of_the_statement)
+    sed -i 's/^\t\tstart_the_next_transaction(of_the_portal);$/\t\t(void) start_the_next_transaction;/' src/storage.c
+    grep -c '^		(void) start_the_next_transaction;$' src/storage.c ;;
+  copies_dropped_behind_a_concurrent_statement_as_a_plain_drop_would)
+    sed -i 's/PERFORM_DELETION_CONCURRENTLY | PERFORM_DELETION_INTERNAL);$/PERFORM_DELETION_INTERNAL);/' src/storage.c
+    grep -c 'performMultipleDeletions(copy_alone, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);$' src/storage.c ;;
+  copies_built_behind_a_concurrent_statement_as_a_plain_build_would)
+    sed -i 's/^\tcopy->concurrent = concurrently;$/\tcopy->concurrent = false \&\& concurrently;/' src/storage.c
+    grep -c '^	copy->concurrent = false && concurrently;$' src/storage.c ;;
+  copies_brought_in_step_where_the_schema_is_left_without_the_extension)
+    sed -i 's/^\t\trowbranch_is_enabled_table(table_of_a_concurrent_index_statement))$/\t\ttrue)/' src/copy.c
+    grep -c '^		true)$' src/copy.c ;;
+  tag_read_with_its_layer)
+    sed -i 's/CASE WHEN NOT read_branch.is_tag THEN read_branch.layer END);$/read_branch.layer);/' pg_rowbranch--0.2.sql
+    grep -c '^    RETURN rowbranch.read_sql(tbl, read_branch.pin, read_branch.layer);$' pg_rowbranch--0.2.sql ;;
+  tag_written_through_the_lock_of_a_branch)
+    sed -i -z 's/\tif (is_tag)\n\t\trefuse_write_on_a_tag();\n\tlock_oid = /\tlock_oid = /' src/routing.c
+    grep -c '^		*refuse_write_on_a_tag();$' src/routing.c ;;
+  tag_written_where_no_route_is)
+    sed -i 's/^\t\t\t\tread_listed_branch(query_desc->snapshot, &listed_pin, &listed_layer, &is_tag) && is_tag)$/\t\t\t\tread_listed_branch(query_desc->snapshot, \&listed_pin, \&listed_layer, \&is_tag) \&\& false)/' src/routing.c
+    grep -c '&is_tag) && false)$' src/routing.c ;;
+  tags_listed_as_branches)
+    sed -i 's/^    SELECT b.name, b.source FROM rowbranch.branch_list b WHERE NOT b.is_tag$/    SELECT b.name, b.source FROM rowbranch.branch_list b/' pg_rowbranch--0.2.sql
+    grep -c '^    SELECT b.name, b.source FROM rowbranch.branch_list b$' pg_rowbranch--0.2.sql ;;
+  tag_dropped_as_a_branch)
+    sed -i 's/ WHERE b.name = branch AND NOT b.is_tag RETURNING / WHERE b.name = branch RETURNING /' pg_rowbranch--0.2.sql
+    grep -c ' WHERE b.name = branch RETURNING ' pg_rowbranch--0.2.sql ;;
+  tag_taken_for_a_branch_with_changes)
+    sed -i 's/^    IF listed.is_tag THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  branch_at_a_tag_refused_in_the_words_of_a_branch)
+    sed -i 's/^        IF (SELECT b.is_tag FROM rowbranch.branch_list b WHERE b.name = create_branch.source) THEN$/        IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^        IF false THEN$' pg_rowbranch--0.2.sql ;;
+  tag_made_under_a_name_in_use)
+    sed -i "s/^    IF tag = 'main' OR EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.name = tag) THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  dropped_tag_read_from_kept_texts)
+    sed -i 's/^    PERFORM rowbranch.forget_plans(e.history) FROM rowbranch.enabled e;$/    PERFORM 1;/' pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+  dropped_tag_kept_in_the_plans_of_other_sessions)
+    sed -i 's/^    PERFORM rowbranch.forget_plans(e.history) FROM rowbranch.enabled e;$/    PERFORM rowbranch.forget_plans(e.layer) FROM rowbranch.enabled e;/' pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM rowbranch.forget_plans(e.layer) FROM rowbranch.enabled e;$' pg_rowbranch--0.2.sql ;;
+  row_now_named_as_a_column_can_be)
+    sed -i 's/(SELECT to_jsonb(rb_now) FROM %3\$s rb_now WHERE %4\$s)/(SELECT to_jsonb(t) FROM %3$s t WHERE %4$s)/g; s/rowbranch.key_list(tbl, '"'"'rb_now\.%1\$I %2\$s rb_key\.%1\$I'"'"', /rowbranch.key_list(tbl, '"'"'t.%1$I %2$s rb_key.%1$I'"'"', /' pg_rowbranch--0.2.sql
+    echo $(($(grep -c '(SELECT to_jsonb(t) FROM %3\$s t WHERE %4\$s)' pg_rowbranch--0.2.sql) + $(grep -c "rowbranch.key_list(tbl, 't\.%1\$I %2\$s rb_key\.%1\$I', " pg_rowbranch--0.2.sql) - 2)) ;;
+  rows_written_ahead_of_enable_left_without_a_record)
+    sed -i 's/^\t\t\t !rowbranch_this_transaction_enabled_after(RelationGetRelid(source), HeapTupleHeaderGetCmin(superseded->t_data)))$/\t\t\t true)/' src/history.c
+    grep -c '^			 true)$' src/history.c ;;
+  row_of_a_later_command_taken_for_one_ahead_of_enable)
+    sed -i 's/^\t\tcommand < enabled->enabled_at;$/\t\ttrue;/' src/storage.c
+    grep -c '^		true;$' src/storage.c ;;
+  enable_of_an_earlier_transaction_taken_for_this_one)
+    sed -i 's/^\t\tFullTransactionIdEquals(enabled->enabled_by, GetTopFullTransactionIdIfAny()) \&\&$/\t\ttrue \&\&/' src/storage.c
+    grep -c '^		true &&$' src/storage.c ;;
+  enable_made_again_keeps_the_command_of_the_one_undone)
+    sed -i 's/^\tenabled = hash_search(tables_enabled_here, \&table_oid, HASH_ENTER, NULL);$/\t{ bool found; enabled = hash_search(tables_enabled_here, \&table_oid, HASH_ENTER, \&found); if (found \&\& FullTransactionIdEquals(enabled->enabled_by, GetTopFullTransactionId())) return; }/' src/storage.c
+    grep -c 'bool found; enabled = hash_search(tables_enabled_here' src/storage.c ;;
+  statistics_kept_of_the_layer_number_on_the_layer)
+    sed -i "s/^    EXECUTE format('ALTER TABLE rowbranch.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_name);\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+  statistics_kept_of_the_layer_number_on_its_history)
+    sed -i "s/^    EXECUTE format('ALTER TABLE rowbranch.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_history_name);\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+  a_layer_number_not_assumed_to_hold_the_layer)
+    sed -i "s/^    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch', 'relname', layer_name, 'attname', 'rb_layer', .*\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+  a_layer_number_not_assumed_to_hold_the_history_of_the_layer)
+    sed -i "s/^    PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch', 'relname', layer_history_name, 'attname', 'rb_layer', .*\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+  dropped_tag_leaves_its_pin)
+    sed -i '/^CREATE FUNCTION rowbranch.drop_tag(/,/^\$\$;$/ s/^    DELETE FROM rowbranch.pins WHERE seq = dropped.pin;$/    PERFORM 1;/' pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+  tag_made_without_asking_the_gate_first)
+    sed -i '/^CREATE FUNCTION rowbranch.create_tag(/,/^\$\$;$/ s/^    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();$/    PERFORM 1;/' pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+  included_columns_in_the_key_of_the_history)
+    sed -i '/^CREATE FUNCTION rowbranch.history_body/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
+    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+  history_read_from_the_table_alone)
+    sed -i 's/CASE WHEN %1\$s THEN (%2\$s) ELSE /CASE WHEN false THEN (%2$s) ELSE /' pg_rowbranch--0.2.sql
+    grep -c 'CASE WHEN false THEN (%2\$s) ELSE ' pg_rowbranch--0.2.sql ;;
+  history_shows_a_key_that_was_not_there)
+    sed -i "s/^        ' AND NOT h.rb_absent',\$/        '',/" pg_rowbranch--0.2.sql
+    grep -c "^        '',\$" pg_rowbranch--0.2.sql ;;
+  history_read_as_the_owner_of_the_schema)
+    sed -i 's/^    RETURN QUERY SELECT listed.c1, listed.c2, listed.c3, listed.c4 FROM rowbranch.rows_as(caller, format($/    RETURN QUERY SELECT listed.c1, listed.c2, listed.c3, listed.c4 FROM rowbranch.rows_as(current_user::regrole::oid, format(/' pg_rowbranch--0.2.sql
+    grep -c 'FROM rowbranch.rows_as(current_user::regrole::oid, format($' pg_rowbranch--0.2.sql ;;
+  history_passes_over_a_policy)
+    sed -i '/^CREATE FUNCTION rowbranch.history_body(/,/^\$\$;$/ s/^    IF rowbranch.is_policed(tbl, caller) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  history_takes_any_key)
+    sed -i "s/^    IF pk IS NULL OR jsonb_typeof(pk) <> 'object' OR ARRAY(.*) <> key_names THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  history_read_on_the_branch_of_the_session)
+    sed -i "/^CREATE FUNCTION rowbranch.history_body(/,/^\\\$\\\$;\$/ s/^LANGUAGE plpgsql STABLE SET rowbranch.branch = 'main' SET search_path = pg_catalog, pg_temp AS \\\$\\\$\$/LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS \$\$/" pg_rowbranch--0.2.sql
+    sed -n '/^CREATE FUNCTION rowbranch.history_body(/,/^\$\$;$/p' pg_rowbranch--0.2.sql | grep -c '^LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS \$\$$' ;;
+  history_in_another_order)
+    sed -i "s/^        ') seen ORDER BY seen.seq NULLS LAST',\$/        ') seen ORDER BY seen.seq DESC NULLS LAST',/" pg_rowbranch--0.2.sql
+    grep -c "^        ') seen ORDER BY seen.seq DESC NULLS LAST',\$" pg_rowbranch--0.2.sql ;;
+  pin_taken_by_the_owner_of_the_schema)
+    sed -i 's/GetUserNameFromId(GetOuterUserId(), false)/GetUserNameFromId(GetUserId(), false)/' src/pins.c
+    grep -c 'GetUserNameFromId(GetUserId(), false)' src/pins.c ;;
+  rewrite_beside_tags_alone_refused_in_the_words_of_a_branch)
+    sed -i "s/THEN 'branch' ELSE 'tag' END USING ERRCODE = '0A000';\$/THEN 'branch' ELSE 'branch' END USING ERRCODE = '0A000';/" pg_rowbranch--0.2.sql
+    grep -c "THEN 'branch' ELSE 'branch' END USING ERRCODE = '0A000';\$" pg_rowbranch--0.2.sql ;;
+  disable_beside_tags_alone_refused_in_the_words_of_a_branch)
+    sed -i "s/THEN 'branch' ELSE 'tag' END USING ERRCODE = 'RB400';\$/THEN 'branch' ELSE 'branch' END USING ERRCODE = 'RB400';/" pg_rowbranch--0.2.sql
+    grep -c "THEN 'branch' ELSE 'branch' END USING ERRCODE = 'RB400';\$" pg_rowbranch--0.2.sql ;;
+  *) echo "unknown mutation $mutation" >&2; exit 2 ;;
+esac
+}
+changed=$(mutate) || true
+if [ "$mutation" != none ]; then
+  echo "$changed"
+  [ "$changed" = 1 ] || { echo "mutation $mutation changed '$changed' places, not 1"; exit 2; }
+fi
+[ -z "${MUTATE_ONLY:-}" ] || exit 0
+make 2>&1 | grep -E ': (warning|error): ' || true
+make install > /dev/null
+echo "built mutation=$mutation"

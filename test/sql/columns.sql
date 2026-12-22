@@ -1,138 +1,700 @@
-\set VERBOSITY sqlstate
-\c
-SET client_min_messages = warning;
-\o /dev/null
+\set VERBOSITY terse
+SELECT current_user AS boot, current_database() AS home \gset
+CREATE ROLE regress_rb_migrator;
+CREATE DATABASE regress_rb_columns;
+\c regress_rb_columns :boot
+\setenv PGDATABASE regress_rb_columns
 CREATE EXTENSION pg_rowbranch;
-CREATE TABLE items (id int PRIMARY KEY, val text NOT NULL);
-INSERT INTO items VALUES (1, 'a'), (2, 'b'), (3, 'c');
-SELECT rowbranch.enable('items');
-\o
-\c
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_migrator;
+GRANT CREATE ON SCHEMA public TO regress_rb_migrator;
+CREATE FUNCTION columns_of(tbl regclass) RETURNS TABLE (name name, type text, generated "char", not_null boolean)
+LANGUAGE sql AS $$
+    SELECT attname, format_type(atttypid, atttypmod), attgenerated, attnotnull
+      FROM pg_attribute WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped ORDER BY attnum
+$$;
+CREATE FUNCTION columns_not_in_step(tbl regclass) RETURNS bigint
+LANGUAGE sql AS $$
+    SELECT count(*)
+      FROM rowbranch.enabled e
+     CROSS JOIN LATERAL (VALUES (e.history, 5), (e.layer, 2), (e.layer_history, 7)) AS relation_beside(relid, fixed)
+     CROSS JOIN LATERAL rowbranch.columns_out_of_step(e.relid, relation_beside.relid, relation_beside.fixed)
+     WHERE e.relid = tbl
+$$;
+CREATE FUNCTION not_null_beside(tbl regclass) RETURNS TABLE (relation text, not_null text)
+LANGUAGE sql AS $$
+    SELECT substring(a.attrelid::regclass::text from '[a-z]+_'), string_agg(a.attname, ', ' ORDER BY a.attnum)
+      FROM rowbranch.enabled e
+      JOIN pg_attribute a ON a.attrelid IN (e.history, e.layer, e.layer_history)
+     WHERE e.relid = tbl AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull AND a.attname NOT LIKE 'rb\_%'
+     GROUP BY 1 ORDER BY 1
+$$;
+
+CREATE TABLE lone (id integer PRIMARY KEY, v integer NOT NULL, spare text);
+INSERT INTO lone VALUES (1, 10, 'a'), (2, 20, 'b');
+SELECT rowbranch.enable('lone');
+UPDATE lone SET v = 11 WHERE id = 1;
+ALTER TABLE lone ALTER COLUMN v TYPE bigint USING v + 1000;
+ALTER TABLE lone ADD COLUMN twice bigint GENERATED ALWAYS AS (v * 2) STORED;
+ALTER TABLE lone ALTER COLUMN spare TYPE varchar(20);
+ALTER TABLE lone ADD COLUMN counted integer GENERATED ALWAYS AS IDENTITY;
+ALTER TABLE lone SET UNLOGGED;
+CREATE ACCESS METHOD regress_rb_second_heap TYPE TABLE HANDLER heap_tableam_handler;
+ALTER TABLE lone SET ACCESS METHOD regress_rb_second_heap;
+UPDATE lone SET v = v + 1 WHERE id = 2;
+SELECT * FROM lone ORDER BY id;
+SELECT columns_not_in_step('lone');
+ALTER TABLE lone DROP COLUMN counted;
+SELECT columns_not_in_step('lone');
+ALTER TABLE lone DROP CONSTRAINT lone_pkey;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE lone ALTER COLUMN id TYPE bigint;
+ROLLBACK;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE lone RENAME COLUMN spare TO rb_spare;
+ROLLBACK;
+SELECT * FROM columns_of('lone');
+BEGIN;
+ALTER TABLE lone SET ACCESS METHOD heap;
+SELECT rowbranch.create_branch('inside');
+UPDATE lone SET v = 99 WHERE id = 1;
+COMMIT;
+SET rowbranch.branch = 'inside';
+SELECT id, v FROM lone ORDER BY id;
+RESET rowbranch.branch;
+BEGIN;
+UPDATE lone SET v = 50 WHERE id = 1;
+ALTER TABLE lone ADD COLUMN thrice bigint GENERATED ALWAYS AS (v * 3) VIRTUAL;
+ROLLBACK;
+BEGIN;
+UPDATE lone SET v = 50 WHERE id = 1;
+ALTER TABLE lone DROP COLUMN twice, ADD COLUMN thrice bigint GENERATED ALWAYS AS (v * 3) VIRTUAL;
+SELECT rowbranch.create_branch('remade');
+UPDATE lone SET v = 99 WHERE id = 1;
+COMMIT;
+SET rowbranch.branch = 'remade';
+SELECT id, v FROM lone ORDER BY id;
+RESET rowbranch.branch;
+SELECT name FROM rowbranch.branches() ORDER BY name;
+SELECT rowbranch.create_branch('after');
+UPDATE lone SET v = 5 WHERE id = 1;
+SET rowbranch.branch = 'after';
+SELECT id, v, twice FROM lone ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('after');
+
+CREATE TABLE stock (id integer PRIMARY KEY, qty integer NOT NULL);
+INSERT INTO stock VALUES (1, 10), (2, 20), (3, 30);
+SELECT rowbranch.enable('stock');
+SELECT rowbranch.create_branch('dev');
+UPDATE stock SET qty = 21 WHERE id = 2;
+SET rowbranch.branch = 'dev';
+UPDATE stock SET qty = 31 WHERE id = 3;
+RESET rowbranch.branch;
+ALTER TABLE stock ADD COLUMN note text DEFAULT 'none', ADD COLUMN seen timestamptz NOT NULL DEFAULT '2026-01-01 00:00+00', ADD COLUMN tag varchar(10) COLLATE "C", ADD COLUMN spare integer;
+ALTER TABLE stock RENAME COLUMN qty TO amount;
+SELECT columns_not_in_step('stock');
+UPDATE stock SET note = 'main' WHERE id = 1;
+SELECT id, amount, note, seen = '2026-01-01 00:00+00' AS seen_is_the_default, tag, spare FROM stock ORDER BY id;
+SET rowbranch.branch = 'dev';
+SELECT id, amount, note, seen = '2026-01-01 00:00+00' AS seen_is_the_default, tag, spare FROM stock ORDER BY id;
+UPDATE stock SET note = 'dev', spare = 5 WHERE id = 3;
+INSERT INTO stock (id, amount) VALUES (4, 40);
+\set VERBOSITY sqlstate
+INSERT INTO stock (id, amount, seen) VALUES (5, 50, NULL);
+\set VERBOSITY terse
+SELECT id, amount, note, seen = '2026-01-01 00:00+00' AS seen_is_the_default, tag, spare FROM stock ORDER BY id;
+RESET rowbranch.branch;
+SELECT tbl, pk, op, new_row - 'seen' AS new_row FROM rowbranch.diff('dev') ORDER BY pk;
+SELECT rowbranch.merge('dev');
+SELECT id, amount, note, seen = '2026-01-01 00:00+00' AS seen_is_the_default, tag, spare FROM stock ORDER BY id;
+
+CREATE TABLE bare (id integer PRIMARY KEY);
+SELECT rowbranch.enable('bare');
+SELECT rowbranch.copy_missing_value('stock', 2, 'bare', 1);
+\set VERBOSITY sqlstate
+SELECT rowbranch.copy_missing_value('stock', 3, layer, 4) FROM rowbranch.enabled WHERE relid = 'stock'::regclass;
+\set VERBOSITY terse
+SET rowbranch.branch = 'dev';
+INSERT INTO bare VALUES (1);
+RESET rowbranch.branch;
+ALTER TABLE bare ADD COLUMN must integer NOT NULL;
+SELECT * FROM columns_of('bare');
+
+UPDATE stock SET amount = 22 WHERE id = 2;
+SET rowbranch.branch = 'dev';
+UPDATE stock SET amount = 32 WHERE id = 3;
+RESET rowbranch.branch;
+ALTER TABLE stock ALTER COLUMN amount TYPE integer USING amount + 1000;
+ALTER TABLE stock ALTER COLUMN amount TYPE bigint;
+ALTER TABLE stock ALTER COLUMN tag TYPE varchar(20);
+ALTER TABLE stock ALTER COLUMN tag TYPE varchar(10);
+ALTER TABLE stock ALTER COLUMN tag TYPE varchar(20) COLLATE "POSIX";
+SELECT columns_not_in_step('stock');
+SET rowbranch.branch = 'dev';
+UPDATE stock SET tag = 'longer than ten' WHERE id = 3;
+SELECT id, tag FROM stock WHERE tag IS NOT NULL;
+RESET rowbranch.branch;
+\set VERBOSITY sqlstate
+DO $$ BEGIN EXECUTE (SELECT format('ALTER TABLE %s ALTER COLUMN amount TYPE bigint', layer) FROM rowbranch.enabled WHERE relid = 'stock'::regclass); END $$;
+\set VERBOSITY terse
+CREATE TABLE named (code varchar(10) PRIMARY KEY, v integer);
+SELECT rowbranch.enable('named');
+ALTER TABLE named ALTER COLUMN code TYPE text;
+ALTER TABLE stock DROP COLUMN id;
+ALTER TABLE stock ADD COLUMN twice integer GENERATED ALWAYS AS (amount * 2) STORED;
+ALTER TABLE stock ADD COLUMN thrice integer GENERATED ALWAYS AS (amount * 3) VIRTUAL NOT NULL;
+ALTER TABLE stock ADD COLUMN drawn double precision DEFAULT random();
+ALTER TABLE stock ADD COLUMN counted integer GENERATED BY DEFAULT AS IDENTITY;
+CREATE DOMAIN loose AS integer;
+ALTER TABLE stock ADD COLUMN held loose, ADD COLUMN beyond integer DEFAULT 1;
+ALTER TABLE stock ADD COLUMN rb_mine integer;
+ALTER TABLE stock RENAME COLUMN spare TO rb_spare;
+ALTER TABLE stock DROP CONSTRAINT stock_pkey;
+ALTER TABLE stock SET UNLOGGED;
+BEGIN;
+ALTER TABLE stock SET ACCESS METHOD regress_rb_second_heap;
+UPDATE stock SET amount = 99 WHERE id = 1;
+COMMIT;
+SET session_replication_role = replica;
+ALTER TABLE stock ALTER COLUMN amount TYPE integer USING amount + 1000;
+ALTER TABLE stock RENAME COLUMN spare TO rb_spare;
+CREATE TABLE stock_child () INHERITS (stock);
+RESET session_replication_role;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE stock ADD COLUMN late integer;
+ROLLBACK;
+ALTER TABLE stock DROP COLUMN tag;
+ALTER TABLE stock ADD COLUMN back integer DEFAULT 3;
+SELECT * FROM columns_of('stock');
+SELECT columns_not_in_step('stock');
+UPDATE stock SET amount = 23 WHERE id = 2;
+SET rowbranch.branch = 'dev';
+UPDATE stock SET spare = 6 WHERE id = 1;
+SELECT id, amount, note, spare, back FROM stock ORDER BY id;
+RESET rowbranch.branch;
+SELECT tbl, pk, op, new_row - 'seen' AS new_row FROM rowbranch.diff('dev') ORDER BY pk;
+SELECT rowbranch.merge('dev');
+SELECT id, amount, note, spare, back FROM stock ORDER BY id;
+
+CREATE TABLE made (id integer PRIMARY KEY, v integer, s integer GENERATED ALWAYS AS (v * 2) STORED, w integer GENERATED ALWAYS AS (v * 2) VIRTUAL);
+INSERT INTO made VALUES (1, 10), (2, 20), (3, 30);
+SELECT rowbranch.enable('made');
+SELECT rowbranch.create_branch('kept');
+UPDATE made SET v = 21 WHERE id = 2;
+SET rowbranch.branch = 'kept';
+UPDATE made SET v = 31 WHERE id = 3;
+RESET rowbranch.branch;
+ALTER TABLE made ALTER COLUMN s SET EXPRESSION AS (v * 3);
+ALTER TABLE made ALTER COLUMN w SET EXPRESSION AS (v * 3);
+ALTER TABLE made ALTER COLUMN w TYPE bigint;
+ALTER TABLE made ALTER COLUMN s DROP EXPRESSION;
+ALTER TABLE made RENAME COLUMN v TO base;
+SET rowbranch.branch = 'kept';
+SELECT * FROM made ORDER BY id;
+RESET rowbranch.branch;
+ALTER TABLE made DROP COLUMN base CASCADE;
+SELECT columns_not_in_step('made');
+SET rowbranch.branch = 'kept';
+SELECT made FROM made ORDER BY id;
+RESET rowbranch.branch;
+CREATE TABLE ungated (id integer PRIMARY KEY, v integer, half integer GENERATED ALWAYS AS (v / 2) VIRTUAL);
+INSERT INTO ungated VALUES (1, 10);
+SET event_triggers = off;
+SELECT rowbranch.enable('ungated');
+RESET event_triggers;
+UPDATE ungated SET v = 20 WHERE id = 1;
+SET rowbranch.branch = 'kept';
+INSERT INTO ungated VALUES (2, 30);
+SELECT * FROM ungated ORDER BY id;
+RESET rowbranch.branch;
+CREATE TABLE ended (id integer PRIMARY KEY, label text, v integer, tail text GENERATED ALWAYS AS (label || '!') VIRTUAL NOT NULL, half integer GENERATED ALWAYS AS (v / 2) VIRTUAL);
+INSERT INTO ended VALUES (1, 'a', 10), (2, 'b', 20);
+SELECT rowbranch.enable('ended');
+UPDATE ended SET label = 'z' WHERE id = 1;
+SET rowbranch.branch = 'kept';
+UPDATE ended SET label = 'w' WHERE id = 2;
+RESET rowbranch.branch;
+ALTER TABLE ended ADD COLUMN n integer DEFAULT 4, ALTER COLUMN half SET EXPRESSION AS (v + n);
+ALTER TABLE ended ALTER COLUMN tail SET EXPRESSION AS (nullif(label, 'a') || '!');
+ALTER TABLE ended ALTER COLUMN tail SET EXPRESSION AS (nullif(label, 'w') || '!');
+SET rowbranch.branch = 'kept';
+SELECT * FROM ended ORDER BY id;
+RESET rowbranch.branch;
+ALTER TABLE ended ALTER COLUMN tail SET EXPRESSION AS (nullif(label, 'w') || '!'), ALTER COLUMN tail DROP NOT NULL;
+SET rowbranch.branch = 'kept';
+SELECT id, label, tail FROM ended ORDER BY id;
+RESET rowbranch.branch;
+CREATE TABLE passed (id integer PRIMARY KEY, v integer, q integer GENERATED ALWAYS AS (v + 1) VIRTUAL NOT NULL);
+INSERT INTO passed VALUES (1, 5);
+SELECT rowbranch.enable('passed');
+INSERT INTO passed VALUES (2, 0);
+UPDATE passed SET v = 7 WHERE id = 2;
+SELECT rowbranch.create_branch('late');
+ALTER TABLE passed ALTER COLUMN q SET EXPRESSION AS (100 / v);
+SET rowbranch.branch = 'late';
+SELECT * FROM passed ORDER BY id;
+RESET rowbranch.branch;
+UPDATE passed SET v = 9 WHERE id = 1;
+ALTER TABLE passed ALTER COLUMN q SET EXPRESSION AS (100 / (v - 5));
+SELECT rowbranch.drop_branch('late');
+CREATE TABLE refilled (id integer PRIMARY KEY, a integer, b integer);
+INSERT INTO refilled VALUES (1, 10, 100);
+SELECT rowbranch.enable('refilled');
+SET rowbranch.branch = 'kept';
+UPDATE refilled SET a = 11 WHERE id = 1;
+RESET rowbranch.branch;
+SET event_triggers = off;
+ALTER TABLE refilled DROP COLUMN b;
+ALTER TABLE refilled RENAME COLUMN a TO b;
+RESET event_triggers;
+COMMENT ON TABLE refilled IS 'the next command of the database';
+SET rowbranch.branch = 'kept';
+SELECT * FROM refilled;
+RESET rowbranch.branch;
+CREATE TABLE exchanged (id integer PRIMARY KEY, a integer, b integer);
+INSERT INTO exchanged VALUES (1, 10, 100);
+SELECT rowbranch.enable('exchanged');
+SET rowbranch.branch = 'kept';
+UPDATE exchanged SET a = 11 WHERE id = 1;
+RESET rowbranch.branch;
+SET event_triggers = off;
+ALTER TABLE exchanged RENAME COLUMN a TO spare;
+ALTER TABLE exchanged RENAME COLUMN b TO a;
+ALTER TABLE exchanged RENAME COLUMN spare TO b;
+RESET event_triggers;
+COMMENT ON TABLE exchanged IS 'the next command of the database';
+SET rowbranch.branch = 'kept';
+SELECT * FROM exchanged;
+RESET rowbranch.branch;
+
+CREATE TABLE recast (id integer PRIMARY KEY, v integer, pair integer[] GENERATED ALWAYS AS (ARRAY[v]) VIRTUAL);
+INSERT INTO recast VALUES (1, 1), (2, 2);
+SELECT rowbranch.enable('recast');
+SET rowbranch.branch = 'kept';
+UPDATE recast SET v = 5 WHERE id = 1;
+RESET rowbranch.branch;
+ALTER TABLE recast ALTER COLUMN pair SET EXPRESSION AS (ARRAY[v, 2]::bigint[]::integer[]);
+SET rowbranch.branch = 'kept';
+SELECT * FROM recast ORDER BY id;
+RESET rowbranch.branch;
+
+CREATE TABLE summed (id integer PRIMARY KEY, v float8, more float8 GENERATED ALWAYS AS (v * 2) VIRTUAL);
+INSERT INTO summed VALUES (1, 0), (2, 0);
+SELECT rowbranch.enable('summed');
+SET rowbranch.branch = 'kept';
+UPDATE summed SET v = 0 WHERE id = 2;
+RESET rowbranch.branch;
+SET extra_float_digits = 0;
+ALTER TABLE summed ALTER COLUMN more SET EXPRESSION AS (v + '0.30000000000000004'::float8);
+RESET extra_float_digits;
+SET rowbranch.branch = 'kept';
+SELECT id, more = '0.30000000000000004'::float8 AS as_the_statement_says FROM summed ORDER BY id;
+RESET rowbranch.branch;
+SET extra_float_digits = 0;
+ALTER TABLE summed ALTER COLUMN more SET EXPRESSION AS (v + '0.3'::float8);
+RESET extra_float_digits;
+SET rowbranch.branch = 'kept';
+SELECT id, more = '0.3'::float8 AS as_the_statement_says FROM summed ORDER BY id;
+RESET rowbranch.branch;
+
+CREATE TABLE holed (id integer PRIMARY KEY, gone text, v integer NOT NULL, word varchar(5) COLLATE "C", half integer GENERATED ALWAYS AS (v / 2) VIRTUAL);
+INSERT INTO holed VALUES (1, 'x', 10, 'a'), (2, 'y', 20, 'b'), (5, 'z', 50, 'e');
+ALTER TABLE holed DROP COLUMN gone;
+ALTER TABLE holed ADD COLUMN doubled integer GENERATED ALWAYS AS (v * 2) STORED;
+SELECT rowbranch.enable('holed');
+ALTER TABLE holed DROP COLUMN doubled;
+SELECT columns_not_in_step('holed');
+SELECT * FROM not_null_beside('holed');
+SELECT rowbranch.create_branch('through');
+UPDATE holed SET v = 11 WHERE id = 1;
+SET rowbranch.branch = 'through';
+UPDATE holed SET word = 'B' WHERE id = 2;
+SELECT holed FROM holed ORDER BY id;
+SELECT id FROM holed WHERE holed IS NOT NULL ORDER BY id;
+\set VERBOSITY sqlstate
+INSERT INTO holed (id, word) VALUES (3, 'c');
+\set VERBOSITY terse
+INSERT INTO holed VALUES (5, 500, 'x') ON CONFLICT (id) DO UPDATE SET v = EXCLUDED.v, word = holed.word || EXCLUDED.word RETURNING *;
+INSERT INTO holed VALUES (2, 200, 'y'), (6, 60, 'f'), (6, 61, 'ff') ON CONFLICT DO NOTHING RETURNING *;
+COPY holed FROM stdin;
+7	70	g
+\.
+DELETE FROM holed WHERE id = 5 RETURNING *;
+RESET rowbranch.branch;
+SELECT tbl, pk, op, new_row FROM rowbranch.diff('through') ORDER BY pk;
+SELECT rowbranch.merge('through');
+SELECT * FROM holed ORDER BY id;
+CREATE TABLE worded (gone integer, word text COLLATE "POSIX" PRIMARY KEY);
+ALTER TABLE worded DROP COLUMN gone;
+SELECT rowbranch.enable('worded');
+SELECT columns_not_in_step('worded');
+
+CREATE TABLE loosened (id integer PRIMARY KEY, v integer NOT NULL, w integer, x integer);
+INSERT INTO loosened VALUES (1, 10, 0, 0), (2, 20, 0, 0), (3, 30, NULL, 0);
+SELECT rowbranch.enable('loosened');
+SELECT * FROM not_null_beside('loosened');
+ALTER TABLE loosened ALTER COLUMN v DROP NOT NULL;
+SELECT * FROM not_null_beside('loosened');
+UPDATE loosened SET v = NULL WHERE id = 1;
+SELECT rowbranch.create_branch('nulled');
+UPDATE loosened SET v = 5 WHERE id = 1;
+UPDATE loosened SET w = 3 WHERE id = 3;
+SET rowbranch.branch = 'nulled';
+SELECT count(*) AS rows_with_null FROM loosened WHERE v IS NULL;
+UPDATE loosened SET x = 1 WHERE id = 1;
+UPDATE loosened SET v = NULL, x = NULL WHERE id = 2;
+SELECT * FROM loosened ORDER BY id;
+RESET rowbranch.branch;
+ALTER TABLE loosened ALTER COLUMN w SET NOT NULL;
+ALTER TABLE loosened ALTER COLUMN x SET NOT NULL;
+\set VERBOSITY sqlstate
+ALTER TABLE loosened ALTER COLUMN w SET NOT NULL;
+ALTER TABLE loosened ALTER COLUMN x SET NOT NULL;
+\set VERBOSITY terse
+SELECT * FROM not_null_beside('loosened');
+SET rowbranch.branch = 'nulled';
+UPDATE loosened SET x = 2 WHERE id = 2;
+RESET rowbranch.branch;
+\set VERBOSITY sqlstate
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE loosened ALTER COLUMN x SET NOT NULL;
+ROLLBACK;
+\set VERBOSITY terse
+ALTER TABLE loosened ALTER COLUMN x SET NOT NULL;
+SELECT * FROM not_null_beside('loosened');
+SET rowbranch.branch = 'nulled';
+\set VERBOSITY sqlstate
+UPDATE loosened SET x = NULL WHERE id = 3;
+\set VERBOSITY terse
+SELECT * FROM loosened ORDER BY id;
+RESET rowbranch.branch;
+ALTER TABLE loosened ADD COLUMN y integer GENERATED ALWAYS AS (x * 2) VIRTUAL, ALTER COLUMN v SET NOT NULL;
+CREATE TABLE raced (id integer PRIMARY KEY, w integer);
+INSERT INTO raced VALUES (1, 0);
+SELECT rowbranch.enable('raced');
+UPDATE raced SET w = NULL;
+BEGIN;
+SELECT rowbranch.create_branch('racing');
+\! psql -X -q -At -v VERBOSITY=sqlstate -c "UPDATE raced SET w = 4" -c "SET lock_timeout = '300ms'" -c "ALTER TABLE raced ALTER COLUMN w SET NOT NULL"
+ROLLBACK;
+ALTER TABLE raced ALTER COLUMN w SET NOT NULL;
+SELECT * FROM not_null_beside('raced');
+CREATE TYPE pair AS (a integer, b integer);
+CREATE TABLE unproven (id integer PRIMARY KEY, w integer, x integer, p pair);
+SELECT rowbranch.enable('unproven');
+INSERT INTO unproven VALUES (1, NULL, 0, ROW(NULL, NULL)), (2, 0, 0, ROW(1, NULL));
+SELECT rowbranch.create_branch('unproved');
+ALTER TABLE unproven ADD CONSTRAINT unproven_w NOT NULL w NOT VALID;
+UPDATE unproven SET w = 0, p = ROW(1, 1) WHERE id = 1;
+SET rowbranch.branch = 'unproved';
+UPDATE unproven SET w = 1 WHERE id = 1;
+RESET rowbranch.branch;
+ALTER TABLE unproven ALTER COLUMN x SET NOT NULL, ALTER COLUMN p SET NOT NULL;
+SELECT * FROM not_null_beside('unproven');
+ALTER TABLE unproven VALIDATE CONSTRAINT unproven_w;
+SELECT rowbranch.drop_branch('unproved');
+SET rowbranch.branch = 'unproved';
+ALTER TABLE unproven VALIDATE CONSTRAINT unproven_w;
+RESET rowbranch.branch;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE unproven ALTER COLUMN x DROP NOT NULL;
+COMMIT;
+SELECT * FROM not_null_beside('unproven');
+CREATE TABLE unproven_at_enable (id integer PRIMARY KEY, w integer);
+ALTER TABLE unproven_at_enable ADD CONSTRAINT unproven_at_enable_w NOT NULL w NOT VALID;
+SELECT rowbranch.enable('unproven_at_enable');
+SELECT * FROM not_null_beside('unproven_at_enable');
+
+CREATE TABLE parent (id integer, v integer);
+CREATE TABLE kid (PRIMARY KEY (id)) INHERITS (parent);
+INSERT INTO kid VALUES (1, 10);
+SELECT rowbranch.enable('kid');
+CREATE TYPE shape AS (id integer, v integer);
+CREATE TABLE typed OF shape (PRIMARY KEY (id));
+INSERT INTO typed VALUES (1, 10);
+SELECT rowbranch.enable('typed');
+SELECT rowbranch.create_branch('reached');
+UPDATE kid SET v = 11;
+UPDATE typed SET v = 11;
+ALTER TABLE parent ADD COLUMN extra integer DEFAULT 7;
+ALTER TABLE parent ALTER COLUMN v TYPE bigint;
+ALTER TYPE shape ADD ATTRIBUTE more integer CASCADE;
+ALTER TYPE shape RENAME ATTRIBUTE more TO much CASCADE;
+ALTER TYPE shape ALTER ATTRIBUTE v TYPE bigint CASCADE;
+CREATE TYPE mood AS ENUM ('calm');
+ALTER TABLE kid ADD COLUMN felt mood;
+DROP TYPE mood CASCADE;
+SET rowbranch.branch = 'reached';
+SELECT * FROM kid;
+SELECT * FROM typed;
+RESET rowbranch.branch;
+SELECT columns_not_in_step('kid') AS kid, columns_not_in_step('typed') AS typed;
+
+SET ROLE regress_rb_migrator;
+CREATE TABLE owned (id integer PRIMARY KEY, v integer);
+INSERT INTO owned VALUES (1, 10);
+SELECT rowbranch.enable('owned');
+CREATE FUNCTION stamp() RETURNS text LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RAISE NOTICE 'the default is computed as %', current_user;
+    RETURN 'stamped';
+END
+$$;
+UPDATE owned SET v = 11;
+ALTER TABLE owned ADD COLUMN mark text DEFAULT stamp();
+ALTER TABLE owned RENAME COLUMN v TO amount;
+ALTER TABLE owned ALTER COLUMN amount TYPE bigint;
+CREATE FUNCTION weight() RETURNS integer LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+    RAISE NOTICE 'the generation expression is computed as %', current_user;
+    RETURN 2;
+END
+$$;
+CREATE TABLE weighed (id integer PRIMARY KEY, v integer, heavy integer GENERATED ALWAYS AS (v * weight()) STORED);
+SELECT rowbranch.enable('weighed');
+CREATE TABLE weighed_holed (id integer PRIMARY KEY, gone integer, v integer, heavy integer GENERATED ALWAYS AS (v * weight()) STORED);
+ALTER TABLE weighed_holed DROP COLUMN gone;
+SELECT rowbranch.enable('weighed_holed');
+RESET ROLE;
+SELECT columns_not_in_step('weighed_holed');
+SELECT rowbranch.create_branch('weighing');
+SET ROLE regress_rb_migrator;
+SET rowbranch.branch = 'weighing';
+INSERT INTO weighed_holed VALUES (1, 10) RETURNING *;
+RESET rowbranch.branch;
+RESET ROLE;
+CREATE TABLE swapped (id integer PRIMARY KEY, a text, v integer);
+INSERT INTO swapped VALUES (1, 'x', 0);
+SELECT rowbranch.enable('swapped');
+SET event_triggers = off;
+ALTER TABLE swapped ALTER COLUMN a TYPE integer USING 5;
+ALTER TABLE swapped DROP COLUMN a;
+RESET event_triggers;
+CREATE TABLE elsewhere (i integer);
+UPDATE swapped SET v = 1 WHERE id = 1;
+SELECT id, v FROM swapped;
+SET rowbranch.branch = 'reached';
+SELECT * FROM owned;
+RESET rowbranch.branch;
+
+SELECT rowbranch.drop_branch(name) FROM rowbranch.branches() WHERE name <> 'main' ORDER BY name;
+SET ROLE regress_rb_migrator;
+ALTER TABLE weighed_holed ALTER COLUMN heavy SET EXPRESSION AS (v * weight() * 10);
+RESET ROLE;
+SELECT columns_not_in_step('weighed_holed');
+SELECT rowbranch.create_branch('weighing');
+SET ROLE regress_rb_migrator;
+SET rowbranch.branch = 'weighing';
+INSERT INTO weighed_holed VALUES (2, 20) RETURNING *;
+RESET rowbranch.branch;
+RESET ROLE;
+SELECT rowbranch.drop_branch('weighing');
+ALTER TABLE stock ALTER COLUMN amount TYPE bigint USING amount + 1000, DROP COLUMN note;
+SELECT columns_not_in_step('stock');
+UPDATE stock SET amount = amount + 1 WHERE id = 1;
+SELECT id, amount FROM stock ORDER BY id;
+CREATE TABLE untouched (id integer PRIMARY KEY, v integer, w integer);
+ALTER TABLE untouched ALTER COLUMN v TYPE bigint USING v + 1, DROP COLUMN w, SET UNLOGGED;
+CREATE INDEX stock_amount ON stock (amount);
+ALTER TABLE stock ADD CONSTRAINT amount_is_positive CHECK (amount > 0);
+
+CREATE TABLE stuck (id integer PRIMARY KEY, v integer);
+INSERT INTO stuck VALUES (1, 10);
+SELECT rowbranch.enable('stuck');
+SELECT rowbranch.create_branch('one');
+SELECT rowbranch.create_branch('two');
+SET rowbranch.branch = 'one';
+UPDATE stuck SET v = 11 WHERE id = 1;
+RESET rowbranch.branch;
+SELECT format('rowbranch.branch_%s', layer) AS view_of_two FROM rowbranch.branch_list WHERE name = 'two' \gset
+CREATE VIEW leaning AS SELECT * FROM :view_of_two;
+SET event_triggers = off;
+ALTER TABLE stuck ADD COLUMN extra integer;
+ALTER TABLE stuck DROP COLUMN extra;
+RESET event_triggers;
+COMMENT ON TABLE stuck IS 'a statement of the database beside two branches';
+SELECT rowbranch.drop_branch('one');
+COMMENT ON TABLE stuck IS 'a statement of the database beside one branch';
+\set VERBOSITY sqlstate
+SELECT rowbranch.drop_branch('two');
+\set VERBOSITY terse
+COMMENT ON TABLE stuck IS 'a statement after a call that ended in an error';
+SET event_triggers = off;
+DROP VIEW leaning;
+RESET event_triggers;
+SELECT rowbranch.drop_branch('two');
+SELECT name FROM rowbranch.branches() ORDER BY name;
+COMMENT ON TABLE stuck IS 'a statement of the database beside no branch';
+SELECT rowbranch.create_branch('three');
+SET rowbranch.branch = 'three';
+UPDATE stuck SET v = 12 WHERE id = 1;
+SELECT * FROM stuck;
+RESET rowbranch.branch;
+SELECT * FROM stuck;
+SELECT rowbranch.drop_branch('three');
+
+CREATE TABLE ahead (id integer PRIMARY KEY, v integer);
+INSERT INTO ahead VALUES (1, 10);
+SELECT rowbranch.enable('ahead');
+SET event_triggers = off;
+ALTER TABLE ahead RENAME COLUMN v TO w;
+ALTER TABLE ahead ADD COLUMN extra integer;
+ALTER TABLE ahead DROP COLUMN extra;
+RESET event_triggers;
+SELECT rowbranch.create_branch('first');
+COMMENT ON TABLE ahead IS 'another statement of the database';
+SELECT rowbranch.create_branch('first');
+SET rowbranch.branch = 'first';
+UPDATE ahead SET w = 11 WHERE id = 1;
+SELECT * FROM ahead;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('first');
+
+CREATE TABLE caught_up (id integer PRIMARY KEY, v integer);
+INSERT INTO caught_up VALUES (1, 10);
+SELECT rowbranch.enable('caught_up');
+SET event_triggers = off;
+ALTER TABLE caught_up ADD COLUMN extra integer;
+RESET event_triggers;
+SELECT rowbranch.create_branch('second');
+SET rowbranch.branch = 'second';
+UPDATE caught_up SET extra = 5 WHERE id = 1;
+SELECT * FROM caught_up;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('second');
+
+CREATE VIEW copies AS
+SELECT e.relid AS of_table, i.indisvalid AS valid,
+       regexp_replace(regexp_replace(pg_get_indexdef(i.indexrelid), '_copy_[0-9a-f]{32} ', '_copy '), '[0-9]+', 'N', 'g') AS made_as
+  FROM rowbranch.enabled e
+ CROSS JOIN LATERAL unnest(ARRAY[e.history, e.layer, e.layer_history]) AS beside(relid)
+  JOIN pg_index i ON i.indrelid = beside.relid;
+CREATE TABLE indexed (id integer PRIMARY KEY, email text UNIQUE, k integer, h integer, v integer, w integer);
+CREATE INDEX indexed_k ON indexed (k DESC) INCLUDE (v) WHERE v > 0;
+CREATE INDEX indexed_h ON indexed USING hash (h);
+CREATE INDEX indexed_lower ON indexed (lower(email));
+CREATE INDEX indexed_whole ON indexed (v) WHERE indexed IS NOT NULL;
+SELECT rowbranch.enable('indexed');
+SELECT made_as FROM copies WHERE of_table = 'indexed'::regclass ORDER BY made_as COLLATE "C";
+SELECT rowbranch.create_branch('reader');
+CREATE INDEX indexed_w ON indexed (w);
+SELECT count(*), count(*) FILTER (WHERE made_as LIKE '%w)') AS on_w FROM copies WHERE of_table = 'indexed'::regclass;
+DROP INDEX indexed_w;
+SELECT count(*), count(*) FILTER (WHERE made_as LIKE '%w)') AS on_w FROM copies WHERE of_table = 'indexed'::regclass;
+CREATE INDEX indexed_w ON indexed (w);
+DROP INDEX CONCURRENTLY indexed_w;
+SELECT count(*), count(*) FILTER (WHERE made_as LIKE '%w)') AS on_w FROM copies WHERE of_table = 'indexed'::regclass;
+SET ROLE regress_rb_migrator;
+DROP INDEX CONCURRENTLY indexed_h;
+RESET ROLE;
+SELECT count(*) FROM copies WHERE of_table = 'indexed'::regclass;
+DROP INDEX CONCURRENTLY indexed_h CASCADE;
+SELECT count(*) FROM copies WHERE of_table = 'indexed'::regclass;
+DROP INDEX CONCURRENTLY indexed_h, indexed_k;
+SELECT count(*) FROM copies WHERE of_table = 'indexed'::regclass;
+DROP INDEX CONCURRENTLY indexed_email_key;
+SELECT count(*) FROM copies WHERE of_table = 'indexed'::regclass;
+SELECT rowbranch.drop_branch('reader');
+ALTER TABLE indexed ALTER COLUMN w TYPE bigint;
+SELECT count(*) FROM copies WHERE of_table = 'indexed'::regclass;
+CREATE TABLE wide (id integer PRIMARY KEY, c1 integer, c2 integer, c3 integer, c4 integer, c5 integer, c6 integer, c7 integer, c8 integer, c9 integer, c10 integer, c11 integer, c12 integer, c13 integer, c14 integer, c15 integer, c16 integer, c17 integer, c18 integer, c19 integer, c20 integer, c21 integer, c22 integer, c23 integer, c24 integer, c25 integer, c26 integer, c27 integer, c28 integer, c29 integer, c30 integer, c31 integer, c32 integer);
+CREATE INDEX wide_all ON wide (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32);
+SELECT rowbranch.enable('wide');
+SELECT count(*) FROM copies WHERE of_table = 'wide'::regclass;
+SELECT '/tmp/rowbranch_columns_' || pg_backend_pid() AS scratch \gset
+\setenv ROWBRANCH_SCRATCH :scratch
+CREATE FUNCTION sessions_holding(held regclass, in_mode text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+    holding bigint;
+BEGIN
+    FOR attempt IN 1..200 LOOP
+        SELECT count(*) INTO holding FROM pg_locks WHERE relation = held AND mode = in_mode AND granted AND pid <> pg_backend_pid();
+        EXIT WHEN holding > 0;
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+    RETURN holding;
+END
+$$;
+CREATE TYPE mood AS ENUM ('low', 'high');
+CREATE FUNCTION backwards(integer, integer) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT btint4cmp($2, $1)';
+CREATE OPERATOR CLASS backwards_ops FOR TYPE integer USING btree AS OPERATOR 1 >, OPERATOR 2 >=, OPERATOR 3 =, OPERATOR 4 <=, OPERATOR 5 <, FUNCTION 1 backwards(integer, integer);
+CREATE TABLE shaped (id integer PRIMARY KEY, a text, b text, m mood);
+CREATE VIEW copies_of_shaped AS
+SELECT made_as, valid FROM copies WHERE of_table = 'shaped'::regclass AND made_as LIKE '%\_copy ON %';
+CREATE INDEX shaped_a ON shaped (a);
+CREATE INDEX shaped_b ON shaped (b);
+CREATE INDEX shaped_a_pattern ON shaped (a text_pattern_ops);
+CREATE INDEX shaped_a_c ON shaped (a COLLATE "C");
+CREATE INDEX shaped_a_desc ON shaped (a DESC);
+CREATE INDEX shaped_a_loose ON shaped (a) WITH (fillfactor = 70);
+CREATE INDEX shaped_a_again ON shaped (a);
+CREATE INDEX shaped_m ON shaped (m);
+CREATE INDEX shaped_id_backwards ON shaped (id backwards_ops);
+INSERT INTO shaped VALUES (1, 'twice', 'twice'), (2, 'twice', 'twice');
+SELECT rowbranch.enable('shaped');
+SELECT made_as FROM copies_of_shaped WHERE made_as LIKE 'CREATE INDEX hist%' ORDER BY made_as COLLATE "C";
+SELECT rowbranch.copy_index('shaped_a', 'shaped', 'made_by_hand');
+BEGIN;
+LOCK TABLE shaped IN ACCESS EXCLUSIVE MODE;
+SELECT rowbranch.drop_copy('shaped', 'shaped_a');
+ROLLBACK;
+SELECT history AS shaped_history, layer AS shaped_layer, layer_history AS shaped_layer_history FROM rowbranch.enabled WHERE relid = 'shaped'::regclass \gset
+CREATE INDEX made_by_hand ON :shaped_history (id, b);
+ALTER TABLE shaped ADD COLUMN c integer;
+SELECT count(*) AS made_by_hand FROM copies WHERE of_table = 'shaped'::regclass AND made_as LIKE '%made\_by\_hand%';
+ALTER INDEX shaped_b SET (fillfactor = 50);
+CREATE INDEX shaped_c ON shaped (c);
+REINDEX (CONCURRENTLY false) INDEX shaped_c;
+SELECT count(*) AS copies_on_b FROM copies_of_shaped WHERE made_as ~ '\((rb_layer, )?b\)';
+SET event_triggers = off;
+CREATE INDEX shaped_id ON shaped (id);
+RESET event_triggers;
+CREATE UNIQUE INDEX CONCURRENTLY shaped_b_a ON shaped (b, a);
+CREATE TABLE beside_the_point (id integer PRIMARY KEY);
+SELECT count(*) AS copies_on_id FROM copies_of_shaped WHERE made_as ~ '\((rb_layer, )?id\)';
+REINDEX INDEX CONCURRENTLY shaped_a;
+SELECT count(*) AS copies_on_id, count(*) FILTER (WHERE valid) AS valid FROM copies_of_shaped WHERE made_as ~ '\((rb_layer, )?id\)';
+SELECT count(*) AS copies_on_b_and_a FROM copies_of_shaped WHERE made_as ~ 'b, a\)';
+CREATE INDEX CONCURRENTLY shaped_id_b ON shaped (id, b);
+SELECT count(*) AS copies_on_id_and_b, count(*) FILTER (WHERE valid) AS valid FROM copies_of_shaped WHERE made_as ~ 'id, b\)';
+SET ROLE regress_rb_migrator;
+CREATE TABLE of_the_migrator (id integer PRIMARY KEY, k integer);
+SELECT rowbranch.enable('of_the_migrator');
+CREATE INDEX CONCURRENTLY of_the_migrator_k ON of_the_migrator (k);
+RESET ROLE;
+SELECT count(*) AS copies_of_the_migrator FROM copies WHERE of_table = 'of_the_migrator'::regclass AND made_as LIKE '%\_copy ON %';
+\setenv ROWBRANCH_BESIDE :shaped_history,:shaped_layer,:shaped_layer_history
+\! (echo "BEGIN; LOCK TABLE $ROWBRANCH_BESIDE IN ACCESS SHARE MODE;"; for i in $(seq 600); do test -e $ROWBRANCH_SCRATCH.readers_go && break; sleep 0.05; done) | psql -X -q > /dev/null 2>&1 &
+SELECT sessions_holding(:'shaped_layer_history', 'AccessShareLock') AS sessions_reading_the_relations_beside;
+SET lock_timeout = '300ms';
+DROP INDEX CONCURRENTLY shaped_b;
+SELECT count(*) AS indexes_left FROM pg_class WHERE relname = 'shaped_b';
+SELECT count(*) AS copies_on_b, count(*) FILTER (WHERE valid) AS valid FROM copies_of_shaped WHERE made_as ~ '\((rb_layer, )?b\)';
+CREATE TABLE passing_the_gate ();
+RESET lock_timeout;
+\! touch $ROWBRANCH_SCRATCH.readers_go
+REINDEX TABLE CONCURRENTLY shaped;
+SELECT count(*) AS copies_on_b FROM copies_of_shaped WHERE made_as ~ '\((rb_layer, )?b\)';
+\! (echo "BEGIN; LOCK TABLE $ROWBRANCH_BESIDE IN ROW EXCLUSIVE MODE;"; for i in $(seq 600); do test -e $ROWBRANCH_SCRATCH.writers_go && break; sleep 0.05; done) | psql -X -q > /dev/null 2>&1 &
+SELECT sessions_holding(:'shaped_layer_history', 'RowExclusiveLock') AS sessions_writing_the_relations_beside;
+SET lock_timeout = '300ms';
+CREATE INDEX CONCURRENTLY shaped_b_id ON shaped (b, id);
+RESET lock_timeout;
+SELECT count(*) AS indexes_made FROM pg_index WHERE indexrelid = 'shaped_b_id'::regclass AND indisvalid;
+SELECT count(*) AS copies_on_b_and_id, count(*) FILTER (WHERE valid) AS valid FROM copies_of_shaped WHERE made_as ~ 'b, id\)';
+\! touch $ROWBRANCH_SCRATCH.writers_go
+REINDEX INDEX CONCURRENTLY shaped_b_id;
+SELECT count(*) AS copies_on_b_and_id, count(*) FILTER (WHERE valid) AS valid FROM copies_of_shaped WHERE made_as ~ 'b, id\)';
+\! rm -f $ROWBRANCH_SCRATCH.*
+CREATE PROCEDURE rolls_back(x integer) LANGUAGE plpgsql AS $$ BEGIN INSERT INTO beside_the_point VALUES (x); ROLLBACK; END $$;
+CALL rolls_back($1) \bind 2 \g
+SELECT count(*) AS rows_beside_the_point FROM beside_the_point;
+
+SELECT evtname, evtevent, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'rowbranch%' ORDER BY evtname;
 SET client_min_messages = warning;
-\o /dev/null
-CREATE ROLE writer;
-GRANT SELECT, INSERT, UPDATE, DELETE ON items TO writer;
-SELECT rowbranch.create_branch('f');
-\o
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SET rowbranch.branch = 'f';
-UPDATE items SET val = 'B' WHERE id = 2; INSERT INTO items VALUES (4, 'd');
-\o
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SET SESSION AUTHORIZATION writer;
-ALTER TABLE items ADD COLUMN qty int;
-\o
-\c
-SET client_min_messages = warning;
-\o /dev/null
-BEGIN; ALTER TABLE items ADD COLUMN qty int; ROLLBACK;
-\o
-\c
-SET client_min_messages = warning;
-SET rowbranch.branch = 'f';
-SELECT * FROM items ORDER BY id;
-\c
-SET client_min_messages = warning;
-\o /dev/null
-ALTER TABLE items ADD COLUMN qty int NOT NULL DEFAULT 5;
-\o
-\c
-SET client_min_messages = warning;
-\o /dev/null
-ALTER TABLE items ADD COLUMN qty int;
-\o
-\c
-SET client_min_messages = warning;
-SELECT * FROM items ORDER BY id;
-\c
-SET client_min_messages = warning;
-SET rowbranch.branch = 'f';
-SELECT * FROM items ORDER BY id;
-\c
-SET client_min_messages = warning;
-SELECT pk ->> 'id', op, coalesce(old_row ->> 'qty', '-'), coalesce(new_row ->> 'qty', '-') FROM rowbranch.diff('f') ORDER BY 1;
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SET rowbranch.branch = 'f';
-UPDATE items SET qty = 9 WHERE id = 1; INSERT INTO items VALUES (6, 'six', 1); INSERT INTO items (id, val) VALUES (7, 'seven');
-\o
-\c
-SET client_min_messages = warning;
-SET rowbranch.branch = 'f';
-SET SESSION AUTHORIZATION writer;
-UPDATE items SET qty = qty + 1 WHERE id = 3 RETURNING qty;
-\c
-SET client_min_messages = warning;
-SET rowbranch.branch = 'f';
-SELECT * FROM items ORDER BY id;
-\c
-SET client_min_messages = warning;
-SELECT * FROM items ORDER BY id;
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SELECT rowbranch.create_branch('g', 'f');
-\o
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SET rowbranch.branch = 'g';
-DELETE FROM items WHERE id = 7; UPDATE items SET qty = 0 WHERE id = 6;
-\o
-\c
-SET client_min_messages = warning;
-SELECT rowbranch.merge('f');
-\c
-SET client_min_messages = warning;
-SELECT * FROM items ORDER BY id;
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SET SESSION AUTHORIZATION writer;
-ALTER TABLE items DROP COLUMN val;
-\o
-\c
-SET client_min_messages = warning;
-\o /dev/null
-ALTER TABLE items DROP COLUMN val;
-\o
-\c
-SET client_min_messages = warning;
-SELECT * FROM items ORDER BY id;
-\c
-SET client_min_messages = warning;
-SET rowbranch.branch = 'g';
-SELECT * FROM items ORDER BY id;
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SET rowbranch.branch = 'g';
-INSERT INTO items VALUES (8, 2);
-\o
-\c
-SET client_min_messages = warning;
-SELECT pk ->> 'id', op, coalesce(old_row ->> 'qty', '-'), coalesce(new_row ->> 'qty', '-'), (coalesce(old_row, new_row) ? 'val')::text FROM rowbranch.diff('g') ORDER BY 1;
-\c
-SET client_min_messages = warning;
-SET rowbranch.branch = 'g';
-SET SESSION AUTHORIZATION writer;
-UPDATE items SET qty = 3 WHERE id = 8 RETURNING id, qty;
-\c
-SET client_min_messages = warning;
-SELECT rowbranch.merge('g');
-\c
-SET client_min_messages = warning;
-SET rowbranch.branch = 'f';
-SELECT * FROM items ORDER BY id;
-\c
-SET client_min_messages = warning;
-DROP TABLE items;
-DROP EXTENSION pg_rowbranch;
-DROP SCHEMA rowbranch;
-DROP OWNED BY writer;
-DROP ROLE writer;
+DROP EXTENSION pg_rowbranch CASCADE;
+RESET client_min_messages;
+CREATE INDEX CONCURRENTLY beside_the_point_id ON beside_the_point (id);
+\c :home :boot
+DROP DATABASE regress_rb_columns;
+DROP ROLE regress_rb_migrator;

@@ -1,0 +1,1047 @@
+\set VERBOSITY terse
+\set SHOW_CONTEXT never
+SELECT current_user AS boot, current_database() AS home \gset
+CREATE DATABASE regress_rb_tags;
+\c regress_rb_tags :boot
+\setenv PGDATABASE regress_rb_tags
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE item (id integer PRIMARY KEY, qty integer NOT NULL, note text);
+CREATE INDEX item_qty ON item (qty);
+INSERT INTO item VALUES (1, 10, 'one'), (2, 20, 'two'), (3, 30, 'three');
+SELECT rowbranch.enable('item');
+ enable 
+--------
+ 
+(1 row)
+
+CREATE TABLE pair (a text, b integer, v integer, PRIMARY KEY (a, b));
+INSERT INTO pair VALUES ('x', 1, 1), ('X', 1, 2);
+SELECT rowbranch.enable('pair');
+ enable 
+--------
+ 
+(1 row)
+
+\echo == a tag, then writes on main, then a second tag, then more writes
+== a tag, then writes on main, then a second tag, then more writes
+SELECT rowbranch.create_tag('v1');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE item SET qty = 11 WHERE id = 1;
+UPDATE item SET qty = 12 WHERE id = 1;
+DELETE FROM item WHERE id = 2;
+INSERT INTO item VALUES (4, 40, 'four');
+UPDATE pair SET v = 10 WHERE a = 'x';
+SELECT rowbranch.create_tag('v2');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE item SET qty = 13 WHERE id = 1;
+INSERT INTO item VALUES (2, 21, 'two again');
+DELETE FROM item WHERE id = 4;
+SELECT name, taken_by = :'boot' AS by_the_role_of_the_session, taken_at <= clock_timestamp() AS in_the_past FROM rowbranch.tags();
+ name | by_the_role_of_the_session | in_the_past 
+------+----------------------------+-------------
+ v1   | t                          | t
+ v2   | t                          | t
+(2 rows)
+
+SELECT * FROM rowbranch.branches();
+ name | parent 
+------+--------
+ main | 
+(1 row)
+
+\echo == sessions on the tags read what main held then
+== sessions on the tags read what main held then
+SET rowbranch.branch = 'v1';
+SELECT * FROM item ORDER BY id;
+ id | qty | note  
+----+-----+-------
+  1 |  10 | one
+  2 |  20 | two
+  3 |  30 | three
+(3 rows)
+
+SELECT * FROM item WHERE id = 1;
+ id | qty | note 
+----+-----+------
+  1 |  10 | one
+(1 row)
+
+SELECT count(*) FROM item WHERE qty = 20;
+ count 
+-------
+     1
+(1 row)
+
+SELECT * FROM pair ORDER BY a COLLATE "C";
+ a | b | v 
+---+---+---
+ X | 1 | 2
+ x | 1 | 1
+(2 rows)
+
+SET rowbranch.branch = 'v2';
+SELECT * FROM item ORDER BY id;
+ id | qty | note  
+----+-----+-------
+  1 |  12 | one
+  3 |  30 | three
+  4 |  40 | four
+(3 rows)
+
+SELECT * FROM pair ORDER BY a COLLATE "C";
+ a | b | v  
+---+---+----
+ X | 1 |  2
+ x | 1 | 10
+(2 rows)
+
+RESET rowbranch.branch;
+SELECT * FROM item ORDER BY id;
+ id | qty |   note    
+----+-----+-----------
+  1 |  13 | one
+  2 |  21 | two again
+  3 |  30 | three
+(3 rows)
+
+\echo == the plan of a read on a tag names no layer
+== the plan of a read on a tag names no layer
+SET rowbranch.branch = 'v1';
+CREATE FUNCTION pg_temp.plan_of(statement text) RETURNS SETOF text LANGUAGE plpgsql AS $$ BEGIN RETURN QUERY EXECUTE 'EXPLAIN (COSTS OFF) ' || statement; END $$;
+SELECT count(*) FILTER (WHERE line ~ 'layer_') AS lines_naming_a_layer, count(*) FILTER (WHERE line ~ 'hist_') > 0 AS reads_the_history
+  FROM pg_temp.plan_of('SELECT * FROM item WHERE id = 1') AS line;
+ lines_naming_a_layer | reads_the_history 
+----------------------+-------------------
+                    0 | t
+(1 row)
+
+\echo == a session on a tag writes nothing
+== a session on a tag writes nothing
+INSERT INTO item VALUES (9, 90, 'nine');
+ERROR:  tag "v1" cannot be written
+UPDATE item SET qty = 0 WHERE id = 1;
+ERROR:  tag "v1" cannot be written
+DELETE FROM item WHERE id = 1;
+ERROR:  tag "v1" cannot be written
+INSERT INTO item VALUES (1, 0, 'x') ON CONFLICT (id) DO UPDATE SET qty = 0;
+ERROR:  tag "v1" cannot be written
+INSERT INTO item VALUES (1, 0, 'x') ON CONFLICT (id) DO NOTHING;
+ERROR:  tag "v1" cannot be written
+MERGE INTO item i USING (VALUES (1)) s(id) ON i.id = s.id WHEN MATCHED THEN UPDATE SET qty = 0;
+ERROR:  tag "v1" cannot be written
+WITH gone AS (DELETE FROM item WHERE id = 1 RETURNING id) SELECT * FROM gone;
+ERROR:  tag "v1" cannot be written
+UPDATE item SET id = 7 WHERE id = 1;
+ERROR:  tag "v1" cannot be written
+COPY item FROM PROGRAM 'echo "8	80	eight"';
+ERROR:  tag "v1" cannot be written
+TRUNCATE item;
+ERROR:  TRUNCATE is not supported on a table enabled for branching
+SELECT * FROM item WHERE id = 1 FOR UPDATE;
+ERROR:  rows of "item" cannot be locked from a session on branch "v1" yet
+SELECT * FROM item ORDER BY id;
+ id | qty | note  
+----+-----+-------
+  1 |  10 | one
+  2 |  20 | two
+  3 |  30 | three
+(3 rows)
+
+RESET rowbranch.branch;
+SELECT * FROM item ORDER BY id;
+ id | qty |   note    
+----+-----+-----------
+  1 |  13 | one
+  2 |  21 | two again
+  3 |  30 | three
+(3 rows)
+
+\echo == the history of a row: what each tag saw, then the row now
+== the history of a row: what each tag saw, then the row now
+SELECT tag, taken_by = :'boot' AS by_the_role_of_the_session, row_seen FROM rowbranch.history('item', '{"id": 1}');
+ tag | by_the_role_of_the_session |              row_seen               
+-----+----------------------------+-------------------------------------
+ v1  | t                          | {"id": 1, "qty": 10, "note": "one"}
+ v2  | t                          | {"id": 1, "qty": 12, "note": "one"}
+     |                            | {"id": 1, "qty": 13, "note": "one"}
+(3 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 2}');
+ tag |                 row_seen                  
+-----+-------------------------------------------
+ v1  | {"id": 2, "qty": 20, "note": "two"}
+ v2  | 
+     | {"id": 2, "qty": 21, "note": "two again"}
+(3 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 4}');
+ tag |               row_seen               
+-----+--------------------------------------
+ v1  | 
+ v2  | {"id": 4, "qty": 40, "note": "four"}
+     | 
+(3 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 99}');
+ tag | row_seen 
+-----+----------
+ v1  | 
+ v2  | 
+     | 
+(3 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('pair', '{"a": "x", "b": 1}');
+ tag |          row_seen           
+-----+-----------------------------
+ v1  | {"a": "x", "b": 1, "v": 1}
+ v2  | {"a": "x", "b": 1, "v": 10}
+     | {"a": "x", "b": 1, "v": 10}
+(3 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('pair', '{"b": 1, "a": "X"}');
+ tag |          row_seen          
+-----+----------------------------
+ v1  | {"a": "X", "b": 1, "v": 2}
+ v2  | {"a": "X", "b": 1, "v": 2}
+     | {"a": "X", "b": 1, "v": 2}
+(3 rows)
+
+\echo == and it is what the session on the tag reads
+== and it is what the session on the tag reads
+SET rowbranch.branch = 'v2';
+SELECT to_jsonb(i) FROM item i WHERE id = 1;
+              to_jsonb               
+-------------------------------------
+ {"id": 1, "qty": 12, "note": "one"}
+(1 row)
+
+RESET rowbranch.branch;
+\echo == keys that are not the key
+== keys that are not the key
+SELECT * FROM rowbranch.history('item', '{"qty": 10}');
+ERROR:  the key given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
+SELECT * FROM rowbranch.history('item', '{"id": 1, "qty": 10}');
+ERROR:  the key given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
+SELECT * FROM rowbranch.history('item', '[1]');
+ERROR:  the key given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
+SELECT * FROM rowbranch.history('item', NULL);
+ERROR:  the key given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
+SELECT * FROM rowbranch.history('pair', '{"a": "x"}');
+ERROR:  the key given to rowbranch.history() has to be a JSON object with the key columns of table public.pair: a, b
+SELECT * FROM rowbranch.history('item', '{"id": "one"}');
+ERROR:  invalid input syntax for type integer: "one"
+CREATE TABLE plain (id integer PRIMARY KEY, bal integer);
+SELECT * FROM rowbranch.history('plain', '{"id": 1}');
+ERROR:  table public.plain is not enabled for branching
+\echo == a tag is not a branch, and the two share their names
+== a tag is not a branch, and the two share their names
+SELECT rowbranch.merge('v1');
+ERROR:  "v1" is a tag, and a tag holds no changes
+SELECT * FROM rowbranch.diff('v1');
+ERROR:  "v1" is a tag, and a tag holds no changes
+SELECT * FROM rowbranch.conflicts('v1');
+ERROR:  "v1" is a tag, and a tag holds no changes
+SELECT rowbranch.drop_branch('v1');
+ERROR:  branch "v1" does not exist
+SELECT rowbranch.create_branch('v1');
+ERROR:  branch "v1" already exists
+SELECT rowbranch.create_branch('fix', 'v1');
+ERROR:  a branch at a tag is not supported yet
+SELECT rowbranch.create_tag('main');
+ERROR:  "main" already names a branch or a tag
+SELECT rowbranch.create_tag('v1');
+ERROR:  "v1" already names a branch or a tag
+SELECT rowbranch.create_tag('');
+ERROR:  a tag name cannot be empty or NULL
+SELECT rowbranch.create_tag(NULL);
+ERROR:  a tag name cannot be empty or NULL
+SELECT rowbranch.disable('item');
+ERROR:  table item cannot be disabled while a tag exists
+SELECT rowbranch.create_branch('work');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_tag('work');
+ERROR:  "work" already names a branch or a tag
+SELECT rowbranch.drop_tag('work');
+ERROR:  tag "work" does not exist
+SELECT rowbranch.drop_tag('nothing');
+ERROR:  tag "nothing" does not exist
+SELECT rowbranch.disable('item');
+ERROR:  table item cannot be disabled while a branch exists
+SELECT name FROM rowbranch.tags();
+ name 
+------
+ v1
+ v2
+(2 rows)
+
+SELECT * FROM rowbranch.branches();
+ name | parent 
+------+--------
+ main | 
+ work | main
+(2 rows)
+
+\echo == a branch merged after a tag leaves the tag as it was, and the history shows the row of the merge as now
+== a branch merged after a tag leaves the tag as it was, and the history shows the row of the merge as now
+SET rowbranch.branch = 'work';
+UPDATE item SET note = 'from work' WHERE id = 3;
+INSERT INTO item VALUES (5, 50, 'five');
+SELECT rowbranch.create_tag('before work');
+ create_tag 
+------------
+ 
+(1 row)
+
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 3}');
+     tag     |               row_seen                
+-------------+---------------------------------------
+ v1          | {"id": 3, "qty": 30, "note": "three"}
+ v2          | {"id": 3, "qty": 30, "note": "three"}
+ before work | {"id": 3, "qty": 30, "note": "three"}
+             | {"id": 3, "qty": 30, "note": "three"}
+(4 rows)
+
+SET rowbranch.branch = 'before work';
+SELECT * FROM item ORDER BY id;
+ id | qty |   note    
+----+-----+-----------
+  1 |  13 | one
+  2 |  21 | two again
+  3 |  30 | three
+(3 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 3}');
+     tag     |               row_seen                
+-------------+---------------------------------------
+ v1          | {"id": 3, "qty": 30, "note": "three"}
+ v2          | {"id": 3, "qty": 30, "note": "three"}
+ before work | {"id": 3, "qty": 30, "note": "three"}
+             | {"id": 3, "qty": 30, "note": "three"}
+(4 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.merge('work');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT rowbranch.create_tag('after work');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE item SET note = 'after work' WHERE id = 3;
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 3}');
+     tag     |                  row_seen                  
+-------------+--------------------------------------------
+ v1          | {"id": 3, "qty": 30, "note": "three"}
+ v2          | {"id": 3, "qty": 30, "note": "three"}
+ before work | {"id": 3, "qty": 30, "note": "three"}
+ after work  | {"id": 3, "qty": 30, "note": "from work"}
+             | {"id": 3, "qty": 30, "note": "after work"}
+(5 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 5}');
+     tag     |               row_seen               
+-------------+--------------------------------------
+ v1          | 
+ v2          | 
+ before work | 
+ after work  | {"id": 5, "qty": 50, "note": "five"}
+             | {"id": 5, "qty": 50, "note": "five"}
+(5 rows)
+
+SET rowbranch.branch = 'before work';
+SELECT * FROM item ORDER BY id;
+ id | qty |   note    
+----+-----+-----------
+  1 |  13 | one
+  2 |  21 | two again
+  3 |  30 | three
+(3 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('work');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_tag('after work');
+ drop_tag 
+----------
+ 
+(1 row)
+
+\echo == a tag in the middle of a transaction holds what that transaction wrote before it
+== a tag in the middle of a transaction holds what that transaction wrote before it
+BEGIN;
+UPDATE item SET qty = 101 WHERE id = 3;
+SELECT rowbranch.create_tag('mid');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE item SET qty = 102 WHERE id = 3;
+INSERT INTO item VALUES (6, 60, 'six');
+SET LOCAL rowbranch.branch = 'mid';
+SELECT * FROM item WHERE id IN (3, 6) ORDER BY id;
+ id | qty |    note    
+----+-----+------------
+  3 | 101 | after work
+(1 row)
+
+SET LOCAL rowbranch.branch = 'main';
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 3}') WHERE tag = 'mid' OR tag IS NULL;
+ tag |                  row_seen                   
+-----+---------------------------------------------
+ mid | {"id": 3, "qty": 101, "note": "after work"}
+     | {"id": 3, "qty": 102, "note": "after work"}
+(2 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 6}') WHERE tag = 'mid' OR tag IS NULL;
+ tag |              row_seen               
+-----+-------------------------------------
+ mid | 
+     | {"id": 6, "qty": 60, "note": "six"}
+(2 rows)
+
+COMMIT;
+SET rowbranch.branch = 'mid';
+SELECT * FROM item WHERE id IN (3, 6) ORDER BY id;
+ id | qty |    note    
+----+-----+------------
+  3 | 101 | after work
+(1 row)
+
+RESET rowbranch.branch;
+\echo == a tag undone is gone for the session that read it, and its name made again reads the new moment
+== a tag undone is gone for the session that read it, and its name made again reads the new moment
+BEGIN;
+SELECT rowbranch.create_tag('undone');
+ create_tag 
+------------
+ 
+(1 row)
+
+SET LOCAL rowbranch.branch = 'undone';
+SELECT qty FROM item WHERE id = 3;
+ qty 
+-----
+ 102
+(1 row)
+
+ROLLBACK;
+SELECT name FROM rowbranch.tags() WHERE name = 'undone';
+ name 
+------
+(0 rows)
+
+SET rowbranch.branch = 'undone';
+SELECT qty FROM item WHERE id = 3;
+ERROR:  branch "undone" does not exist
+RESET rowbranch.branch;
+BEGIN;
+SET LOCAL rowbranch.branch = 'main';
+SAVEPOINT s;
+SELECT rowbranch.create_tag('sp');
+ create_tag 
+------------
+ 
+(1 row)
+
+SET LOCAL rowbranch.branch = 'sp';
+SELECT qty FROM item WHERE id = 3;
+ qty 
+-----
+ 102
+(1 row)
+
+ROLLBACK TO s;
+UPDATE item SET qty = 103 WHERE id = 3;
+SELECT rowbranch.create_tag('sp');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE item SET qty = 104 WHERE id = 3;
+SET LOCAL rowbranch.branch = 'sp';
+SELECT qty FROM item WHERE id = 3;
+ qty 
+-----
+ 103
+(1 row)
+
+COMMIT;
+SET rowbranch.branch = 'sp';
+SELECT qty FROM item WHERE id = 3;
+ qty 
+-----
+ 103
+(1 row)
+
+RESET rowbranch.branch;
+\echo == a dropped tag is gone for the session that read it, and its name made again reads the new moment
+== a dropped tag is gone for the session that read it, and its name made again reads the new moment
+PREPARE first_row AS SELECT qty FROM item WHERE id = 1;
+SET rowbranch.branch = 'v1';
+EXECUTE first_row;
+ qty 
+-----
+  10
+(1 row)
+
+RESET rowbranch.branch;
+SELECT count(*) AS pins_before FROM rowbranch.pins \gset
+SELECT rowbranch.drop_tag('v1');
+ drop_tag 
+----------
+ 
+(1 row)
+
+SELECT :pins_before - count(*) AS pins_gone FROM rowbranch.pins;
+ pins_gone 
+-----------
+         1
+(1 row)
+
+SET rowbranch.branch = 'v1';
+EXECUTE first_row;
+ERROR:  branch "v1" does not exist
+SELECT qty FROM item WHERE id = 1;
+ERROR:  branch "v1" does not exist
+RESET rowbranch.branch;
+SELECT rowbranch.create_tag('v1');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE item SET qty = 14 WHERE id = 1;
+SET rowbranch.branch = 'v1';
+EXECUTE first_row;
+ qty 
+-----
+  13
+(1 row)
+
+SELECT qty FROM item WHERE id = 1;
+ qty 
+-----
+  13
+(1 row)
+
+RESET rowbranch.branch;
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 1}');
+     tag     |              row_seen               
+-------------+-------------------------------------
+ v2          | {"id": 1, "qty": 12, "note": "one"}
+ before work | {"id": 1, "qty": 13, "note": "one"}
+ mid         | {"id": 1, "qty": 13, "note": "one"}
+ sp          | {"id": 1, "qty": 13, "note": "one"}
+ v1          | {"id": 1, "qty": 13, "note": "one"}
+             | {"id": 1, "qty": 14, "note": "one"}
+(6 rows)
+
+\echo == a session that stays on a tag while another session drops it and makes it again, and then drops it
+== a session that stays on a tag while another session drops it and makes it again, and then drops it
+SET rowbranch.branch = 'v1';
+EXECUTE first_row;
+ qty 
+-----
+  13
+(1 row)
+
+\! psql -X -q -At -c "SELECT rowbranch.drop_tag('v1')" -c "SELECT rowbranch.create_tag('v1')" -c "SELECT count(*) FROM rowbranch.tags() WHERE name = 'v1'"
+
+
+1
+EXECUTE first_row;
+ qty 
+-----
+  14
+(1 row)
+
+\! psql -X -q -At -c "SELECT rowbranch.drop_tag('v1')" -c "SELECT count(*) FROM rowbranch.tags() WHERE name = 'v1'"
+
+0
+EXECUTE first_row;
+ERROR:  branch "v1" does not exist
+RESET rowbranch.branch;
+\echo == a prepared transaction that made a tag
+== a prepared transaction that made a tag
+BEGIN;
+SELECT rowbranch.create_tag('two phase');
+ create_tag 
+------------
+ 
+(1 row)
+
+PREPARE TRANSACTION 'rb_tag';
+SELECT name FROM rowbranch.tags() WHERE name = 'two phase';
+ name 
+------
+(0 rows)
+
+COMMIT PREPARED 'rb_tag';
+UPDATE item SET qty = 15 WHERE id = 1;
+SET rowbranch.branch = 'two phase';
+SELECT qty FROM item WHERE id = 1;
+ qty 
+-----
+  14
+(1 row)
+
+RESET rowbranch.branch;
+\echo == a tag made from a session on a branch is a moment of main, and the history read from a branch or a tag is that of main
+== a tag made from a session on a branch is a moment of main, and the history read from a branch or a tag is that of main
+SELECT rowbranch.create_branch('side');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'side';
+UPDATE item SET qty = 999 WHERE id = 2;
+SELECT rowbranch.create_tag('from side');
+ create_tag 
+------------
+ 
+(1 row)
+
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 2}') WHERE tag = 'from side' OR tag IS NULL;
+    tag    |                 row_seen                  
+-----------+-------------------------------------------
+ from side | {"id": 2, "qty": 21, "note": "two again"}
+           | {"id": 2, "qty": 21, "note": "two again"}
+(2 rows)
+
+SET rowbranch.branch = 'from side';
+SELECT qty FROM item WHERE id = 2;
+ qty 
+-----
+  21
+(1 row)
+
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 2}') WHERE tag = 'from side' OR tag IS NULL;
+    tag    |                 row_seen                  
+-----------+-------------------------------------------
+ from side | {"id": 2, "qty": 21, "note": "two again"}
+           | {"id": 2, "qty": 21, "note": "two again"}
+(2 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('side');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+\echo == what a session on a tag may do: read into a plain table, copy out, read in parallel; and what it may not
+== what a session on a tag may do: read into a plain table, copy out, read in parallel; and what it may not
+SET rowbranch.branch = 'v2';
+INSERT INTO plain SELECT id, qty FROM item;
+SELECT * FROM plain ORDER BY id;
+ id | bal 
+----+-----
+  1 |  12
+  3 |  30
+  4 |  40
+(3 rows)
+
+CREATE TABLE kept AS SELECT * FROM item;
+SELECT * FROM kept ORDER BY id;
+ id | qty | note  
+----+-----+-------
+  1 |  12 | one
+  3 |  30 | three
+  4 |  40 | four
+(3 rows)
+
+COPY (SELECT * FROM item ORDER BY id) TO STDOUT;
+1	12	one
+3	30	three
+4	40	four
+CREATE TEMP TABLE copied (LIKE item);
+COPY item TO PROGRAM 'cat > /tmp/rowbranch_tags_copied';
+COPY copied FROM '/tmp/rowbranch_tags_copied';
+SELECT * FROM copied ORDER BY id;
+ id | qty | note  
+----+-----+-------
+  1 |  12 | one
+  3 |  30 | three
+  4 |  40 | four
+(3 rows)
+
+\! rm -f /tmp/rowbranch_tags_copied
+SET debug_parallel_query = on;
+SELECT count(*), sum(qty) FROM item;
+ count | sum 
+-------+-----
+     3 |  82
+(1 row)
+
+RESET debug_parallel_query;
+INSERT INTO item SELECT id + 10, bal, 'x' FROM plain;
+ERROR:  tag "v2" cannot be written
+DO $$ BEGIN UPDATE item SET qty = 0; END $$;
+ERROR:  tag "v2" cannot be written
+BEGIN;
+DECLARE held CURSOR FOR SELECT * FROM item ORDER BY id;
+FETCH 1 FROM held;
+ id | qty | note 
+----+-----+------
+  1 |  12 | one
+(1 row)
+
+COMMIT;
+RESET rowbranch.branch;
+\echo == roles: the tag carries the role that made it, and the history asks for SELECT on the table
+== roles: the tag carries the role that made it, and the history asks for SELECT on the table
+CREATE ROLE regress_rb_tagger;
+CREATE ROLE regress_rb_stranger;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_tagger, regress_rb_stranger;
+GRANT EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) TO regress_rb_tagger, regress_rb_stranger;
+GRANT SELECT ON item TO regress_rb_tagger;
+GRANT USAGE ON SCHEMA public TO regress_rb_tagger, regress_rb_stranger;
+SET ROLE regress_rb_tagger;
+SELECT rowbranch.create_tag('by tagger');
+ create_tag 
+------------
+ 
+(1 row)
+
+SELECT name, taken_by FROM rowbranch.tags() WHERE name = 'by tagger';
+   name    |     taken_by      
+-----------+-------------------
+ by tagger | regress_rb_tagger
+(1 row)
+
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 1}') WHERE tag = 'by tagger';
+    tag    |              row_seen               
+-----------+-------------------------------------
+ by tagger | {"id": 1, "qty": 15, "note": "one"}
+(1 row)
+
+SET rowbranch.branch = 'by tagger';
+SELECT qty FROM item WHERE id = 1;
+ qty 
+-----
+  15
+(1 row)
+
+SELECT * FROM pair;
+ERROR:  permission denied for table pair
+RESET rowbranch.branch;
+SET ROLE regress_rb_stranger;
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 1}');
+ERROR:  permission denied for table item
+SET rowbranch.branch = 'by tagger';
+SELECT qty FROM item WHERE id = 1;
+ERROR:  permission denied for table item
+RESET rowbranch.branch;
+RESET ROLE;
+CREATE ROLE regress_rb_outsider;
+SET ROLE regress_rb_outsider;
+SELECT rowbranch.create_tag('by outsider');
+ERROR:  permission denied for schema rowbranch at character 8
+SELECT * FROM rowbranch.tags();
+ERROR:  permission denied for schema rowbranch at character 15
+RESET ROLE;
+\echo == row security: the history is refused, the session on the tag reads under the policy
+== row security: the history is refused, the session on the tag reads under the policy
+ALTER TABLE item ENABLE ROW LEVEL SECURITY;
+CREATE POLICY small ON item FOR SELECT TO regress_rb_tagger USING (qty < 30);
+SET ROLE regress_rb_tagger;
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 1}');
+ERROR:  rowbranch.history() does not apply row-level security policies yet, and those of table public.item apply to role regress_rb_tagger
+SET rowbranch.branch = 'v2';
+SELECT * FROM item ORDER BY id;
+ id | qty | note 
+----+-----+------
+  1 |  12 | one
+(1 row)
+
+RESET rowbranch.branch;
+RESET ROLE;
+DROP POLICY small ON item;
+ALTER TABLE item DISABLE ROW LEVEL SECURITY;
+\echo == columns and names of every kind
+== columns and names of every kind
+CREATE DOMAIN filled AS integer NOT NULL CHECK (VALUE > 0);
+CREATE DOMAIN code AS text CHECK (VALUE ~ '^[a-z]+$');
+CREATE SCHEMA "Odd Schema";
+CREATE TABLE "Odd Schema"."Odd Table" (
+    "Key Col" code,
+    "select" integer,
+    gone integer,
+    needed filled,
+    doubled integer GENERATED ALWAYS AS ("select" * 2) STORED,
+    plus_one integer GENERATED ALWAYS AS ("select" + 1) VIRTUAL,
+    counted integer GENERATED ALWAYS AS IDENTITY,
+    PRIMARY KEY ("Key Col"));
+INSERT INTO "Odd Schema"."Odd Table" ("Key Col", "select", gone, needed) VALUES ('a', 1, 1, 1), ('b', 2, 2, 2);
+SELECT rowbranch.enable('"Odd Schema"."Odd Table"');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_tag('odd 1');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE "Odd Schema"."Odd Table" SET "select" = 10 WHERE "Key Col" = 'a';
+ALTER TABLE "Odd Schema"."Odd Table" DROP COLUMN gone;
+SELECT rowbranch.create_tag('odd 2');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE "Odd Schema"."Odd Table" SET "select" = 100 WHERE "Key Col" = 'a';
+DELETE FROM "Odd Schema"."Odd Table" WHERE "Key Col" = 'b';
+SELECT tag, row_seen FROM rowbranch.history('"Odd Schema"."Odd Table"', '{"Key Col": "a"}') WHERE tag IS NULL OR tag LIKE 'odd%';
+  tag  |                                          row_seen                                           
+-------+---------------------------------------------------------------------------------------------
+ odd 1 | {"needed": 1, "select": 1, "Key Col": "a", "counted": 1, "doubled": 2, "plus_one": 2}
+ odd 2 | {"needed": 1, "select": 10, "Key Col": "a", "counted": 1, "doubled": 20, "plus_one": 11}
+       | {"needed": 1, "select": 100, "Key Col": "a", "counted": 1, "doubled": 200, "plus_one": 101}
+(3 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('"Odd Schema"."Odd Table"', '{"Key Col": "b"}') WHERE tag IS NULL OR tag LIKE 'odd%';
+  tag  |                                       row_seen                                        
+-------+---------------------------------------------------------------------------------------
+ odd 1 | {"needed": 2, "select": 2, "Key Col": "b", "counted": 2, "doubled": 4, "plus_one": 3}
+ odd 2 | {"needed": 2, "select": 2, "Key Col": "b", "counted": 2, "doubled": 4, "plus_one": 3}
+       | 
+(3 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('"Odd Schema"."Odd Table"', '{"Key Col": "NOT A CODE"}') WHERE tag LIKE 'odd%';
+ERROR:  value for domain code violates check constraint "code_check"
+SET rowbranch.branch = 'odd 1';
+SELECT * FROM "Odd Schema"."Odd Table" ORDER BY 1;
+ Key Col | select | needed | doubled | plus_one | counted 
+---------+--------+--------+---------+----------+---------
+ a       |      1 |      1 |       2 |        2 |       1
+ b       |      2 |      2 |       4 |        3 |       2
+(2 rows)
+
+RESET rowbranch.branch;
+CREATE TABLE keyed (
+    amount numeric(6,2),
+    label text COLLATE "POSIX",
+    parts integer[],
+    at timestamptz,
+    v integer,
+    PRIMARY KEY (label, amount, parts, at));
+INSERT INTO keyed VALUES (1.5, 'x', '{1,2}', '2026-01-01 00:00+00', 1), (1.5, 'X', '{1,2}', '2026-01-01 00:00+00', 2);
+SELECT rowbranch.enable('keyed');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_tag('keyed 1');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE keyed SET v = v + 10;
+SET timezone = 'UTC';
+SELECT tag, row_seen FROM rowbranch.history('keyed', '{"amount": 1.50, "label": "x", "parts": [1, 2], "at": "2026-01-01T00:00:00+00:00"}') WHERE tag IS NULL OR tag LIKE 'keyed%';
+   tag   |                                          row_seen                                           
+---------+---------------------------------------------------------------------------------------------
+ keyed 1 | {"v": 1, "at": "2026-01-01T00:00:00+00:00", "label": "x", "parts": [1, 2], "amount": 1.50}
+         | {"v": 11, "at": "2026-01-01T00:00:00+00:00", "label": "x", "parts": [1, 2], "amount": 1.50}
+(2 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('keyed', '{"amount": "1.5", "label": "X", "parts": "{1,2}", "at": "2026-01-01 09:00+09"}') WHERE tag IS NULL OR tag LIKE 'keyed%';
+   tag   |                                          row_seen                                           
+---------+---------------------------------------------------------------------------------------------
+ keyed 1 | {"v": 2, "at": "2026-01-01T00:00:00+00:00", "label": "X", "parts": [1, 2], "amount": 1.50}
+         | {"v": 12, "at": "2026-01-01T00:00:00+00:00", "label": "X", "parts": [1, 2], "amount": 1.50}
+(2 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('keyed', '{"amount": null, "label": "X", "parts": [1, 2], "at": "2026-01-01 09:00+09"}') WHERE tag IS NULL OR tag LIKE 'keyed%';
+   tag   | row_seen 
+---------+----------
+ keyed 1 | 
+         | 
+(2 rows)
+
+RESET timezone;
+CREATE TABLE carried (id integer, tail text, v integer, PRIMARY KEY (id) INCLUDE (tail));
+INSERT INTO carried VALUES (1, 'a', 1);
+SELECT rowbranch.enable('carried');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_tag('carried 1');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE carried SET v = 2, tail = 'b';
+SELECT tag, row_seen FROM rowbranch.history('carried', '{"id": 1}') WHERE tag IS NULL OR tag LIKE 'carried%';
+    tag    |            row_seen            
+-----------+--------------------------------
+ carried 1 | {"v": 1, "id": 1, "tail": "a"}
+           | {"v": 2, "id": 1, "tail": "b"}
+(2 rows)
+
+CREATE TABLE timed (id integer PRIMARY KEY, t text, secret text);
+INSERT INTO timed VALUES (1, 'first', 'kept from the reader');
+SELECT rowbranch.enable('timed');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_tag('timed 1');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE timed SET t = 'second';
+SELECT tag, row_seen FROM rowbranch.history('timed', '{"id": 1}') WHERE tag IS NULL OR tag LIKE 'timed%';
+   tag   |                          row_seen                          
+---------+------------------------------------------------------------
+ timed 1 | {"t": "first", "id": 1, "secret": "kept from the reader"}
+         | {"t": "second", "id": 1, "secret": "kept from the reader"}
+(2 rows)
+
+GRANT SELECT (id, t) ON timed TO regress_rb_tagger;
+SET ROLE regress_rb_tagger;
+SELECT tag, row_seen FROM rowbranch.history('timed', '{"id": 1}') WHERE tag IS NULL OR tag LIKE 'timed%';
+ERROR:  permission denied for table timed
+RESET ROLE;
+\echo == the gate beside tags alone: a change that follows is taken, a rewrite waits for the tags to go
+== the gate beside tags alone: a change that follows is taken, a rewrite waits for the tags to go
+SELECT rowbranch.drop_tag(name) FROM rowbranch.tags() WHERE name NOT IN ('v2', 'keyed 1');
+ drop_tag 
+----------
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+(10 rows)
+
+SELECT * FROM rowbranch.branches();
+ name | parent 
+------+--------
+ main | 
+(1 row)
+
+ALTER TABLE item ADD COLUMN memo text;
+CREATE INDEX item_memo ON item (memo);
+SET rowbranch.branch = 'v2';
+SELECT * FROM item ORDER BY id;
+ id | qty | note  | memo 
+----+-----+-------+------
+  1 |  12 | one   | 
+  3 |  30 | three | 
+  4 |  40 | four  | 
+(3 rows)
+
+RESET rowbranch.branch;
+ALTER TABLE item ALTER COLUMN qty TYPE bigint;
+ERROR:  table public.item, enabled for branching, cannot be rewritten while a tag exists
+SELECT rowbranch.disable('item');
+ERROR:  table item cannot be disabled while a tag exists
+SELECT rowbranch.drop_tag('v2');
+ drop_tag 
+----------
+ 
+(1 row)
+
+SELECT rowbranch.drop_tag('keyed 1');
+ drop_tag 
+----------
+ 
+(1 row)
+
+ALTER TABLE item ALTER COLUMN qty TYPE bigint;
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 1}');
+ tag |                     row_seen                      
+-----+---------------------------------------------------
+     | {"id": 1, "qty": 15, "memo": null, "note": "one"}
+(1 row)
+
+SELECT count(*) AS pins_left FROM rowbranch.pins;
+ pins_left 
+-----------
+         0
+(1 row)
+
+\echo == a tag beside a table changed behind the gate: the tag is made once the table is followed
+== a tag beside a table changed behind the gate: the tag is made once the table is followed
+SET event_triggers = off;
+ALTER TABLE item ADD COLUMN late integer;
+RESET event_triggers;
+SELECT rowbranch.create_tag('caught up');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE item SET late = 5 WHERE id = 1;
+SET rowbranch.branch = 'caught up';
+SELECT id, qty, late FROM item WHERE id = 1;
+ id | qty | late 
+----+-----+------
+  1 |  15 |     
+(1 row)
+
+RESET rowbranch.branch;
+SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 1}');
+    tag    |                            row_seen                             
+-----------+-----------------------------------------------------------------
+ caught up | {"id": 1, "qty": 15, "late": null, "memo": null, "note": "one"}
+           | {"id": 1, "qty": 15, "late": 5, "memo": null, "note": "one"}
+(2 rows)
+
+SELECT rowbranch.drop_tag('caught up');
+ drop_tag 
+----------
+ 
+(1 row)
+
+SELECT rowbranch.disable('item');
+ disable 
+---------
+ 
+(1 row)
+
+\c :home :boot
+DROP DATABASE regress_rb_tags;
+DROP ROLE regress_rb_tagger, regress_rb_stranger, regress_rb_outsider;

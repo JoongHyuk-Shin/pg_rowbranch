@@ -1,0 +1,717 @@
+\set VERBOSITY terse
+SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS pg_rowbranch;
+RESET client_min_messages;
+CREATE TABLE item (id integer PRIMARY KEY, qty integer NOT NULL, note text);
+CREATE INDEX item_qty ON item (qty);
+INSERT INTO item VALUES (1, 10, 'a'), (2, 20, 'b'), (3, 30, 'c');
+CREATE TABLE tag (item_id integer, label text);
+INSERT INTO tag VALUES (1, 'x'), (3, 'y'), (5, 'z');
+CREATE TABLE part (item_id integer REFERENCES item, name text);
+SELECT rowbranch.enable('item');
+CREATE VIEW item_view AS SELECT id, qty FROM item WHERE qty >= 20;
+CREATE FUNCTION item_total() RETURNS bigint LANGUAGE plpgsql AS $$
+BEGIN
+    RETURN (SELECT sum(qty) FROM item);
+END
+$$;
+CREATE FUNCTION items_over(integer) RETURNS SETOF item LANGUAGE sql STABLE AS $$ SELECT * FROM item WHERE qty > $1 $$;
+SELECT rowbranch.create_branch('feature');
+SELECT layer AS item_layer FROM rowbranch.enabled WHERE relid = 'item'::regclass \gset
+
+UPDATE item SET qty = 11 WHERE id = 1;
+DELETE FROM item WHERE id = 2;
+INSERT INTO item VALUES (4, 40, 'd');
+SET rowbranch.branch = 'feature';
+UPDATE item SET qty = 33, note = 'c on feature' WHERE id = 3;
+INSERT INTO item VALUES (5, 50, 'e');
+DELETE FROM item WHERE id = 1;
+RESET rowbranch.branch;
+
+SELECT * FROM item ORDER BY id;
+SET rowbranch.branch = 'feature';
+SELECT * FROM item ORDER BY id;
+SELECT qty FROM item WHERE id = 2;
+SELECT count(*), sum(qty) FROM item;
+SELECT id FROM item WHERE qty = 33;
+SELECT * FROM item_view ORDER BY id;
+SELECT i.id, t.label FROM item i JOIN tag t ON t.item_id = i.id ORDER BY i.id;
+WITH big AS (SELECT * FROM item WHERE qty > 25) SELECT id FROM big ORDER BY id;
+SELECT label FROM tag t WHERE NOT EXISTS (SELECT 1 FROM item i WHERE i.id = t.item_id);
+SELECT item_total();
+SELECT id FROM items_over(25) ORDER BY id;
+SELECT i FROM item i WHERE id = 5;
+PREPARE by_id(integer) AS SELECT qty FROM item WHERE id = $1;
+SET plan_cache_mode = force_generic_plan;
+EXECUTE by_id(3);
+RESET rowbranch.branch;
+EXECUTE by_id(3);
+SET rowbranch.branch = 'feature';
+EXECUTE by_id(3);
+SELECT tableoid FROM item;
+MERGE INTO item USING tag ON item.id = tag.item_id WHEN MATCHED THEN UPDATE SET qty = 0;
+UPDATE item SET id = 30 WHERE id = 3;
+SELECT qty FROM item WHERE id = 3 FOR UPDATE;
+SELECT qty FROM item_view WHERE id = 3 FOR KEY SHARE;
+SELECT i.id, t.label FROM item i JOIN tag t ON t.item_id = i.id ORDER BY i.id FOR UPDATE OF t;
+SELECT count(*) FROM item TABLESAMPLE BERNOULLI (50);
+INSERT INTO part VALUES (5, 'item 5 is a row of feature alone');
+INSERT INTO part VALUES (2, 'item 2 is gone from main and feature still reads it');
+INSERT INTO part VALUES (1, 'item 1 is a row of main that feature deleted');
+SELECT item_id FROM part;
+DELETE FROM part;
+SET rowbranch.branch = 'nope';
+SELECT * FROM item;
+RESET rowbranch.branch;
+
+SELECT rowbranch.create_branch('later');
+SET rowbranch.branch = 'later';
+SELECT * FROM item ORDER BY id;
+SET rowbranch.branch = 'main';
+SELECT * FROM item ORDER BY id;
+RESET rowbranch.branch;
+
+INSERT INTO item VALUES (6, 60, 'f'), (7, 70, 'g');
+SELECT rowbranch.create_branch('work');
+UPDATE item SET qty = 41 WHERE id = 4;
+CREATE SEQUENCE item_once;
+SET rowbranch.branch = 'work';
+\set QUIET off
+INSERT INTO item VALUES (1, 0, 'dup');
+UPDATE item SET qty = qty + 1 WHERE id = 4 RETURNING id, qty;
+SELECT count(*) FROM :item_layer WHERE rb_layer = (SELECT layer FROM rowbranch.branch_list WHERE name = 'work');
+UPDATE item SET qty = qty + 1 WHERE id = 4 RETURNING id, qty;
+UPDATE item SET qty = item.qty + 1 FROM (VALUES (1), (1), (3)) AS given(id) WHERE given.id = item.id;
+SELECT count(*) FROM :item_layer WHERE rb_layer = (SELECT layer FROM rowbranch.branch_list WHERE name = 'work');
+UPDATE item SET note = upper(note) WHERE qty < 35;
+WITH big AS (SELECT id FROM item WHERE qty > 60) UPDATE item SET note = 'big' WHERE id IN (SELECT id FROM big);
+SELECT count(*) FROM :item_layer WHERE rb_layer = (SELECT layer FROM rowbranch.branch_list WHERE name = 'work');
+UPDATE item SET qty = qty + 1 WHERE id = 6 AND nextval('item_once') = 1;
+SELECT count(*) FROM :item_layer WHERE rb_layer = (SELECT layer FROM rowbranch.branch_list WHERE name = 'work');
+DELETE FROM item WHERE id = 3 RETURNING id, qty, note;
+DELETE FROM item WHERE id = 1 RETURNING id, qty, note;
+INSERT INTO item VALUES (3, 300, 'again') RETURNING *;
+INSERT INTO item VALUES (4, 0, 'dup');
+INSERT INTO item VALUES (8, 80, 'h'), (9, 90, 'i');
+UPDATE item_view SET qty = qty + 1 WHERE id = 7;
+PREPARE bump(integer) AS UPDATE item SET qty = qty + 1 WHERE id = $1 RETURNING qty;
+EXECUTE bump(8);
+EXECUTE bump(8);
+DO $$
+DECLARE
+    deleted bigint;
+BEGIN
+    DELETE FROM item WHERE id >= 9;
+    GET DIAGNOSTICS deleted = ROW_COUNT;
+    RAISE NOTICE 'deleted % of work', deleted;
+END
+$$;
+\set QUIET on
+SELECT * FROM item ORDER BY id;
+DEALLOCATE bump;
+RESET rowbranch.branch;
+SELECT * FROM item ORDER BY id;
+SELECT name, parent FROM rowbranch.branches() ORDER BY name;
+SELECT rowbranch.drop_branch('work');
+DELETE FROM item WHERE id IN (6, 7);
+UPDATE item SET qty = 40 WHERE id = 4;
+
+BEGIN;
+SELECT rowbranch.create_branch('undone');
+SET LOCAL rowbranch.branch = 'undone';
+SELECT qty FROM item WHERE id = 1;
+ROLLBACK;
+UPDATE item SET qty = 12 WHERE id = 1;
+SELECT rowbranch.create_branch('undone');
+SET rowbranch.branch = 'undone';
+SELECT qty FROM item WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('undone');
+UPDATE item SET qty = 11 WHERE id = 1;
+
+BEGIN;
+SAVEPOINT before_branch;
+SELECT rowbranch.create_branch('undone');
+SET LOCAL rowbranch.branch = 'undone';
+SELECT qty FROM item WHERE id = 1;
+ROLLBACK TO before_branch;
+UPDATE item SET qty = 12 WHERE id = 1;
+SELECT rowbranch.create_branch('undone');
+SET LOCAL rowbranch.branch = 'undone';
+SELECT qty FROM item WHERE id = 1;
+ROLLBACK;
+
+SET rowbranch.branch = 'ghost';
+PREPARE ghost_read AS SELECT qty FROM item WHERE id = 1;
+BEGIN;
+SELECT rowbranch.create_branch('ghost');
+EXECUTE ghost_read;
+ROLLBACK;
+EXECUTE ghost_read;
+BEGIN;
+SAVEPOINT before_ghost;
+SELECT rowbranch.create_branch('ghost');
+EXECUTE ghost_read;
+ROLLBACK TO before_ghost;
+EXECUTE ghost_read;
+ROLLBACK;
+BEGIN;
+SELECT rowbranch.create_branch('ghost');
+EXECUTE ghost_read;
+SELECT qty FROM item WHERE id = 1;
+PREPARE TRANSACTION 'rb_ghost';
+EXECUTE ghost_read;
+SELECT qty FROM item WHERE id = 1;
+ROLLBACK PREPARED 'rb_ghost';
+DEALLOCATE ghost_read;
+RESET rowbranch.branch;
+
+\setenv PGDATABASE :DBNAME
+SELECT rowbranch.create_branch('again');
+SET rowbranch.branch = 'again';
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT qty FROM item WHERE id = 1;
+\! psql -X -q -At -c "SELECT rowbranch.drop_branch('again')" -c "UPDATE item SET qty = qty + 100 WHERE id = 1" -c "SELECT rowbranch.create_branch('again')" -c "SELECT 'another session dropped the branch, changed main and made the branch again'"
+SELECT qty FROM item WHERE id = 1;
+ROLLBACK;
+SELECT qty FROM item WHERE id = 1;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT qty FROM item WHERE id = 1;
+\! psql -X -q -At -c "SELECT rowbranch.drop_branch('again')" -c "SELECT 'another session dropped the branch'"
+SELECT qty FROM item WHERE id = 1;
+ROLLBACK;
+SELECT qty FROM item WHERE id = 1;
+RESET rowbranch.branch;
+UPDATE item SET qty = qty - 100 WHERE id = 1;
+
+CREATE ROLE regress_rb_reader;
+GRANT SELECT ON item TO regress_rb_reader;
+ALTER TABLE item ENABLE ROW LEVEL SECURITY;
+CREATE POLICY one_row ON item FOR SELECT TO regress_rb_reader USING (id = 1);
+SELECT rowbranch.create_branch('guarded');
+UPDATE item SET qty = 31 WHERE id = 3;
+SET rowbranch.branch = 'guarded';
+SET ROLE regress_rb_reader;
+SELECT id, qty FROM item ORDER BY id;
+RESET ROLE;
+SELECT id, qty FROM item ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('guarded');
+UPDATE item SET qty = 30 WHERE id = 3;
+DROP POLICY one_row ON item;
+ALTER TABLE item DISABLE ROW LEVEL SECURITY;
+DROP OWNED BY regress_rb_reader;
+DROP ROLE regress_rb_reader;
+
+CREATE TABLE secret (id integer PRIMARY KEY, owner text NOT NULL, note text);
+INSERT INTO secret VALUES (1, 'alice', 'a1'), (2, 'bob', 'b2'), (3, 'alice', 'a3'), (4, 'alice', 'a4');
+SELECT rowbranch.enable('secret');
+CREATE ROLE regress_rb_bob;
+GRANT SELECT, INSERT, UPDATE, DELETE ON secret TO regress_rb_bob;
+ALTER TABLE secret ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own_rows ON secret TO regress_rb_bob USING (owner = 'bob') WITH CHECK (owner = 'bob');
+CREATE FUNCTION told(text) RETURNS boolean LANGUAGE plpgsql COST 0.0000001 AS $$
+BEGIN
+    RAISE NOTICE 'told: %', $1;
+    RETURN true;
+END
+$$;
+CREATE FUNCTION told_in_a_claim(text) RETURNS boolean LANGUAGE plpgsql STABLE COST 0.0000001 AS $$
+BEGIN
+    RAISE NOTICE 'told in a claim or after it: %', $1;
+    RETURN true;
+END
+$$;
+SELECT rowbranch.create_branch('policed');
+UPDATE secret SET note = 'a4 on main' WHERE id = 4;
+SET rowbranch.branch = 'policed';
+SET ROLE regress_rb_bob;
+INSERT INTO secret VALUES (1, 'bob', 'key 1 is a row of main that bob cannot see');
+INSERT INTO secret VALUES (4, 'bob', 'key 4 is a row of the history that bob cannot see');
+RESET ROLE;
+UPDATE secret SET note = 'a3 on policed' WHERE id = 3;
+SET ROLE regress_rb_bob;
+SELECT id FROM secret WHERE told(note) ORDER BY id;
+INSERT INTO secret VALUES (3, 'bob', 'key 3 is a row of the layer that bob cannot see');
+UPDATE secret SET note = note || '+' WHERE told_in_a_claim(note);
+DELETE FROM secret WHERE told(note) AND id <> 2;
+RESET ROLE;
+SELECT * FROM secret ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('policed');
+DROP TABLE secret;
+DROP FUNCTION told(text), told_in_a_claim(text);
+DROP OWNED BY regress_rb_bob;
+DROP ROLE regress_rb_bob;
+
+CREATE ROLE regress_rb_writer;
+GRANT SELECT ON item TO regress_rb_writer;
+CREATE ROLE regress_rb_columns;
+GRANT SELECT (id, qty) ON item TO regress_rb_columns;
+CREATE ROLE regress_rb_stranger;
+CREATE SCHEMA elsewhere;
+CREATE TABLE elsewhere.kept (id integer PRIMARY KEY, v integer);
+INSERT INTO elsewhere.kept VALUES (1, 1);
+SELECT rowbranch.enable('elsewhere.kept');
+CREATE VIEW kept_view AS SELECT id, v FROM elsewhere.kept;
+GRANT SELECT ON kept_view TO regress_rb_stranger;
+SELECT rowbranch.create_branch('granted');
+SET rowbranch.branch = 'granted';
+UPDATE item SET qty = 33 WHERE id = 3;
+UPDATE elsewhere.kept SET v = 2;
+SET ROLE regress_rb_writer;
+SELECT qty FROM item WHERE id = 3;
+UPDATE item SET qty = 0 WHERE id = 3;
+DELETE FROM item WHERE id = 3;
+INSERT INTO item VALUES (77, 7, 'no');
+RESET ROLE;
+GRANT UPDATE (qty) ON item TO regress_rb_writer;
+SET ROLE regress_rb_writer;
+UPDATE item SET qty = 0 WHERE id = 3;
+UPDATE item SET note = 'no' WHERE id = 3;
+\! psql -X -q -At -c "SET SESSION AUTHORIZATION regress_rb_writer" -c "UPDATE item SET qty = qty WHERE id = 3 RETURNING 'the first write of a session on main, by a role with privileges on the table alone'" -c "SET rowbranch.branch = 'granted'" -c "UPDATE item SET qty = 0 WHERE id = 3 RETURNING 'and its first write on a branch'"
+SET ROLE regress_rb_columns;
+SELECT id, qty FROM item WHERE id = 3;
+SELECT note FROM item WHERE id = 3;
+SET ROLE regress_rb_stranger;
+SELECT id, qty FROM item WHERE id = 3;
+SELECT v FROM kept_view;
+RESET ROLE;
+SELECT id, qty, note FROM item ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('granted');
+DROP VIEW kept_view;
+DROP TABLE elsewhere.kept;
+DROP SCHEMA elsewhere;
+DROP OWNED BY regress_rb_writer, regress_rb_columns, regress_rb_stranger;
+DROP ROLE regress_rb_writer, regress_rb_columns, regress_rb_stranger;
+
+CREATE SCHEMA trap;
+CREATE FUNCTION trap.eq(integer, integer) RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE NOTICE 'an operator from the search_path of the session ran inside the branch read';
+    RETURN $1 OPERATOR(pg_catalog.=) $2;
+END
+$$;
+CREATE OPERATOR trap.= (LEFTARG = integer, RIGHTARG = integer, FUNCTION = trap.eq);
+SELECT rowbranch.create_branch('path');
+SET search_path = trap, public, pg_catalog;
+SET rowbranch.branch = 'path';
+UPDATE item SET qty = qty + 1 WHERE id > 3;
+SELECT id, qty FROM item WHERE id > 2 ORDER BY id;
+RESET search_path;
+SELECT id, qty FROM item WHERE id > 2 ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('path');
+DROP SCHEMA trap CASCADE;
+
+SELECT rowbranch.create_branch('feature');
+SELECT rowbranch.create_branch('main');
+SELECT rowbranch.create_branch('');
+SELECT rowbranch.create_branch('child', 'nope');
+SELECT rowbranch.create_branch('child', 'feature');
+SELECT rowbranch.drop_branch('main');
+SELECT rowbranch.drop_branch('nope');
+
+SET rowbranch.branch = 'feature';
+EXECUTE by_id(3);
+SELECT rowbranch.drop_branch('feature');
+EXECUTE by_id(3);
+RESET rowbranch.branch;
+SELECT count(*) FROM :item_layer;
+SELECT name, source FROM rowbranch.branch_list ORDER BY name;
+SELECT * FROM item ORDER BY id;
+
+CREATE TABLE made (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, v integer,
+                   twice integer GENERATED ALWAYS AS (v * 2) STORED, half integer GENERATED ALWAYS AS (v / 2) VIRTUAL);
+INSERT INTO made (v) VALUES (10), (50);
+SELECT rowbranch.enable('made');
+SELECT rowbranch.create_branch('computed');
+UPDATE made SET v = 20 WHERE id = 1;
+SET rowbranch.branch = 'computed';
+SELECT * FROM made ORDER BY id;
+UPDATE made SET v = 30 WHERE id = 1;
+DELETE FROM made WHERE id = 2 RETURNING old.v AS old_v, new.v AS new_v, new.half AS new_half, new IS NULL AS new_is_null, (SELECT new.v) AS new_v_inside;
+INSERT INTO made (v) VALUES (40) RETURNING *;
+INSERT INTO made AS rb_checked (v) VALUES (70) ON CONFLICT (id) DO UPDATE SET id = DEFAULT;
+SELECT id, (SELECT m.tableoid::regclass) FROM made m ORDER BY id;
+SELECT m.id, inner_row.c FROM made m, LATERAL (SELECT m.ctid AS c) inner_row ORDER BY id;
+INSERT INTO made (id, v) OVERRIDING SYSTEM VALUE VALUES (2, 60) RETURNING new.v AS new_v, old.v AS old_v, old.twice AS old_twice, old IS NULL AS old_is_null;
+SELECT * FROM made ORDER BY id;
+RESET rowbranch.branch;
+SELECT * FROM made ORDER BY id;
+SELECT rowbranch.drop_branch('computed');
+SET rowbranch.branch = 'later';
+SELECT id, v, twice FROM made ORDER BY id;
+RESET rowbranch.branch;
+
+CREATE TABLE covered (id integer, qty integer NOT NULL, PRIMARY KEY (id) INCLUDE (qty));
+INSERT INTO covered VALUES (1, 10), (2, 20);
+SELECT rowbranch.enable('covered');
+SELECT rowbranch.create_branch('wide');
+UPDATE covered SET qty = 11 WHERE id = 1;
+SET rowbranch.branch = 'wide';
+UPDATE covered SET qty = 21 WHERE id = 2;
+INSERT INTO covered VALUES (1, 99);
+INSERT INTO covered VALUES (1, 12) ON CONFLICT (id) DO UPDATE SET qty = excluded.qty RETURNING old.qty AS old_qty, new.qty AS new_qty;
+INSERT INTO covered VALUES (5, 1), (5, 2), (2, 3) ON CONFLICT DO NOTHING RETURNING id, qty;
+SELECT * FROM covered ORDER BY id, qty;
+RESET rowbranch.branch;
+SELECT rowbranch.disable('covered');
+SELECT rowbranch.drop_branch('wide');
+
+CREATE SEQUENCE upsert_keys START 2;
+CREATE TABLE upserted (id integer PRIMARY KEY DEFAULT nextval('upsert_keys'), qty integer, note text, code text UNIQUE);
+INSERT INTO upserted VALUES (1, 10, 'a', 'c1'), (2, 20, 'b', 'c2'), (3, 30, 'held', 'c3'), (5, 50, 'e', 'c5'), (6, 60, 'f', 'c6');
+SELECT rowbranch.enable('upserted');
+SELECT rowbranch.create_branch('upserts');
+CREATE ROLE regress_rb_inserter;
+GRANT SELECT, INSERT ON upserted TO regress_rb_inserter;
+SET rowbranch.branch = 'upserts';
+UPDATE upserted SET note = 'own' WHERE id = 1;
+DELETE FROM upserted WHERE id IN (3, 6);
+INSERT INTO upserted (qty, note) VALUES (5, 'drawn') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING id, qty, note;
+SELECT last_value FROM upsert_keys;
+INSERT INTO upserted (id, qty, note) VALUES (1, 100, 'u1'), (2, 200, 'u2'), (3, 300, 'u3'), (4, 400, 'u4')
+ON CONFLICT (id) DO UPDATE SET qty = upserted.qty + excluded.qty WHERE upserted.note NOT IN ('own', 'held')
+RETURNING old.qty AS old_qty, new.id, new.qty, new.note;
+INSERT INTO upserted (id, qty, note) VALUES (5, 1, 'kept out'), (6, 600, 'back'), (7, 700, 'first'), (7, 701, 'second')
+ON CONFLICT DO NOTHING RETURNING old.id AS old_id, new.id, new.qty, new.note;
+INSERT INTO upserted (id, qty, note) VALUES (7, 1, 'twice'), (7, 2, 'twice') ON CONFLICT ON CONSTRAINT upserted_pkey DO UPDATE SET qty = excluded.qty;
+INSERT INTO upserted (id, code) VALUES (8, 'c1') ON CONFLICT (code) DO NOTHING;
+INSERT INTO upserted (id, qty) VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET id = 9;
+SET ROLE regress_rb_inserter;
+INSERT INTO upserted (id, qty) VALUES (9, 9) ON CONFLICT (id) DO NOTHING RETURNING id;
+INSERT INTO upserted (id, qty) VALUES (9, 90) ON CONFLICT (id) DO UPDATE SET qty = excluded.qty;
+RESET ROLE;
+SELECT id, qty, note FROM upserted ORDER BY id;
+RESET rowbranch.branch;
+SELECT id, qty, note FROM upserted ORDER BY id;
+SELECT pk, op, new_row FROM rowbranch.diff('upserts') ORDER BY pk::text;
+SELECT rowbranch.drop_branch('upserts');
+REVOKE ALL ON upserted FROM regress_rb_inserter;
+DROP ROLE regress_rb_inserter;
+
+CREATE TABLE shelf (id integer PRIMARY KEY, v integer, seen integer);
+INSERT INTO shelf VALUES (1, 10, NULL), (2, 20, NULL), (3, 30, NULL), (4, 40, NULL), (5, 50, NULL), (6, 60, NULL);
+CREATE TABLE plain_shelf (LIKE shelf INCLUDING ALL);
+INSERT INTO plain_shelf SELECT * FROM shelf;
+CREATE TABLE crate (id integer PRIMARY KEY, v integer);
+INSERT INTO crate VALUES (4, 0), (5, 0);
+CREATE TABLE plain_crate (LIKE crate INCLUDING ALL);
+INSERT INTO plain_crate SELECT * FROM crate;
+CREATE TABLE todo (id integer);
+INSERT INTO todo VALUES (1), (2);
+CREATE TABLE plain_todo (id integer);
+INSERT INTO plain_todo VALUES (1), (2);
+CREATE FUNCTION picked_once() RETURNS integer LANGUAGE plpgsql STABLE AS $$ BEGIN RAISE NOTICE 'picked'; RETURN 3; END $$;
+SELECT rowbranch.enable('shelf');
+SELECT rowbranch.enable('crate');
+SELECT rowbranch.create_branch('parts');
+CREATE ROLE regress_rb_looker;
+GRANT SELECT ON shelf TO regress_rb_looker;
+WITH taken AS (DELETE FROM plain_todo RETURNING id)
+UPDATE plain_shelf s SET seen = (SELECT count(*) FROM plain_todo) FROM taken WHERE s.id = taken.id RETURNING s.id, s.seen;
+WITH u AS (UPDATE plain_shelf SET v = v + 1 WHERE id = 3 RETURNING v) SELECT u.v, (SELECT v FROM plain_shelf WHERE id = 3) AS read_by_the_statement FROM u;
+WITH d AS (DELETE FROM plain_shelf WHERE id = 4 RETURNING id), u AS (UPDATE plain_crate c SET v = v + 1 FROM d WHERE c.id = d.id RETURNING c.id, c.v) SELECT * FROM u;
+WITH a AS (UPDATE plain_shelf SET v = v + 100 WHERE id = 5 RETURNING v), b AS (UPDATE plain_shelf SET v = v + 1000 WHERE id = 5 RETURNING v)
+SELECT (SELECT count(*) FROM a) + (SELECT count(*) FROM b) AS parts_that_changed_the_row;
+WITH i AS (INSERT INTO plain_shelf VALUES (7, 70, NULL) RETURNING id),
+     up AS (INSERT INTO plain_shelf VALUES (6, 0, 1), (8, 80, 1) ON CONFLICT (id) DO UPDATE SET seen = excluded.seen RETURNING id, v, seen)
+SELECT (SELECT id FROM i) AS inserted, up.* FROM up ORDER BY id;
+WITH d AS (DELETE FROM plain_shelf WHERE id = 2 RETURNING v) UPDATE plain_shelf SET v = v + (SELECT v FROM d) WHERE id = 1 RETURNING id, v;
+PREPARE plain_bump(integer) AS WITH u AS (UPDATE plain_shelf SET v = v + 1 WHERE id = $1 RETURNING v) SELECT v FROM u;
+EXECUTE plain_bump(3);
+EXECUTE plain_bump(3);
+SET rowbranch.branch = 'parts';
+WITH taken AS (DELETE FROM todo RETURNING id)
+UPDATE shelf s SET seen = (SELECT count(*) FROM todo) FROM taken WHERE s.id = taken.id RETURNING s.id, s.seen;
+WITH u AS (UPDATE shelf SET v = v + 1 WHERE id = 3 RETURNING v) SELECT u.v, (SELECT v FROM shelf WHERE id = 3) AS read_by_the_statement FROM u;
+WITH d AS (DELETE FROM shelf WHERE id = 4 RETURNING id), u AS (UPDATE crate c SET v = v + 1 FROM d WHERE c.id = d.id RETURNING c.id, c.v) SELECT * FROM u;
+WITH a AS (UPDATE shelf SET v = v + 100 WHERE id = 5 RETURNING v), b AS (UPDATE shelf SET v = v + 1000 WHERE id = 5 RETURNING v)
+SELECT (SELECT count(*) FROM a) + (SELECT count(*) FROM b) AS parts_that_changed_the_row;
+WITH i AS (INSERT INTO shelf VALUES (7, 70, NULL) RETURNING id),
+     up AS (INSERT INTO shelf VALUES (6, 0, 1), (8, 80, 1) ON CONFLICT (id) DO UPDATE SET seen = excluded.seen RETURNING id, v, seen)
+SELECT (SELECT id FROM i) AS inserted, up.* FROM up ORDER BY id;
+WITH d AS (DELETE FROM shelf WHERE id = 2 RETURNING v) UPDATE shelf SET v = v + (SELECT v FROM d) WHERE id = 1 RETURNING id, v;
+PREPARE bump(integer) AS WITH u AS (UPDATE shelf SET v = v + 1 WHERE id = $1 RETURNING v) SELECT v FROM u;
+EXECUTE bump(3);
+EXECUTE bump(3);
+SELECT count(*) AS rows_of_the_branch_that_differ_from_the_plain_tables
+  FROM ((TABLE shelf EXCEPT TABLE plain_shelf) UNION ALL (TABLE plain_shelf EXCEPT TABLE shelf)
+        UNION ALL (SELECT *, 0 FROM crate EXCEPT SELECT *, 0 FROM plain_crate) UNION ALL (SELECT *, 0 FROM plain_crate EXCEPT SELECT *, 0 FROM crate)) AS differing;
+WITH pick AS (SELECT picked_once() AS id), u AS (UPDATE shelf s SET seen = 3 FROM pick WHERE s.id = pick.id RETURNING s.id) SELECT * FROM u;
+WITH m AS (MERGE INTO shelf s USING (VALUES (1)) g(id) ON s.id = g.id WHEN MATCHED THEN UPDATE SET v = 0 RETURNING s.id) SELECT * FROM m;
+WITH k AS (UPDATE shelf SET id = 99 WHERE id = 1 RETURNING id) SELECT * FROM k;
+SET ROLE regress_rb_looker;
+WITH u AS (UPDATE shelf SET v = 0 WHERE id = 1 RETURNING v) SELECT * FROM u;
+RESET ROLE;
+SELECT * FROM shelf ORDER BY id;
+RESET rowbranch.branch;
+SELECT * FROM shelf ORDER BY id;
+SELECT * FROM crate ORDER BY id;
+SELECT count(*) AS rows_left_to_do FROM todo;
+DEALLOCATE bump;
+DEALLOCATE plain_bump;
+SELECT rowbranch.drop_branch('parts');
+REVOKE ALL ON shelf FROM regress_rb_looker;
+DROP ROLE regress_rb_looker;
+DROP TABLE shelf, crate, todo, plain_shelf, plain_crate, plain_todo;
+DROP FUNCTION picked_once();
+
+CREATE TABLE plain_log (id integer);
+WITH logged AS (INSERT INTO plain_log AS rb_claim VALUES (1) RETURNING id)
+SELECT id, (SELECT count(*) FROM plain_log) AS rows_the_statement_sees FROM logged;
+
+CREATE TABLE planned (id integer PRIMARY KEY, v integer);
+INSERT INTO planned SELECT g, 0 FROM generate_series(1, 2000) g;
+SELECT rowbranch.enable('planned');
+SELECT rowbranch.create_branch('plans');
+\set ECHO none
+SELECT format('VACUUM %s', layer) FROM rowbranch.enabled WHERE relid = 'planned'::regclass \gexec
+\set ECHO all
+CREATE FUNCTION lookups_in_the_layer(statement text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+DECLARE
+  line text;
+BEGIN
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
+    IF line ~ 'Scan .*on layer_' THEN
+      RETURN NEXT CASE WHEN line ~ 'Seq Scan' THEN 'every row of the layer' ELSE 'the key' END;
+    END IF;
+  END LOOP;
+END $$;
+SET rowbranch.branch = 'plans';
+SELECT DISTINCT lookups_in_the_layer('INSERT INTO planned SELECT g, 1 FROM generate_series(1, 1000) g ON CONFLICT (id) DO UPDATE SET v = excluded.v') AS an_upsert_on_a_layer_vacuumed_empty_reads ORDER BY 1;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('plans');
+DROP FUNCTION lookups_in_the_layer(text);
+
+CREATE TABLE sought (id integer PRIMARY KEY, grp integer NOT NULL, v integer NOT NULL);
+INSERT INTO sought SELECT g, g % 10, 0 FROM generate_series(1, 200) g;
+CREATE INDEX sought_grp ON sought (grp);
+SELECT rowbranch.enable('sought');
+SELECT rowbranch.create_branch('seen_by_analyze');
+SET rowbranch.branch = 'seen_by_analyze';
+UPDATE sought SET v = 1 WHERE id <= 100;
+RESET rowbranch.branch;
+\set ECHO none
+SELECT format('ANALYZE %s, %s', layer, layer_history) FROM rowbranch.enabled WHERE relid = 'sought'::regclass \gexec
+\set ECHO all
+SELECT rowbranch.create_branch('made_later');
+SET rowbranch.branch = 'made_later';
+UPDATE sought SET v = 2 WHERE id <= 100;
+UPDATE sought SET v = 3 WHERE id <= 100;
+CREATE FUNCTION indexes_the_layer_is_read_by(statement text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+DECLARE
+  line text;
+BEGIN
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || statement LOOP
+    IF line ~ 'Scan .*on l(ayer|hist)_' THEN
+      RETURN NEXT CASE WHEN line ~ 'using l(ayer|hist)_[0-9]+_p?key on' THEN 'the index of the key'
+                       WHEN line ~ '_copy_' THEN 'the copy of another index' ELSE 'no index' END;
+    END IF;
+  END LOOP;
+END $$;
+SELECT DISTINCT indexes_the_layer_is_read_by('SELECT v FROM sought WHERE id = 3') AS a_read_by_key_on_a_branch_made_after_the_analyze_uses ORDER BY 1;
+SELECT DISTINCT indexes_the_layer_is_read_by('UPDATE sought SET v = 4 WHERE id = 3') AS an_update_by_key_on_that_branch_uses ORDER BY 1;
+RESET rowbranch.branch;
+SELECT a.attrelid::regclass::text ~ '^rowbranch.layer_' AS layer, a.attstattarget AS statistics_kept_of_the_layer_number
+  FROM pg_attribute a JOIN rowbranch.enabled e ON a.attrelid IN (e.layer, e.layer_history)
+ WHERE e.relid = 'sought'::regclass AND a.attname = 'rb_layer' ORDER BY 1;
+SELECT s.tablename ~ '^layer_' AS layer, s.n_distinct AS layer_numbers_the_planner_assumes, s.most_common_vals IS NULL AS no_number_listed
+  FROM pg_stats s JOIN rowbranch.enabled e ON format('%I.%I', s.schemaname, s.tablename)::regclass IN (e.layer, e.layer_history)
+ WHERE e.relid = 'sought'::regclass AND s.attname = 'rb_layer' ORDER BY 1;
+SELECT rowbranch.drop_branch('seen_by_analyze');
+SELECT rowbranch.drop_branch('made_later');
+DROP FUNCTION indexes_the_layer_is_read_by(text);
+
+CREATE TABLE tallied (id integer PRIMARY KEY, grp integer NOT NULL, v integer NOT NULL);
+INSERT INTO tallied SELECT g, g % 2000, 0 FROM generate_series(1, 20000) g;
+CREATE INDEX tallied_grp ON tallied (grp);
+SELECT rowbranch.enable('tallied');
+SELECT rowbranch.create_branch('half_written');
+SET rowbranch.branch = 'half_written';
+UPDATE tallied SET v = 1 WHERE id % 10 = 0;
+RESET rowbranch.branch;
+VACUUM (ANALYZE) tallied;
+\set ECHO none
+SELECT format('VACUUM (ANALYZE) %s, %s', layer, layer_history) FROM rowbranch.enabled WHERE relid = 'tallied'::regclass \gexec
+\set ECHO all
+CREATE FUNCTION rows_read_from_the_layer(statement text) RETURNS numeric LANGUAGE plpgsql AS $$
+DECLARE
+  line text;
+  scanned text[];
+  rows_read numeric := 0;
+BEGIN
+  FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, BUFFERS OFF, SUMMARY OFF) ' || statement LOOP
+    scanned := regexp_match(line, 'Scan.* on l(?:ayer|hist)_[0-9]+ .*actual rows=([0-9.]+) loops=([0-9]+)');
+    IF scanned IS NOT NULL THEN
+      rows_read := rows_read + scanned[1]::numeric * scanned[2]::numeric;
+    END IF;
+  END LOOP;
+  RETURN rows_read;
+END $$;
+SET rowbranch.branch = 'half_written';
+SELECT count(*) AS rows_of_the_branch_in_the_layer FROM tallied WHERE v = 1;
+SELECT rows_read_from_the_layer('SELECT count(*) FROM tallied WHERE grp = 7') <= 30 AS a_count_of_ten_inherited_rows_reads_few_rows_of_the_layer;
+SELECT rows_read_from_the_layer('SELECT count(*) FROM tallied WHERE grp = 10') <= 30 AS a_count_of_ten_rows_of_the_branch_likewise;
+SELECT rows_read_from_the_layer('UPDATE tallied SET v = 2 WHERE grp = 9') <= 30 AS an_update_of_ten_inherited_rows_likewise;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('half_written');
+DROP FUNCTION rows_read_from_the_layer(text);
+
+CREATE TABLE ledger (id integer PRIMARY KEY, amount integer, twice integer GENERATED ALWAYS AS (amount * 2) STORED);
+INSERT INTO ledger VALUES (1, 10), (2, 20);
+SELECT rowbranch.enable('ledger');
+CREATE TABLE plain_ledger (id integer PRIMARY KEY, amount integer, twice integer GENERATED ALWAYS AS (amount * 2) STORED);
+INSERT INTO plain_ledger VALUES (1, 11), (3, 30);
+CREATE TABLE docket (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, label text);
+INSERT INTO docket (label) VALUES ('a'), ('b');
+SELECT rowbranch.enable('docket');
+CREATE TABLE plain_docket (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, label text);
+INSERT INTO plain_docket (label) VALUES ('a'), ('b');
+SELECT rowbranch.create_branch('copied');
+CREATE ROLE regress_rb_copier;
+SET rowbranch.branch = 'copied';
+UPDATE ledger SET amount = 11 WHERE id = 1;
+DELETE FROM ledger WHERE id = 2;
+INSERT INTO ledger VALUES (3, 30);
+COPY plain_ledger TO STDOUT;
+COPY ledger TO STDOUT;
+COPY plain_ledger (amount, id) TO STDOUT (FORMAT csv, HEADER);
+COPY ledger (amount, id) TO STDOUT (FORMAT csv, HEADER);
+COPY plain_ledger (twice) TO STDOUT;
+COPY ledger (twice) TO STDOUT;
+SET ROLE regress_rb_copier;
+COPY ledger TO STDOUT;
+RESET ROLE;
+COPY plain_ledger FROM STDIN;
+4	40
+2	22
+\.
+COPY ledger FROM STDIN;
+4	40
+2	22
+\.
+COPY plain_ledger (id) FROM STDIN;
+5
+\.
+COPY ledger (id) FROM STDIN;
+5
+\.
+COPY plain_ledger FROM STDIN;
+6	60
+1	99
+\.
+COPY ledger FROM STDIN;
+6	60
+1	99
+\.
+COPY plain_ledger FROM STDIN WHERE id > 7;
+7	70
+8	80
+\.
+COPY ledger FROM STDIN WHERE id > 7;
+7	70
+8	80
+\.
+COPY plain_ledger FROM PROGRAM 'echo 1' WHERE twice > 0;
+COPY ledger FROM PROGRAM 'echo 1' WHERE twice > 0;
+COPY plain_ledger (id, amount) FROM STDIN (FORMAT csv, HEADER, ON_ERROR ignore);
+id,amount
+9,90
+x,1
+10,100
+\.
+COPY ledger (id, amount) FROM STDIN (FORMAT csv, HEADER, ON_ERROR ignore);
+id,amount
+9,90
+x,1
+10,100
+\.
+CREATE FUNCTION rows_reported_by(copy text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+  reported bigint;
+BEGIN
+  EXECUTE copy;
+  GET DIAGNOSTICS reported = ROW_COUNT;
+  RETURN reported;
+END $$;
+SELECT rows_reported_by($$COPY plain_ledger (id, amount) FROM PROGRAM 'echo 11,110; echo 13,130' (FORMAT csv) WHERE id < 13$$);
+SELECT rows_reported_by($$COPY ledger (id, amount) FROM PROGRAM 'echo 11,110; echo 13,130' (FORMAT csv) WHERE id < 13$$);
+DROP FUNCTION rows_reported_by(text);
+COPY plain_ledger (id, amount) FROM PROGRAM 'echo 14,140' (FORMAT csv, FREEZE);
+COPY ledger (id, amount) FROM PROGRAM 'echo 14,140' (FORMAT csv, FREEZE);
+COPY plain_docket (label) FROM STDIN;
+c
+d
+\.
+COPY docket (label) FROM STDIN;
+c
+d
+\.
+COPY plain_docket FROM STDIN;
+10	e
+\.
+COPY docket FROM STDIN;
+10	e
+\.
+GRANT SELECT ON ledger, plain_ledger, docket, plain_docket TO regress_rb_copier;
+SET ROLE regress_rb_copier;
+COPY plain_docket (label) FROM PROGRAM 'echo f';
+COPY docket (label) FROM PROGRAM 'echo f';
+RESET ROLE;
+GRANT pg_execute_server_program TO regress_rb_copier;
+SET ROLE regress_rb_copier;
+COPY plain_docket (label) FROM PROGRAM 'echo f';
+COPY docket (label) FROM PROGRAM 'echo f';
+RESET ROLE;
+COPY plain_docket (label) FROM PROGRAM 'echo f';
+COPY docket (label) FROM PROGRAM 'echo f';
+ALTER TABLE ledger ENABLE ROW LEVEL SECURITY;
+ALTER TABLE plain_ledger ENABLE ROW LEVEL SECURITY;
+GRANT INSERT ON ledger, plain_ledger TO regress_rb_copier;
+SET ROLE regress_rb_copier;
+COPY plain_ledger (id, amount) FROM PROGRAM 'echo 12,120' (FORMAT csv);
+COPY ledger (id, amount) FROM PROGRAM 'echo 12,120' (FORMAT csv);
+RESET ROLE;
+SELECT id, amount, twice FROM ledger ORDER BY id;
+SELECT id, label FROM docket ORDER BY id;
+SELECT (SELECT count(*) FROM ((TABLE ledger EXCEPT TABLE plain_ledger) UNION ALL (TABLE plain_ledger EXCEPT TABLE ledger)) differing) AS ledger_rows_that_differ_from_the_plain_table,
+       (SELECT count(*) FROM ((TABLE docket EXCEPT TABLE plain_docket) UNION ALL (TABLE plain_docket EXCEPT TABLE docket)) differing) AS docket_rows_that_differ_from_the_plain_table;
+RESET rowbranch.branch;
+COPY ledger TO STDOUT;
+COPY docket TO STDOUT;
+COPY ledger (id, amount) FROM STDIN;
+5	50
+\.
+SELECT id, amount, twice FROM ledger ORDER BY id;
+SELECT rowbranch.drop_branch('copied');
+DROP TABLE ledger, plain_ledger, docket, plain_docket;
+DROP ROLE regress_rb_copier;
+
+SELECT current_user AS boot, current_database() AS home \gset
+CREATE ROLE regress_rb_installer SUPERUSER LOGIN;
+CREATE ROLE regress_rb_reader;
+CREATE DATABASE regress_rb_installed;
+\c regress_rb_installed regress_rb_installer
+CREATE EXTENSION pg_rowbranch;
+\c regress_rb_installed :boot
+CREATE TABLE guarded (id integer PRIMARY KEY, v integer);
+INSERT INTO guarded VALUES (1, 10), (2, 20);
+SELECT rowbranch.enable('guarded');
+ALTER TABLE guarded ENABLE ROW LEVEL SECURITY;
+CREATE POLICY none_for_the_installer ON guarded TO regress_rb_installer USING (false);
+CREATE POLICY all_for_the_reader ON guarded TO regress_rb_reader USING (true);
+GRANT SELECT ON guarded TO regress_rb_reader;
+SELECT rowbranch.create_branch('kept');
+ALTER ROLE regress_rb_installer NOSUPERUSER;
+SELECT r.rolsuper AS the_owner_of_the_schema_is_a_superuser FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner WHERE n.nspname = 'rowbranch';
+SET ROLE regress_rb_reader;
+SET rowbranch.branch = 'kept';
+SELECT count(*) AS rows_read_through_a_text_made_by_an_owner_under_another_policy FROM guarded;
+RESET rowbranch.branch;
+RESET ROLE;
+\c :home :boot
+DROP DATABASE regress_rb_installed;
+DROP ROLE regress_rb_installer, regress_rb_reader;

@@ -1,0 +1,20 @@
+#ifndef ROWBRANCH_H
+#define ROWBRANCH_H
+
+#include "postgres.h"
+
+extern void rowbranch_install_shared_memory_hooks(void);
+extern void rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid);
+extern void rowbranch_install_routing(void);
+extern void rowbranch_install_copy_routing(void);
+extern const char *rowbranch_branch_of_the_session(void);
+extern bool rowbranch_is_enabled_table(Oid table_oid);
+extern Oid	rowbranch_owner_of_the_extension_schema(void);
+extern void rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under);
+extern bool rowbranch_no_pin_can_need(int64 born_seq);
+extern bool rowbranch_this_transaction_pinned_after(int64 seq);
+extern uint64 rowbranch_pins_taken_by_this_session(void);
+extern bool rowbranch_this_transaction_left_rows_without_history(void);
+extern bool rowbranch_this_transaction_enabled_after(Oid table_oid, CommandId command);
+
+#endif

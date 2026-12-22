@@ -1,0 +1,357 @@
+#include "postgres.h"
+
+#include "access/sysattr.h"
+#include "access/table.h"
+#include "access/xact.h"
+#include "catalog/index.h"
+#include "catalog/namespace.h"
+#include "catalog/pg_authid.h"
+#include "commands/copy.h"
+#include "commands/copyfrom_internal.h"
+#include "commands/defrem.h"
+#include "executor/executor.h"
+#include "executor/spi.h"
+#include "executor/tuptable.h"
+#include "miscadmin.h"
+#include "nodes/makefuncs.h"
+#include "nodes/parsenodes.h"
+#include "optimizer/optimizer.h"
+#include "optimizer/prep.h"
+#include "parser/parse_coerce.h"
+#include "parser/parse_collate.h"
+#include "parser/parse_expr.h"
+#include "parser/parse_node.h"
+#include "parser/parse_relation.h"
+#include "tcop/utility.h"
+#include "utils/acl.h"
+#include "utils/builtins.h"
+#include "utils/lsyscache.h"
+#include "utils/queryenvironment.h"
+#include "utils/rel.h"
+#include "utils/rls.h"
+#include "utils/tuplestore.h"
+
+#include "rowbranch.h"
+
+#define COPIED_ROWS_NAME "rb_copied"
+
+static ProcessUtility_hook_type previous_process_utility_hook = NULL;
+
+static void route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree,
+					   ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *query_environment,
+					   DestReceiver *dest, QueryCompletion *completion);
+static Oid	table_named_by_a_concurrent_index_statement(Node *utility);
+static Oid	relation_named(RangeVar *name);
+static uint64 copy_into_the_branch(CopyStmt *copy, const char *query_string);
+static void check_role_may_read_the_source(CopyStmt *copy);
+static void check_role_may_insert(ParseState *parse_state, ParseNamespaceItem *table_item, Relation table, List *given_columns);
+static List *condition_of(ParseState *parse_state, ParseNamespaceItem *table_item, Relation table, Node *stated_condition);
+static Tuplestorestate *read_rows(CopyFromState reader, Relation table, List *condition);
+static uint64 insert_rows(Relation table, Tuplestorestate *copied_rows);
+static CopyStmt *copy_of_the_branch_read(CopyStmt *copy, Oid table_oid);
+
+void
+rowbranch_install_copy_routing(void)
+{
+	previous_process_utility_hook = ProcessUtility_hook;
+	ProcessUtility_hook = route_copy;
+}
+
+static void
+route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree,
+		   ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *query_environment,
+		   DestReceiver *dest, QueryCompletion *completion)
+{
+	CopyStmt   *copy = (CopyStmt *) statement->utilityStmt;
+	const char *branch = rowbranch_branch_of_the_session();
+	Oid			table_of_a_concurrent_index_statement = table_named_by_a_concurrent_index_statement(statement->utilityStmt);
+
+	if (branch != NULL && IsA(copy, CopyStmt) && copy->relation != NULL)
+	{
+		Oid			table_oid = RangeVarGetRelid(copy->relation, NoLock, true);
+
+		if (OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid))
+		{
+			if (copy->is_from)
+			{
+				uint64		rows_copied = copy_into_the_branch(copy, query_string);
+
+				if (completion)
+					SetQueryCompletion(completion, CMDTAG_COPY, rows_copied);
+				return;
+			}
+			statement = copyObject(statement);
+			statement->utilityStmt = (Node *) copy_of_the_branch_read(copy, table_oid);
+		}
+	}
+	if (previous_process_utility_hook)
+		previous_process_utility_hook(statement, query_string, read_only_tree, context, params, query_environment,
+									  dest, completion);
+	else
+		standard_ProcessUtility(statement, query_string, read_only_tree, context, params, query_environment,
+								dest, completion);
+	if (OidIsValid(table_of_a_concurrent_index_statement) &&
+		rowbranch_is_enabled_table(table_of_a_concurrent_index_statement))
+		rowbranch_bring_in_copies_behind_a_concurrent_statement(table_of_a_concurrent_index_statement);
+}
+
+static Oid
+table_named_by_a_concurrent_index_statement(Node *utility)
+{
+	if (IsA(utility, IndexStmt) && ((IndexStmt *) utility)->concurrent)
+		return relation_named(((IndexStmt *) utility)->relation);
+	if (IsA(utility, DropStmt) && ((DropStmt *) utility)->concurrent)
+		return IndexGetRelation(relation_named(makeRangeVarFromNameList(linitial_node(List, ((DropStmt *) utility)->objects))), true);
+	if (IsA(utility, ReindexStmt) && ((ReindexStmt *) utility)->relation != NULL)
+	{
+		ReindexStmt *reindex = (ReindexStmt *) utility;
+		Oid			named = relation_named(reindex->relation);
+		bool		concurrently = false;
+
+		foreach_node(DefElem, option, reindex->params)
+		{
+			if (strcmp(option->defname, "concurrently") == 0)
+				concurrently = defGetBoolean(option);
+		}
+		if (concurrently)
+			return reindex->kind == REINDEX_OBJECT_INDEX ? IndexGetRelation(named, true) : named;
+	}
+	return InvalidOid;
+}
+
+static Oid
+relation_named(RangeVar *name)
+{
+	if (name->schemaname != NULL)
+		return get_relname_relid(name->relname, get_namespace_oid(name->schemaname, true));
+	return RelnameGetRelid(name->relname);
+}
+
+static uint64
+copy_into_the_branch(CopyStmt *copy, const char *query_string)
+{
+	ParseState *parse_state = make_parsestate(NULL);
+	Relation	table;
+	ParseNamespaceItem *table_item;
+	List	   *condition;
+	CopyFromState reader;
+	Tuplestorestate *copied_rows;
+	uint64		rows_copied;
+
+	parse_state->p_sourcetext = query_string;
+	foreach_node(DefElem, option, copy->options)
+	{
+		if (strcmp(option->defname, "freeze") == 0 && defGetBoolean(option))
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("cannot perform COPY FREEZE from a session on a branch")));
+	}
+	check_role_may_read_the_source(copy);
+	table = table_openrv(copy->relation, RowExclusiveLock);
+	table_item = addRangeTableEntryForRelation(parse_state, table, RowExclusiveLock, NULL, false, false);
+	condition = condition_of(parse_state, table_item, table, copy->whereClause);
+	check_role_may_insert(parse_state, table_item, table, copy->attlist);
+	if (check_enable_rls(RelationGetRelid(table), InvalidOid, false) == RLS_ENABLED)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("COPY FROM not supported with row-level security"),
+				 errhint("Use INSERT statements instead.")));
+	reader = BeginCopyFrom(parse_state, table, NULL, copy->filename, copy->is_program, NULL, copy->attlist,
+						   copy->options);
+	copied_rows = read_rows(reader, table, condition);
+	EndCopyFrom(reader);
+	rows_copied = insert_rows(table, copied_rows);
+	tuplestore_end(copied_rows);
+	table_close(table, NoLock);
+	free_parsestate(parse_state);
+	return rows_copied;
+}
+
+static void
+check_role_may_read_the_source(CopyStmt *copy)
+{
+	if (copy->filename == NULL)
+		return;
+	if (copy->is_program && !has_privs_of_role(GetUserId(), ROLE_PG_EXECUTE_SERVER_PROGRAM))
+		ereport(ERROR,
+				(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
+				 errmsg("permission denied to COPY to or from an external program"),
+				 errdetail("Only roles with privileges of the \"%s\" role may COPY to or from an external program.",
+						   "pg_execute_server_program"),
+				 errhint("Anyone can COPY to stdout or from stdin. psql's \\copy command also works for anyone.")));
+	if (!copy->is_program && !has_privs_of_role(GetUserId(), ROLE_PG_READ_SERVER_FILES))
+		ereport(ERROR,
+				(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
+				 errmsg("permission denied to COPY from a file"),
+				 errdetail("Only roles with privileges of the \"%s\" role may COPY from a file.",
+						   "pg_read_server_files"),
+				 errhint("Anyone can COPY to stdout or from stdin. psql's \\copy command also works for anyone.")));
+}
+
+static List *
+condition_of(ParseState *parse_state, ParseNamespaceItem *table_item, Relation table, Node *stated_condition)
+{
+	Node	   *condition;
+	Bitmapset  *columns_read = NULL;
+	int			column = -1;
+
+	if (stated_condition == NULL)
+		return NIL;
+	addNSItemToQuery(parse_state, table_item, false, true, true);
+	condition = transformExpr(parse_state, stated_condition, EXPR_KIND_COPY_WHERE);
+	condition = coerce_to_boolean(parse_state, condition, "WHERE");
+	assign_expr_collations(parse_state, condition);
+	pull_varattnos(condition, 1, &columns_read);
+	if (bms_is_member(0 - FirstLowInvalidHeapAttributeNumber, columns_read))
+		columns_read = bms_add_range(columns_read, 1 - FirstLowInvalidHeapAttributeNumber,
+									 RelationGetNumberOfAttributes(table) - FirstLowInvalidHeapAttributeNumber);
+	while ((column = bms_next_member(columns_read, column)) >= 0)
+	{
+		AttrNumber	attno = column + FirstLowInvalidHeapAttributeNumber;
+
+		if (attno > 0 && TupleDescAttr(RelationGetDescr(table), attno - 1)->attgenerated)
+			ereport(ERROR,
+					(errcode(ERRCODE_INVALID_COLUMN_REFERENCE),
+					 errmsg("generated columns are not supported in COPY FROM WHERE conditions"),
+					 errdetail("Column \"%s\" is a generated column.",
+							   get_attname(RelationGetRelid(table), attno, false))));
+	}
+	condition = eval_const_expressions(NULL, condition);
+	condition = (Node *) canonicalize_qual((Expr *) condition, false);
+	return make_ands_implicit((Expr *) condition);
+}
+
+static void
+check_role_may_insert(ParseState *parse_state, ParseNamespaceItem *table_item, Relation table, List *given_columns)
+{
+	RTEPermissionInfo *permission = table_item->p_perminfo;
+	ListCell   *cell;
+
+	permission->requiredPerms = ACL_INSERT;
+	foreach(cell, CopyGetAttnums(RelationGetDescr(table), table, given_columns))
+		permission->insertedCols = bms_add_member(permission->insertedCols,
+												  lfirst_int(cell) - FirstLowInvalidHeapAttributeNumber);
+	ExecCheckPermissions(parse_state->p_rtable, list_make1(permission), true);
+}
+
+static Tuplestorestate *
+read_rows(CopyFromState reader, Relation table, List *condition)
+{
+	EState	   *estate = CreateExecutorState();
+	ExprContext *row_context = GetPerTupleExprContext(estate);
+	MemoryContext caller_context = CurrentMemoryContext;
+	TupleTableSlot *row = MakeSingleTupleTableSlot(RelationGetDescr(table), &TTSOpsVirtual);
+	Tuplestorestate *copied_rows = tuplestore_begin_heap(false, false, work_mem);
+	ExprState  *keeps_row = condition == NIL ? NULL : ExecInitQual(condition, NULL);
+	ErrorContextCallback line_of_input = {.callback = CopyFromErrorCallback,.arg = reader,.previous = error_context_stack};
+
+	error_context_stack = &line_of_input;
+	for (;;)
+	{
+		bool		has_row;
+
+		CHECK_FOR_INTERRUPTS();
+		ResetPerTupleExprContext(estate);
+		ExecClearTuple(row);
+		MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
+		has_row = NextCopyFrom(reader, row_context, row->tts_values, row->tts_isnull);
+		MemoryContextSwitchTo(caller_context);
+		if (!has_row)
+			break;
+		if (reader->opts.on_error == COPY_ON_ERROR_IGNORE && reader->escontext->error_occurred)
+		{
+			reader->escontext->error_occurred = false;
+			if (reader->opts.reject_limit > 0 && reader->num_errors > reader->opts.reject_limit)
+				ereport(ERROR,
+						(errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
+						 errmsg("skipped more than REJECT_LIMIT (%" PRId64 ") rows due to data type incompatibility",
+								reader->opts.reject_limit)));
+			continue;
+		}
+		ExecStoreVirtualTuple(row);
+		row->tts_tableOid = RelationGetRelid(table);
+		row_context->ecxt_scantuple = row;
+		if (keeps_row == NULL || ExecQual(keeps_row, row_context))
+			tuplestore_puttupleslot(copied_rows, row);
+	}
+	error_context_stack = line_of_input.previous;
+	if (reader->opts.on_error != COPY_ON_ERROR_STOP && reader->num_errors > 0 &&
+		reader->opts.log_verbosity >= COPY_LOG_VERBOSITY_DEFAULT)
+		ereport(NOTICE,
+				errmsg_plural("%" PRIu64 " row was skipped due to data type incompatibility",
+							  "%" PRIu64 " rows were skipped due to data type incompatibility",
+							  reader->num_errors, reader->num_errors));
+	ExecDropSingleTupleTableSlot(row);
+	FreeExecutorState(estate);
+	return copied_rows;
+}
+
+static uint64
+insert_rows(Relation table, Tuplestorestate *copied_rows)
+{
+	TupleDesc	columns = RelationGetDescr(table);
+	EphemeralNamedRelation named = palloc0(sizeof(EphemeralNamedRelationData));
+	StringInfoData column_names;
+	StringInfoData insert;
+	uint64		rows_inserted;
+
+	initStringInfo(&column_names);
+	for (int attno = 1; attno <= columns->natts; attno++)
+	{
+		Form_pg_attribute column = TupleDescAttr(columns, attno - 1);
+
+		if (column->attisdropped || column->attgenerated)
+			continue;
+		appendStringInfo(&column_names, "%s%s", column_names.len > 0 ? ", " : "", quote_identifier(NameStr(column->attname)));
+	}
+	initStringInfo(&insert);
+	appendStringInfo(&insert, "INSERT INTO %s (%s) OVERRIDING SYSTEM VALUE SELECT %s FROM " COPIED_ROWS_NAME,
+					 quote_qualified_identifier(get_namespace_name(RelationGetNamespace(table)),
+												RelationGetRelationName(table)),
+					 column_names.data, column_names.data);
+	named->md.name = COPIED_ROWS_NAME;
+	named->md.reliddesc = RelationGetRelid(table);
+	named->md.tupdesc = NULL;
+	named->md.enrtype = ENR_NAMED_TUPLESTORE;
+	named->md.enrtuples = tuplestore_tuple_count(copied_rows);
+	named->reldata = copied_rows;
+	SPI_connect();
+	if (SPI_register_relation(named) != SPI_OK_REL_REGISTER)
+		elog(ERROR, "could not name the copied rows for a statement");
+	if (SPI_execute(insert.data, false, 0) != SPI_OK_INSERT)
+		elog(ERROR, "could not run \"%s\"", insert.data);
+	rows_inserted = SPI_processed;
+	SPI_finish();
+	return rows_inserted;
+}
+
+static CopyStmt *
+copy_of_the_branch_read(CopyStmt *copy, Oid table_oid)
+{
+	Relation	table = table_open(table_oid, AccessShareLock);
+	TupleDesc	columns = RelationGetDescr(table);
+	CopyStmt   *copy_of_read = copyObject(copy);
+	SelectStmt *read = makeNode(SelectStmt);
+	RangeVar   *read_from = makeRangeVar(get_namespace_name(RelationGetNamespace(table)),
+										 pstrdup(RelationGetRelationName(table)), -1);
+	ListCell   *cell;
+
+	foreach(cell, CopyGetAttnums(columns, table, copy->attlist))
+	{
+		ColumnRef  *column = makeNode(ColumnRef);
+		ResTarget  *target = makeNode(ResTarget);
+
+		column->fields = list_make1(makeString(pstrdup(NameStr(TupleDescAttr(columns, lfirst_int(cell) - 1)->attname))));
+		column->location = -1;
+		target->val = (Node *) column;
+		target->location = -1;
+		read->targetList = lappend(read->targetList, target);
+	}
+	read_from->inh = false;
+	read->fromClause = list_make1(read_from);
+	table_close(table, NoLock);
+	copy_of_read->relation = NULL;
+	copy_of_read->attlist = NIL;
+	copy_of_read->query = (Node *) read;
+	return copy_of_read;
+}

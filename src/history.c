@@ -1,0 +1,303 @@
+#include "postgres.h"
+
+#include "access/genam.h"
+#include "access/htup_details.h"
+#include "access/stratnum.h"
+#include "access/table.h"
+#include "access/tableam.h"
+#include "access/transam.h"
+#include "access/xact.h"
+#include "catalog/namespace.h"
+#include "commands/sequence.h"
+#include "commands/trigger.h"
+#include "executor/executor.h"
+#include "executor/tuptable.h"
+#include "fmgr.h"
+#include "nodes/makefuncs.h"
+#include "utils/builtins.h"
+#include "utils/datum.h"
+#include "utils/fmgrprotos.h"
+#include "utils/hsearch.h"
+#include "utils/lsyscache.h"
+#include "utils/regproc.h"
+#include "utils/rel.h"
+#include "utils/snapmgr.h"
+#include "utils/xid8.h"
+
+#include "rowbranch.h"
+
+PG_FUNCTION_INFO_V1(rowbranch_record_history);
+
+#define FIXED_COLUMNS 5
+#define COL_BORN_XID 0
+#define COL_BORN_SEQ 1
+#define COL_DIED_XID 2
+#define COL_DIED_SEQ 3
+#define COL_ABSENT 4
+
+typedef struct HistoryTarget
+{
+	Oid			trigger_oid;
+	Oid			history_oid;
+	Oid			key_index_oid;
+	Oid			write_seq_oid;
+} HistoryTarget;
+
+static HTAB *history_targets = NULL;
+
+static HistoryTarget *history_target_of(Trigger *trigger);
+static Oid	relation_named(char *qualified_name);
+static void record_superseded_version(HistoryTarget *target, Relation source, HeapTuple superseded, bool was_absent);
+static bool has_columns_of(Relation history, Relation source);
+static bool find_trailing_record(Relation history, Relation key_index, Relation source, HeapTuple source_tuple, TupleTableSlot *found);
+static bool has_same_key(HistoryTarget *target, Relation source, HeapTuple left, HeapTuple right);
+
+Datum
+rowbranch_record_history(PG_FUNCTION_ARGS)
+{
+	TriggerData *trigdata = (TriggerData *) fcinfo->context;
+	Relation	source;
+	HistoryTarget *target;
+
+	if (!CALLED_AS_TRIGGER(fcinfo) ||
+		!TRIGGER_FIRED_AFTER(trigdata->tg_event) ||
+		!TRIGGER_FIRED_FOR_ROW(trigdata->tg_event))
+		ereport(ERROR,
+				(errcode(ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED),
+				 errmsg("rowbranch.record_history() must be fired as an AFTER ROW trigger")));
+	source = trigdata->tg_relation;
+	target = history_target_of(trigdata->tg_trigger);
+	if (TRIGGER_FIRED_BY_INSERT(trigdata->tg_event))
+		record_superseded_version(target, source, trigdata->tg_trigtuple, true);
+	else if (TRIGGER_FIRED_BY_DELETE(trigdata->tg_event))
+		record_superseded_version(target, source, trigdata->tg_trigtuple, false);
+	else
+	{
+		record_superseded_version(target, source, trigdata->tg_trigtuple, false);
+		if (!has_same_key(target, source, trigdata->tg_trigtuple, trigdata->tg_newtuple))
+			record_superseded_version(target, source, trigdata->tg_newtuple, true);
+	}
+	return PointerGetDatum(NULL);
+}
+
+static HistoryTarget *
+history_target_of(Trigger *trigger)
+{
+	HistoryTarget *target;
+	Oid			history_oid;
+	Oid			key_index_oid;
+
+	if (history_targets == NULL)
+	{
+		HASHCTL		control;
+
+		control.keysize = sizeof(Oid);
+		control.entrysize = sizeof(HistoryTarget);
+		history_targets = hash_create("pg_rowbranch history targets", 64, &control, HASH_ELEM | HASH_BLOBS);
+	}
+	target = hash_search(history_targets, &trigger->tgoid, HASH_FIND, NULL);
+	if (target != NULL)
+		return target;
+	if (trigger->tgnargs != 2)
+		ereport(ERROR,
+				(errcode(ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED),
+				 errmsg("rowbranch.record_history() takes the history relation and its key index")));
+	history_oid = relation_named(trigger->tgargs[0]);
+	key_index_oid = relation_named(trigger->tgargs[1]);
+	target = hash_search(history_targets, &trigger->tgoid, HASH_ENTER, NULL);
+	target->history_oid = history_oid;
+	target->key_index_oid = key_index_oid;
+	target->write_seq_oid = get_relname_relid("write_seq", get_namespace_oid("rowbranch", false));
+	return target;
+}
+
+static Oid
+relation_named(char *qualified_name)
+{
+	List	   *name_parts = stringToQualifiedNameList(qualified_name, NULL);
+	Oid			relation_oid = InvalidOid;
+
+	if (list_length(name_parts) == 2)
+		relation_oid = get_relname_relid(strVal(lsecond(name_parts)), get_namespace_oid(strVal(linitial(name_parts)), false));
+	if (!OidIsValid(relation_oid))
+		ereport(ERROR,
+				(errcode(ERRCODE_UNDEFINED_TABLE),
+				 errmsg("relation \"%s\" does not exist", qualified_name)));
+	return relation_oid;
+}
+
+static void
+record_superseded_version(HistoryTarget *target, Relation source, HeapTuple superseded, bool was_absent)
+{
+	Relation	history = table_open(target->history_oid, RowExclusiveLock);
+	Relation	key_index = index_open(target->key_index_oid, RowExclusiveLock);
+	EState	   *estate = CreateExecutorState();
+	ResultRelInfo *history_info = makeNode(ResultRelInfo);
+	TupleTableSlot *record = MakeSingleTupleTableSlot(RelationGetDescr(history), &TTSOpsVirtual);
+	TupleTableSlot *trailing = MakeSingleTupleTableSlot(RelationGetDescr(history), &TTSOpsHeapTuple);
+	FullTransactionId my_xid = GetTopFullTransactionId();
+	FullTransactionId born_xid = FullTransactionIdFromEpochAndXid(0, 0);
+	int64		born_seq = 0;
+	FullTransactionId died_xid = my_xid;
+	int64		died_seq = 0;
+	bool		is_own_version = !was_absent && TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(superseded->t_data));
+	bool		overwrite_trailing = false;
+	bool		is_null;
+
+	if (!has_columns_of(history, source))
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("the columns of \"%s\" changed after rowbranch.enable()", RelationGetRelationName(source))));
+	if (find_trailing_record(history, key_index, source, superseded, trailing))
+	{
+		FullTransactionId trailing_died_xid = DatumGetFullTransactionId(slot_getattr(trailing, COL_DIED_XID + 1, &is_null));
+		int64		trailing_died_seq = DatumGetInt64(slot_getattr(trailing, COL_DIED_SEQ + 1, &is_null));
+		bool		is_own_record = FullTransactionIdEquals(trailing_died_xid, my_xid);
+
+		if (is_own_record && !rowbranch_this_transaction_pinned_after(trailing_died_seq))
+		{
+			if (was_absent || is_own_version)
+				goto done;
+			born_xid = DatumGetFullTransactionId(slot_getattr(trailing, COL_BORN_XID + 1, &is_null));
+			born_seq = DatumGetInt64(slot_getattr(trailing, COL_BORN_SEQ + 1, &is_null));
+			died_seq = trailing_died_seq;
+			overwrite_trailing = true;
+		}
+		else if (is_own_version && !is_own_record)
+			goto done;
+		else
+		{
+			born_xid = trailing_died_xid;
+			born_seq = trailing_died_seq;
+			overwrite_trailing = rowbranch_no_pin_can_need(DatumGetInt64(slot_getattr(trailing, COL_BORN_SEQ + 1, &is_null)));
+		}
+	}
+	else if (is_own_version &&
+			 !rowbranch_this_transaction_enabled_after(RelationGetRelid(source), HeapTupleHeaderGetCmin(superseded->t_data)))
+		goto done;
+	if (died_seq == 0)
+		died_seq = nextval_internal(target->write_seq_oid, false);
+	InitResultRelInfo(history_info, history, 0, NULL, 0);
+	ExecOpenIndices(history_info, false);
+	ExecClearTuple(record);
+	record->tts_values[COL_BORN_XID] = FullTransactionIdGetDatum(born_xid);
+	record->tts_values[COL_BORN_SEQ] = Int64GetDatum(born_seq);
+	record->tts_values[COL_DIED_XID] = FullTransactionIdGetDatum(died_xid);
+	record->tts_values[COL_DIED_SEQ] = Int64GetDatum(died_seq);
+	record->tts_values[COL_ABSENT] = BoolGetDatum(was_absent);
+	memset(record->tts_isnull, false, FIXED_COLUMNS * sizeof(bool));
+	heap_deform_tuple(superseded, RelationGetDescr(source),
+					  &record->tts_values[FIXED_COLUMNS], &record->tts_isnull[FIXED_COLUMNS]);
+	for (int column = 0; column < RelationGetDescr(source)->natts; column++)
+	{
+		if (TupleDescAttr(RelationGetDescr(source), column)->attisdropped)
+			record->tts_isnull[FIXED_COLUMNS + column] = true;
+	}
+	ExecStoreVirtualTuple(record);
+	if (overwrite_trailing)
+	{
+		TU_UpdateIndexes update_indexes;
+
+		simple_table_tuple_update(history, &trailing->tts_tid, record, GetActiveSnapshot(), &update_indexes);
+		if (update_indexes != TU_None && history_info->ri_NumIndices > 0)
+			ExecInsertIndexTuples(history_info, record, estate, true, false, NULL, NIL,
+								  update_indexes == TU_Summarizing);
+	}
+	else
+	{
+		simple_table_tuple_insert(history, record);
+		if (history_info->ri_NumIndices > 0)
+			ExecInsertIndexTuples(history_info, record, estate, false, false, NULL, NIL, false);
+	}
+	ExecCloseIndices(history_info);
+done:
+	ExecDropSingleTupleTableSlot(trailing);
+	ExecDropSingleTupleTableSlot(record);
+	FreeExecutorState(estate);
+	index_close(key_index, NoLock);
+	table_close(history, NoLock);
+}
+
+static bool
+has_columns_of(Relation history, Relation source)
+{
+	TupleDesc	history_columns = RelationGetDescr(history);
+	TupleDesc	source_columns = RelationGetDescr(source);
+
+	if (history_columns->natts != source_columns->natts + FIXED_COLUMNS)
+		return false;
+	for (int column = 0; column < source_columns->natts; column++)
+	{
+		if (TupleDescAttr(history_columns, column + FIXED_COLUMNS)->atttypid != TupleDescAttr(source_columns, column)->atttypid)
+			return false;
+	}
+	return true;
+}
+
+static bool
+find_trailing_record(Relation history, Relation key_index, Relation source, HeapTuple source_tuple, TupleTableSlot *found)
+{
+	int			key_count = IndexRelationGetNumberOfKeyAttributes(key_index);
+	ScanKeyData keys[INDEX_MAX_KEYS];
+	IndexScanDesc scan;
+	TupleTableSlot *candidate = table_slot_create(history, NULL);
+	int64		newest_died_seq = -1;
+	int			i;
+
+	for (i = 0; i < key_count; i++)
+	{
+		AttrNumber	source_attnum = key_index->rd_index->indkey.values[i] - FIXED_COLUMNS;
+		Oid			operand_type = key_index->rd_opcintype[i];
+		Oid			equality = get_opfamily_member(key_index->rd_opfamily[i], operand_type, operand_type, BTEqualStrategyNumber);
+		bool		is_null;
+		Datum		key_value = heap_getattr(source_tuple, source_attnum, RelationGetDescr(source), &is_null);
+
+		if (is_null || !OidIsValid(equality))
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("key column %d of \"%s\" cannot be looked up in its history", i + 1, RelationGetRelationName(source))));
+		ScanKeyInit(&keys[i], i + 1, BTEqualStrategyNumber, get_opcode(equality), key_value);
+		keys[i].sk_collation = key_index->rd_indcollation[i];
+	}
+	scan = index_beginscan(history, key_index, SnapshotSelf, NULL, key_count, 0);
+	index_rescan(scan, keys, key_count, NULL, 0);
+	while (index_getnext_slot(scan, ForwardScanDirection, candidate))
+	{
+		bool		is_null;
+		int64		died_seq = DatumGetInt64(slot_getattr(candidate, COL_DIED_SEQ + 1, &is_null));
+
+		if (died_seq > newest_died_seq)
+		{
+			newest_died_seq = died_seq;
+			ExecCopySlot(found, candidate);
+			found->tts_tid = candidate->tts_tid;
+		}
+	}
+	index_endscan(scan);
+	ExecDropSingleTupleTableSlot(candidate);
+	return newest_died_seq >= 0;
+}
+
+static bool
+has_same_key(HistoryTarget *target, Relation source, HeapTuple left, HeapTuple right)
+{
+	Relation	key_index = index_open(target->key_index_oid, AccessShareLock);
+	int			key_count = IndexRelationGetNumberOfKeyAttributes(key_index);
+	bool		is_same = true;
+	int			i;
+
+	for (i = 0; i < key_count && is_same; i++)
+	{
+		AttrNumber	source_attnum = key_index->rd_index->indkey.values[i] - FIXED_COLUMNS;
+		Form_pg_attribute attribute = TupleDescAttr(RelationGetDescr(source), source_attnum - 1);
+		bool		left_null;
+		bool		right_null;
+		Datum		left_value = heap_getattr(left, source_attnum, RelationGetDescr(source), &left_null);
+		Datum		right_value = heap_getattr(right, source_attnum, RelationGetDescr(source), &right_null);
+
+		is_same = !left_null && !right_null &&
+			datum_image_eq(left_value, right_value, attribute->attbyval, attribute->attlen);
+	}
+	index_close(key_index, AccessShareLock);
+	return is_same;
+}

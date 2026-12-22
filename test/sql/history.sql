@@ -1,0 +1,347 @@
+\set VERBOSITY terse
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE doc (id integer PRIMARY KEY, body text NOT NULL);
+INSERT INTO doc VALUES (1, 'one'), (2, 'two'), (3, 'three');
+SELECT rowbranch.enable('doc');
+SELECT history AS doc_history, layer AS doc_layer, layer_history AS doc_layer_history
+  FROM rowbranch.enabled WHERE relid = 'doc'::regclass \gset
+
+UPDATE doc SET body = 'one v2' WHERE id = 1;
+UPDATE doc SET body = 'one v3' WHERE id = 1;
+UPDATE doc SET body = 'one v4' WHERE id = 1;
+SELECT id, body, rb_absent FROM :doc_history ORDER BY id, rb_died_seq;
+
+SELECT rowbranch.take_pin() AS first_pin \gset
+UPDATE doc SET body = 'one v5' WHERE id = 1;
+UPDATE doc SET body = 'one v6' WHERE id = 1;
+UPDATE doc SET body = 'one v7' WHERE id = 1;
+UPDATE doc SET body = 'one v8' WHERE id = 1;
+DELETE FROM doc WHERE id = 2;
+INSERT INTO doc VALUES (4, 'four');
+UPDATE doc SET id = 30 WHERE id = 3;
+SELECT rowbranch.as_of_sql('doc', :first_pin) AS doc_at_first_pin \gset
+SELECT * FROM (:doc_at_first_pin) at_pin ORDER BY id;
+SELECT id, body, rb_absent FROM :doc_history ORDER BY id, rb_died_seq;
+
+BEGIN;
+UPDATE doc SET body = 'four v2' WHERE id = 4;
+UPDATE doc SET body = 'four v3' WHERE id = 4;
+DELETE FROM doc WHERE id = 4;
+INSERT INTO doc VALUES (4, 'four again');
+COMMIT;
+SELECT id, body, rb_absent FROM :doc_history WHERE id = 4 ORDER BY rb_died_seq;
+
+BEGIN;
+UPDATE doc SET body = 'one mine' WHERE id = 1;
+INSERT INTO doc VALUES (5, 'five mine');
+SELECT rowbranch.take_pin() AS own_pin \gset
+UPDATE doc SET body = 'one later' WHERE id = 1;
+DELETE FROM doc WHERE id = 5;
+INSERT INTO doc VALUES (6, 'six later');
+COMMIT;
+SELECT rowbranch.as_of_sql('doc', :own_pin) AS doc_at_own_pin \gset
+SELECT * FROM (:doc_at_own_pin) at_pin ORDER BY id;
+
+SELECT count(*) AS records_before_rollback FROM :doc_history \gset
+BEGIN;
+UPDATE doc SET body = 'rolled back' WHERE id = 1;
+DELETE FROM doc WHERE id = 30;
+ROLLBACK;
+SELECT count(*) = :records_before_rollback AS rollback_left_no_record FROM :doc_history;
+SELECT * FROM (:doc_at_first_pin) at_pin ORDER BY id;
+SELECT * FROM doc ORDER BY id;
+
+INSERT INTO :doc_layer (rb_layer, id, body) VALUES (1, 1, 'layer one');
+UPDATE :doc_layer SET body = 'layer one v2' WHERE rb_layer = 1 AND id = 1;
+DELETE FROM :doc_layer WHERE rb_layer = 1 AND id = 1;
+SELECT rb_layer, id, body, rb_dead, rb_absent FROM :doc_layer_history ORDER BY rb_layer, id, rb_died_seq;
+
+CREATE TABLE chained (id integer PRIMARY KEY, v integer NOT NULL);
+INSERT INTO chained VALUES (1, 0), (2, 0);
+SELECT rowbranch.enable('chained');
+CREATE FUNCTION bump_next() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE chained SET v = v + 100 WHERE id = NEW.id + 1;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER bump_next AFTER UPDATE ON chained FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION bump_next();
+CREATE FUNCTION touch_inserted() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE chained SET v = v + 100 WHERE id = NEW.id;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER a_touch_inserted AFTER INSERT ON chained FOR EACH ROW EXECUTE FUNCTION touch_inserted();
+CREATE FUNCTION put_back() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO chained VALUES (OLD.id, -1);
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER a_put_back AFTER DELETE ON chained FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION put_back();
+SELECT rowbranch.take_pin() AS before_nested_writes \gset
+UPDATE chained SET v = v + 1 WHERE id IN (1, 2);
+INSERT INTO chained VALUES (3, 0);
+SELECT * FROM chained ORDER BY id;
+SELECT rowbranch.as_of_sql('chained', :before_nested_writes) AS chained_before_nested_writes \gset
+SELECT * FROM (:chained_before_nested_writes) at_pin ORDER BY id;
+SELECT rowbranch.take_pin() AS before_put_back \gset
+DELETE FROM chained WHERE id = 1;
+SELECT * FROM chained ORDER BY id;
+SELECT rowbranch.as_of_sql('chained', :before_put_back) AS chained_before_put_back \gset
+SELECT * FROM (:chained_before_put_back) at_pin ORDER BY id;
+SELECT * FROM (:chained_before_nested_writes) at_pin ORDER BY id;
+
+BEGIN;
+SELECT rowbranch.pin_reserve();
+ROLLBACK;
+SELECT rowbranch.pin_reserve();
+SELECT pins_being_taken FROM rowbranch.pin_state();
+SELECT rowbranch.take_pin() > :own_pin AS took_a_later_pin;
+SELECT pins_being_taken FROM rowbranch.pin_state();
+SELECT rowbranch.pin_reserve();
+SELECT 1 / 0;
+SELECT pins_being_taken FROM rowbranch.pin_state();
+SELECT newest_pin_seq = (SELECT max(seq) FROM rowbranch.pins) AS newest_pin_is_published FROM rowbranch.pin_state();
+
+TRUNCATE doc;
+\set VERBOSITY sqlstate
+SELECT rowbranch.enable('doc');
+CREATE TABLE no_key (id integer);
+SELECT rowbranch.enable('no_key');
+CREATE TABLE reserved_name (id integer PRIMARY KEY, rb_dead boolean);
+SELECT rowbranch.enable('reserved_name');
+CREATE TABLE whole (id integer PRIMARY KEY) PARTITION BY RANGE (id);
+CREATE TABLE piece PARTITION OF whole FOR VALUES FROM (0) TO (10);
+SELECT rowbranch.enable('whole');
+SELECT rowbranch.enable('piece');
+CREATE TABLE parent (id integer PRIMARY KEY);
+CREATE TABLE child () INHERITS (parent);
+SELECT rowbranch.enable('parent');
+CREATE TABLE late_key (id integer PRIMARY KEY DEFERRABLE);
+SELECT rowbranch.enable('late_key');
+CREATE UNLOGGED TABLE quick (id integer PRIMARY KEY);
+SELECT rowbranch.enable('quick');
+SELECT count(*) AS enabled_tables FROM rowbranch.enabled;
+\set VERBOSITY terse
+SELECT rowbranch.as_of_sql('doc', 0);
+SELECT rowbranch.as_of_sql('no_key', :first_pin);
+
+SELECT rowbranch.disable('doc');
+\set VERBOSITY sqlstate
+SELECT rowbranch.disable('doc');
+\set VERBOSITY terse
+SELECT to_regclass(:'doc_history') IS NULL AS history_is_gone, to_regclass(:'doc_layer') IS NULL AS layer_is_gone;
+UPDATE doc SET body = 'after disable' WHERE id = 1;
+TRUNCATE doc;
+
+CREATE TABLE gone (id integer PRIMARY KEY, body text);
+SELECT rowbranch.enable('gone');
+SELECT 'gone'::regclass::oid AS gone_oid, layer AS gone_layer FROM rowbranch.enabled WHERE relid = 'gone'::regclass \gset
+\set VERBOSITY sqlstate
+DROP TABLE :gone_layer;
+\set VERBOSITY default
+SELECT count(*) AS enabled_before FROM rowbranch.enabled WHERE relid = 'gone'::regclass;
+DROP TABLE gone;
+SELECT count(*) AS relations_left FROM pg_class WHERE relname IN ('hist_' || :gone_oid, 'layer_' || :gone_oid, 'lhist_' || :gone_oid);
+SELECT count(*) AS enabled_after FROM rowbranch.enabled WHERE relid::oid = :gone_oid;
+
+CREATE TABLE apart (id integer PRIMARY KEY);
+SELECT rowbranch.enable('apart');
+CREATE TABLE late_child (id integer NOT NULL, v integer NOT NULL);
+\set VERBOSITY sqlstate
+ALTER TABLE whole ATTACH PARTITION apart FOR VALUES FROM (10) TO (20);
+CREATE TABLE born_child () INHERITS (chained);
+ALTER TABLE late_child INHERIT chained;
+\set VERBOSITY terse
+ALTER TABLE apart INHERIT parent;
+SELECT inhparent::regclass AS parent_of_apart FROM pg_inherits WHERE inhrelid = 'apart'::regclass OR inhparent = 'apart'::regclass;
+SELECT rowbranch.create_branch('aside');
+SET rowbranch.branch = 'aside';
+SELECT count(*) FROM parent AS rb_main;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('aside');
+
+CREATE TABLE retyped (id integer PRIMARY KEY, note text);
+INSERT INTO retyped VALUES (1, '10');
+SELECT rowbranch.enable('retyped');
+SET event_triggers = off;
+ALTER TABLE retyped ALTER COLUMN note TYPE integer USING note::integer;
+RESET event_triggers;
+UPDATE retyped SET note = 7 WHERE id = 1;
+DROP TABLE retyped;
+
+CREATE TABLE logged (id text PRIMARY KEY, v integer);
+INSERT INTO logged SELECT g::text, 0 FROM generate_series(1, 2000) g;
+SELECT rowbranch.enable('logged');
+UPDATE logged SET v = 1;
+CREATE TABLE logged_by_two (tenant integer, id integer, v integer, PRIMARY KEY (tenant, id));
+INSERT INTO logged_by_two SELECT 1, g, 0 FROM generate_series(1, 2000) g;
+SELECT rowbranch.enable('logged_by_two');
+UPDATE logged_by_two SET v = 1;
+CREATE FUNCTION estimated_rows(statement text) RETURNS numeric LANGUAGE plpgsql AS $$
+DECLARE
+    plan json;
+BEGIN
+    EXECUTE 'EXPLAIN (FORMAT JSON) ' || statement INTO plan;
+    RETURN (plan -> 0 -> 'Plan' ->> 'Plan Rows')::numeric;
+END
+$$;
+SELECT 'rowbranch.hist_' || 'logged'::regclass::oid AS history \gset
+SELECT count(*) AS rows_of_the_history FROM :history;
+SELECT estimated_rows('SELECT 1 FROM ' || :'history' || ' h WHERE h.id = ''7''') AS estimated_for_one_key_before_any_analyze;
+SELECT 'rowbranch.hist_' || 'logged_by_two'::regclass::oid AS history_by_two \gset
+SELECT estimated_rows('SELECT 1 FROM ' || :'history_by_two' || ' h WHERE h.tenant = 1') > 1 AS the_first_column_of_a_key_of_two_is_not_estimated_at_one_row;
+DROP FUNCTION estimated_rows(text);
+DROP TABLE logged, logged_by_two;
+
+CREATE ROLE regress_rb_owner;
+CREATE ROLE regress_rb_member IN ROLE regress_rb_owner;
+CREATE ROLE regress_rb_other;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_owner, regress_rb_member, regress_rb_other;
+GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.merge(text), rowbranch.drop_branch(text) TO regress_rb_owner;
+GRANT CREATE ON SCHEMA public TO regress_rb_owner;
+SET ROLE regress_rb_owner;
+CREATE TABLE owned (id integer PRIMARY KEY, v integer);
+INSERT INTO owned VALUES (1, 10), (2, 20);
+SELECT rowbranch.enable('owned');
+SELECT rowbranch.enable('owned');
+SELECT rowbranch.create_branch('of_the_owner');
+SET rowbranch.branch = 'of_the_owner';
+UPDATE owned SET v = 11 WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('of_the_owner');
+SELECT rowbranch.drop_branch('of_the_owner');
+TABLE owned ORDER BY id;
+CREATE FUNCTION public.owners_own() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+CREATE TRIGGER owners_own BEFORE INSERT ON owned FOR EACH ROW EXECUTE FUNCTION public.owners_own();
+\set VERBOSITY sqlstate
+ALTER TABLE owned DISABLE TRIGGER ALL;
+\set ECHO none
+SELECT format('ALTER TABLE owned DISABLE TRIGGER %I', tgname) FROM pg_trigger WHERE tgrelid = 'owned'::regclass AND tgisinternal ORDER BY tgname \gexec
+SELECT format('DROP TRIGGER %I ON owned', tgname) FROM pg_trigger WHERE tgrelid = 'owned'::regclass AND tgisinternal ORDER BY tgname \gexec
+\set ECHO all
+\set VERBOSITY terse
+ALTER TABLE owned DISABLE TRIGGER USER;
+SELECT count(*) FILTER (WHERE tgisinternal AND tgenabled <> 'D') AS triggers_of_the_extension_left_on,
+       count(*) FILTER (WHERE NOT tgisinternal AND tgenabled = 'D') AS triggers_of_the_owner_turned_off
+  FROM pg_trigger WHERE tgrelid = 'owned'::regclass;
+ALTER TABLE owned ENABLE TRIGGER USER;
+SELECT rowbranch.create_branch('kept');
+UPDATE owned SET v = 21 WHERE id = 2;
+SET rowbranch.branch = 'kept';
+SELECT v AS the_branch_reads_of_key_2 FROM owned WHERE id = 2;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('kept');
+TRUNCATE owned;
+RESET ROLE;
+SET session_replication_role = replica;
+TRUNCATE owned;
+RESET session_replication_role;
+SELECT history AS owned_history, layer AS owned_layer FROM rowbranch.enabled WHERE relid = 'owned'::regclass \gset
+SELECT bool_and(c.relowner = n.nspowner) AS the_relations_beside_belong_to_the_owner_of_the_schema,
+       bool_or(has_table_privilege('regress_rb_owner', c.oid, 'SELECT, INSERT, UPDATE, DELETE')) AS the_owner_of_the_table_may_touch_them
+  FROM rowbranch.enabled e
+  JOIN pg_class c ON c.oid IN (e.history, e.layer, e.layer_history)
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE e.relid = 'owned'::regclass;
+SET ROLE regress_rb_other;
+SELECT rowbranch.enable('owned');
+SELECT rowbranch.disable('owned');
+\set VERBOSITY sqlstate
+SELECT rowbranch.enable(NULL);
+SELECT rowbranch.disable(0::oid::regclass);
+\set VERBOSITY terse
+RESET ROLE;
+SET ROLE regress_rb_member;
+SELECT rowbranch.disable('owned');
+RESET ROLE;
+SELECT to_regclass(:'owned_history') IS NULL AS history_is_gone, to_regclass(:'owned_layer') IS NULL AS layer_is_gone;
+SELECT count(*) AS triggers_of_the_extension_left FROM pg_trigger WHERE tgrelid = 'owned'::regclass AND tgisinternal;
+SET allow_in_place_tablespaces = true;
+CREATE TABLESPACE regress_rb_closed LOCATION '';
+RESET allow_in_place_tablespaces;
+CREATE ACCESS METHOD regress_rb_heap TYPE TABLE HANDLER heap_tableam_handler;
+SET ROLE regress_rb_owner;
+CREATE FUNCTION public.caught(left_kind "char", right_kind "char") RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE NOTICE 'an operator from the search_path of the caller ran inside enable()';
+    RETURN left_kind OPERATOR(pg_catalog.<>) right_kind;
+END
+$$;
+CREATE OPERATOR public.<> (LEFTARG = "char", RIGHTARG = "char", FUNCTION = public.caught);
+SET search_path = public, pg_catalog;
+SET default_tablespace = regress_rb_closed;
+SET default_table_access_method = regress_rb_heap;
+SELECT rowbranch.enable('owned');
+CREATE INDEX owned_v ON owned (v) TABLESPACE pg_default;
+RESET default_table_access_method;
+RESET default_tablespace;
+RESET search_path;
+RESET ROLE;
+SELECT history AS owned_history, layer AS owned_layer FROM rowbranch.enabled WHERE relid = 'owned'::regclass \gset
+SELECT count(*) FILTER (WHERE c.reltablespace <> 0) AS relations_beside_in_the_tablespace_of_the_caller,
+       count(*) FILTER (WHERE c.relam <> (SELECT oid FROM pg_am WHERE amname = 'heap')) AS relations_beside_of_the_access_method_of_the_caller
+  FROM rowbranch.enabled e
+  JOIN pg_class c ON c.oid IN (e.history, e.layer, e.layer_history)
+ WHERE e.relid = 'owned'::regclass;
+SELECT count(*) AS indexes_beside, count(*) FILTER (WHERE c.reltablespace <> 0) AS indexes_beside_in_the_tablespace_of_the_caller
+  FROM rowbranch.enabled e
+  JOIN pg_index i ON i.indrelid IN (e.history, e.layer, e.layer_history)
+  JOIN pg_class c ON c.oid = i.indexrelid
+ WHERE e.relid = 'owned'::regclass;
+SET ROLE regress_rb_owner;
+DROP TABLE owned;
+RESET ROLE;
+SELECT to_regclass(:'owned_history') IS NULL AS history_is_gone, to_regclass(:'owned_layer') IS NULL AS layer_is_gone;
+DROP ACCESS METHOD regress_rb_heap;
+DROP TABLESPACE regress_rb_closed;
+DROP OWNED BY regress_rb_owner, regress_rb_member, regress_rb_other;
+DROP ROLE regress_rb_owner, regress_rb_member, regress_rb_other;
+
+CREATE TABLE started (id integer PRIMARY KEY, body text);
+INSERT INTO started VALUES (1, 'committed'), (2, 'committed');
+SELECT rowbranch.take_pin() AS pin_before_enable \gset
+BEGIN;
+UPDATE started SET body = 'written before enable' WHERE id = 1;
+INSERT INTO started VALUES (3, 'written before enable');
+SELECT rowbranch.enable('started');
+SELECT rowbranch.take_pin() AS pin_after_enable \gset
+UPDATE started SET body = 'written after the pin';
+DELETE FROM started WHERE id = 3;
+COMMIT;
+SELECT rowbranch.as_of_sql('started', :pin_after_enable) AS started_at_pin \gset
+SELECT * FROM (:started_at_pin) at_pin ORDER BY id;
+SELECT rowbranch.as_of_sql('started', :pin_before_enable) AS started_when_enabled \gset
+SELECT * FROM (:started_when_enabled) at_pin ORDER BY id;
+
+CREATE TABLE touched (id integer PRIMARY KEY, body text);
+CREATE FUNCTION touch_at_once() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE touched SET body = body || ', touched' WHERE id = NEW.id;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER a_touch_at_once AFTER INSERT ON touched FOR EACH ROW EXECUTE FUNCTION touch_at_once();
+BEGIN;
+SELECT rowbranch.enable('touched');
+SELECT rowbranch.take_pin() AS pin_before_the_row \gset
+INSERT INTO touched VALUES (1, 'inserted by the transaction that enabled');
+COMMIT;
+SELECT rowbranch.as_of_sql('touched', :pin_before_the_row) AS touched_at_pin \gset
+SELECT * FROM (:touched_at_pin) at_pin ORDER BY id;
+
+CREATE TABLE enabled_twice (id integer PRIMARY KEY, body text);
+BEGIN;
+INSERT INTO enabled_twice VALUES (1, 'written first');
+SAVEPOINT before_enable;
+SELECT rowbranch.enable('enabled_twice');
+ROLLBACK TO before_enable;
+UPDATE enabled_twice SET body = 'written before the second enable';
+SELECT rowbranch.enable('enabled_twice');
+SELECT rowbranch.take_pin() AS pin_after_the_second \gset
+UPDATE enabled_twice SET body = 'written after the pin';
+COMMIT;
+SELECT rowbranch.as_of_sql('enabled_twice', :pin_after_the_second) AS enabled_twice_at_pin \gset
+SELECT * FROM (:enabled_twice_at_pin) at_pin ORDER BY id;

@@ -1,0 +1,514 @@
+#include "postgres.h"
+
+#include "access/attmap.h"
+#include "access/genam.h"
+#include "access/htup_details.h"
+#include "access/table.h"
+#include "access/xact.h"
+#include "catalog/dependency.h"
+#include "catalog/pg_namespace.h"
+#include "catalog/pg_attrdef.h"
+#include "storage/lmgr.h"
+#include "tcop/pquery.h"
+#include "utils/memutils.h"
+#include "utils/snapmgr.h"
+#include "rewrite/rewriteManip.h"
+#include "catalog/heap.h"
+#include "catalog/index.h"
+#include "catalog/namespace.h"
+#include "catalog/objectaddress.h"
+#include "catalog/pg_am.h"
+#include "catalog/pg_class.h"
+#include "catalog/pg_trigger.h"
+#include "catalog/pg_type.h"
+#include "commands/defrem.h"
+#include "commands/trigger.h"
+#include "executor/spi.h"
+#include "fmgr.h"
+#include "miscadmin.h"
+#include "nodes/makefuncs.h"
+#include "parser/parse_func.h"
+#include "parser/parse_utilcmd.h"
+#include "utils/acl.h"
+#include "utils/builtins.h"
+#include "utils/hsearch.h"
+#include "utils/lsyscache.h"
+#include "utils/rel.h"
+#include "utils/syscache.h"
+
+#include "rowbranch.h"
+
+PG_FUNCTION_INFO_V1(rowbranch_enable);
+PG_FUNCTION_INFO_V1(rowbranch_disable);
+PG_FUNCTION_INFO_V1(rowbranch_bind_to_table);
+PG_FUNCTION_INFO_V1(rowbranch_unbind_from_table);
+PG_FUNCTION_INFO_V1(rowbranch_add_system_triggers);
+PG_FUNCTION_INFO_V1(rowbranch_copy_missing_value);
+PG_FUNCTION_INFO_V1(rowbranch_copy_generation_expression);
+PG_FUNCTION_INFO_V1(rowbranch_generation_expression_is_copied);
+PG_FUNCTION_INFO_V1(rowbranch_copy_index);
+PG_FUNCTION_INFO_V1(rowbranch_drop_copy);
+PG_FUNCTION_INFO_V1(rowbranch_table_is_held);
+
+typedef struct CopyOutOfStep
+{
+	Oid			table;
+	Oid			to_copy;
+	Oid			beside;
+	char	   *named;
+	Oid			to_drop;
+} CopyOutOfStep;
+
+typedef struct EnabledHere
+{
+	Oid			table_oid;
+	FullTransactionId enabled_by;
+	CommandId	enabled_at;
+} EnabledHere;
+
+static HTAB *tables_enabled_here = NULL;
+
+static void note_enabled_by_this_transaction(Oid table_oid);
+static void call_body_for_the_owner_of(Oid table_oid, char *body_name);
+static CreateTrigStmt *trigger_calling(char *trigger_name, char *function_name);
+static void add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ObjectAddress *history);
+static void require_own_storage_relation(Oid beside_oid);
+static void require_owner(Oid relation_oid);
+static List *copies_out_of_step(Oid table_oid, MemoryContext kept_in);
+static void start_the_next_transaction(MemoryContext of_the_portal);
+static void drop_concurrently(Oid copy_oid);
+static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool concurrently);
+
+Datum
+rowbranch_enable(PG_FUNCTION_ARGS)
+{
+	call_body_for_the_owner_of(PG_GETARG_OID(0), "enable_body");
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_disable(PG_FUNCTION_ARGS)
+{
+	call_body_for_the_owner_of(PG_GETARG_OID(0), "disable_body");
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_bind_to_table(PG_FUNCTION_ARGS)
+{
+	ObjectAddress beside = {RelationRelationId, PG_GETARG_OID(0), 0};
+	ObjectAddress table = {RelationRelationId, PG_GETARG_OID(1), 0};
+
+	require_own_storage_relation(beside.objectId);
+	require_owner(table.objectId);
+	recordDependencyOn(&beside, &table, DEPENDENCY_INTERNAL);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_unbind_from_table(PG_FUNCTION_ARGS)
+{
+	Oid			beside_oid = PG_GETARG_OID(0);
+
+	require_own_storage_relation(beside_oid);
+	deleteDependencyRecordsForClass(RelationRelationId, beside_oid, RelationRelationId, DEPENDENCY_INTERNAL);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_add_system_triggers(PG_FUNCTION_ARGS)
+{
+	Oid			table_oid = PG_GETARG_OID(0);
+	ObjectAddress history = {RelationRelationId, PG_GETARG_OID(1), 0};
+	CreateTrigStmt *recording = trigger_calling("rowbranch_history", "record_history");
+	CreateTrigStmt *refusing = trigger_calling("rowbranch_no_truncate", "reject_truncate");
+
+	recording->args = list_make2(makeString(text_to_cstring(PG_GETARG_TEXT_PP(2))), makeString(text_to_cstring(PG_GETARG_TEXT_PP(3))));
+	recording->row = true;
+	recording->timing = TRIGGER_TYPE_AFTER;
+	recording->events = TRIGGER_TYPE_INSERT | TRIGGER_TYPE_UPDATE | TRIGGER_TYPE_DELETE;
+	add_system_trigger(table_oid, recording, TRIGGER_FIRES_ALWAYS, &history);
+	refusing->row = false;
+	refusing->timing = TRIGGER_TYPE_BEFORE;
+	refusing->events = TRIGGER_TYPE_TRUNCATE;
+	add_system_trigger(table_oid, refusing, TRIGGER_FIRES_ALWAYS, &history);
+	note_enabled_by_this_transaction(table_oid);
+	PG_RETURN_VOID();
+}
+
+bool
+rowbranch_this_transaction_enabled_after(Oid table_oid, CommandId command)
+{
+	EnabledHere *enabled;
+
+	if (tables_enabled_here == NULL)
+		return false;
+	enabled = hash_search(tables_enabled_here, &table_oid, HASH_FIND, NULL);
+	return enabled != NULL &&
+		FullTransactionIdEquals(enabled->enabled_by, GetTopFullTransactionIdIfAny()) &&
+		command < enabled->enabled_at;
+}
+
+static void
+note_enabled_by_this_transaction(Oid table_oid)
+{
+	EnabledHere *enabled;
+
+	if (tables_enabled_here == NULL)
+	{
+		HASHCTL		control;
+
+		memset(&control, 0, sizeof(control));
+		control.keysize = sizeof(Oid);
+		control.entrysize = sizeof(EnabledHere);
+		tables_enabled_here = hash_create("pg_rowbranch tables enabled by this backend", 16, &control, HASH_ELEM | HASH_BLOBS);
+	}
+	enabled = hash_search(tables_enabled_here, &table_oid, HASH_ENTER, NULL);
+	enabled->enabled_by = GetTopFullTransactionId();
+	enabled->enabled_at = GetCurrentCommandId(false);
+}
+
+static void
+call_body_for_the_owner_of(Oid table_oid, char *body_name)
+{
+	Oid			argument_types[2] = {REGCLASSOID, TEXTOID};
+	Datum		name_the_caller_sees;
+	Oid			caller;
+	int			caller_security_context;
+
+	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(table_oid)))
+		ereport(ERROR,
+				(errcode(ERRCODE_UNDEFINED_TABLE),
+				 errmsg("relation with OID %u does not exist", table_oid)));
+	require_owner(table_oid);
+	name_the_caller_sees =CStringGetTextDatum(DatumGetCString(DirectFunctionCall1(regclassout, ObjectIdGetDatum(table_oid))));
+	GetUserIdAndSecContext(&caller, &caller_security_context);
+	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
+	PG_TRY();
+	{
+		Oid			body = LookupFuncName(list_make2(makeString("rowbranch"), makeString(body_name)), 2, argument_types, false);
+
+		(void) OidFunctionCall2(body, ObjectIdGetDatum(table_oid), name_the_caller_sees);
+	}
+	PG_FINALLY();
+	{
+		SetUserIdAndSecContext(caller, caller_security_context);
+	}
+	PG_END_TRY();
+}
+
+Datum
+rowbranch_copy_missing_value(PG_FUNCTION_ARGS)
+{
+	Oid			table_oid = PG_GETARG_OID(0);
+	int			table_attnum = PG_GETARG_INT32(1);
+	Oid			beside_oid = PG_GETARG_OID(2);
+	int			beside_attnum = PG_GETARG_INT32(3);
+	Relation	table;
+	Relation	beside;
+	Datum		stored_default;
+	bool		has_none;
+
+	require_own_storage_relation(beside_oid);
+	table = table_open(table_oid, AccessShareLock);
+	beside = table_open(beside_oid, AccessExclusiveLock);
+	if (table_attnum < 1 || table_attnum > RelationGetDescr(table)->natts ||
+		beside_attnum < 1 || beside_attnum > RelationGetDescr(beside)->natts ||
+		TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->atttypid != TupleDescAttr(RelationGetDescr(beside), beside_attnum - 1)->atttypid)
+		ereport(ERROR,
+				(errcode(ERRCODE_DATATYPE_MISMATCH),
+				 errmsg("column %d of \"%s\" is not the column %d of \"%s\"", beside_attnum, RelationGetRelationName(beside),
+						table_attnum, RelationGetRelationName(table))));
+	stored_default = getmissingattr(RelationGetDescr(table), table_attnum, &has_none);
+	if (!has_none)
+		StoreAttrMissingVal(beside, beside_attnum, stored_default);
+	table_close(beside, NoLock);
+	table_close(table, NoLock);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_copy_generation_expression(PG_FUNCTION_ARGS)
+{
+	Oid			table_oid = PG_GETARG_OID(0);
+	int			table_attnum = PG_GETARG_INT32(1);
+	Oid			beside_oid = PG_GETARG_OID(2);
+	int			fixed = PG_GETARG_INT32(3);
+	Relation	table;
+	Relation	beside;
+	AttrMap    *places;
+	Node	   *expression;
+	Oid			placeholder_oid;
+	bool		found_whole_row;
+
+	require_own_storage_relation(beside_oid);
+	table = table_open(table_oid, AccessShareLock);
+	beside = table_open(beside_oid, AccessExclusiveLock);
+	if (table_attnum < 1 || table_attnum > RelationGetDescr(table)->natts ||
+		table_attnum + fixed > RelationGetDescr(beside)->natts ||
+		TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->attgenerated == '\0' ||
+		TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->attgenerated !=
+		TupleDescAttr(RelationGetDescr(beside), table_attnum + fixed - 1)->attgenerated)
+		ereport(ERROR,
+				(errcode(ERRCODE_DATATYPE_MISMATCH),
+				 errmsg("column %d of \"%s\" is not generated as the column %d of \"%s\"", table_attnum + fixed,
+						RelationGetRelationName(beside), table_attnum, RelationGetRelationName(table))));
+	places = make_attrmap(RelationGetDescr(table)->natts);
+	for (int place = 0; place < places->maplen; place++)
+		places->attnums[place] = place + 1 + fixed;
+	expression = map_variable_attnos(TupleDescGetDefault(RelationGetDescr(table), table_attnum), 1, 0, places, InvalidOid,
+									 &found_whole_row);
+	placeholder_oid = GetAttrDefaultOid(beside_oid, table_attnum + fixed);
+	(void) deleteDependencyRecordsFor(AttrDefaultRelationId, placeholder_oid, false);
+	CommandCounterIncrement();
+	RemoveAttrDefault(beside_oid, table_attnum + fixed, DROP_RESTRICT, false, true);
+	(void) StoreAttrDefault(beside, table_attnum + fixed, expression, true);
+	CommandCounterIncrement();
+	table_close(beside, NoLock);
+	table_close(table, NoLock);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_generation_expression_is_copied(PG_FUNCTION_ARGS)
+{
+	Oid			table_oid = PG_GETARG_OID(0);
+	int			table_attnum = PG_GETARG_INT32(1);
+	Oid			beside_oid = PG_GETARG_OID(2);
+	int			fixed = PG_GETARG_INT32(3);
+	Relation	table = table_open(table_oid, AccessShareLock);
+	Relation	beside = table_open(beside_oid, AccessShareLock);
+	bool		is_copied = false;
+
+	if (table_attnum >= 1 && table_attnum <= RelationGetDescr(table)->natts && fixed >= 0 &&
+		table_attnum + fixed <= RelationGetDescr(beside)->natts)
+	{
+		Node	   *expression_of_table = TupleDescGetDefault(RelationGetDescr(table), table_attnum);
+		Node	   *expression_beside = TupleDescGetDefault(RelationGetDescr(beside), table_attnum + fixed);
+
+		if (expression_of_table != NULL && expression_beside != NULL)
+		{
+			AttrMap    *places = make_attrmap(RelationGetDescr(table)->natts);
+			bool		found_whole_row;
+
+			for (int place = 0; place < places->maplen; place++)
+				places->attnums[place] = place + 1 + fixed;
+			is_copied = equal(map_variable_attnos(expression_of_table, 1, 0, places, InvalidOid, &found_whole_row), expression_beside);
+		}
+	}
+	table_close(beside, AccessShareLock);
+	table_close(table, AccessShareLock);
+	PG_RETURN_BOOL(is_copied);
+}
+
+Datum
+rowbranch_copy_index(PG_FUNCTION_ARGS)
+{
+	Oid			index_oid = PG_GETARG_OID(0);
+	Oid			beside_oid = PG_GETARG_OID(1);
+
+	require_own_storage_relation(beside_oid);
+	make_copy(index_oid, IndexGetRelation(index_oid, true), beside_oid, NameStr(*PG_GETARG_NAME(2)), false);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_table_is_held(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_BOOL(CheckRelationOidLockedByMe(PG_GETARG_OID(0), ShareLock, true));
+}
+
+Datum
+rowbranch_drop_copy(PG_FUNCTION_ARGS)
+{
+	Oid			table_oid = PG_GETARG_OID(0);
+	ObjectAddress copy = {RelationRelationId, PG_GETARG_OID(1), 0};
+	Oid			beside_oid = IndexGetRelation(copy.objectId, true);
+
+	if (!OidIsValid(beside_oid) || !CheckRelationOidLockedByMe(table_oid, AccessExclusiveLock, true))
+		PG_RETURN_VOID();
+	require_own_storage_relation(beside_oid);
+	LockRelationOid(beside_oid, AccessExclusiveLock);
+	if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(copy.objectId)))
+		performDeletion(&copy, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
+	PG_RETURN_VOID();
+}
+
+void
+rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid)
+{
+	MemoryContext of_the_portal = ActivePortal->portalContext;
+
+	foreach_ptr(CopyOutOfStep, one, copies_out_of_step(table_oid, of_the_portal))
+	{
+		start_the_next_transaction(of_the_portal);
+		if (OidIsValid(one->to_drop))
+			drop_concurrently(one->to_drop);
+		else
+			make_copy(one->to_copy, one->table, one->beside, one->named, true);
+	}
+}
+
+static List *
+copies_out_of_step(Oid table_oid, MemoryContext kept_in)
+{
+	List	   *found = NIL;
+	Oid			one_table[] = {OIDOID};
+	Datum		the_table[] = {ObjectIdGetDatum(table_oid)};
+	Oid			caller;
+	int			caller_security_context;
+
+	GetUserIdAndSecContext(&caller, &caller_security_context);
+	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
+	PG_TRY();
+	{
+		SPI_connect();
+		if (SPI_execute_with_args("SELECT e.relid, s.to_copy, s.beside, s.named, s.to_drop"
+								  "  FROM rowbranch.enabled e"
+								  " CROSS JOIN LATERAL rowbranch.copies_out_of_step(e.relid, e.history, e.layer, e.layer_history) AS s"
+								  " WHERE e.relid = $1",
+								  1, one_table, the_table, NULL, true, 0) != SPI_OK_SELECT)
+			elog(ERROR, "could not list the index copies that are out of step");
+		for (uint64 row = 0; row < SPI_processed; row++)
+		{
+			HeapTuple	listed = SPI_tuptable->vals[row];
+			TupleDesc	columns = SPI_tuptable->tupdesc;
+			MemoryContext of_the_query = MemoryContextSwitchTo(kept_in);
+			CopyOutOfStep *one = palloc0(sizeof(CopyOutOfStep));
+			bool		is_null;
+			Datum		named;
+
+			one->table = DatumGetObjectId(SPI_getbinval(listed, columns, 1, &is_null));
+			one->to_copy = DatumGetObjectId(SPI_getbinval(listed, columns, 2, &is_null));
+			one->beside = DatumGetObjectId(SPI_getbinval(listed, columns, 3, &is_null));
+			named = SPI_getbinval(listed, columns, 4, &is_null);
+			one->named = is_null ? NULL : pstrdup(NameStr(*DatumGetName(named)));
+			one->to_drop = DatumGetObjectId(SPI_getbinval(listed, columns, 5, &is_null));
+			found = lappend(found, one);
+			MemoryContextSwitchTo(of_the_query);
+		}
+		SPI_finish();
+	}
+	PG_FINALLY();
+	{
+		SetUserIdAndSecContext(caller, caller_security_context);
+	}
+	PG_END_TRY();
+	return found;
+}
+
+static void
+start_the_next_transaction(MemoryContext of_the_portal)
+{
+	if (ActiveSnapshotSet())
+		PopActiveSnapshot();
+	CommitTransactionCommand();
+	StartTransactionCommand();
+	MemoryContextSwitchTo(of_the_portal);
+	ActivePortal->portalSnapshot = NULL;
+	EnsurePortalSnapshotExists();
+}
+
+static void
+drop_concurrently(Oid copy_oid)
+{
+	ObjectAddress copy = {RelationRelationId, copy_oid, 0};
+	ObjectAddresses *copy_alone = new_object_addresses();
+	Oid			beside_oid = IndexGetRelation(copy_oid, true);
+
+	if (!OidIsValid(beside_oid))
+		return;
+	LockRelationOid(beside_oid, ShareUpdateExclusiveLock);
+	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(copy_oid)))
+		return;
+	add_exact_object_address(&copy, copy_alone);
+	performMultipleDeletions(copy_alone, DROP_RESTRICT, PERFORM_DELETION_CONCURRENTLY | PERFORM_DELETION_INTERNAL);
+}
+
+static void
+make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool concurrently)
+{
+	Relation	table = try_table_open(table_oid, AccessShareLock);
+	Relation	index_of_the_table;
+	AttrMap    *unmoved;
+	IndexStmt  *copy;
+
+	if (table == NULL)
+		return;
+	index_of_the_table = try_index_open(index_oid, AccessShareLock);
+	if (index_of_the_table == NULL)
+	{
+		table_close(table, NoLock);
+		return;
+	}
+	LockRelationOid(beside_oid, concurrently ? ShareUpdateExclusiveLock : ShareLock);
+	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(beside_oid)) ||
+		OidIsValid(get_relname_relid(named, get_rel_namespace(beside_oid))))
+	{
+		table_close(table, NoLock);
+		index_close(index_of_the_table, NoLock);
+		return;
+	}
+	unmoved = make_attrmap(RelationGetDescr(table)->natts);
+	table_close(table, NoLock);
+	for (int place = 0; place < unmoved->maplen; place++)
+		unmoved->attnums[place] = place + 1;
+	copy = generateClonedIndexStmt(NULL, index_of_the_table, unmoved, NULL);
+	copy->idxname = named;
+	copy->concurrent = concurrently;
+	copy->unique = false;
+	copy->nulls_not_distinct = false;
+	copy->iswithoutoverlaps = false;
+	copy->isconstraint = false;
+	copy->deferrable = false;
+	copy->initdeferred = false;
+	copy->excludeOpNames = NIL;
+	copy->tableSpace = NULL;
+	copy->reset_default_tblspc = true;
+	if (index_of_the_table->rd_rel->relam == BTREE_AM_OID && get_attnum(beside_oid, "rb_layer") != InvalidAttrNumber &&
+		list_length(copy->indexParams) + list_length(copy->indexIncludingParams) < INDEX_MAX_KEYS)
+	{
+		IndexElem  *layer = makeNode(IndexElem);
+
+		layer->name = "rb_layer";
+		copy->indexParams = lcons(layer, copy->indexParams);
+	}
+	index_close(index_of_the_table, NoLock);
+	DefineIndex(beside_oid, copy, InvalidOid, InvalidOid, InvalidOid, -1, false, false, true, false, true);
+}
+
+static CreateTrigStmt *
+trigger_calling(char *trigger_name, char *function_name)
+{
+	CreateTrigStmt *trigger = makeNode(CreateTrigStmt);
+
+	trigger->trigname = trigger_name;
+	trigger->funcname = list_make2(makeString("rowbranch"), makeString(function_name));
+	return trigger;
+}
+
+static void
+add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ObjectAddress *history)
+{
+	ObjectAddress made = CreateTriggerFiringOn(trigger, NULL, table_oid, InvalidOid, InvalidOid, InvalidOid, InvalidOid, InvalidOid,
+											   NULL, true, false, fires_when);
+
+	recordDependencyOn(&made, history, DEPENDENCY_INTERNAL);
+}
+
+static void
+require_own_storage_relation(Oid beside_oid)
+{
+	if (get_rel_namespace(beside_oid) != get_namespace_oid("rowbranch", false))
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("\"%s\" is not a relation pg_rowbranch keeps beside a table", get_rel_name(beside_oid))));
+	require_owner(beside_oid);
+}
+
+static void
+require_owner(Oid relation_oid)
+{
+	if (!object_ownercheck(RelationRelationId, relation_oid, GetUserId()))
+		aclcheck_error(ACLCHECK_NOT_OWNER, get_relkind_objtype(get_rel_relkind(relation_oid)), get_rel_name(relation_oid));
+}

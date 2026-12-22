@@ -1,4 +1,0 @@
-comment = 'toy row branching that only exists to show the checks can be passed'
-default_version = '0.1'
-relocatable = false
-schema = rowbranch

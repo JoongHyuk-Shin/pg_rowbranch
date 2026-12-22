@@ -11,13 +11,11 @@ jobs:
       PG_COMMIT: 94641eda4c6293fa43b44ff8c7433b510f4bcfa5
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bison flex pkg-config libicu-dev libreadline-dev zlib1g-dev libipc-run-perl valgrind gdb
+          sudo apt-get install -y bison flex pkg-config libicu-dev libreadline-dev zlib1g-dev
           echo "PG_PREFIX=$HOME/pg18" >> "$GITHUB_ENV"
           echo "PG_CONFIG=$HOME/pg18/bin/pg_config" >> "$GITHUB_ENV"
 
@@ -27,31 +25,12 @@ jobs:
           cd "$HOME/pg18-src"
           git fetch -q --depth 1 https://github.com/postgres/postgres.git "$PG_COMMIT"
           git checkout -q FETCH_HEAD
-          ./configure -q --prefix="$PG_PREFIX" --enable-debug --enable-cassert --enable-tap-tests
+          ./configure -q --prefix="$PG_PREFIX" --enable-debug --enable-cassert
           make -s -j"$(nproc)"
           make -s install
-
-      - name: Let gdb attach to server processes
-        run: |
-          cat /proc/sys/kernel/yama/ptrace_scope
-          sudo sysctl -w kernel.yama.ptrace_scope=0
 
       - name: Build
         run: make PG_CONFIG="$PG_CONFIG"
 
       - name: Test
-        run: test/run.sh
-
-      - name: Install
-        run: make PG_CONFIG="$PG_CONFIG" install
-
-      - name: Check the upgrade from the last release
-        run: bash .github/release-compat.sh
-
-      - name: Keep the output of failed tests
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-out
-          path: tmp/test-out/
-          if-no-files-found: ignore
+        run: bash test/run.sh

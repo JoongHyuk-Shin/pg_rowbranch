@@ -1,2 +1,57 @@
 #!/bin/bash
-exec python3 -I "$(dirname "$0")/runner/run.py" "$@"
+set -euo pipefail
+tree=$(cd "$(dirname "$0")/.." && pwd)
+pg_config=${PG_CONFIG:-pg_config}
+bin=$("$pg_config" --bindir)
+share=$("$pg_config" --sharedir)
+lib=$("$pg_config" --pkglibdir)
+pg_regress=$(dirname "$("$pg_config" --pgxs)")/../test/regress/pg_regress
+tests=(history branch merge columns tags)
+run=$(mktemp -d /tmp/rowbranch-test.XXXXXX)
+stop() {
+  "$bin/pg_ctl" -D "$run/data" -m immediate stop > /dev/null 2>&1 || true
+  rm -rf "$run"
+}
+trap stop EXIT
+
+cp -r "$tree" "$run/src"
+rm -rf "$run/src/test/results"
+make -s -C "$run/src" install DESTDIR="$run/ext" PG_CONFIG="$pg_config" 2>&1 | grep -E ': (warning|error): ' || true
+test -e "$run/ext$lib/pg_rowbranch.so" || { echo "build failed, nothing was checked"; echo "status=1"; exit 1; }
+"$bin/initdb" -D "$run/data" -E UTF8 --no-locale -A trust --no-sync > /dev/null
+cat >> "$run/data/postgresql.conf" <<CONF
+extension_control_path = '\$system:$run/ext$share'
+dynamic_library_path = '\$libdir:$run/ext$lib'
+shared_preload_libraries = 'pg_rowbranch'
+max_prepared_transactions = 4
+fsync = off
+listen_addresses = ''
+unix_socket_directories = '$run'
+CONF
+"$bin/pg_ctl" -D "$run/data" -l "$run/server.log" -w start > /dev/null
+echo "server=$("$bin/psql" -h "$run" -d postgres -Atc 'show server_version') assertions=$("$bin/psql" -h "$run" -d postgres -Atc 'show debug_assertions') host=$(hostname)"
+
+if [ -n "${PROBE:-}" ]; then
+  "$bin/createdb" -h "$run" rowbranch_probe
+  "$bin/psql" -X -a -h "$run" -d rowbranch_probe -f "$PROBE" 2>&1 || true
+  grep -E 'TRAP|PANIC' "$run/server.log" | sort | uniq -c | head -5 || true
+  grep -cE 'terminated by signal' "$run/server.log" | sed 's/^/backends terminated by a signal: /' || true
+  exit 0
+fi
+status=0
+PATH="$bin:$PATH" "$pg_regress" --host="$run" --dbname=rowbranch_local --inputdir="$run/src/test" \
+  --expecteddir="$run/src/test" --outputdir="$run/out" --bindir="$bin" --encoding=UTF8 --no-locale "${tests[@]}" \
+  | grep -E '^(ok|not ok|#)' || true
+if [ -e "$run/out/regression.diffs" ]; then
+  cat "$run/out/regression.diffs"
+  status=1
+fi
+for name in "${tests[@]}"; do
+  test -e "$run/out/results/$name.out" || status=1
+done
+PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) ROUNDS="${ROUNDS:-10}" WRITER_SECS="${WRITER_SECS:-3}" bash "$run/src/test/checks/branch_writers.sh" || status=1
+PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/many_databases.sh" || status=1
+grep -E 'TRAP|PANIC' "$run/server.log" | sort | uniq -c | head -5 || true
+grep -cE 'terminated by signal' "$run/server.log" | sed 's/^/backends terminated by a signal: /' || true
+echo "status=$status"
+exit $status

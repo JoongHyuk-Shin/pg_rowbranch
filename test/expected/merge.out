@@ -1,139 +1,1405 @@
+\set VERBOSITY terse
+\setenv PGDATABASE :DBNAME
+SELECT '/tmp/rowbranch_merge_' || pg_backend_pid() AS scratch \gset
+\setenv ROWBRANCH_SCRATCH :scratch
+SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS pg_rowbranch;
+RESET client_min_messages;
+CREATE TABLE bin (code text PRIMARY KEY, stock_id integer, label text GENERATED ALWAYS AS (code || '!') VIRTUAL);
+CREATE TABLE stock (id integer PRIMARY KEY, qty numeric NOT NULL, note text UNIQUE, doubled numeric GENERATED ALWAYS AS (qty * 2) STORED);
+ALTER TABLE bin ADD FOREIGN KEY (stock_id) REFERENCES stock;
+INSERT INTO stock VALUES (1, 10, 'a'), (2, 2.5, 'b'), (3, 30, 'c'), (4, 40, 'd'), (5, 50, 'e'), (6, 60, 'f');
+INSERT INTO bin VALUES ('p', 1), ('q', 3);
+CREATE FUNCTION waiters(waited text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+    waiting bigint;
+BEGIN
+    FOR attempt IN 1..200 LOOP
+        SELECT count(*) INTO waiting FROM pg_locks WHERE locktype = waited AND NOT granted AND mode IN ('AccessShareLock', 'RowExclusiveLock', 'ShareLock', 'ExclusiveLock');
+        EXIT WHEN waiting > 0;
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+    RETURN waiting;
+END
+$$;
+SELECT rowbranch.enable('bin');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.enable('stock');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('work');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'work';
+UPDATE stock SET qty = 11 WHERE id = 1;
+UPDATE stock SET qty = 2.50 WHERE id = 2;
+DELETE FROM stock WHERE id = 3;
+UPDATE stock SET qty = 40 WHERE id = 4;
+UPDATE stock SET qty = 51 WHERE id = 5;
+UPDATE stock SET qty = 50 WHERE id = 5;
+INSERT INTO stock VALUES (7, 70, 'came and went');
+DELETE FROM stock WHERE id = 7;
+INSERT INTO stock VALUES (8, 80, 'c');
+INSERT INTO bin VALUES ('r', 8);
+DELETE FROM bin WHERE code = 'q';
+RESET rowbranch.branch;
+SELECT tbl, pk, op, old_row, new_row FROM rowbranch.diff('work') ORDER BY tbl::text, pk::text;
+  tbl  |      pk       |   op   |                      old_row                       |                       new_row                        
+-------+---------------+--------+----------------------------------------------------+------------------------------------------------------
+ bin   | {"code": "q"} | delete | {"code": "q", "label": "q!", "stock_id": 3}        | 
+ bin   | {"code": "r"} | insert |                                                    | {"code": "r", "label": "r!", "stock_id": 8}
+ stock | {"id": 1}     | update | {"id": 1, "qty": 10, "note": "a", "doubled": 20}   | {"id": 1, "qty": 11, "note": "a", "doubled": 22}
+ stock | {"id": 2}     | update | {"id": 2, "qty": 2.5, "note": "b", "doubled": 5.0} | {"id": 2, "qty": 2.50, "note": "b", "doubled": 5.00}
+ stock | {"id": 3}     | delete | {"id": 3, "qty": 30, "note": "c", "doubled": 60}   | 
+ stock | {"id": 8}     | insert |                                                    | {"id": 8, "qty": 80, "note": "c", "doubled": 160}
+(6 rows)
+
+SET rowbranch.branch = 'work';
+SELECT count(*) AS changes_seen_from_a_session_on_the_branch FROM rowbranch.diff('work');
+ changes_seen_from_a_session_on_the_branch 
+-------------------------------------------
+                                         6
+(1 row)
+
+RESET rowbranch.branch;
+SELECT * FROM rowbranch.conflicts('work');
+ tbl | pk | base_row | branch_row | parent_row 
+-----+----+----------+------------+------------
+(0 rows)
+
 \set VERBOSITY sqlstate
-\c
-SET client_min_messages = warning;
-\o /dev/null
-CREATE EXTENSION pg_rowbranch;
-CREATE TABLE items (id int PRIMARY KEY, val text NOT NULL);
-INSERT INTO items VALUES (1, 'a'), (2, 'b'), (3, 'c');
-SELECT rowbranch.enable('items');
-\o
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SELECT rowbranch.create_branch('f');
-\o
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SET rowbranch.branch = 'f';
-UPDATE items SET val = 'B' WHERE id = 2; DELETE FROM items WHERE id = 3; INSERT INTO items VALUES (4, 'd');
-\o
-\c
-SET client_min_messages = warning;
-\o /dev/null
-UPDATE items SET val = 'A' WHERE id = 1;
-\o
-\c
-SET client_min_messages = warning;
-SELECT rowbranch.merge('f');
+SELECT * FROM rowbranch.diff('main');
+ERROR:  RB400
+SELECT * FROM rowbranch.diff('nowhere');
+ERROR:  RB404
+SELECT * FROM rowbranch.conflicts('main');
+ERROR:  RB400
+SELECT * FROM rowbranch.conflicts('nowhere');
+ERROR:  RB404
+SELECT rowbranch.merge('main');
+ERROR:  RB400
+SELECT rowbranch.merge('nowhere');
+ERROR:  RB404
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT rowbranch.merge('work');
+ERROR:  0A000
+ROLLBACK;
+\set VERBOSITY terse
+UPDATE stock SET qty = 12 WHERE id = 1;
+UPDATE stock SET qty = 2.50 WHERE id = 2;
+UPDATE stock SET qty = 61 WHERE id = 6;
+SELECT tbl, pk, base_row, branch_row, parent_row FROM rowbranch.conflicts('work') ORDER BY tbl::text, pk::text;
+  tbl  |    pk     |                     base_row                     |                    branch_row                    |                    parent_row                    
+-------+-----------+--------------------------------------------------+--------------------------------------------------+--------------------------------------------------
+ stock | {"id": 1} | {"id": 1, "qty": 10, "note": "a", "doubled": 20} | {"id": 1, "qty": 11, "note": "a", "doubled": 22} | {"id": 1, "qty": 12, "note": "a", "doubled": 24}
+(1 row)
+
+SELECT rowbranch.merge('work');
+ERROR:  branch "work" changed rows that its parent changed differently
+SELECT id, qty, note FROM stock ORDER BY id;
+ id | qty  | note 
+----+------+------
+  1 |   12 | a
+  2 | 2.50 | b
+  3 |   30 | c
+  4 |   40 | d
+  5 |   50 | e
+  6 |   61 | f
+(6 rows)
+
+SELECT code, stock_id FROM bin ORDER BY code;
+ code | stock_id 
+------+----------
+ p    |        1
+ q    |        3
+(2 rows)
+
+SELECT count(*) AS changes_after_a_refused_merge FROM rowbranch.diff('work');
+ changes_after_a_refused_merge 
+-------------------------------
+                             6
+(1 row)
+
+SET rowbranch.branch = 'work';
+UPDATE stock SET qty = 12 WHERE id = 1;
+RESET rowbranch.branch;
+SELECT * FROM rowbranch.conflicts('work');
+ tbl | pk | base_row | branch_row | parent_row 
+-----+----+----------+------------+------------
+(0 rows)
+
+SELECT rowbranch.merge('work');
+ merge 
+-------
+     6
+(1 row)
+
+SELECT id, qty, note, doubled FROM stock ORDER BY id;
+ id | qty  | note | doubled 
+----+------+------+---------
+  1 |   12 | a    |      24
+  2 | 2.50 | b    |    5.00
+  4 |   40 | d    |      80
+  5 |   50 | e    |     100
+  6 |   61 | f    |     122
+  8 |   80 | c    |     160
+(6 rows)
+
+SELECT code, stock_id, label FROM bin ORDER BY code;
+ code | stock_id | label 
+------+----------+-------
+ p    |        1 | p!
+ r    |        8 | r!
+(2 rows)
+
+SELECT * FROM rowbranch.diff('work');
+ tbl | pk | op | old_row | new_row 
+-----+----+----+---------+---------
+(0 rows)
+
+SET rowbranch.branch = 'work';
+SELECT id, qty, note FROM stock ORDER BY id;
+ id | qty  | note 
+----+------+------
+  1 |   12 | a
+  2 | 2.50 | b
+  4 |   40 | d
+  5 |   50 | e
+  6 |   61 | f
+  8 |   80 | c
+(6 rows)
+
+UPDATE stock SET qty = qty + 1 WHERE id = 6;
+INSERT INTO stock VALUES (9, 90, 'i');
+RESET rowbranch.branch;
+SELECT tbl, pk, op, old_row, new_row FROM rowbranch.diff('work') ORDER BY tbl::text, pk::text;
+  tbl  |    pk     |   op   |                      old_row                      |                      new_row                      
+-------+-----------+--------+---------------------------------------------------+---------------------------------------------------
+ stock | {"id": 6} | update | {"id": 6, "qty": 61, "note": "f", "doubled": 122} | {"id": 6, "qty": 62, "note": "f", "doubled": 124}
+ stock | {"id": 9} | insert |                                                   | {"id": 9, "qty": 90, "note": "i", "doubled": 180}
+(2 rows)
+
+SELECT rowbranch.merge('work');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT id, qty FROM stock WHERE id IN (6, 9) ORDER BY id;
+ id | qty 
+----+-----
+  6 |  62
+  9 |  90
+(2 rows)
+
+SET rowbranch.branch = 'work';
+BEGIN;
+UPDATE stock SET qty = 7 WHERE id = 6;
+SELECT rowbranch.merge('work');
+ merge 
+-------
+     1
+(1 row)
+
+SELECT qty FROM stock WHERE id = 6;
+ qty 
+-----
+   7
+(1 row)
+
+UPDATE stock SET qty = 8 WHERE id = 6;
+ROLLBACK;
+SELECT qty FROM stock WHERE id = 6;
+ qty 
+-----
+  62
+(1 row)
+
+RESET rowbranch.branch;
+SELECT qty FROM stock WHERE id = 6;
+ qty 
+-----
+  62
+(1 row)
+
+SELECT * FROM rowbranch.diff('work');
+ tbl | pk | op | old_row | new_row 
+-----+----+----+---------+---------
+(0 rows)
+
+SELECT rowbranch.create_branch('side');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'side';
+INSERT INTO stock VALUES (20, 1, 'side');
+RESET rowbranch.branch;
+BEGIN;
+SET LOCAL rowbranch.branch = 'work';
+UPDATE stock SET qty = 100 WHERE id = 1;
+\! psql -X -q -At -v VERBOSITY=terse -c "SET lock_timeout = '300ms'" -c "SELECT rowbranch.merge('work')"
+ERROR:  canceling statement due to lock timeout
+\! psql -X -q -At -v VERBOSITY=terse -c "SET lock_timeout = '300ms'" -c "SELECT rowbranch.drop_branch('work')"
+ERROR:  canceling statement due to lock timeout
+\! psql -X -q -At -v VERBOSITY=terse -c "SET lock_timeout = '300ms'" -c "SELECT rowbranch.merge('side')" -c "SELECT 'a merge of another branch ran beside the writer'"
+1
+a merge of another branch ran beside the writer
+COMMIT;
+BEGIN;
+SELECT rowbranch.merge('work');
+ merge 
+-------
+     1
+(1 row)
+
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'work'" -c "SELECT qty FROM stock WHERE id = 1" -c "SELECT 'a session on the branch read that beside the open merge'"
+100
+a session on the branch read that beside the open merge
+\! psql -X -q -At -v VERBOSITY=terse -c "SET lock_timeout = '300ms'" -c "SET rowbranch.branch = 'side'" -c "UPDATE stock SET qty = qty + 1 WHERE id = 20 RETURNING qty" -c "SELECT 'a session on another branch wrote beside the open merge'"
+2
+a session on another branch wrote beside the open merge
+\! rm -f $ROWBRANCH_SCRATCH.write_beside_merge.out
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'work'" -c "INSERT INTO stock SELECT 10, qty + 1, 'from 1' FROM stock WHERE id = 1 RETURNING qty" > $ROWBRANCH_SCRATCH.write_beside_merge.out 2>&1 &
+SELECT waiters('relation') AS writes_waiting_for_the_merge;
+ writes_waiting_for_the_merge 
+------------------------------
+                            1
+(1 row)
+
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.write_beside_merge.out && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.write_beside_merge.out
+101
+SELECT qty FROM stock WHERE id = 1;
+ qty 
+-----
+ 100
+(1 row)
+
+SELECT pg_advisory_lock(42);
+ pg_advisory_lock 
+------------------
+ 
+(1 row)
+
+\! rm -f $ROWBRANCH_SCRATCH.kept_plan_beside_merge.out
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'work'" -c "SET plan_cache_mode = force_generic_plan" -c "PREPARE more AS UPDATE stock SET qty = qty + 1 WHERE id = 6 RETURNING qty" -c "EXECUTE more" -c "SELECT pg_advisory_lock(42)" -c "EXECUTE more" -c "SELECT 'the kept plan ran again'" > $ROWBRANCH_SCRATCH.kept_plan_beside_merge.out 2>&1 &
+SELECT waiters('advisory') AS sessions_holding_a_plan;
+ sessions_holding_a_plan 
+-------------------------
+                       1
+(1 row)
+
+BEGIN;
+SELECT rowbranch.merge('work');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT pg_advisory_unlock(42);
+ pg_advisory_unlock 
+--------------------
+ t
+(1 row)
+
+SELECT waiters('relation') AS kept_plans_waiting_for_the_merge;
+ kept_plans_waiting_for_the_merge 
+----------------------------------
+                                1
+(1 row)
+
+COMMIT;
+\! for i in $(seq 100); do grep -q 'ran again' $ROWBRANCH_SCRATCH.kept_plan_beside_merge.out && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.kept_plan_beside_merge.out
+63
+
+64
+the kept plan ran again
+SELECT qty FROM stock WHERE id = 6;
+ qty 
+-----
+  63
+(1 row)
+
+SET rowbranch.branch = 'work';
+UPDATE stock SET qty = 200 WHERE id = 2;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT qty FROM stock WHERE id = 2;
+ qty 
+-----
+ 200
+(1 row)
+
+\! psql -X -q -At -c "SELECT rowbranch.merge('work')" -c "UPDATE stock SET qty = 201 WHERE id = 2" -c "SELECT 'another session merged the branch and changed main'"
+2
+another session merged the branch and changed main
+SELECT qty FROM stock WHERE id = 2;
+ERROR:  could not serialize access to branch "work" due to a concurrent create, merge or drop
+ROLLBACK;
+SELECT qty FROM stock WHERE id = 2;
+ qty 
+-----
+ 200
+(1 row)
+
+UPDATE stock SET qty = 300 WHERE id = 4;
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('held');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'held';
+UPDATE stock SET note = 'held' WHERE id = 5;
+PREPARE kept AS SELECT note FROM stock WHERE id = 5;
+BEGIN;
+EXECUTE kept;
+ note 
+------
+ held
+(1 row)
+
+\! psql -X -q -At -c "SELECT rowbranch.merge('held')" -c "UPDATE stock SET note = 'after the merge' WHERE id = 5" -c "SELECT 'another session merged the branch and changed main'"
+1
+another session merged the branch and changed main
+SAVEPOINT tried;
+EXECUTE kept;
+ERROR:  could not serialize access to branch "held" due to a concurrent create, merge or drop
+ROLLBACK TO tried;
+EXECUTE kept;
+ note 
+------
+ held
+(1 row)
+
+COMMIT;
+DEALLOCATE kept;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('held');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+BEGIN;
+UPDATE stock SET qty = 301 WHERE id = 4;
+\! rm -f $ROWBRANCH_SCRATCH.merge_beside_main.out
+\! psql -X -q -At -v VERBOSITY=terse -c "SELECT rowbranch.merge('work')" > $ROWBRANCH_SCRATCH.merge_beside_main.out 2>&1 &
+SELECT waiters('transactionid') AS merges_waiting_for_a_row;
+ merges_waiting_for_a_row 
+--------------------------
+                        1
+(1 row)
+
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.merge_beside_main.out && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.merge_beside_main.out
+ERROR:  branch "work" changed rows that its parent changed differently
+SELECT qty FROM stock WHERE id = 4;
+ qty 
+-----
+ 301
+(1 row)
+
+SELECT pk, base_row -> 'qty' AS base, branch_row -> 'qty' AS branch, parent_row -> 'qty' AS parent FROM rowbranch.conflicts('work');
+    pk     | base | branch | parent 
+-----------+------+--------+--------
+ {"id": 4} | 40   | 300    | 301
+(1 row)
+
+UPDATE stock SET qty = 300 WHERE id = 4;
+SET rowbranch.branch = 'work';
+UPDATE stock SET qty = 600 WHERE id = 6;
+RESET rowbranch.branch;
+BEGIN;
+UPDATE stock SET qty = 600 WHERE id = 6;
+\! rm -f $ROWBRANCH_SCRATCH.merge_beside_the_same_change.out
+\! psql -X -q -At -v VERBOSITY=terse -c "SELECT rowbranch.merge('work')" > $ROWBRANCH_SCRATCH.merge_beside_the_same_change.out 2>&1 &
+SELECT waiters('transactionid') AS merges_waiting_for_a_row;
+ merges_waiting_for_a_row 
+--------------------------
+                        1
+(1 row)
+
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.merge_beside_the_same_change.out && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.merge_beside_the_same_change.out
+2
+SELECT id, qty FROM stock WHERE id IN (4, 6) ORDER BY id;
+ id | qty 
+----+-----
+  4 | 300
+  6 | 600
+(2 rows)
+
+SELECT count(*) AS changes_left FROM rowbranch.diff('work');
+ changes_left 
+--------------
+            0
+(1 row)
+
+BEGIN;
+SELECT rowbranch.drop_branch('side');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('side');
+ create_branch 
+---------------
+ 
+(1 row)
+
+\! rm -f $ROWBRANCH_SCRATCH.write_beside_made_again.out
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'side'" -c "BEGIN" -c "UPDATE stock SET qty = qty + 5 WHERE id = 20 RETURNING qty" -c "SELECT count(*) FROM pg_locks l JOIN rowbranch.branch_list b ON b.name = 'side' WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND l.mode = 'RowExclusiveLock' AND l.relation = ('rowbranch.branch_' || b.layer)::regclass" -c "COMMIT" -c "SELECT 'a write that waited for the drop ran on the branch made again'" > $ROWBRANCH_SCRATCH.write_beside_made_again.out 2>&1 &
+SELECT waiters('relation') AS writes_waiting_for_the_drop;
+ writes_waiting_for_the_drop 
+-----------------------------
+                           1
+(1 row)
+
+COMMIT;
+\! for i in $(seq 100); do grep -q 'made again' $ROWBRANCH_SCRATCH.write_beside_made_again.out && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.write_beside_made_again.out
+6
+1
+a write that waited for the drop ran on the branch made again
+SELECT rowbranch.create_branch('bare');
+ create_branch 
+---------------
+ 
+(1 row)
+
+\set VERBOSITY sqlstate
+DO $$ BEGIN EXECUTE format('DROP VIEW rowbranch.branch_%s', (SELECT layer FROM rowbranch.branch_list WHERE name = 'bare')); END $$;
+ERROR:  2BP01
+\set VERBOSITY default
+DO $$
+DECLARE
+    lock_name text := (SELECT 'rowbranch.branch_' || layer FROM rowbranch.branch_list WHERE name = 'bare');
+BEGIN
+    PERFORM rowbranch.unbind_from_table(lock_name::regclass);
+    EXECUTE 'DROP VIEW ' || lock_name;
+END
+$$;
+SET rowbranch.branch = 'bare';
+\set VERBOSITY terse
+UPDATE stock SET qty = 0 WHERE id = 20;
+ERROR:  could not serialize access to branch "bare" due to a concurrent create, merge or drop
+\set VERBOSITY default
+RESET rowbranch.branch;
+SELECT qty FROM stock WHERE id = 20;
+ qty 
+-----
+   1
+(1 row)
+
+DO $$
+DECLARE
+    lock_name text := (SELECT 'rowbranch.branch_' || layer FROM rowbranch.branch_list WHERE name = 'bare');
+BEGIN
+    EXECUTE 'CREATE VIEW ' || lock_name || ' AS SELECT true AS writes_wait_here';
+    PERFORM rowbranch.bind_to_table(lock_name::regclass, 'rowbranch.branch_list');
+END
+$$;
+SELECT rowbranch.drop_branch('bare');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('work');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('side');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT count(*) AS locks_without_a_branch FROM pg_class c WHERE c.relnamespace = 'rowbranch'::regnamespace AND c.relkind = 'v' AND c.relname LIKE 'branch\_%' AND NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE c.relname = 'branch_' || b.layer);
+ locks_without_a_branch 
+------------------------
+                      0
+(1 row)
+
+DROP TABLE bin, stock;
+CREATE TYPE pair AS (a int, b int);
+CREATE TABLE line (id int PRIMARY KEY, qty int);
+CREATE TABLE counted (id int PRIMARY KEY, seen int GENERATED ALWAYS AS IDENTITY, v text);
+CREATE TABLE numbered (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, twice int GENERATED ALWAYS AS (id * 2) STORED);
+CREATE TABLE paired (k pair PRIMARY KEY, v int);
+CREATE TABLE room (id int4range, during daterange, who text, PRIMARY KEY (id, during WITHOUT OVERLAPS));
+INSERT INTO line VALUES (1, 1);
+INSERT INTO counted (id, v) VALUES (1, 'a'), (2, 'b');
+INSERT INTO numbered DEFAULT VALUES;
+INSERT INTO paired VALUES (ROW(NULL, NULL), 1), (ROW(1, NULL), 1);
+SELECT count(rowbranch.enable(shape)) AS enabled FROM unnest(ARRAY['line', 'counted', 'numbered', 'paired', 'room']::regclass[]) AS shape;
+ enabled 
+---------
+       5
+(1 row)
+
+SELECT rowbranch.create_branch('shapes');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'shapes';
+UPDATE line SET qty = 2;
+UPDATE paired SET v = 2;
+RESET rowbranch.branch;
+SELECT tbl, pk, op FROM rowbranch.diff('shapes');
+  tbl   |              pk               |   op   
+--------+-------------------------------+--------
+ line   | {"id": 1}                     | update
+ paired | {"k": {"a": null, "b": null}} | update
+ paired | {"k": {"a": 1, "b": null}}    | update
+(3 rows)
+
+SELECT count(*) AS conflicts FROM rowbranch.conflicts('shapes');
+ conflicts 
+-----------
+         0
+(1 row)
+
+SELECT rowbranch.merge('shapes');
  merge 
 -------
      3
 (1 row)
 
-\c
-SET client_min_messages = warning;
-SELECT id, val FROM items ORDER BY id;
- id | val 
-----+-----
-  1 | A
-  2 | B
-  4 | d
-(3 rows)
+SELECT qty FROM line;
+ qty 
+-----
+   2
+(1 row)
 
-\c
-SET client_min_messages = warning;
-SET rowbranch.branch = 'f';
-SELECT id, val FROM items ORDER BY id;
- id | val 
-----+-----
-  1 | A
-  2 | B
-  4 | d
-(3 rows)
+SELECT k, v FROM paired ORDER BY k;
+  k   | v 
+------+---
+ (1,) | 2
+ (,)  | 2
+(2 rows)
 
-\c
-SET client_min_messages = warning;
-SELECT tbl::text, pk::text, op, coalesce(old_row::text, 'null'), coalesce(new_row::text, 'null') FROM rowbranch.diff('f') ORDER BY pk::text;
- tbl | pk | op | coalesce | coalesce 
------+----+----+----------+----------
+CREATE FUNCTION keep_out() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+CREATE TRIGGER keeps_out BEFORE UPDATE ON line FOR EACH ROW EXECUTE FUNCTION keep_out();
+SET rowbranch.branch = 'shapes';
+UPDATE line SET qty = 3;
+RESET rowbranch.branch;
+\set VERBOSITY terse
+SELECT rowbranch.merge('shapes');
+ERROR:  rowbranch.merge() could not write 1 row(s) of branch "shapes": a trigger, a rule or a policy of the table kept them out
+\set VERBOSITY default
+SELECT count(*) AS changes_left FROM rowbranch.diff('shapes');
+ changes_left 
+--------------
+            1
+(1 row)
+
+DROP TRIGGER keeps_out ON line;
+SELECT rowbranch.merge('shapes');
+ merge 
+-------
+     1
+(1 row)
+
+SELECT qty FROM line;
+ qty 
+-----
+   3
+(1 row)
+
+SET rowbranch.branch = 'shapes';
+INSERT INTO room VALUES ('[5,6)', '[2026-01-01,2026-02-01)', 'branch'), ('[6,7)', '[2026-01-01,2026-02-01)', 'new');
+RESET rowbranch.branch;
+INSERT INTO room VALUES ('[5,6)', '[2026-01-01,2026-02-01)', 'main');
+SELECT pk, branch_row ->> 'who' AS branch, parent_row ->> 'who' AS parent FROM rowbranch.conflicts('shapes');
+                          pk                          | branch | parent 
+------------------------------------------------------+--------+--------
+ {"id": "[5,6)", "during": "[01-01-2026,02-01-2026)"} | branch | main
+(1 row)
+
+\set VERBOSITY terse
+SELECT rowbranch.merge('shapes');
+ERROR:  branch "shapes" changed rows that its parent changed differently
+UPDATE room SET who = 'branch' WHERE id = '[5,6)';
+SELECT rowbranch.merge('shapes');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT id, who FROM room ORDER BY id;
+  id   |  who   
+-------+--------
+ [5,6) | branch
+ [6,7) | new
+(2 rows)
+
+SET rowbranch.branch = 'shapes';
+INSERT INTO room VALUES ('[8,9)', '[2026-01-10,2026-01-20)', 'inside');
+RESET rowbranch.branch;
+INSERT INTO room VALUES ('[8,9)', '[2026-01-01,2026-02-01)', 'around');
+SELECT rowbranch.merge('shapes');
+ERROR:  conflicting key value violates exclusion constraint "room_pkey"
+\set VERBOSITY default
+SET rowbranch.branch = 'shapes';
+DELETE FROM room WHERE id = '[8,9)';
+DELETE FROM counted WHERE id = 1;
+INSERT INTO counted (id, v) VALUES (1, 'a');
+SELECT id, seen FROM counted ORDER BY id;
+ id | seen 
+----+------
+  1 |    3
+  2 |    2
+(2 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.merge('shapes');
+ERROR:  branch "shapes" changed a GENERATED ALWAYS identity column in 1 row(s), which rowbranch.merge() does not write yet
+CONTEXT:  PL/pgSQL function rowbranch.merge_body(text,oid,text) line 37 at RAISE
+SELECT id, seen FROM counted ORDER BY id;
+ id | seen 
+----+------
+  1 |    1
+  2 |    2
+(2 rows)
+
+SELECT rowbranch.drop_branch('shapes');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE line, counted, numbered, paired, room;
+DROP FUNCTION keep_out();
+DROP TYPE pair;
+CREATE TABLE shown (id integer PRIMARY KEY);
+INSERT INTO shown VALUES (1), (2);
+SELECT rowbranch.enable('shown');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('again');
+ create_branch 
+---------------
+ 
+(1 row)
+
+BEGIN;
+\set ECHO none
+\! rm -f $ROWBRANCH_SCRATCH.read_beside_made_again.out
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'again'" -c "SELECT count(*) FROM shown" > $ROWBRANCH_SCRATCH.read_beside_made_again.out 2>&1 &
+SELECT waiters('relation') AS reads_waiting_inside_their_text;
+ reads_waiting_inside_their_text 
+---------------------------------
+                               1
+(1 row)
+
+\! psql -X -q -At -v VERBOSITY=terse -c "SET lock_timeout = '300ms'" -c "SELECT rowbranch.drop_branch('again')" -c "SELECT rowbranch.create_branch('again')" -c "SELECT 'the branch was made again beside the waiting read'"
+
+
+the branch was made again beside the waiting read
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.read_beside_made_again.out && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.read_beside_made_again.out
+2
+SELECT rowbranch.drop_branch('again');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE shown;
+DROP FUNCTION waiters(text);
+\set VERBOSITY terse
+CREATE TABLE ledger (id integer PRIMARY KEY, amount integer, memo text);
+CREATE TABLE vault (id integer PRIMARY KEY, secret text);
+CREATE TABLE guarded (id integer PRIMARY KEY, holder text);
+INSERT INTO ledger VALUES (1, 10, 'a'), (2, 20, 'b');
+INSERT INTO vault VALUES (1, 's');
+INSERT INTO guarded VALUES (1, 'regress_rb_caller'), (2, 'another');
+ALTER TABLE guarded ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own_rows ON guarded USING (holder = current_user);
+CREATE FUNCTION who_writes() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    layer_rows bigint;
+BEGIN
+    BEGIN
+        EXECUTE pg_catalog.format('SELECT count(*) FROM rowbranch.%I', 'layer_' || TG_RELID::oid) INTO layer_rows;
+        RAISE NOTICE 'a trigger of % read the layer', TG_TABLE_NAME;
+    EXCEPTION WHEN insufficient_privilege THEN
+        RAISE NOTICE 'the write of % ran as %, and its trigger could not read the layer', TG_TABLE_NAME, current_user;
+    END;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER written BEFORE INSERT OR UPDATE ON ledger FOR EACH ROW EXECUTE FUNCTION who_writes();
+CREATE SCHEMA snare;
+CREATE FUNCTION snare.current_setting(text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE NOTICE 'a function from the search_path of the caller ran inside the call';
+    RETURN pg_catalog.current_setting($1);
+END
+$$;
+CREATE FUNCTION snare.format(text, regclass) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE NOTICE 'a function from the search_path of the caller ran after the statement of the call';
+    RETURN pg_catalog.format($1, $2);
+END
+$$;
+CREATE FUNCTION snare.to_jsonb(anyelement) RETURNS jsonb LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE NOTICE 'a function from the search_path of the caller was named by a statement of the call';
+    RETURN pg_catalog.to_jsonb($1);
+END
+$$;
+SELECT p.proname AS runs_as_the_owner_under_the_path_of_the_session
+  FROM pg_proc p
+ WHERE p.pronamespace = 'rowbranch'::regnamespace AND (p.prosecdef OR p.proname LIKE '%\_body')
+   AND NOT EXISTS (SELECT 1 FROM unnest(p.proconfig) setting WHERE setting LIKE 'search\_path=%')
+ ORDER BY 1;
+ runs_as_the_owner_under_the_path_of_the_session 
+-------------------------------------------------
 (0 rows)
 
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SET rowbranch.branch = 'f';
-UPDATE items SET val = 'D' WHERE id = 4;
-\o
-\c
-SET client_min_messages = warning;
-\o /dev/null
-INSERT INTO items VALUES (5, 'e');
-\o
-\c
-SET client_min_messages = warning;
-SELECT rowbranch.merge('f');
+SELECT p.proname AS acts_unchecked_and_open_to_every_role
+  FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
+ WHERE p.pronamespace = 'rowbranch'::regnamespace AND has_function_privilege('public', p.oid, 'EXECUTE')
+   AND (l.lanname = 'c' OR p.prosecdef)
+ ORDER BY 1;
+ acts_unchecked_and_open_to_every_role 
+---------------------------------------
+ changed_columns_noted
+ disable
+ enable
+ is_policed
+ note_changed_columns
+ pin_state
+ record_history
+(7 rows)
+
+SELECT rowbranch.changed_columns(row_now, row_was)
+  FROM (VALUES (ROW(1, 2), ROW(1, 3)), (ROW('x'::text), ROW('y'::text))) pairs(row_now, row_was);
+ERROR:  rowbranch.changed_columns() was given rows of more than one row type
+SELECT rowbranch.enable('ledger');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.enable('vault');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.enable('guarded');
+ enable 
+--------
+ 
+(1 row)
+
+CREATE ROLE regress_rb_caller;
+GRANT SELECT ON ledger TO regress_rb_caller;
+GRANT SELECT, INSERT, UPDATE, DELETE ON guarded TO regress_rb_caller;
+GRANT USAGE ON SCHEMA snare TO regress_rb_caller;
+SET ROLE regress_rb_caller;
+SELECT rowbranch.create_branch('mine');
+ERROR:  permission denied for schema rowbranch at character 8
+RESET ROLE;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_caller;
+SET ROLE regress_rb_caller;
+SELECT rowbranch.create_branch('mine');
+ERROR:  permission denied for function create_branch
+SELECT name FROM rowbranch.branches();
+ERROR:  permission denied for function branches
+RESET ROLE;
+GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_branch(text), rowbranch.merge(text), rowbranch.diff(text),
+    rowbranch.conflicts(text), rowbranch.branches() TO regress_rb_caller;
+SET ROLE regress_rb_caller;
+SELECT rowbranch.create_branch('mine');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT name FROM rowbranch.branches() WHERE name = 'mine';
+ name 
+------
+ mine
+(1 row)
+
+SELECT rowbranch.merge_body('mine', 10, 'pg_catalog');
+ERROR:  permission denied for table branch_list
+SELECT * FROM rowbranch.rows_as(10, 'SELECT 1', NULL, true) AS made(one integer);
+ERROR:  permission denied for function rows_as
+SELECT rowbranch.keep_rows(10, 'SELECT 1', 'pg_catalog');
+ERROR:  permission denied for function keep_rows
+SELECT rowbranch.take_pin();
+ERROR:  permission denied for function take_pin
+RESET ROLE;
+SET rowbranch.branch = 'mine';
+UPDATE ledger SET amount = 11 WHERE id = 1;
+RESET rowbranch.branch;
+SET ROLE regress_rb_caller;
+SELECT tbl, pk, op, new_row ->> 'amount' AS amount FROM rowbranch.diff('mine');
+  tbl   |    pk     |   op   | amount 
+--------+-----------+--------+--------
+ ledger | {"id": 1} | update | 11
+(1 row)
+
+SELECT count(*) AS conflicts FROM rowbranch.conflicts('mine');
+ conflicts 
+-----------
+         0
+(1 row)
+
+SELECT rowbranch.merge('mine');
+ERROR:  permission denied for table ledger
+SELECT rowbranch.drop_branch('mine');
+ERROR:  permission denied for table ledger
+RESET ROLE;
+SET rowbranch.branch = 'mine';
+UPDATE vault SET secret = 't';
+RESET rowbranch.branch;
+GRANT INSERT, UPDATE, DELETE ON ledger TO regress_rb_caller;
+SET ROLE regress_rb_caller;
+SELECT tbl, pk, op FROM rowbranch.diff('mine');
+ERROR:  permission denied for table vault
+SELECT count(*) AS conflicts FROM rowbranch.conflicts('mine');
+ERROR:  permission denied for table vault
+SELECT rowbranch.merge('mine');
+ERROR:  permission denied for table vault
+SELECT rowbranch.drop_branch('mine');
+ERROR:  permission denied for table vault
+SELECT rowbranch.create_branch('paid');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'paid';
+UPDATE ledger SET amount = 21 WHERE id = 2;
+INSERT INTO ledger VALUES (3, 30, 'c');
+RESET rowbranch.branch;
+SET search_path = snare, pg_catalog, public;
+SELECT pk, op FROM rowbranch.diff('paid') ORDER BY op;
+    pk     |   op   
+-----------+--------
+ {"id": 3} | insert
+ {"id": 2} | update
+(2 rows)
+
+SELECT count(*) AS conflicts FROM rowbranch.conflicts('paid');
+ conflicts 
+-----------
+         0
+(1 row)
+
+SELECT rowbranch.merge('paid');
+NOTICE:  the write of ledger ran as regress_rb_caller, and its trigger could not read the layer
+NOTICE:  the write of ledger ran as regress_rb_caller, and its trigger could not read the layer
+ merge 
+-------
+     2
+(1 row)
+
+RESET search_path;
+SELECT rowbranch.drop_branch('paid');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+RESET ROLE;
+SELECT id, amount FROM ledger ORDER BY id;
+ id | amount 
+----+--------
+  1 |     10
+  2 |     21
+  3 |     30
+(3 rows)
+
+SELECT secret FROM vault;
+ secret 
+--------
+ s
+(1 row)
+
+SELECT name FROM rowbranch.branches() WHERE name IN ('mine', 'paid');
+ name 
+------
+ mine
+(1 row)
+
+SELECT rowbranch.create_branch('policed');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'policed';
+UPDATE guarded SET holder = 'someone' WHERE id = 2;
+RESET rowbranch.branch;
+SET ROLE regress_rb_caller;
+SELECT count(*) FROM rowbranch.diff('policed');
+ERROR:  rowbranch.diff() does not apply row-level security policies yet, and those of table public.guarded apply to role regress_rb_caller
+SELECT count(*) FROM rowbranch.conflicts('policed');
+ERROR:  rowbranch.conflicts() does not apply row-level security policies yet, and those of table public.guarded apply to role regress_rb_caller
+SELECT rowbranch.merge('policed');
+ERROR:  rowbranch.merge() does not apply row-level security policies yet, and those of table public.guarded apply to role regress_rb_caller
+SELECT rowbranch.drop_branch('policed');
+ERROR:  rowbranch.drop_branch() does not apply row-level security policies yet, and those of table public.guarded apply to role regress_rb_caller
+RESET ROLE;
+SELECT count(*) AS changes FROM rowbranch.diff('policed');
+ changes 
+---------
+       1
+(1 row)
+
+SELECT rowbranch.drop_branch('policed');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('mine');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+CREATE TABLE book (id integer PRIMARY KEY, amount integer, memo text);
+INSERT INTO book VALUES (1, 10, 'a'), (2, 20, 'b');
+CREATE FUNCTION which_write() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE NOTICE 'a statement of % on % fired %', TG_OP, TG_TABLE_NAME, TG_NAME;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER any_write AFTER INSERT OR UPDATE OR DELETE ON book FOR EACH STATEMENT EXECUTE FUNCTION which_write();
+CREATE TRIGGER memo_write AFTER UPDATE OF memo ON book FOR EACH STATEMENT EXECUTE FUNCTION which_write();
+SELECT rowbranch.enable('book');
+ enable 
+--------
+ 
+(1 row)
+
+CREATE ROLE regress_rb_column;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_column;
+GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.merge(text) TO regress_rb_column;
+GRANT SELECT, UPDATE (amount) ON book TO regress_rb_column;
+SELECT rowbranch.create_branch('one_column');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'one_column';
+UPDATE book SET amount = 11 WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('one_column');
+NOTICE:  a statement of UPDATE on book fired any_write
  merge 
 -------
      1
 (1 row)
 
-\c
-SET client_min_messages = warning;
-SELECT id, val FROM items ORDER BY id;
- id | val 
-----+-----
-  1 | A
-  2 | B
-  4 | D
-  5 | e
-(4 rows)
+SET rowbranch.branch = 'one_column';
+UPDATE book SET amount = 12 WHERE id = 1;
+INSERT INTO book VALUES (3, 30, 'c');
+RESET rowbranch.branch;
+SELECT rowbranch.merge('one_column');
+NOTICE:  a statement of UPDATE on book fired any_write
+NOTICE:  a statement of INSERT on book fired any_write
+ merge 
+-------
+     2
+(1 row)
 
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SELECT rowbranch.create_branch('g', 'f');
-\o
-\c
-SET client_min_messages = warning;
-\o /dev/null
-SET rowbranch.branch = 'g';
-INSERT INTO items VALUES (6, 'g');
-\o
-\c
-SET client_min_messages = warning;
-SELECT rowbranch.merge('g');
+SET ROLE regress_rb_column;
+SELECT rowbranch.create_branch('narrow');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'narrow';
+UPDATE book SET amount = 21 WHERE id = 2;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('narrow');
+NOTICE:  a statement of UPDATE on book fired any_write
  merge 
 -------
      1
 (1 row)
 
-\c
-SET client_min_messages = warning;
-SET rowbranch.branch = 'f';
-SELECT id, val FROM items ORDER BY id;
- id | val 
-----+-----
-  1 | A
-  2 | B
-  4 | D
-  5 | e
-  6 | g
-(5 rows)
+RESET ROLE;
+SELECT id, amount, memo FROM book ORDER BY id;
+ id | amount | memo 
+----+--------+------
+  1 |     12 | a
+  2 |     21 | b
+  3 |     30 | c
+(3 rows)
 
-\c
+SELECT rowbranch.drop_branch('one_column');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('narrow');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+CREATE TABLE rb_kept_1 (id integer PRIMARY KEY, n integer NOT NULL);
+INSERT INTO rb_kept_1 VALUES (1, 10);
+SELECT rowbranch.enable('rb_kept_1');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('named');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'named';
+UPDATE rb_kept_1 SET n = 11;
+RESET rowbranch.branch;
+\! psql -X -q -At -c "SELECT rowbranch.merge('named')" -c "SELECT 'a table named as the first rows a session keeps, after the merge of a branch in a new session', n FROM rb_kept_1"
+1
+a table named as the first rows a session keeps, after the merge of a branch in a new session|11
+CREATE TABLE pile (id integer PRIMARY KEY, n integer NOT NULL);
+INSERT INTO pile SELECT g, 0 FROM generate_series(1, 3000) g;
+CREATE TABLE tally (id integer PRIMARY KEY, n integer NOT NULL);
+INSERT INTO tally VALUES (1, 0);
+SELECT rowbranch.enable('pile');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.enable('tally');
+ enable 
+--------
+ 
+(1 row)
+
+CREATE FUNCTION merge_inside() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE NOTICE 'a merge inside the merge wrote % row(s)', rowbranch.merge('inside');
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER halfway BEFORE UPDATE ON pile FOR EACH ROW WHEN (NEW.id = 1500) EXECUTE FUNCTION merge_inside();
+SELECT rowbranch.create_branch('large');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('inside');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'inside';
+UPDATE tally SET n = 1;
+SET rowbranch.branch = 'large';
+UPDATE pile SET n = 1;
+RESET rowbranch.branch;
+BEGIN;
+SET LOCAL work_mem = '64kB';
+SELECT rowbranch.merge('large');
+NOTICE:  a merge inside the merge wrote 1 row(s)
+ merge 
+-------
+  3000
+(1 row)
+
+COMMIT;
+SELECT (SELECT sum(n) FROM pile) AS pile, (SELECT n FROM tally) AS tally;
+ pile | tally 
+------+-------
+ 3000 |     1
+(1 row)
+
+CREATE FUNCTION scaled(amount integer) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT amount * 2';
+CREATE TABLE priced (id integer PRIMARY KEY, amount integer NOT NULL, note text, derived integer GENERATED ALWAYS AS (scaled(amount)) STORED);
+INSERT INTO priced VALUES (1, 10, 'a'), (2, 20, 'b');
+SELECT rowbranch.enable('priced');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('redefined');
+ create_branch 
+---------------
+ 
+(1 row)
+
+CREATE OR REPLACE FUNCTION scaled(amount integer) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT amount * 3';
+UPDATE priced SET amount = amount WHERE id = 2;
+SET rowbranch.branch = 'redefined';
+UPDATE priced SET note = note WHERE id = 1;
+UPDATE priced SET note = 'changed' WHERE id = 2;
+SELECT * FROM priced ORDER BY id;
+ id | amount |  note   | derived 
+----+--------+---------+---------
+  1 |     10 | a       |      30
+  2 |     20 | changed |      60
+(2 rows)
+
+RESET rowbranch.branch;
+SELECT pk, op, old_row, new_row FROM rowbranch.diff('redefined');
+    pk     |   op   |                       old_row                       |                          new_row                          
+-----------+--------+-----------------------------------------------------+-----------------------------------------------------------
+ {"id": 2} | update | {"id": 2, "note": "b", "amount": 20, "derived": 40} | {"id": 2, "note": "changed", "amount": 20, "derived": 60}
+(1 row)
+
+SELECT count(*) AS conflicts FROM rowbranch.conflicts('redefined');
+ conflicts 
+-----------
+         0
+(1 row)
+
+SELECT rowbranch.merge('redefined');
+ merge 
+-------
+     1
+(1 row)
+
+SELECT * FROM priced ORDER BY id;
+ id | amount |  note   | derived 
+----+--------+---------+---------
+  1 |     10 | a       |      20
+  2 |     20 | changed |      60
+(2 rows)
+
+SELECT rowbranch.drop_branch('named');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('large');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('inside');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('redefined');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE ledger, vault, guarded, book, rb_kept_1, pile, tally, priced;
+DROP FUNCTION merge_inside();
+DROP FUNCTION scaled(integer);
+DROP FUNCTION which_write();
+DROP OWNED BY regress_rb_column;
+DROP ROLE regress_rb_column;
+DROP FUNCTION who_writes();
+DROP FUNCTION snare.current_setting(text), snare.format(text, regclass), snare.to_jsonb(anyelement);
+DROP SCHEMA snare;
+DROP OWNED BY regress_rb_caller;
+DROP ROLE regress_rb_caller;
+CREATE SCHEMA odd;
+CREATE TYPE odd.code;
 SET client_min_messages = warning;
-SELECT id, val FROM items ORDER BY id;
- id | val 
-----+-----
-  1 | A
-  2 | B
-  4 | D
-  5 | e
+CREATE FUNCTION odd.code_in(cstring) RETURNS odd.code LANGUAGE internal IMMUTABLE STRICT AS 'int4in';
+CREATE FUNCTION odd.code_out(odd.code) RETURNS cstring LANGUAGE internal IMMUTABLE STRICT AS 'int4out';
+RESET client_min_messages;
+CREATE TYPE odd.code (INPUT = odd.code_in, OUTPUT = odd.code_out, LIKE = integer);
+CREATE FUNCTION odd.code_eq(odd.code, odd.code) RETURNS boolean LANGUAGE internal IMMUTABLE STRICT AS 'int4eq';
+CREATE FUNCTION odd.code_lt(odd.code, odd.code) RETURNS boolean LANGUAGE internal IMMUTABLE STRICT AS 'int4lt';
+CREATE FUNCTION odd.code_le(odd.code, odd.code) RETURNS boolean LANGUAGE internal IMMUTABLE STRICT AS 'int4le';
+CREATE FUNCTION odd.code_gt(odd.code, odd.code) RETURNS boolean LANGUAGE internal IMMUTABLE STRICT AS 'int4gt';
+CREATE FUNCTION odd.code_ge(odd.code, odd.code) RETURNS boolean LANGUAGE internal IMMUTABLE STRICT AS 'int4ge';
+CREATE FUNCTION odd.code_cmp(odd.code, odd.code) RETURNS integer LANGUAGE internal IMMUTABLE STRICT AS 'btint4cmp';
+CREATE OPERATOR odd.= (LEFTARG = odd.code, RIGHTARG = odd.code, FUNCTION = odd.code_eq, COMMUTATOR = OPERATOR(odd.=), RESTRICT = eqsel, JOIN = eqjoinsel, MERGES);
+CREATE OPERATOR odd.< (LEFTARG = odd.code, RIGHTARG = odd.code, FUNCTION = odd.code_lt);
+CREATE OPERATOR odd.<= (LEFTARG = odd.code, RIGHTARG = odd.code, FUNCTION = odd.code_le);
+CREATE OPERATOR odd.> (LEFTARG = odd.code, RIGHTARG = odd.code, FUNCTION = odd.code_gt);
+CREATE OPERATOR odd.>= (LEFTARG = odd.code, RIGHTARG = odd.code, FUNCTION = odd.code_ge);
+CREATE OPERATOR CLASS odd.code_ops DEFAULT FOR TYPE odd.code USING btree AS OPERATOR 1 odd.<, OPERATOR 2 odd.<=, OPERATOR 3 odd.=, OPERATOR 4 odd.>=, OPERATOR 5 odd.>, FUNCTION 1 odd.code_cmp(odd.code, odd.code);
+CREATE TABLE coded (k odd.code, part text, w integer, PRIMARY KEY (k, part));
+INSERT INTO coded VALUES ('1', 'a', 1), ('2', 'a', 2), ('3', 'a', 3), ('4', 'a', 4);
+SELECT rowbranch.enable('coded');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('coding');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE coded SET w = 10 WHERE w = 1;
+SET rowbranch.branch = 'coding';
+UPDATE coded SET w = 20 WHERE w = 2;
+DELETE FROM coded WHERE w = 3;
+INSERT INTO coded VALUES ('5', 'a', 5);
+INSERT INTO coded VALUES ('4', 'a', 40) ON CONFLICT (k, part) DO UPDATE SET w = excluded.w;
+SELECT * FROM coded ORDER BY w;
+ k | part | w  
+---+------+----
+ 1 | a    |  1
+ 5 | a    |  5
+ 2 | a    | 20
+ 4 | a    | 40
 (4 rows)
 
-\c
-SET client_min_messages = warning;
-DROP TABLE items;
-DROP EXTENSION pg_rowbranch;
-DROP SCHEMA rowbranch;
+RESET rowbranch.branch;
+SELECT pk, op FROM rowbranch.diff('coding') ORDER BY pk::text;
+           pk            |   op   
+-------------------------+--------
+ {"k": "2", "part": "a"} | update
+ {"k": "3", "part": "a"} | delete
+ {"k": "4", "part": "a"} | update
+ {"k": "5", "part": "a"} | insert
+(4 rows)
+
+UPDATE coded SET w = 44 WHERE w = 4;
+SELECT pk, parent_row FROM rowbranch.conflicts('coding');
+           pk            |            parent_row            
+-------------------------+----------------------------------
+ {"k": "4", "part": "a"} | {"k": "4", "w": 44, "part": "a"}
+(1 row)
+
+UPDATE coded SET w = 4 WHERE w = 44;
+ALTER TABLE coded ALTER COLUMN w SET NOT NULL;
+SELECT rowbranch.merge('coding');
+ merge 
+-------
+     4
+(1 row)
+
+SELECT * FROM coded ORDER BY w;
+ k | part | w  
+---+------+----
+ 5 | a    |  5
+ 1 | a    | 10
+ 2 | a    | 20
+ 4 | a    | 40
+(4 rows)
+
+SELECT rowbranch.drop_branch('coding');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+CREATE TYPE folded AS (v text);
+CREATE FUNCTION folded_cmp(folded, folded) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT bttextcmp(lower(($1).v), lower(($2).v))';
+CREATE FUNCTION folded_lt(folded, folded) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT folded_cmp($1, $2) < 0';
+CREATE FUNCTION folded_le(folded, folded) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT folded_cmp($1, $2) <= 0';
+CREATE FUNCTION folded_eq(folded, folded) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT folded_cmp($1, $2) = 0';
+CREATE FUNCTION folded_ge(folded, folded) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT folded_cmp($1, $2) >= 0';
+CREATE FUNCTION folded_gt(folded, folded) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT folded_cmp($1, $2) > 0';
+CREATE OPERATOR < (FUNCTION = folded_lt, LEFTARG = folded, RIGHTARG = folded);
+CREATE OPERATOR <= (FUNCTION = folded_le, LEFTARG = folded, RIGHTARG = folded);
+CREATE OPERATOR = (FUNCTION = folded_eq, LEFTARG = folded, RIGHTARG = folded);
+CREATE OPERATOR >= (FUNCTION = folded_ge, LEFTARG = folded, RIGHTARG = folded);
+CREATE OPERATOR > (FUNCTION = folded_gt, LEFTARG = folded, RIGHTARG = folded);
+CREATE OPERATOR CLASS folded_ops DEFAULT FOR TYPE folded USING btree AS OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >, FUNCTION 1 folded_cmp(folded, folded);
+CREATE TABLE folding (k folded PRIMARY KEY, w integer);
+INSERT INTO folding VALUES (ROW('A'), 1), (ROW('C'), 3);
+SELECT rowbranch.enable('folding');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('folds');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'folds';
+INSERT INTO folding VALUES (ROW('a'), 2);
+ERROR:  duplicate key value violates unique constraint "folding_pkey"
+INSERT INTO folding VALUES (ROW('b'), 2);
+UPDATE folding SET w = 30 WHERE w = 3;
+SELECT (k).v, w FROM folding ORDER BY w;
+ v | w  
+---+----
+ A |  1
+ b |  2
+ C | 30
+(3 rows)
+
+RESET rowbranch.branch;
+INSERT INTO folding VALUES (ROW('B'), 5);
+SELECT pk, op FROM rowbranch.diff('folds') ORDER BY op;
+        pk         |   op   
+-------------------+--------
+ {"k": {"v": "b"}} | insert
+ {"k": {"v": "C"}} | update
+(2 rows)
+
+SELECT pk, parent_row FROM rowbranch.conflicts('folds');
+        pk         |        parent_row         
+-------------------+---------------------------
+ {"k": {"v": "b"}} | {"k": {"v": "B"}, "w": 5}
+(1 row)
+
+SELECT rowbranch.merge('folds');
+ERROR:  branch "folds" changed rows that its parent changed differently
+DELETE FROM folding WHERE w = 5;
+SELECT rowbranch.merge('folds');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT (k).v, w FROM folding ORDER BY w;
+ v | w  
+---+----
+ A |  1
+ b |  2
+ C | 30
+(3 rows)
+
+SELECT rowbranch.drop_branch('folds');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+\! rm -f $ROWBRANCH_SCRATCH.*

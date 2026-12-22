@@ -1,0 +1,171 @@
+#include "postgres.h"
+
+#include "access/transam.h"
+#include "access/xact.h"
+#include "catalog/namespace.h"
+#include "catalog/pg_type.h"
+#include "executor/spi.h"
+#include "fmgr.h"
+#include "miscadmin.h"
+#include "nodes/makefuncs.h"
+#include "parser/parse_func.h"
+#include "utils/builtins.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
+
+#include "rowbranch.h"
+
+PG_FUNCTION_INFO_V1(rowbranch_keep_in_step);
+PG_FUNCTION_INFO_V1(rowbranch_drop_view_of_a_branch);
+PG_FUNCTION_INFO_V1(rowbranch_keep_rewrites_from_branches);
+PG_FUNCTION_INFO_V1(rowbranch_note_rows_without_history);
+PG_FUNCTION_INFO_V1(rowbranch_keep_in_step_ahead_of_a_branch);
+PG_FUNCTION_INFO_V1(rowbranch_make_view_of_a_branch);
+
+static bool keeping_in_step = false;
+static TransactionId rows_without_history_since = InvalidTransactionId;
+
+static void run_the_gate(bool ahead_of_a_branch);
+static void run_past_the_gate(char *statement);
+static bool is_kept_beside_a_table(Oid relation_oid);
+static void call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments);
+
+Datum
+rowbranch_keep_in_step(PG_FUNCTION_ARGS)
+{
+	run_the_gate(false);
+	PG_RETURN_NULL();
+}
+
+Datum
+rowbranch_keep_in_step_ahead_of_a_branch(PG_FUNCTION_ARGS)
+{
+	run_the_gate(true);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_make_view_of_a_branch(PG_FUNCTION_ARGS)
+{
+	run_past_the_gate(psprintf("CREATE VIEW rowbranch.branch_%d AS SELECT true AS writes_wait_here", PG_GETARG_INT32(0)));
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_drop_view_of_a_branch(PG_FUNCTION_ARGS)
+{
+	run_past_the_gate(psprintf("DROP VIEW rowbranch.branch_%d", PG_GETARG_INT32(0)));
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_keep_rewrites_from_branches(PG_FUNCTION_ARGS)
+{
+	Oid			argument_types[2] = {REGCLASSOID, TEXTOID};
+	Datum		arguments[2];
+	Oid			table_oid;
+
+	table_oid =DatumGetObjectId(OidFunctionCall0(F_PG_EVENT_TRIGGER_TABLE_REWRITE_OID));
+	if (is_kept_beside_a_table(table_oid))
+		ereport(ERROR,
+				(errcode(MAKE_SQLSTATE('R', 'B', '0', '0', '1')),
+				 errmsg("relation \"%s\", which pg_rowbranch keeps beside a table, cannot be rewritten", get_rel_name(table_oid))));
+	if (!rowbranch_is_enabled_table(table_oid))
+		PG_RETURN_NULL();
+	arguments[0] = ObjectIdGetDatum(table_oid);
+	arguments[1] = CStringGetTextDatum("be rewritten");
+	call_as_the_owner_of_the_schema("refuse_beside_a_branch", 2, argument_types, arguments);
+	rows_without_history_since = GetTopTransactionId();
+	PG_RETURN_NULL();
+}
+
+Datum
+rowbranch_note_rows_without_history(PG_FUNCTION_ARGS)
+{
+	rows_without_history_since = GetTopTransactionId();
+	PG_RETURN_VOID();
+}
+
+bool
+rowbranch_this_transaction_left_rows_without_history(void)
+{
+	return TransactionIdIsValid(rows_without_history_since) &&
+		TransactionIdEquals(rows_without_history_since, GetTopTransactionIdIfAny());
+}
+
+static void
+run_the_gate(bool ahead_of_a_branch)
+{
+	Oid			argument_types[1] = {BOOLOID};
+	Datum		arguments[1] = {BoolGetDatum(ahead_of_a_branch)};
+
+	if (keeping_in_step)
+		return;
+	keeping_in_step = true;
+	PG_TRY();
+	{
+		call_as_the_owner_of_the_schema("bring_in_step", 1, argument_types, arguments);
+	}
+	PG_FINALLY();
+	{
+		keeping_in_step = false;
+	}
+	PG_END_TRY();
+}
+
+static void
+run_past_the_gate(char *statement)
+{
+	bool		was_keeping_in_step = keeping_in_step;
+
+	keeping_in_step = true;
+	PG_TRY();
+	{
+		if (SPI_connect() != SPI_OK_CONNECT)
+			elog(ERROR, "could not connect to SPI");
+		if (SPI_execute(statement, false, 0) != SPI_OK_UTILITY)
+			elog(ERROR, "could not run \"%s\"", statement);
+		SPI_finish();
+	}
+	PG_FINALLY();
+	{
+		keeping_in_step = was_keeping_in_step;
+	}
+	PG_END_TRY();
+}
+
+static bool
+is_kept_beside_a_table(Oid relation_oid)
+{
+	char	   *name = get_rel_name(relation_oid);
+
+	if (name == NULL || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch", true))
+		return false;
+	return strncmp(name, "hist_", 5) == 0 || strncmp(name, "layer_", 6) == 0 || strncmp(name, "lhist_", 6) == 0;
+}
+
+static void
+call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments)
+{
+	Oid			caller;
+	int			caller_security_context;
+
+	if (!OidIsValid(get_namespace_oid("rowbranch", true)))
+		return;
+	GetUserIdAndSecContext(&caller, &caller_security_context);
+	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
+	PG_TRY();
+	{
+		Oid			body = LookupFuncName(list_make2(makeString("rowbranch"), makeString(function_name)), argument_count, argument_types, true);
+
+		if (OidIsValid(body) && argument_count == 1)
+			(void) OidFunctionCall1(body, arguments[0]);
+		else if (OidIsValid(body))
+			(void) OidFunctionCall2(body, arguments[0], arguments[1]);
+	}
+	PG_FINALLY();
+	{
+		SetUserIdAndSecContext(caller, caller_security_context);
+	}
+	PG_END_TRY();
+}

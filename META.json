@@ -10,7 +10,7 @@
    "provides": {
       "pg_rowbranch": {
          "abstract": "Git-style branches for table rows inside PostgreSQL",
-         "file": "pg_rowbranch--0.1.sql",
+         "file": "pg_rowbranch--0.2.sql",
          "docfile": "README.md",
          "version": "0.1.2"
       }

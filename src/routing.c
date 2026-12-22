@@ -1,0 +1,1718 @@
+#include "postgres.h"
+
+#include <math.h>
+
+#include "access/attmap.h"
+#include "access/genam.h"
+#include "access/htup_details.h"
+#include "access/sysattr.h"
+#include "access/parallel.h"
+#include "access/table.h"
+#include "access/xact.h"
+#include "catalog/dependency.h"
+#include "catalog/namespace.h"
+#include "catalog/pg_class.h"
+#include "catalog/pg_language_d.h"
+#include "catalog/pg_namespace.h"
+#include "catalog/pg_proc.h"
+#include "catalog/pg_type.h"
+#include "executor/executor.h"
+#include "executor/tuptable.h"
+#include "fmgr.h"
+#include "miscadmin.h"
+#include "nodes/execnodes.h"
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "nodes/value.h"
+#include "optimizer/optimizer.h"
+#include "optimizer/plancat.h"
+#include "optimizer/planner.h"
+#include "parser/analyze.h"
+#include "parser/parse_func.h"
+#include "parser/parse_oper.h"
+#include "parser/parse_relation.h"
+#include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
+#include "storage/bufpage.h"
+#include "storage/lmgr.h"
+#include "tcop/tcopprot.h"
+#include "utils/builtins.h"
+#include "utils/fmgroids.h"
+#include "utils/guc.h"
+#include "utils/hsearch.h"
+#include "utils/inval.h"
+#include "utils/memutils.h"
+#include "utils/lsyscache.h"
+#include "utils/plancache.h"
+#include "utils/rel.h"
+#include "utils/relcache.h"
+#include "utils/snapmgr.h"
+#include "utils/syscache.h"
+
+#include "rowbranch.h"
+
+PG_FUNCTION_INFO_V1(rowbranch_forget_plans);
+
+#define MAIN_ARM_ALIAS "rb_main"
+#define CLAIM_ALIAS "rb_claim"
+#define LAYER_PAGES_PLANNED_AT_LEAST 10
+#define GIVEN_ALIAS "rb_given"
+#define BRANCH_LIST_NAME 1
+#define BRANCH_LIST_LAYER 2
+#define BRANCH_LIST_PIN 4
+#define BRANCH_LIST_IS_TAG 5
+#define BRANCH_LOCK_MARK "rb_lock: the entry that holds the lock of the branch for a write, as named by pg_rowbranch"
+#define MAIN_ARM_MARK "rb_main: the arm of a branch read over the table itself, as named by pg_rowbranch"
+#define CLAIM_MARK "rb_claim: the copy of inherited rows ahead of a branch write, as named by pg_rowbranch"
+#define PERMISSION_HOLDER_MARK "rb_checked: the entry that keeps the privileges of the table checked, as named by pg_rowbranch"
+#define GIVEN_MARK "rb_given: the rows an INSERT ... ON CONFLICT gives, computed once, as named by pg_rowbranch"
+#define LAYER_FIXED_COLUMNS 2
+
+StaticAssertDecl(sizeof(MAIN_ARM_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the table arm");
+StaticAssertDecl(sizeof(CLAIM_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the claim");
+StaticAssertDecl(sizeof(PERMISSION_HOLDER_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the privilege holder");
+StaticAssertDecl(sizeof(GIVEN_MARK) > NAMEDATALEN, "a statement must not be able to name a WITH query as the given rows are named");
+#define LAYER_NUMBER_ATTNO 1
+#define LAYER_DEAD_ATTNO 2
+#define PARKED_INDEX 1000000
+
+typedef enum TemplateKind
+{
+	BRANCH_READ,
+	CLAIM,
+	LAYER_WRITE,
+	CLAIM_GIVEN,
+	FIRST_GIVEN
+} TemplateKind;
+
+typedef struct RouteContext
+{
+	List	   *routed_reads;
+	List	   *permission_holders;
+	List	   *outer_with_queries;
+} RouteContext;
+
+typedef struct AbsentSide
+{
+	VarReturningType side;
+	Index		target_index;
+	int			sublevels_up;
+	bool		only_of_a_tombstone;
+} AbsentSide;
+
+typedef struct SystemColumnSearch
+{
+	Index		range_table_index;
+	int			sublevels_up;
+} SystemColumnSearch;
+
+typedef struct TemplateKey
+{
+	Oid			table_oid;
+	int			kind;
+	char		branch[NAMEDATALEN];
+} TemplateKey;
+
+typedef struct CachedTemplate
+{
+	TemplateKey key;
+	Query	   *query;
+} CachedTemplate;
+
+typedef struct CteLevelContext
+{
+	int			depth;
+	int			levels_added;
+	List	   *statement_with_queries;
+	const char *new_name;
+	List	   *outer_with_queries;
+} CteLevelContext;
+
+static const char *const template_functions[] = {"branch_sql", "claim_sql", "write_sql", "claim_given_sql", "first_given_sql"};
+
+static post_parse_analyze_hook_type previous_post_parse_analyze_hook = NULL;
+static planner_hook_type previous_planner_hook = NULL;
+static get_relation_info_hook_type previous_get_relation_info_hook = NULL;
+static needs_fmgr_hook_type previous_needs_fmgr_hook = NULL;
+static ExecutorStart_hook_type previous_executor_start_hook = NULL;
+static ExecutorRun_hook_type previous_executor_run_hook = NULL;
+static char *session_branch = NULL;
+static HTAB *cached_reads = NULL;
+static MemoryContext cached_reads_context = NULL;
+static uint64 cached_reads_generation = 0;
+static bool cache_callbacks_registered = false;
+static uint64 pins_taken_before_this_transaction = 0;
+static bool next_statement_is_own = false;
+static const char *path_the_next_own_statement_runs_under = NULL;
+
+static void branch_changed(const char *new_value, void *extra);
+static void end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState *jstate);
+static PlannedStmt *route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params);
+static Query *route_write(Query *write, RouteContext *context, bool *reports_delete);
+static void route_writes_in_with(Query *statement, RouteContext *context);
+static bool is_routable_write(Query *write, Relation table);
+static bool is_conflict_on_the_key(Query *write, Relation table);
+static bool assigns_key(Query *write, Relation table);
+static bool current_of_walker(Node *node, void *context);
+static Oid	lock_branch_for_write(void);
+static Oid	lock_relation_of_the_branch_now(void);
+static RangeTblEntry *branch_lock_holder_of(Oid lock_oid);
+static CommonTableExpr *claim_of(Query *write, Relation table, RouteContext *context);
+static bool reaches_through_volatile_function(Query *write);
+static void claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, Query *write, Relation table,
+											 RouteContext *context);
+static bool raise_cte_levels_walker(Node *node, void *context_pointer);
+static void count_reference(List *with_queries, const char *name);
+static void keep_one_row_per_key(Query *claimed_rows, Relation table);
+static CommonTableExpr *claim_of_given_keys(Query *write, Relation table, RouteContext *context);
+static void move_given_rows_to_with_query(Query *write, Relation table);
+static RangeTblEntry *inert_entry(void);
+static void point_at_given_rows(Query *own_text);
+static Query *move_target_to_layer(Query *write, Relation table, Query *layer_write, RouteContext *context);
+static RangeTblEntry *permission_holder_of(Oid table_oid, Index permission_index);
+static Bitmapset *layer_columns_of(Bitmapset *table_columns);
+static void add_layer_columns(Query *write, Query *layer_write);
+static void add_branch_key_checks(Query *write, Query *layer_write, RouteContext *context);
+static void fold_stated_conflict(Query *write, OnConflictExpr *stated, Relation table);
+static AttrMap *layer_attnos_of(int table_columns);
+static Expr *choose_by_tombstone(Var *tombstone_flag, Expr *of_a_tombstone, Expr *of_a_row);
+static Var *tombstone_flag_of(Index target_index, Index sublevels_up, VarReturningType side);
+static void keep_to_own_rows(Query *write, Query *layer_write);
+static void mark_dead_instead_of_delete(Query *write);
+static void return_null_for(Query *write, VarReturningType absent_side, bool only_of_a_tombstone);
+static Node *absent_side_mutator(Node *node, void *context_pointer);
+static Query *given_rows_of(Query *insert);
+static bool route_walker(Node *node, void *context_pointer);
+static void route_reference(Query *query, RangeTblEntry *reference, RouteContext *context);
+static Query *template_of(Oid table_oid, TemplateKind kind);
+static bool is_pin_of_the_branch_now(int64 pin);
+static bool lock_relations_walker(Node *node, void *context);
+static void remember_read(TemplateKey *key, Query *read);
+static void forget_cached_reads(void);
+static void forget_on_relation_change(Datum arg, Oid relation_oid);
+static void forget_at_transaction_end(XactEvent event, void *arg);
+static void forget_on_subtransaction_abort(SubXactEvent event, SubTransactionId subtransaction, SubTransactionId parent, void *arg);
+static void forget_an_undone_branch(void);
+static Query *build_template(Oid table_oid, TemplateKind kind, int64 *built_for_pin);
+static bool own_statement_walker(Node *node, void *context);
+static Snapshot snapshot_of_the_branch_list(void);
+static bool own_text_walker(Node *node, void *context);
+static Oid	owner_of_relation(Oid relation_oid);
+static void keep_leaky_conditions_above(RangeTblEntry *branch_read);
+static bool names_system_column(Query *query, Index range_table_index);
+static bool system_column_walker(Node *node, void *context_pointer);
+static bool keeps_sql_function_whole(Oid function_oid);
+static void refuse_what_is_not_routed(QueryDesc *query_desc, int eflags);
+static bool is_table_arm(RangeTblEntry *reference, int64 *planned_pin);
+static bool snapshot_shows_pin(Snapshot snapshot, int64 pin);
+static bool read_listed_branch(Snapshot snapshot, int64 *listed_pin, int32 *listed_layer, bool *is_tag);
+static void refuse_write_on_a_tag(void);
+static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
+static bool is_layer(Oid relation_oid);
+static void claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count);
+static List *claims_not_run(EState *estate);
+static void run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command);
+static TupleTableSlot *compute_at_statement_command(PlanState *rows);
+static bool is_claim(ModifyTableState *writer, EState *estate);
+static bool is_marked(RangeTblEntry *reference, const char *mark);
+static int	column_count_of(Oid relation_oid);
+static bool is_on_branch(void);
+
+void
+rowbranch_install_routing(void)
+{
+	DefineCustomStringVariable("rowbranch.branch", "Branch whose rows this session reads and writes.", NULL,
+							   &session_branch, "", PGC_USERSET, 0, NULL, branch_changed, NULL);
+	MarkGUCPrefixReserved("rowbranch");
+	previous_post_parse_analyze_hook = post_parse_analyze_hook;
+	post_parse_analyze_hook = end_analysis_of_own_statement;
+	previous_planner_hook = planner_hook;
+	planner_hook = route_planner;
+	previous_get_relation_info_hook = get_relation_info_hook;
+	get_relation_info_hook = plan_small_layer_as_ten_pages;
+	previous_needs_fmgr_hook = needs_fmgr_hook;
+	needs_fmgr_hook = keeps_sql_function_whole;
+	previous_executor_start_hook = ExecutorStart_hook;
+	ExecutorStart_hook = refuse_what_is_not_routed;
+	previous_executor_run_hook = ExecutorRun_hook;
+	ExecutorRun_hook = claim_before_run;
+}
+
+Datum
+rowbranch_forget_plans(PG_FUNCTION_ARGS)
+{
+	CacheInvalidateRelcacheByRelid(PG_GETARG_OID(0));
+	PG_RETURN_VOID();
+}
+
+static void
+branch_changed(const char *new_value, void *extra)
+{
+	ResetPlanCache();
+}
+
+void
+rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under)
+{
+	next_statement_is_own = marked;
+	path_the_next_own_statement_runs_under = marked ? path_to_run_under : NULL;
+}
+
+static void
+end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState *jstate)
+{
+	bool		is_own = next_statement_is_own;
+	const char *path_to_run_under = path_the_next_own_statement_runs_under;
+
+	next_statement_is_own = false;
+	path_the_next_own_statement_runs_under = NULL;
+	if (is_own)
+		(void) own_statement_walker((Node *) statement, NULL);
+	if (path_to_run_under != NULL)
+		(void) set_config_option("search_path", path_to_run_under, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	if (previous_post_parse_analyze_hook)
+		previous_post_parse_analyze_hook(pstate, statement, jstate);
+}
+
+static bool
+own_statement_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Query))
+	{
+		Query	   *statement = (Query *) node;
+		Oid			extension_schema = get_namespace_oid("rowbranch", false);
+		ListCell   *cell;
+
+		foreach(cell, statement->rteperminfos)
+		{
+			RTEPermissionInfo *permission = lfirst_node(RTEPermissionInfo, cell);
+
+			if (get_rel_namespace(permission->relid) == extension_schema)
+				permission->checkAsUser = owner_of_relation(permission->relid);
+		}
+		return query_tree_walker(statement, own_statement_walker, context, 0);
+	}
+	return expression_tree_walker(node, own_statement_walker, context);
+}
+
+static PlannedStmt *
+route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params)
+{
+	bool		reports_delete = false;
+	PlannedStmt *plan;
+
+	if (is_on_branch() && !InNoForceRLSOperation())
+	{
+		RouteContext context = {NIL};
+
+		parse = route_write(parse, &context, &reports_delete);
+		route_writes_in_with(parse, &context);
+		route_walker((Node *) parse, &context);
+	}
+	if (previous_planner_hook)
+		plan = previous_planner_hook(parse, query_string, cursor_options, bound_params);
+	else
+		plan = standard_planner(parse, query_string, cursor_options, bound_params);
+	if (reports_delete)
+		plan->commandType = CMD_DELETE;
+	return plan;
+}
+
+static Query *
+route_write(Query *write, RouteContext *context, bool *reports_delete)
+{
+	RangeTblEntry *target;
+	Relation	table;
+	Query	   *layer_write;
+	CommonTableExpr *claim = NULL;
+	Oid			branch_lock;
+
+	if (write->resultRelation == 0)
+		return write;
+	target = rt_fetch(write->resultRelation, write->rtable);
+	if (target->rtekind != RTE_RELATION || !rowbranch_is_enabled_table(target->relid))
+		return write;
+	table = table_open(target->relid, NoLock);
+	if (!is_routable_write(write, table))
+	{
+		table_close(table, NoLock);
+		return write;
+	}
+	branch_lock = lock_branch_for_write();
+	layer_write = template_of(RelationGetRelid(table), LAYER_WRITE);
+	if (write->commandType != CMD_INSERT)
+		claim = claim_of(write, table, context);
+	else if (write->onConflict != NULL)
+		claim = claim_of_given_keys(write, table, context);
+	write = move_target_to_layer(write, table, layer_write, context);
+	if (write->commandType == CMD_INSERT)
+	{
+		OnConflictExpr *stated = write->onConflict;
+
+		add_layer_columns(write, layer_write);
+		add_branch_key_checks(write, layer_write, context);
+		if (stated != NULL)
+			fold_stated_conflict(write, stated, table);
+		return_null_for(write, VAR_RETURNING_OLD, stated != NULL && stated->action == ONCONFLICT_UPDATE);
+	}
+	else
+	{
+		keep_to_own_rows(write, layer_write);
+		if (write->commandType == CMD_DELETE)
+		{
+			mark_dead_instead_of_delete(write);
+			return_null_for(write, VAR_RETURNING_NEW, false);
+			*reports_delete = true;
+		}
+	}
+	if (claim != NULL)
+	{
+		write->cteList = lappend(write->cteList, claim);
+		write->hasModifyingCTE = true;
+	}
+	if (OidIsValid(branch_lock))
+		write->rtable = lappend(write->rtable, branch_lock_holder_of(branch_lock));
+	table_close(table, NoLock);
+	return write;
+}
+
+static void
+route_writes_in_with(Query *statement, RouteContext *context)
+{
+	ListCell   *cell;
+
+	context->outer_with_queries = statement->cteList;
+	foreach(cell, statement->cteList)
+	{
+		CommonTableExpr *with_query = lfirst_node(CommonTableExpr, cell);
+		Query	   *part = castNode(Query, with_query->ctequery);
+		bool		reports_delete;
+
+		if (part->commandType != CMD_SELECT)
+			with_query->ctequery = (Node *) route_write(part, context, &reports_delete);
+	}
+	context->outer_with_queries = NIL;
+}
+
+static bool
+is_routable_write(Query *write, Relation table)
+{
+	if (names_system_column(write, write->resultRelation))
+		return false;
+	switch (write->commandType)
+	{
+		case CMD_INSERT:
+			return write->onConflict == NULL || is_conflict_on_the_key(write, table);
+		case CMD_UPDATE:
+			return !assigns_key(write, table) && !current_of_walker(write->jointree->quals, NULL);
+		case CMD_DELETE:
+			return !current_of_walker(write->jointree->quals, NULL);
+		default:
+			return false;
+	}
+}
+
+static bool
+is_conflict_on_the_key(Query *write, Relation table)
+{
+	OnConflictExpr *conflict = write->onConflict;
+	Bitmapset  *key_attnos = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+	Bitmapset  *named_attnos = NULL;
+	ListCell   *cell;
+
+	if (conflict->arbiterWhere != NULL)
+		return false;
+	foreach(cell, conflict->onConflictSet)
+	{
+		TargetEntry *assignment = lfirst_node(TargetEntry, cell);
+
+		if (assignment->resjunk || bms_is_member(assignment->resno - FirstLowInvalidHeapAttributeNumber, key_attnos))
+			return false;
+	}
+	if (OidIsValid(conflict->constraint))
+		return conflict->constraint == get_index_constraint(RelationGetPrimaryKeyIndex(table, false));
+	if (conflict->arbiterElems == NIL)
+		return conflict->action == ONCONFLICT_NOTHING;
+	foreach(cell, conflict->arbiterElems)
+	{
+		InferenceElem *element = lfirst_node(InferenceElem, cell);
+		Var		   *column = (Var *) element->expr;
+
+		if (!IsA(column, Var) || OidIsValid(element->infercollid) || OidIsValid(element->inferopclass))
+			return false;
+		if (column->varno != write->resultRelation || !bms_is_member(column->varattno - FirstLowInvalidHeapAttributeNumber, key_attnos))
+			return false;
+		named_attnos = bms_add_member(named_attnos, column->varattno - FirstLowInvalidHeapAttributeNumber);
+	}
+	return bms_equal(named_attnos, key_attnos);
+}
+
+static bool
+assigns_key(Query *write, Relation table)
+{
+	Bitmapset  *key_attnos = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+	ListCell   *cell;
+
+	foreach(cell, write->targetList)
+	{
+		TargetEntry *assignment = lfirst_node(TargetEntry, cell);
+
+		if (!assignment->resjunk && bms_is_member(assignment->resno - FirstLowInvalidHeapAttributeNumber, key_attnos))
+			return true;
+	}
+	return false;
+}
+
+static bool
+current_of_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, CurrentOfExpr))
+		return true;
+	if (IsA(node, Query))
+		return false;
+	return expression_tree_walker(node, current_of_walker, context);
+}
+
+static Oid
+lock_branch_for_write(void)
+{
+	for (;;)
+	{
+		Oid			lock_oid = lock_relation_of_the_branch_now();
+
+		if (!OidIsValid(lock_oid))
+			return InvalidOid;
+		LockRelationOid(lock_oid, RowExclusiveLock);
+		if (lock_relation_of_the_branch_now() == lock_oid)
+			return lock_oid;
+		UnlockRelationOid(lock_oid, RowExclusiveLock);
+	}
+}
+
+static Oid
+lock_relation_of_the_branch_now(void)
+{
+	int64		listed_pin;
+	int32		listed_layer;
+	bool		is_listed;
+	bool		is_tag;
+	Oid			lock_oid;
+
+	PushActiveSnapshot(snapshot_of_the_branch_list());
+	is_listed = read_listed_branch(GetActiveSnapshot(), &listed_pin, &listed_layer, &is_tag);
+	PopActiveSnapshot();
+	if (!is_listed)
+		return InvalidOid;
+	if (is_tag)
+		refuse_write_on_a_tag();
+	lock_oid = get_relname_relid(psprintf("branch_%d", listed_layer), get_namespace_oid("rowbranch", false));
+	if (!OidIsValid(lock_oid))
+		ereport(ERROR,
+				(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+				 errmsg("could not serialize access to branch \"%s\" due to a concurrent create, merge or drop", session_branch),
+				 errdetail("The branch is listed and its lock relation rowbranch.branch_%d is not there.", listed_layer)));
+	return lock_oid;
+}
+
+static RangeTblEntry *
+branch_lock_holder_of(Oid lock_oid)
+{
+	RangeTblEntry *holder = makeNode(RangeTblEntry);
+
+	holder->rtekind = RTE_RELATION;
+	holder->relid = lock_oid;
+	holder->relkind = RELKIND_VIEW;
+	holder->rellockmode = RowExclusiveLock;
+	holder->inh = false;
+	holder->inFromCl = false;
+	holder->eref = makeAlias(BRANCH_LOCK_MARK, NIL);
+	return holder;
+}
+
+static CommonTableExpr *
+claim_of(Query *write, Relation table, RouteContext *context)
+{
+	Query	   *claim = template_of(RelationGetRelid(table), CLAIM);
+	Query	   *claimed_rows = given_rows_of(claim);
+	RangeTblEntry *inherited = linitial_node(RangeTblEntry, claimed_rows->rtable);
+	CommonTableExpr *with_query = makeNode(CommonTableExpr);
+
+	claim->canSetTag = false;
+	context->routed_reads = lappend(context->routed_reads, inherited->subquery);
+	if (!reaches_through_volatile_function(write))
+		claim_what_the_statement_reaches(claimed_rows, inherited, write, table, context);
+	with_query->ctename = CLAIM_ALIAS;
+	with_query->ctematerialized = CTEMaterializeDefault;
+	with_query->ctequery = (Node *) claim;
+	with_query->location = -1;
+	return with_query;
+}
+
+static bool
+reaches_through_volatile_function(Query *write)
+{
+	Query	   *reach = makeNode(Query);
+
+	reach->commandType = CMD_SELECT;
+	reach->rtable = write->rtable;
+	reach->jointree = write->jointree;
+	return contain_volatile_functions((Node *) reach);
+}
+
+static void
+claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, Query *write, Relation table,
+								 RouteContext *context)
+{
+	Index		target_index = write->resultRelation;
+	RangeTblEntry *target = rt_fetch(target_index, write->rtable);
+	CteLevelContext levels = {.levels_added = 2,.statement_with_queries = write->cteList,
+	.outer_with_queries = context->outer_with_queries};
+
+	claimed_rows->rtable = copyObject(write->rtable);
+	inherited->securityQuals = copyObject(target->securityQuals);
+	if (inherited->securityQuals != NIL)
+		keep_leaky_conditions_above(inherited);
+	list_nth_cell(claimed_rows->rtable, target_index - 1)->ptr_value = inherited;
+	claimed_rows->rteperminfos = copyObject(write->rteperminfos);
+	claimed_rows->jointree = copyObject(write->jointree);
+	claimed_rows->hasSubLinks = write->hasSubLinks;
+	ChangeVarNodes((Node *) claimed_rows->targetList, 1, target_index, 0);
+	query_tree_walker(claimed_rows, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
+	if (list_length(write->jointree->fromlist) != 1 || !IsA(linitial(write->jointree->fromlist), RangeTblRef))
+		keep_one_row_per_key(claimed_rows, table);
+}
+
+static bool
+raise_cte_levels_walker(Node *node, void *context_pointer)
+{
+	CteLevelContext *context = (CteLevelContext *) context_pointer;
+
+	if (node == NULL)
+		return false;
+	if (IsA(node, RangeTblEntry))
+	{
+		RangeTblEntry *reference = (RangeTblEntry *) node;
+
+		if (reference->rtekind != RTE_CTE || reference->ctelevelsup < context->depth)
+			return false;
+		if (reference->ctelevelsup == context->depth)
+			count_reference(context->statement_with_queries, reference->ctename);
+		if (reference->ctelevelsup == context->depth + 1)
+			count_reference(context->outer_with_queries, reference->ctename);
+		reference->ctelevelsup += context->levels_added;
+		if (context->new_name != NULL)
+			reference->ctename = pstrdup(context->new_name);
+		return false;
+	}
+	if (IsA(node, Query))
+	{
+		bool		found;
+
+		context->depth++;
+		found = query_tree_walker((Query *) node, raise_cte_levels_walker, context, QTW_EXAMINE_RTES_BEFORE);
+		context->depth--;
+		return found;
+	}
+	return expression_tree_walker(node, raise_cte_levels_walker, context);
+}
+
+static void
+count_reference(List *with_queries, const char *name)
+{
+	ListCell   *cell;
+
+	foreach(cell, with_queries)
+	{
+		CommonTableExpr *with_query = lfirst_node(CommonTableExpr, cell);
+
+		if (strcmp(with_query->ctename, name) == 0)
+			with_query->cterefcount++;
+	}
+}
+
+static void
+keep_one_row_per_key(Query *claimed_rows, Relation table)
+{
+	Bitmapset  *key_attnos = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+	Index		sort_reference = 0;
+	ListCell   *cell;
+
+	foreach(cell, claimed_rows->targetList)
+	{
+		TargetEntry *column = lfirst_node(TargetEntry, cell);
+		SortGroupClause *distinct_on;
+		Var		   *value;
+
+		if (!IsA(column->expr, Var))
+			continue;
+		value = (Var *) column->expr;
+		if (!bms_is_member(value->varattno - FirstLowInvalidHeapAttributeNumber, key_attnos))
+			continue;
+		distinct_on = makeNode(SortGroupClause);
+		column->ressortgroupref = ++sort_reference;
+		distinct_on->tleSortGroupRef = sort_reference;
+		get_sort_group_operators(value->vartype, true, true, false,
+								 &distinct_on->sortop, &distinct_on->eqop, NULL, &distinct_on->hashable);
+		claimed_rows->distinctClause = lappend(claimed_rows->distinctClause, distinct_on);
+	}
+	claimed_rows->hasDistinctOn = true;
+}
+
+static CommonTableExpr *
+claim_of_given_keys(Query *write, Relation table, RouteContext *context)
+{
+	Query	   *claim = template_of(RelationGetRelid(table), CLAIM_GIVEN);
+	CommonTableExpr *with_query = makeNode(CommonTableExpr);
+
+	move_given_rows_to_with_query(write, table);
+	claim->canSetTag = false;
+	point_at_given_rows(claim);
+	context->routed_reads = lappend(context->routed_reads, claim);
+	with_query->ctename = CLAIM_ALIAS;
+	with_query->ctematerialized = CTEMaterializeDefault;
+	with_query->ctequery = (Node *) claim;
+	with_query->location = -1;
+	return with_query;
+}
+
+static void
+move_given_rows_to_with_query(Query *write, Relation table)
+{
+	TupleDesc	columns = RelationGetDescr(table);
+	Query	   *given = makeNode(Query);
+	CommonTableExpr *with_query = makeNode(CommonTableExpr);
+	RangeTblEntry *reference = makeNode(RangeTblEntry);
+	RangeTblRef *from_given = makeNode(RangeTblRef);
+	CteLevelContext levels = {0, 1, NIL, NULL};
+	Index		excluded_index = write->onConflict->exclRelIndex;
+	Index		reference_index = list_length(write->rtable) + 1;
+	bool		gives_one_row = write->jointree->fromlist == NIL;
+	List	   *statement_entries = NIL;
+	List	   *taken = NIL;
+	List	   *names = NIL;
+	Index		range_table_index = 0;
+	AttrNumber	given_attno = 0;
+	ListCell   *cell;
+
+	given->commandType = CMD_SELECT;
+	given->querySource = write->querySource;
+	given->canSetTag = true;
+	given->hasSubLinks = write->hasSubLinks;
+	given->rteperminfos = list_copy(write->rteperminfos);
+	given->jointree = write->jointree;
+	foreach(cell, write->rtable)
+	{
+		RangeTblEntry *entry = lfirst_node(RangeTblEntry, cell);
+		bool		stays;
+
+		range_table_index++;
+		stays = range_table_index == write->resultRelation || range_table_index == excluded_index;
+		given->rtable = lappend(given->rtable, stays ? inert_entry() : entry);
+		statement_entries = lappend(statement_entries, stays ? entry : inert_entry());
+	}
+	for (int column = 0; column < columns->natts; column++)
+	{
+		Form_pg_attribute attribute = TupleDescAttr(columns, column);
+		char	   *name = pstrdup(NameStr(attribute->attname));
+		TargetEntry *assigned;
+		Expr	   *value;
+		Var		   *given_value;
+
+		if (attribute->attisdropped || attribute->attgenerated != '\0')
+			continue;
+		assigned = get_tle_by_resno(write->targetList, attribute->attnum);
+		value = assigned != NULL ? assigned->expr :
+			(Expr *) makeNullConst(attribute->atttypid, attribute->atttypmod, attribute->attcollation);
+		given->targetList = lappend(given->targetList, makeTargetEntry(value, ++given_attno, name, false));
+		names = lappend(names, makeString(name));
+		with_query->ctecoltypes = lappend_oid(with_query->ctecoltypes, exprType((Node *) value));
+		with_query->ctecoltypmods = lappend_int(with_query->ctecoltypmods, exprTypmod((Node *) value));
+		with_query->ctecolcollations = lappend_oid(with_query->ctecolcollations, exprCollation((Node *) value));
+		given_value = makeVar(reference_index, given_attno, exprType((Node *) value), exprTypmod((Node *) value),
+							  exprCollation((Node *) value), 0);
+		taken = lappend(taken, makeTargetEntry((Expr *) given_value, attribute->attnum, name, false));
+	}
+	query_tree_walker(given, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
+	with_query->ctename = GIVEN_MARK;
+	with_query->ctecolnames = names;
+	with_query->ctematerialized = CTEMaterializeAlways;
+	with_query->ctequery = (Node *) given;
+	with_query->cterefcount = 2;
+	with_query->location = -1;
+	if (write->onConflict->action == ONCONFLICT_NOTHING && !gives_one_row)
+	{
+		reference->rtekind = RTE_SUBQUERY;
+		reference->subquery = template_of(RelationGetRelid(table), FIRST_GIVEN);
+		point_at_given_rows(reference->subquery);
+	}
+	else
+	{
+		reference->rtekind = RTE_CTE;
+		reference->ctename = GIVEN_MARK;
+		reference->coltypes = with_query->ctecoltypes;
+		reference->coltypmods = with_query->ctecoltypmods;
+		reference->colcollations = with_query->ctecolcollations;
+	}
+	reference->eref = makeAlias(GIVEN_ALIAS, names);
+	reference->inFromCl = true;
+	from_given->rtindex = reference_index;
+	write->rtable = lappend(statement_entries, reference);
+	write->targetList = taken;
+	write->jointree = makeFromExpr(list_make1(from_given), NULL);
+	write->cteList = lappend(write->cteList, with_query);
+}
+
+static RangeTblEntry *
+inert_entry(void)
+{
+	RangeTblEntry *entry = makeNode(RangeTblEntry);
+
+	entry->rtekind = RTE_RESULT;
+	entry->eref = makeAlias("rb_moved", NIL);
+	return entry;
+}
+
+static void
+point_at_given_rows(Query *own_text)
+{
+	CteLevelContext levels = {0, 1, NIL, GIVEN_MARK};
+
+	own_text->cteList = NIL;
+	query_tree_walker(own_text, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
+}
+
+static Query *
+move_target_to_layer(Query *write, Relation table, Query *layer_write, RouteContext *context)
+{
+	Index		target_index = write->resultRelation;
+	Oid			layer_oid = rt_fetch(layer_write->resultRelation, layer_write->rtable)->relid;
+	RTEPermissionInfo *table_permission = getRTEPermissionInfo(write->rteperminfos, rt_fetch(target_index, write->rtable));
+	RTEPermissionInfo *layer_permission = makeNode(RTEPermissionInfo);
+	int			table_columns = RelationGetDescr(table)->natts;
+	AttrMap    *layer_attnos = layer_attnos_of(table_columns);
+	bool		found_whole_row;
+	RangeTblEntry *target;
+	RangeTblEntry *holder;
+	ListCell   *cell;
+
+	if (column_count_of(layer_oid) != table_columns + LAYER_FIXED_COLUMNS)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("the columns of \"%s\" changed after rowbranch.enable()", RelationGetRelationName(table))));
+	write = (Query *) map_variable_attnos((Node *) write, target_index, 0, layer_attnos, get_rel_type_id(layer_oid), &found_whole_row);
+	foreach(cell, write->targetList)
+	{
+		TargetEntry *assignment = lfirst_node(TargetEntry, cell);
+
+		if (!assignment->resjunk)
+			assignment->resno += LAYER_FIXED_COLUMNS;
+	}
+	layer_permission->relid = layer_oid;
+	layer_permission->checkAsUser = owner_of_relation(layer_oid);
+	layer_permission->requiredPerms = ACL_SELECT | ACL_UPDATE;
+	layer_permission->selectedCols = layer_columns_of(table_permission->selectedCols);
+	layer_permission->selectedCols = bms_add_member(layer_permission->selectedCols, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber);
+	layer_permission->selectedCols = bms_add_member(layer_permission->selectedCols, LAYER_DEAD_ATTNO - FirstLowInvalidHeapAttributeNumber);
+	layer_permission->updatedCols = layer_columns_of(table_permission->updatedCols);
+	if (write->commandType == CMD_DELETE)
+		layer_permission->updatedCols = bms_add_member(layer_permission->updatedCols, LAYER_DEAD_ATTNO - FirstLowInvalidHeapAttributeNumber);
+	if (write->commandType == CMD_INSERT)
+	{
+		layer_permission->requiredPerms |= ACL_INSERT;
+		layer_permission->insertedCols = bms_add_range(NULL, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber,
+													   table_columns + LAYER_FIXED_COLUMNS - FirstLowInvalidHeapAttributeNumber);
+		layer_permission->updatedCols = bms_add_range(NULL, LAYER_DEAD_ATTNO - FirstLowInvalidHeapAttributeNumber,
+													  table_columns + LAYER_FIXED_COLUMNS - FirstLowInvalidHeapAttributeNumber);
+	}
+	write->rteperminfos = lappend(write->rteperminfos, layer_permission);
+	target = rt_fetch(target_index, write->rtable);
+	holder = permission_holder_of(RelationGetRelid(table), target->perminfoindex);
+	context->permission_holders = lappend(context->permission_holders, holder);
+	write->rtable = lappend(write->rtable, holder);
+	target->relid = layer_oid;
+	target->inh = false;
+	target->perminfoindex = list_length(write->rteperminfos);
+	return write;
+}
+
+static RangeTblEntry *
+permission_holder_of(Oid table_oid, Index permission_index)
+{
+	RangeTblEntry *holder = makeNode(RangeTblEntry);
+
+	holder->rtekind = RTE_RELATION;
+	holder->relid = table_oid;
+	holder->relkind = RELKIND_RELATION;
+	holder->rellockmode = AccessShareLock;
+	holder->perminfoindex = permission_index;
+	holder->inh = false;
+	holder->inFromCl = false;
+	holder->eref = makeAlias(PERMISSION_HOLDER_MARK, NIL);
+	return holder;
+}
+
+static Bitmapset *
+layer_columns_of(Bitmapset *table_columns)
+{
+	Bitmapset  *layer_columns = NULL;
+	int			member = -1;
+
+	while ((member = bms_next_member(table_columns, member)) >= 0)
+	{
+		int			attno = member + FirstLowInvalidHeapAttributeNumber;
+
+		if (attno > 0)
+			layer_columns = bms_add_member(layer_columns, attno + LAYER_FIXED_COLUMNS - FirstLowInvalidHeapAttributeNumber);
+	}
+	return layer_columns;
+}
+
+static void
+add_layer_columns(Query *write, Query *layer_write)
+{
+	Expr	   *layer_number = linitial_node(TargetEntry, given_rows_of(layer_write)->targetList)->expr;
+	TargetEntry *in_layer = makeTargetEntry(layer_number, LAYER_NUMBER_ATTNO, "rb_layer", false);
+	TargetEntry *alive = makeTargetEntry((Expr *) makeBoolConst(false, false), LAYER_DEAD_ATTNO, "rb_dead", false);
+
+	write->targetList = lcons(in_layer, lcons(alive, write->targetList));
+}
+
+static void
+add_branch_key_checks(Query *write, Query *layer_write, RouteContext *context)
+{
+	Index		target_index = write->resultRelation;
+	Index		template_target = layer_write->resultRelation;
+	OnConflictExpr *conflict = layer_write->onConflict;
+	Index		template_excluded = conflict->exclRelIndex;
+	RangeTblEntry *excluded = rt_fetch(template_excluded, layer_write->rtable);
+	Node	   *inherits_key = (Node *) linitial_node(TargetEntry, layer_write->returningList)->expr;
+	CaseWhen   *when_inherited = linitial_node(CaseWhen, castNode(CaseExpr, inherits_key)->args);
+	Query	   *key_probe = castNode(Query, castNode(SubLink, when_inherited->expr)->subselect);
+	WithCheckOption *key_is_free = makeNode(WithCheckOption);
+	Index		excluded_index;
+
+	context->routed_reads = lappend(context->routed_reads, linitial_node(RangeTblEntry, key_probe->rtable)->subquery);
+	if (excluded->perminfoindex != 0)
+	{
+		write->rteperminfos = lappend(write->rteperminfos, getRTEPermissionInfo(layer_write->rteperminfos, excluded));
+		excluded->perminfoindex = list_length(write->rteperminfos);
+	}
+	write->rtable = lappend(write->rtable, excluded);
+	excluded_index = list_length(write->rtable);
+	ChangeVarNodes((Node *) conflict, template_excluded, PARKED_INDEX, 0);
+	ChangeVarNodes((Node *) conflict, template_target, target_index, 0);
+	ChangeVarNodes((Node *) conflict, PARKED_INDEX, excluded_index, 0);
+	conflict->exclRelIndex = excluded_index;
+	write->onConflict = conflict;
+	ChangeVarNodes(inherits_key, template_target, target_index, 0);
+	key_is_free->kind = WCO_RLS_INSERT_CHECK;
+	key_is_free->relname = get_rel_name(excluded->relid);
+	key_is_free->qual = inherits_key;
+	write->withCheckOptions = lcons(key_is_free, write->withCheckOptions);
+	write->hasSubLinks = true;
+}
+
+static void
+fold_stated_conflict(Query *write, OnConflictExpr *stated, Relation table)
+{
+	OnConflictExpr *folded = write->onConflict;
+	CaseExpr   *applies = castNode(CaseExpr, folded->onConflictWhere);
+	Index		target_index = write->resultRelation;
+	Oid			layer_row_type = get_rel_type_id(rt_fetch(target_index, write->rtable)->relid);
+	AttrMap    *layer_attnos = layer_attnos_of(RelationGetDescr(table)->natts);
+	bool		found_whole_row;
+	ListCell   *cell;
+
+	if (stated->action == ONCONFLICT_NOTHING)
+	{
+		applies->defresult = (Expr *) makeBoolConst(false, false);
+		return;
+	}
+	stated->onConflictSet = (List *) map_variable_attnos((Node *) stated->onConflictSet, stated->exclRelIndex, 0, layer_attnos,
+														 layer_row_type, &found_whole_row);
+	stated->onConflictWhere = map_variable_attnos(stated->onConflictWhere, stated->exclRelIndex, 0, layer_attnos,
+												  layer_row_type, &found_whole_row);
+	ChangeVarNodes((Node *) stated->onConflictSet, stated->exclRelIndex, folded->exclRelIndex, 0);
+	ChangeVarNodes(stated->onConflictWhere, stated->exclRelIndex, folded->exclRelIndex, 0);
+	list_nth_cell(write->rtable, stated->exclRelIndex - 1)->ptr_value = inert_entry();
+	applies->defresult = stated->onConflictWhere != NULL ? (Expr *) stated->onConflictWhere : (Expr *) makeBoolConst(true, false);
+	foreach(cell, folded->onConflictSet)
+	{
+		TargetEntry *taken = lfirst_node(TargetEntry, cell);
+		TargetEntry *assigned;
+		Expr	   *of_a_row;
+
+		if (taken->resno <= LAYER_FIXED_COLUMNS)
+			continue;
+		assigned = get_tle_by_resno(stated->onConflictSet, taken->resno - LAYER_FIXED_COLUMNS);
+		of_a_row = assigned != NULL ? assigned->expr :
+			(Expr *) makeVar(target_index, taken->resno, exprType((Node *) taken->expr), exprTypmod((Node *) taken->expr),
+							 exprCollation((Node *) taken->expr), 0);
+		taken->expr = choose_by_tombstone(tombstone_flag_of(target_index, 0, VAR_RETURNING_DEFAULT), taken->expr, of_a_row);
+	}
+}
+
+static AttrMap *
+layer_attnos_of(int table_columns)
+{
+	AttrMap    *layer_attnos = make_attrmap(table_columns);
+
+	for (int column = 0; column < table_columns; column++)
+		layer_attnos->attnums[column] = column + 1 + LAYER_FIXED_COLUMNS;
+	return layer_attnos;
+}
+
+static Expr *
+choose_by_tombstone(Var *tombstone_flag, Expr *of_a_tombstone, Expr *of_a_row)
+{
+	CaseExpr   *chosen = makeNode(CaseExpr);
+	CaseWhen   *when_tombstone = makeNode(CaseWhen);
+
+	when_tombstone->expr = (Expr *) tombstone_flag;
+	when_tombstone->result = of_a_tombstone;
+	when_tombstone->location = -1;
+	chosen->casetype = exprType((Node *) of_a_row);
+	chosen->casecollid = exprCollation((Node *) of_a_row);
+	chosen->args = list_make1(when_tombstone);
+	chosen->defresult = of_a_row;
+	chosen->location = -1;
+	return (Expr *) chosen;
+}
+
+static Var *
+tombstone_flag_of(Index target_index, Index sublevels_up, VarReturningType side)
+{
+	Var		   *tombstone_flag = makeVar(target_index, LAYER_DEAD_ATTNO, BOOLOID, -1, InvalidOid, sublevels_up);
+
+	tombstone_flag->varreturningtype = side;
+	return tombstone_flag;
+}
+
+static void
+keep_to_own_rows(Query *write, Query *layer_write)
+{
+	Node	   *own_rows = (Node *) lsecond_node(TargetEntry, layer_write->returningList)->expr;
+
+	ChangeVarNodes(own_rows, layer_write->resultRelation, write->resultRelation, 0);
+	write->jointree->quals = make_and_qual(write->jointree->quals, own_rows);
+}
+
+static void
+mark_dead_instead_of_delete(Query *write)
+{
+	write->commandType = CMD_UPDATE;
+	write->targetList = list_make1(makeTargetEntry((Expr *) makeBoolConst(true, false), LAYER_DEAD_ATTNO, "rb_dead", false));
+}
+
+static void
+return_null_for(Query *write, VarReturningType absent_side, bool only_of_a_tombstone)
+{
+	AbsentSide	context = {.side = absent_side,.target_index = write->resultRelation,.sublevels_up = 0,
+	.only_of_a_tombstone = only_of_a_tombstone};
+
+	write->returningList = (List *) absent_side_mutator((Node *) write->returningList, &context);
+}
+
+static Node *
+absent_side_mutator(Node *node, void *context_pointer)
+{
+	AbsentSide *context = context_pointer;
+	bool		is_of_the_side = false;
+
+	if (node == NULL)
+		return NULL;
+	if (IsA(node, Var))
+	{
+		Var		   *var = (Var *) node;
+
+		if (var->varlevelsup != context->sublevels_up || var->varno != context->target_index || var->varreturningtype != context->side)
+			return node;
+		is_of_the_side = true;
+	}
+	if (IsA(node, ReturningExpr))
+	{
+		ReturningExpr *wrapped = (ReturningExpr *) node;
+
+		is_of_the_side = wrapped->retlevelsup == context->sublevels_up && wrapped->retold == (context->side == VAR_RETURNING_OLD);
+	}
+	if (is_of_the_side)
+	{
+		Expr	   *absent = (Expr *) makeNullConst(exprType(node), exprTypmod(node), exprCollation(node));
+
+		if (!context->only_of_a_tombstone)
+			return (Node *) absent;
+		return (Node *) choose_by_tombstone(tombstone_flag_of(context->target_index, context->sublevels_up, context->side),
+											absent, (Expr *) node);
+	}
+	if (IsA(node, Query))
+	{
+		Query	   *subquery;
+
+		context->sublevels_up++;
+		subquery = query_tree_mutator((Query *) node, absent_side_mutator, context, 0);
+		context->sublevels_up--;
+		return (Node *) subquery;
+	}
+	return expression_tree_mutator(node, absent_side_mutator, context);
+}
+
+static Query *
+given_rows_of(Query *insert)
+{
+	ListCell   *cell;
+
+	foreach(cell, insert->rtable)
+	{
+		RangeTblEntry *reference = lfirst_node(RangeTblEntry, cell);
+
+		if (reference->rtekind == RTE_SUBQUERY)
+			return reference->subquery;
+	}
+	elog(ERROR, "write template has no source query");
+}
+
+static bool
+route_walker(Node *node, void *context_pointer)
+{
+	RouteContext *context = (RouteContext *) context_pointer;
+
+	if (node == NULL)
+		return false;
+	if (IsA(node, Query))
+	{
+		Query	   *query = (Query *) node;
+		ListCell   *cell;
+		int			range_table_index = 0;
+
+		if (list_member_ptr(context->routed_reads, query))
+			return false;
+		foreach(cell, query->rtable)
+		{
+			RangeTblEntry *reference = lfirst_node(RangeTblEntry, cell);
+
+			range_table_index++;
+			if (reference->rtekind != RTE_RELATION || reference->relkind != RELKIND_RELATION ||
+				range_table_index == query->resultRelation || !rowbranch_is_enabled_table(reference->relid) ||
+				list_member_ptr(context->permission_holders, reference))
+				continue;
+			if (names_system_column(query, range_table_index))
+				ereport(ERROR,
+						(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						 errmsg("a system column of \"%s\" cannot be read on a branch", get_rel_name(reference->relid))));
+			if (get_parse_rowmark(query, range_table_index) != NULL)
+				ereport(ERROR,
+						(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						 errmsg("rows of \"%s\" cannot be locked from a session on branch \"%s\" yet",
+								get_rel_name(reference->relid), session_branch)));
+			if (reference->tablesample != NULL)
+				ereport(ERROR,
+						(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						 errmsg("TABLESAMPLE of \"%s\" is not supported on a branch", get_rel_name(reference->relid))));
+			route_reference(query, reference, context);
+		}
+		return query_tree_walker(query, route_walker, context, 0);
+	}
+	return expression_tree_walker(node, route_walker, context);
+}
+
+static void
+route_reference(Query *query, RangeTblEntry *reference, RouteContext *context)
+{
+	Query	   *read = template_of(reference->relid, BRANCH_READ);
+
+	if (list_length(read->targetList) != column_count_of(reference->relid))
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("the columns of \"%s\" changed after rowbranch.enable()", get_rel_name(reference->relid))));
+	if (reference->perminfoindex != 0)
+	{
+		RangeTblEntry *holder = permission_holder_of(reference->relid, reference->perminfoindex);
+
+		context->permission_holders = lappend(context->permission_holders, holder);
+		query->rtable = lappend(query->rtable, holder);
+	}
+	reference->rtekind = RTE_SUBQUERY;
+	reference->subquery = read;
+	reference->relid = InvalidOid;
+	reference->relkind = 0;
+	reference->rellockmode = 0;
+	reference->perminfoindex = 0;
+	reference->inh = false;
+	reference->security_barrier = false;
+	if (reference->securityQuals != NIL)
+		keep_leaky_conditions_above(reference);
+	context->routed_reads = lappend(context->routed_reads, read);
+}
+
+static Query *
+template_of(Oid table_oid, TemplateKind kind)
+{
+	bool		is_cacheable = strlen(session_branch) < NAMEDATALEN && !IsInParallelMode();
+	uint64		generation_before;
+	int64		built_for_pin;
+	TemplateKey key;
+	Query	   *read;
+
+	if (!cache_callbacks_registered)
+	{
+		CacheRegisterRelcacheCallback(forget_on_relation_change, (Datum) 0);
+		RegisterXactCallback(forget_at_transaction_end, NULL);
+		RegisterSubXactCallback(forget_on_subtransaction_abort, NULL);
+		cache_callbacks_registered = true;
+	}
+	if (is_cacheable)
+	{
+		memset(&key, 0, sizeof(key));
+		key.table_oid = table_oid;
+		key.kind = kind;
+		strlcpy(key.branch, session_branch, NAMEDATALEN);
+		if (cached_reads != NULL)
+		{
+			CachedTemplate *cached = hash_search(cached_reads, &key, HASH_FIND, NULL);
+
+			if (cached != NULL)
+			{
+				generation_before = cached_reads_generation;
+				read = copyObject(cached->query);
+				query_tree_walker(read, lock_relations_walker, NULL, QTW_EXAMINE_RTES_BEFORE);
+				if (generation_before == cached_reads_generation)
+					return read;
+			}
+		}
+	}
+	for (;;)
+	{
+		generation_before = cached_reads_generation;
+		read = build_template(table_oid, kind, &built_for_pin);
+		if (generation_before == cached_reads_generation || is_pin_of_the_branch_now(built_for_pin))
+			break;
+	}
+	if (is_cacheable && generation_before == cached_reads_generation)
+		remember_read(&key, read);
+	return read;
+}
+
+static bool
+is_pin_of_the_branch_now(int64 pin)
+{
+	bool		is_current;
+
+	PushActiveSnapshot(snapshot_of_the_branch_list());
+	is_current = snapshot_shows_pin(GetActiveSnapshot(), pin);
+	PopActiveSnapshot();
+	return is_current;
+}
+
+static bool
+lock_relations_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, RangeTblEntry))
+	{
+		RangeTblEntry *reference = (RangeTblEntry *) node;
+
+		if (reference->rtekind == RTE_RELATION)
+			LockRelationOid(reference->relid, reference->rellockmode);
+		return false;
+	}
+	if (IsA(node, Query))
+		return query_tree_walker((Query *) node, lock_relations_walker, context, QTW_EXAMINE_RTES_BEFORE);
+	return expression_tree_walker(node, lock_relations_walker, context);
+}
+
+static void
+remember_read(TemplateKey *key, Query *read)
+{
+	MemoryContext caller_context;
+	Query	   *kept_read;
+	CachedTemplate *cached;
+
+	if (cached_reads_context == NULL)
+		cached_reads_context = AllocSetContextCreate(TopMemoryContext, "pg_rowbranch branch reads", ALLOCSET_DEFAULT_SIZES);
+	if (cached_reads == NULL)
+	{
+		HASHCTL		control;
+
+		control.keysize = sizeof(TemplateKey);
+		control.entrysize = sizeof(CachedTemplate);
+		control.hcxt = cached_reads_context;
+		cached_reads = hash_create("pg_rowbranch branch reads", 32, &control, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	caller_context = MemoryContextSwitchTo(cached_reads_context);
+	kept_read = copyObject(read);
+	MemoryContextSwitchTo(caller_context);
+	cached = hash_search(cached_reads, key, HASH_ENTER, NULL);
+	cached->query = kept_read;
+}
+
+static void
+forget_cached_reads(void)
+{
+	cached_reads_generation++;
+	cached_reads = NULL;
+	if (cached_reads_context != NULL)
+		MemoryContextReset(cached_reads_context);
+}
+
+static void
+forget_on_relation_change(Datum arg, Oid relation_oid)
+{
+	forget_cached_reads();
+}
+
+static void
+forget_at_transaction_end(XactEvent event, void *arg)
+{
+	bool		is_undone = event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT || event == XACT_EVENT_PREPARE;
+	bool		is_ended = is_undone || event == XACT_EVENT_COMMIT || event == XACT_EVENT_PARALLEL_COMMIT;
+
+	if (is_undone && rowbranch_pins_taken_by_this_session() != pins_taken_before_this_transaction)
+		forget_an_undone_branch();
+	if (is_ended)
+		pins_taken_before_this_transaction = rowbranch_pins_taken_by_this_session();
+}
+
+static void
+forget_on_subtransaction_abort(SubXactEvent event, SubTransactionId subtransaction, SubTransactionId parent, void *arg)
+{
+	if (event == SUBXACT_EVENT_ABORT_SUB && rowbranch_pins_taken_by_this_session() != pins_taken_before_this_transaction)
+		forget_an_undone_branch();
+}
+
+static void
+forget_an_undone_branch(void)
+{
+	forget_cached_reads();
+	ResetPlanCache();
+}
+
+static Query *
+build_template(Oid table_oid, TemplateKind kind, int64 *built_for_pin)
+{
+	Oid			argument_types[2] = {REGCLASSOID, TEXTOID};
+	Datum		branch = CStringGetTextDatum(session_branch);
+	int			settings_level = NewGUCNestLevel();
+	Oid			caller;
+	int			caller_security_context;
+	Oid			template_sql;
+	Oid			pin_sql;
+	char	   *template_text;
+	List	   *rewritten;
+
+	GetUserIdAndSecContext(&caller, &caller_security_context);
+	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
+	template_sql = LookupFuncName(list_make2(makeString("rowbranch"), makeString((char *) template_functions[kind])),
+								  2, argument_types, false);
+	pin_sql = LookupFuncName(list_make2(makeString("rowbranch"), makeString("branch_pin")), 1, &argument_types[1], false);
+	PushActiveSnapshot(snapshot_of_the_branch_list());
+	(void) set_config_option("search_path", "pg_catalog", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	template_text = TextDatumGetCString(OidFunctionCall2(template_sql, ObjectIdGetDatum(table_oid), branch));
+	*built_for_pin = DatumGetInt64(OidFunctionCall1(pin_sql, branch));
+	rewritten = pg_analyze_and_rewrite_fixedparams(linitial_node(RawStmt, pg_parse_query(template_text)),
+												   template_text, NULL, 0, NULL);
+	AtEOXact_GUC(true, settings_level);
+	PopActiveSnapshot();
+	SetUserIdAndSecContext(caller, caller_security_context);
+	(void) own_text_walker(linitial(rewritten), built_for_pin);
+	return linitial_node(Query, rewritten);
+}
+
+Oid
+rowbranch_owner_of_the_extension_schema(void)
+{
+	HeapTuple	schema_tuple = SearchSysCache1(NAMESPACEOID, ObjectIdGetDatum(get_namespace_oid("rowbranch", false)));
+	Oid			owner = ((Form_pg_namespace) GETSTRUCT(schema_tuple))->nspowner;
+
+	ReleaseSysCache(schema_tuple);
+	return owner;
+}
+
+static Snapshot
+snapshot_of_the_branch_list(void)
+{
+	if (!IsInParallelMode())
+		return GetLatestSnapshot();
+	return ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
+}
+
+static bool
+own_text_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, RangeTblEntry))
+	{
+		RangeTblEntry *reference = (RangeTblEntry *) node;
+
+		reference->securityQuals = NIL;
+		if (reference->rtekind == RTE_RELATION && is_marked(reference, MAIN_ARM_ALIAS))
+			reference->eref->aliasname = psprintf("%s" INT64_FORMAT, MAIN_ARM_MARK, *(int64 *) context);
+		else if (reference->rtekind == RTE_RELATION && is_marked(reference, CLAIM_ALIAS))
+			reference->eref->aliasname = pstrdup(CLAIM_MARK);
+		return false;
+	}
+	if (IsA(node, Query))
+	{
+		Query	   *text = (Query *) node;
+		ListCell   *cell;
+
+		text->hasRowSecurity = false;
+		foreach(cell, text->rteperminfos)
+		{
+			RTEPermissionInfo *permission = lfirst_node(RTEPermissionInfo, cell);
+
+			permission->checkAsUser = owner_of_relation(permission->relid);
+		}
+		return query_tree_walker(text, own_text_walker, context, QTW_EXAMINE_RTES_BEFORE);
+	}
+	return expression_tree_walker(node, own_text_walker, context);
+}
+
+static Oid
+owner_of_relation(Oid relation_oid)
+{
+	HeapTuple	class_tuple = SearchSysCache1(RELOID, ObjectIdGetDatum(relation_oid));
+	Oid			owner;
+
+	if (!HeapTupleIsValid(class_tuple))
+		elog(ERROR, "cache lookup failed for relation %u", relation_oid);
+	owner = ((Form_pg_class) GETSTRUCT(class_tuple))->relowner;
+	ReleaseSysCache(class_tuple);
+	return owner;
+}
+
+static void
+keep_leaky_conditions_above(RangeTblEntry *branch_read)
+{
+	ListCell   *cell;
+
+	branch_read->security_barrier = true;
+	foreach(cell, branch_read->subquery->rtable)
+		lfirst_node(RangeTblEntry, cell)->security_barrier = true;
+}
+
+static bool
+names_system_column(Query *query, Index range_table_index)
+{
+	SystemColumnSearch search = {.range_table_index = range_table_index,.sublevels_up = 0};
+
+	return query_tree_walker(query, system_column_walker, &search, 0);
+}
+
+static bool
+system_column_walker(Node *node, void *context_pointer)
+{
+	SystemColumnSearch *search = context_pointer;
+
+	if (node == NULL)
+		return false;
+	if (IsA(node, Var))
+	{
+		Var		   *var = (Var *) node;
+
+		return var->varlevelsup == search->sublevels_up && var->varno == search->range_table_index && var->varattno < 0;
+	}
+	if (IsA(node, Query))
+	{
+		bool		found;
+
+		search->sublevels_up++;
+		found = query_tree_walker((Query *) node, system_column_walker, search, 0);
+		search->sublevels_up--;
+		return found;
+	}
+	return expression_tree_walker(node, system_column_walker, search);
+}
+
+static bool
+keeps_sql_function_whole(Oid function_oid)
+{
+	HeapTuple	function_tuple;
+	bool		is_sql_language;
+
+	if (previous_needs_fmgr_hook && previous_needs_fmgr_hook(function_oid))
+		return true;
+	if (!is_on_branch())
+		return false;
+	function_tuple = SearchSysCache1(PROCOID, ObjectIdGetDatum(function_oid));
+	if (!HeapTupleIsValid(function_tuple))
+		return false;
+	is_sql_language = ((Form_pg_proc) GETSTRUCT(function_tuple))->prolang == SQLlanguageId;
+	ReleaseSysCache(function_tuple);
+	return is_sql_language;
+}
+
+static void
+refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
+{
+	if (is_on_branch() && !InNoForceRLSOperation())
+	{
+		PlannedStmt *statement = query_desc->plannedstmt;
+		ListCell   *cell;
+		int			range_table_index = 0;
+		int64		planned_pin;
+		int64		shown_pin = 0;
+		int64		listed_pin;
+		int32		listed_layer;
+		bool		is_tag;
+
+		foreach(cell, statement->rtable)
+		{
+			RangeTblEntry *reference = lfirst_node(RangeTblEntry, cell);
+
+			range_table_index++;
+			if (reference->rtekind != RTE_RELATION || reference->relkind != RELKIND_RELATION ||
+				!rowbranch_is_enabled_table(reference->relid))
+				continue;
+			if (is_marked(reference, PERMISSION_HOLDER_MARK))
+				continue;
+			if (list_member_int(statement->resultRelations, range_table_index) && !IsParallelWorker() &&
+				read_listed_branch(query_desc->snapshot, &listed_pin, &listed_layer, &is_tag) && is_tag)
+				refuse_write_on_a_tag();
+			if (list_member_int(statement->resultRelations, range_table_index))
+				ereport(ERROR,
+						(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						 errmsg("this way of writing \"%s\" from a session on branch \"%s\" is not supported yet",
+								get_rel_name(reference->relid), session_branch)));
+			if (!is_table_arm(reference, &planned_pin))
+				ereport(ERROR,
+						(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						 errmsg("statement would read \"%s\" of main from a session on branch \"%s\"",
+								get_rel_name(reference->relid), session_branch)));
+			if (planned_pin != shown_pin && !IsParallelWorker() && !snapshot_shows_pin(query_desc->snapshot, planned_pin))
+			{
+				AcceptInvalidationMessages();
+				ereport(ERROR,
+						(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+						 errmsg("could not serialize access to branch \"%s\" due to a concurrent create, merge or drop",
+								session_branch)));
+			}
+			shown_pin = planned_pin;
+		}
+	}
+	if (previous_executor_start_hook)
+		previous_executor_start_hook(query_desc, eflags);
+	else
+		standard_ExecutorStart(query_desc, eflags);
+}
+
+static bool
+is_table_arm(RangeTblEntry *reference, int64 *planned_pin)
+{
+	size_t		mark_length = strlen(MAIN_ARM_MARK);
+
+	if (reference->eref == NULL || strncmp(reference->eref->aliasname, MAIN_ARM_MARK, mark_length) != 0)
+		return false;
+	*planned_pin = strtoll(reference->eref->aliasname + mark_length, NULL, 10);
+	return true;
+}
+
+static bool
+snapshot_shows_pin(Snapshot snapshot, int64 pin)
+{
+	int64		listed_pin;
+	int32		listed_layer;
+	bool		is_tag;
+
+	return read_listed_branch(snapshot, &listed_pin, &listed_layer, &is_tag) && listed_pin == pin;
+}
+
+static void
+refuse_write_on_a_tag(void)
+{
+	ereport(ERROR,
+			(errcode(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+			 errmsg("tag \"%s\" cannot be written", session_branch),
+			 errhint("A tag is one moment of main, kept as it was. A session writes on a branch.")));
+}
+
+static bool
+read_listed_branch(Snapshot snapshot, int64 *listed_pin, int32 *listed_layer, bool *is_tag)
+{
+	Relation	branch_list = table_open(get_relname_relid("branch_list", get_namespace_oid("rowbranch", false)), AccessShareLock);
+	TupleDesc	columns = RelationGetDescr(branch_list);
+	ScanKeyData name_is;
+	SysScanDesc listed_branches;
+	HeapTuple	listed;
+	bool		is_listed;
+
+	ScanKeyEntryInitialize(&name_is, 0, BRANCH_LIST_NAME, BTEqualStrategyNumber, InvalidOid,
+						   TupleDescAttr(columns, BRANCH_LIST_NAME - 1)->attcollation, F_TEXTEQ,
+						   CStringGetTextDatum(session_branch));
+	listed_branches = systable_beginscan(branch_list, RelationGetPrimaryKeyIndex(branch_list, false), true,
+										 snapshot, 1, &name_is);
+	listed = systable_getnext(listed_branches);
+	is_listed = HeapTupleIsValid(listed);
+	if (is_listed)
+	{
+		bool		is_null;
+
+		*listed_pin = DatumGetInt64(heap_getattr(listed, BRANCH_LIST_PIN, columns, &is_null));
+		*listed_layer = DatumGetInt32(heap_getattr(listed, BRANCH_LIST_LAYER, columns, &is_null));
+		*is_tag = DatumGetBool(heap_getattr(listed, BRANCH_LIST_IS_TAG, columns, &is_null));
+	}
+	systable_endscan(listed_branches);
+	table_close(branch_list, AccessShareLock);
+	return is_listed;
+}
+
+static void
+plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel)
+{
+	if (previous_get_relation_info_hook)
+		previous_get_relation_info_hook(root, relation_oid, inhparent, rel);
+	if (rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST || !is_layer(relation_oid))
+		return;
+	if (rel->pages > 0)
+		rel->tuples = rint(rel->tuples * LAYER_PAGES_PLANNED_AT_LEAST / rel->pages);
+	else
+	{
+		Relation	layer = table_open(relation_oid, NoLock);
+		int32		row_bytes = get_rel_data_width(layer, rel->attr_widths - rel->min_attr) + MAXALIGN(SizeofHeapTupleHeader) + sizeof(ItemIdData);
+
+		rel->tuples = rint((double) (BLCKSZ - SizeOfPageHeaderData) / row_bytes * LAYER_PAGES_PLANNED_AT_LEAST);
+		table_close(layer, NoLock);
+	}
+	rel->pages = LAYER_PAGES_PLANNED_AT_LEAST;
+}
+
+static bool
+is_layer(Oid relation_oid)
+{
+	char	   *relation_name;
+
+	if (get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch", true))
+		return false;
+	relation_name = get_rel_name(relation_oid);
+	return relation_name != NULL && strncmp(relation_name, "layer_", strlen("layer_")) == 0;
+}
+
+static void
+claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
+{
+	EState	   *estate = query_desc->estate;
+	List	   *claims = claims_not_run(estate);
+
+	if (claims != NIL)
+	{
+		CommandId	claim_command = estate->es_output_cid;
+		ListCell   *cell;
+
+		CommandCounterIncrement();
+		estate->es_output_cid = GetCurrentCommandId(true);
+		estate->es_snapshot->curcid = estate->es_output_cid;
+		foreach(cell, claims)
+			run_claim(lfirst(cell), estate, claim_command);
+	}
+	if (previous_executor_run_hook)
+		previous_executor_run_hook(query_desc, direction, count);
+	else
+		standard_ExecutorRun(query_desc, direction, count);
+}
+
+static List *
+claims_not_run(EState *estate)
+{
+	List	   *claims = NIL;
+	ListCell   *cell;
+
+	foreach(cell, estate->es_subplanstates)
+	{
+		ModifyTableState *writer = (ModifyTableState *) lfirst(cell);
+
+		if (writer != NULL && IsA(writer, ModifyTableState) && !writer->mt_done && is_claim(writer, estate))
+			claims = lappend(claims, writer);
+	}
+	return claims;
+}
+
+static void
+run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command)
+{
+	CommandId	statement_command = estate->es_output_cid;
+	MemoryContext caller_context = MemoryContextSwitchTo(estate->es_query_cxt);
+
+	outerPlanState(claim)->ExecProcNode = compute_at_statement_command;
+	estate->es_output_cid = claim_command;
+	while (!TupIsNull(ExecProcNode(&claim->ps)))
+		;
+	estate->es_output_cid = statement_command;
+	MemoryContextSwitchTo(caller_context);
+}
+
+static TupleTableSlot *
+compute_at_statement_command(PlanState *rows)
+{
+	EState	   *estate = rows->state;
+	CommandId	claim_command = estate->es_output_cid;
+	TupleTableSlot *row;
+
+	estate->es_output_cid = estate->es_snapshot->curcid;
+	if (rows->instrument)
+		InstrStartNode(rows->instrument);
+	row = rows->ExecProcNodeReal(rows);
+	if (rows->instrument)
+		InstrStopNode(rows->instrument, TupIsNull(row) ? 0.0 : 1.0);
+	estate->es_output_cid = claim_command;
+	return row;
+}
+
+static bool
+is_claim(ModifyTableState *writer, EState *estate)
+{
+	ModifyTable *plan = (ModifyTable *) writer->ps.plan;
+	RangeTblEntry *target;
+
+	if (plan->operation != CMD_INSERT || plan->canSetTag || list_length(plan->resultRelations) != 1)
+		return false;
+	target = exec_rt_fetch(linitial_int(plan->resultRelations), estate);
+	return is_marked(target, CLAIM_MARK);
+}
+
+static bool
+is_marked(RangeTblEntry *reference, const char *mark)
+{
+	return reference->eref != NULL && strcmp(reference->eref->aliasname, mark) == 0;
+}
+
+static int
+column_count_of(Oid relation_oid)
+{
+	HeapTuple	class_tuple = SearchSysCache1(RELOID, ObjectIdGetDatum(relation_oid));
+	int			column_count;
+
+	if (!HeapTupleIsValid(class_tuple))
+		elog(ERROR, "cache lookup failed for relation %u", relation_oid);
+	column_count = ((Form_pg_class) GETSTRUCT(class_tuple))->relnatts;
+	ReleaseSysCache(class_tuple);
+	return column_count;
+}
+
+static bool
+is_on_branch(void)
+{
+	return session_branch != NULL && session_branch[0] != '\0' && strcmp(session_branch, "main") != 0;
+}
+
+const char *
+rowbranch_branch_of_the_session(void)
+{
+	return is_on_branch() ? session_branch : NULL;
+}
+
+bool
+rowbranch_is_enabled_table(Oid table_oid)
+{
+	Oid			storage_namespace = get_namespace_oid("rowbranch", true);
+	char		layer_name[NAMEDATALEN];
+
+	if (!OidIsValid(storage_namespace))
+		return false;
+	snprintf(layer_name, sizeof(layer_name), "layer_%u", table_oid);
+	return OidIsValid(get_relname_relid(layer_name, storage_namespace));
+}
