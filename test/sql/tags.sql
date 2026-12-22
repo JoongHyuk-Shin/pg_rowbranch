@@ -227,10 +227,13 @@ CREATE TABLE kept AS SELECT * FROM item;
 SELECT * FROM kept ORDER BY id;
 COPY (SELECT * FROM item ORDER BY id) TO STDOUT;
 CREATE TEMP TABLE copied (LIKE item);
-COPY item TO PROGRAM 'cat > /tmp/rowbranch_tags_copied';
-COPY copied FROM '/tmp/rowbranch_tags_copied';
+SELECT '/tmp/rowbranch_tags_' || pg_backend_pid() AS scratch \gset
+\setenv ROWBRANCH_SCRATCH :scratch
+\set copy_to_scratch 'cat > ' :scratch
+COPY item TO PROGRAM :'copy_to_scratch';
+COPY copied FROM :'scratch';
 SELECT * FROM copied ORDER BY id;
-\! rm -f /tmp/rowbranch_tags_copied
+\! rm -f $ROWBRANCH_SCRATCH
 SET debug_parallel_query = on;
 SELECT count(*), sum(qty) FROM item;
 RESET debug_parallel_query;
