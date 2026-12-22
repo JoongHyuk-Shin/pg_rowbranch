@@ -11,6 +11,7 @@ pg_rowbranch adds branches to the rows of ordinary PostgreSQL 18 tables. After `
 - `enable` and `disable`, by a superuser or the table's owner
 - `create_branch`, `drop_branch` and `branches()`; a branch is made from `main` or from another branch, to any depth
 - `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `COPY ... FROM` and `INSERT ... ON CONFLICT` on the primary key, on a branch
+- `UPDATE` of a key column on a branch: the row leaves its old key and is read at the new one. `diff` and `merge` see a delete and an insert, so a row that a branch and its parent each moved to a different key is at both keys after `merge`. A key that another row of the branch holds raises `23505`; two rows can take each other's key in one statement, which on `main` the table's own key refuses
 - `diff`, `conflicts` and `merge` of a branch into the branch it was made from
 - `create_tag`, `drop_tag` and `tags()`: a session on a tag reads every enabled table as `main` was at that moment
 - `history(table, key)`: the row as each tag saw it, and as it is now
@@ -23,10 +24,15 @@ These raise an error on a branch:
 
 - A branch made from a tag
 - `SELECT ... FOR UPDATE` and the other locking clauses
-- `MERGE`, `UPDATE` of a key column, `INSERT ... ON CONFLICT` on another unique key, and `WHERE CURRENT OF`
-- `merge` into a branch other than `main` of a row whose key was written again as an equal value in another form (`1.0` as `1.00`), which takes that `UPDATE` of a key column
+- `MERGE`, `INSERT ... ON CONFLICT` on another unique key, and `WHERE CURRENT OF`
+- `UPDATE` of a key column with `RETURNING` of `old` values or of another table's columns, or with `SET (a, b) = (SELECT ...)`
 - `TABLESAMPLE`
 - `diff`, `conflicts`, `merge` and `drop_branch` for a role that a row-level security policy applies to
+
+These go through on a branch and differ from a plain table:
+
+- A write on a branch is checked against the table's primary key, `NOT NULL` and the types of its columns. `CHECK`, unique and exclusion constraints, foreign keys and the table's triggers are not applied on a branch: `merge` into `main` writes the table itself, which applies them then and takes nothing of the merge when a row breaks one
+- An `UPDATE` or `DELETE` that finds a row by a column other than its key, and waits for another session on the same branch that is moving that row to another key, changes no row; on a plain table it writes the row at its new key
 
 ## Build and test
 

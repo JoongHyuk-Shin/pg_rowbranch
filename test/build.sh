@@ -61,7 +61,7 @@ case "$mutation" in
     sed -i '/^CREATE FUNCTION rowbranch.claim_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
     echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   included_columns_in_the_key_of_the_write)
-    sed -i '/^CREATE FUNCTION rowbranch.write_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
+    sed -i '/^CREATE FUNCTION rowbranch.layer_write_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
     echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   included_columns_in_the_key_of_the_claim_of_given_keys)
     sed -i '/^CREATE FUNCTION rowbranch.claim_given_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
@@ -388,8 +388,74 @@ case "$mutation" in
     sed -i 's/if (writer != NULL && IsA(writer, ModifyTableState) && !writer->mt_done && is_claim(writer, estate))/if (false)/' src/routing.c
     grep -c 'if (false)' src/routing.c ;;
   writes_in_with_not_routed)
-    sed -i 's/^\t\troute_writes_in_with(parse, &context);$/\t\t(void) reports_delete;/' src/routing.c
-    grep -c '(void) reports_delete;' src/routing.c ;;
+    sed -i 's/^\t\troute_writes_in_with(parse, &context);$/\t\t(void) reported_command;/' src/routing.c
+    grep -c '(void) reported_command;' src/routing.c ;;
+  update_of_a_key_leaves_the_old_key)
+    sed -i '/^move_rows_to_new_keys(/,/^}/s/makeBoolConst(true, false), LAYER_DEAD_ATTNO/makeBoolConst(false, false), LAYER_DEAD_ATTNO/' src/routing.c
+    grep -c 'list_make1(makeTargetEntry((Expr \*) makeBoolConst(false, false), LAYER_DEAD_ATTNO' src/routing.c ;;
+  rows_of_other_layers_and_dead_rows_moved)
+    sed -i '/^move_rows_to_new_keys(/,/^}/s/^\twrite->jointree->quals = make_and_qual(write->jointree->quals, own_rows);$/\t(void) own_rows;/' src/routing.c
+    grep -c '^	(void) own_rows;$' src/routing.c ;;
+  rows_put_before_the_move_ends)
+    sed -i 's/^\t(void) move_walker(outerPlanState(put), NULL);$/\t(void) move_walker;/' src/routing.c
+    grep -c '^	(void) move_walker;$' src/routing.c ;;
+  rows_put_at_the_command_of_the_move)
+    sed -i 's/^\testate->es_output_cid = estate->es_snapshot->curcid + 1;$/\testate->es_output_cid = estate->es_snapshot->curcid;/' src/routing.c
+    echo $(($(grep -c '^	estate->es_output_cid = estate->es_snapshot->curcid;$' src/routing.c) - 2)) ;;
+  no_command_kept_for_the_rows_put)
+    sed -i 's/^\t\t\tCommandCounterIncrement();$/\t\t\t(void) 0;/' src/routing.c
+    grep -c '^			(void) 0;$' src/routing.c ;;
+  rows_moved_again_for_each_row_returned)
+    sed -i 's/ && !reader->leader->eof_cte)$/)/' src/routing.c
+    grep -c 'is_write_marked(reader->cteplanstate, node->state, CMD_UPDATE, MOVED_MARK))$' src/routing.c ;;
+  rows_put_not_counted_for_explain)
+    sed -i '/^put_after_the_move(/,/^}/s/^\t\tInstrStopNode(put->instrument, TupIsNull(row) ? 0.0 : 1.0);$/\t\t(void) 0;/' src/routing.c
+    grep -c '^		(void) 0;$' src/routing.c ;;
+  two_rows_moved_to_one_key_put_as_one)
+    sed -i 's/CASE WHEN count(\*) OVER (PARTITION BY %2\$s) > 1 THEN/CASE WHEN false THEN/' pg_rowbranch--0.2.sql
+    grep -c 'CASE WHEN false THEN rowbranch.duplicate_key(%3' pg_rowbranch--0.2.sql ;;
+  row_moved_onto_an_inherited_key)
+    sed -i 's/^\tput->withCheckOptions = list_make1(key_is_free);$/\t(void) key_is_free;/' src/routing.c
+    grep -c '^	(void) key_is_free;$' src/routing.c ;;
+  checks_of_a_policy_left_with_the_move)
+    sed -i 's/^\tcheck_as_an_inserted_row(put, write->withCheckOptions, target_index);$/\t(void) check_as_an_inserted_row;/' src/routing.c
+    grep -c '^	(void) check_as_an_inserted_row;$' src/routing.c ;;
+  checks_of_a_policy_kept_as_checks_of_an_update)
+    sed -i 's/^\t\tcheck->kind = WCO_RLS_INSERT_CHECK;$/\t\t(void) check;/' src/routing.c
+    grep -c '^		(void) check;$' src/routing.c ;;
+  rows_hidden_by_a_policy_moved)
+    sed -i 's/^\ttarget->eref = makeAlias(MOVED_MARK, target->eref->colnames);$/&\n\ttarget->securityQuals = NIL;/' src/routing.c
+    grep -c '^	target->securityQuals = NIL;$' src/routing.c ;;
+  update_of_a_key_reported_as_an_insert)
+    sed -i 's/^\t\t\*reported_command = CMD_UPDATE;$/\t\t(void) reported_command;/' src/routing.c
+    grep -c '(void) reported_command;' src/routing.c ;;
+  move_counted_as_rows_of_the_statement)
+    sed -i '/^move_rows_to_new_keys(/,/^}/s/^\twrite->canSetTag = false;$/\t(void) 0;/' src/routing.c
+    grep -c '^	(void) 0;$' src/routing.c ;;
+  update_of_a_key_without_its_query_identifier)
+    sed -i 's/^\tput->queryId = write->queryId;$/\t(void) 0;/' src/routing.c
+    grep -c '^	(void) 0;$' src/routing.c ;;
+  with_queries_of_the_statement_not_counted_for_the_move)
+    sed -i '/^move_rows_to_new_keys(/,/^}/s/^\tquery_tree_walker(write, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);$/\t(void) levels;/' src/routing.c
+    grep -c '^	(void) levels;$' src/routing.c ;;
+  update_of_a_key_from_one_subquery_routed)
+    sed -i 's/(assigns_from_one_subquery(write) || returns_more_than_the_new_row(write))/(returns_more_than_the_new_row(write))/' src/routing.c
+    grep -c 'assigns_key(write, table) && (returns_more_than_the_new_row(write))' src/routing.c ;;
+  update_of_a_key_returning_the_old_row_routed)
+    sed -i 's/ || var->varreturningtype == VAR_RETURNING_OLD);$/);/' src/routing.c
+    grep -c '(var->varno != search->target_index);$' src/routing.c ;;
+  update_of_a_key_returning_another_relation_routed)
+    sed -i 's/(var->varno != search->target_index || var->varreturningtype == VAR_RETURNING_OLD);$/(var->varreturningtype == VAR_RETURNING_OLD);/' src/routing.c
+    grep -c '^			(var->varreturningtype == VAR_RETURNING_OLD);$' src/routing.c ;;
+  update_of_a_key_returning_a_value_of_a_view_routed)
+    sed -i '/^other_value_walker(/,/^}/{/^\tif (IsA(node, ReturningExpr))$/,/^\t\treturn true;$/d}' src/routing.c
+    echo $((2 - $(grep -c 'IsA(node, ReturningExpr)' src/routing.c))) ;;
+  read_of_inherited_keys_for_a_move_routed_again)
+    sed -i '/^move_rows_to_new_keys(/,/^}/s/^\tcontext->routed_reads = lappend(context->routed_reads, .*$/\t(void) key_probe;/' src/routing.c
+    grep -c '^	(void) key_probe;$' src/routing.c ;;
+  columns_of_a_subquery_taken_for_other_values_returned)
+    sed -i '/^other_value_walker(/,/^}/s/^\t\tsearch->sublevels_up++;$/\t\t(void) 0;/' src/routing.c
+    grep -c '^		(void) 0;$' src/routing.c ;;
   rows_of_a_claim_computed_at_its_command)
     sed -i 's/^\touterPlanState(claim)->ExecProcNode = compute_at_statement_command;$/\t(void) compute_at_statement_command;/' src/routing.c
     grep -c '(void) compute_at_statement_command;' src/routing.c ;;
@@ -422,7 +488,7 @@ case "$mutation" in
     grep -c '(void) key_is_free;' src/routing.c ;;
   insert_over_own_row)
     sed -i 's/ELSE rowbranch.duplicate_key(%7$L::regclass) END'"'"'$/ELSE false END'"'"'/' pg_rowbranch--0.2.sql
-    grep -c 'ELSE false END' pg_rowbranch--0.2.sql ;;
+    grep -c 'ELSE false END'"'"'$' pg_rowbranch--0.2.sql ;;
   no_guard)
     sed -i 's/^\t*!rowbranch_is_enabled_table(reference->relid))$/true)/' src/routing.c
     grep -c '^true)$' src/routing.c ;;
@@ -601,7 +667,10 @@ case "$mutation" in
     sed -i "s/^                WHEN t.attisdropped AND NOT s.attisdropped THEN 'dropped'\$/                WHEN t.attisdropped AND NOT s.attisdropped THEN 'other'/" pg_rowbranch--0.2.sql
     grep -c "^                WHEN t.attisdropped AND NOT s.attisdropped THEN 'other'\$" pg_rowbranch--0.2.sql ;;
   dropped_columns_given_to_an_upsert)
-    sed -i 's/^\t\tif (attribute->attisdropped || attribute->attgenerated != /\t\tif (attribute->attgenerated != /' src/routing.c
+    sed -i '/^move_given_rows_to_with_query(/,/^}/s/^\t\tif (attribute->attisdropped || attribute->attgenerated != /\t\tif (attribute->attgenerated != /' src/routing.c
+    grep -c 'if (attribute->attgenerated != ' src/routing.c ;;
+  dropped_columns_moved_to_a_new_key)
+    sed -i '/^values_at_the_new_key(/,/^}/s/^\t\tif (attribute->attisdropped || attribute->attgenerated != /\t\tif (attribute->attgenerated != /' src/routing.c
     grep -c 'if (attribute->attgenerated != ' src/routing.c ;;
   dropped_columns_named_by_a_copy)
     sed -i 's/^\t\tif (column->attisdropped || column->attgenerated)$/\t\tif (column->attgenerated)/' src/copy.c
@@ -616,7 +685,7 @@ case "$mutation" in
     sed -i "/^CREATE FUNCTION rowbranch.first_given_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
     grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
   dropped_columns_written)
-    sed -i "/^CREATE FUNCTION rowbranch.write_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
+    sed -i "/^CREATE FUNCTION rowbranch.layer_write_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
     grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
   dropped_columns_listed_for_a_comparison)
     sed -i 's/^     WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped AND (among IS NULL OR a.attname = ANY (among))$/     WHERE a.attrelid = tbl AND a.attnum > 0 AND (among IS NULL OR a.attname = ANY (among))/' pg_rowbranch--0.2.sql

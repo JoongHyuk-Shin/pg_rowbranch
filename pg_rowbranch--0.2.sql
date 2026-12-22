@@ -1006,12 +1006,19 @@ END
 $$;
 
 CREATE FUNCTION rowbranch.write_sql(tbl regclass, branch text) RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT rowbranch.layer_write_sql(tbl, branch, false) $$;
+
+CREATE FUNCTION rowbranch.move_sql(tbl regclass, branch text) RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT rowbranch.layer_write_sql(tbl, branch, true) $$;
+
+CREATE FUNCTION rowbranch.layer_write_sql(tbl regclass, branch text, of_moved_rows boolean) RETURNS text
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     written rowbranch.branch_list;
     storage rowbranch.enabled;
     table_columns text;
     null_columns text;
+    given_rows text;
     taken_columns text;
     key_columns text;
     inherits_key text;
@@ -1037,12 +1044,17 @@ BEGIN
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
      WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
-    RETURN format('INSERT INTO %1$s AS rb_row (rb_layer, rb_dead, %2$s) SELECT %3$s, false, %4$s'
+    given_rows := CASE WHEN of_moved_rows
+                       THEN format('SELECT %1$s, CASE WHEN count(*) OVER (PARTITION BY %2$s) > 1 THEN rowbranch.duplicate_key(%3$L::regclass) ELSE false END, %4$s FROM rb_moved',
+                                   written.layer, key_columns, tbl::oid, table_columns)
+                       ELSE format('SELECT %1$s, false, %2$s', written.layer, null_columns) END;
+    RETURN format(CASE WHEN of_moved_rows THEN 'WITH rb_moved AS (SELECT %2$s FROM %1$s WHERE false) ' ELSE '' END ||
+                  'INSERT INTO %1$s AS rb_row (rb_layer, rb_dead, %2$s) %4$s'
                   ' ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = false, %6$s'
                   ' WHERE CASE WHEN rb_row.rb_dead THEN true ELSE rowbranch.duplicate_key(%7$L::regclass) END'
                   ' RETURNING CASE WHEN EXISTS (SELECT 1 FROM (%8$s) AS rb_inherited WHERE %9$s) THEN rowbranch.duplicate_key(%7$L::regclass) ELSE true END,'
                   ' rb_row.rb_layer = %3$s AND NOT rb_row.rb_dead',
-                  storage.layer, table_columns, written.layer, null_columns, key_columns, taken_columns, tbl::oid,
+                  storage.layer, table_columns, written.layer, given_rows, key_columns, taken_columns, tbl::oid,
                   rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), inherits_key);
 END
 $$;

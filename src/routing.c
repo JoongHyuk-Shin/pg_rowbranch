@@ -67,8 +67,12 @@ PG_FUNCTION_INFO_V1(rowbranch_forget_plans);
 #define CLAIM_MARK "rb_claim: the copy of inherited rows ahead of a branch write, as named by pg_rowbranch"
 #define PERMISSION_HOLDER_MARK "rb_checked: the entry that keeps the privileges of the table checked, as named by pg_rowbranch"
 #define GIVEN_MARK "rb_given: the rows an INSERT ... ON CONFLICT gives, computed once, as named by pg_rowbranch"
+#define MOVED_MARK "rb_moved: the rows an UPDATE of a key leaves at their old keys, as named by pg_rowbranch"
+#define NEW_KEYS_MARK "rb_row: the rows an UPDATE of a key puts at their new keys, as named by pg_rowbranch"
 #define LAYER_FIXED_COLUMNS 2
 
+StaticAssertDecl(sizeof(MOVED_MARK) > NAMEDATALEN, "a statement must not be able to name a WITH query as the moved rows are named");
+StaticAssertDecl(sizeof(NEW_KEYS_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the rows at their new keys");
 StaticAssertDecl(sizeof(MAIN_ARM_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the table arm");
 StaticAssertDecl(sizeof(CLAIM_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the claim");
 StaticAssertDecl(sizeof(PERMISSION_HOLDER_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the privilege holder");
@@ -83,7 +87,8 @@ typedef enum TemplateKind
 	CLAIM,
 	LAYER_WRITE,
 	CLAIM_GIVEN,
-	FIRST_GIVEN
+	FIRST_GIVEN,
+	LAYER_MOVE
 } TemplateKind;
 
 typedef struct RouteContext
@@ -100,6 +105,12 @@ typedef struct AbsentSide
 	int			sublevels_up;
 	bool		only_of_a_tombstone;
 } AbsentSide;
+
+typedef struct OtherValueSearch
+{
+	Index		target_index;
+	int			sublevels_up;
+} OtherValueSearch;
 
 typedef struct SystemColumnSearch
 {
@@ -129,7 +140,7 @@ typedef struct CteLevelContext
 	List	   *outer_with_queries;
 } CteLevelContext;
 
-static const char *const template_functions[] = {"branch_sql", "claim_sql", "write_sql", "claim_given_sql", "first_given_sql"};
+static const char *const template_functions[] = {"branch_sql", "claim_sql", "write_sql", "claim_given_sql", "first_given_sql", "move_sql"};
 
 static post_parse_analyze_hook_type previous_post_parse_analyze_hook = NULL;
 static planner_hook_type previous_planner_hook = NULL;
@@ -150,11 +161,14 @@ static Oid	role_the_next_own_statement_runs_as = InvalidOid;
 static void branch_changed(const char *new_value, void *extra);
 static void end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState *jstate);
 static PlannedStmt *route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params);
-static Query *route_write(Query *write, RouteContext *context, bool *reports_delete);
+static Query *route_write(Query *write, RouteContext *context, CmdType *reported_command);
 static void route_writes_in_with(Query *statement, RouteContext *context);
 static bool is_routable_write(Query *write, Relation table);
 static bool is_conflict_on_the_key(Query *write, Relation table);
 static bool assigns_key(Query *write, Relation table);
+static bool assigns_from_one_subquery(Query *write);
+static bool returns_more_than_the_new_row(Query *write);
+static bool other_value_walker(Node *node, void *context_pointer);
 static bool current_of_walker(Node *node, void *context);
 static Oid	lock_branch_for_write(void);
 static Oid	lock_relation_of_the_branch_now(void);
@@ -170,6 +184,9 @@ static CommonTableExpr *claim_of_given_keys(Query *write, Relation table, RouteC
 static void move_given_rows_to_with_query(Query *write, Relation table);
 static RangeTblEntry *inert_entry(void);
 static void point_at_given_rows(Query *own_text);
+static Query *move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *context);
+static List *values_at_the_new_key(List *assignments, Relation table, Index target_index);
+static void check_as_an_inserted_row(Query *put, List *checks_of_the_update, Index target_index);
 static Query *move_target_to_layer(Query *write, Relation table, Query *layer_write, RouteContext *context);
 static RangeTblEntry *permission_holder_of(Oid table_oid, Index permission_index);
 static Bitmapset *layer_columns_of(Bitmapset *table_columns);
@@ -213,6 +230,10 @@ static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, b
 static bool is_layer(Oid relation_oid);
 static void claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static List *claims_not_run(EState *estate);
+static List *puts_not_prepared(QueryDesc *query_desc);
+static TupleTableSlot *put_after_the_move(PlanState *put);
+static bool move_walker(PlanState *node, void *context);
+static bool is_write_marked(PlanState *node, EState *estate, CmdType operation, const char *mark);
 static void run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command);
 static TupleTableSlot *compute_at_statement_command(PlanState *rows);
 static bool is_claim(ModifyTableState *writer, EState *estate);
@@ -319,14 +340,14 @@ own_statement_walker(Node *node, void *context)
 static PlannedStmt *
 route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params)
 {
-	bool		reports_delete = false;
+	CmdType		reported_command = CMD_UNKNOWN;
 	PlannedStmt *plan;
 
 	if (is_on_branch() && !InNoForceRLSOperation())
 	{
 		RouteContext context = {NIL};
 
-		parse = route_write(parse, &context, &reports_delete);
+		parse = route_write(parse, &context, &reported_command);
 		route_writes_in_with(parse, &context);
 		route_walker((Node *) parse, &context);
 	}
@@ -334,19 +355,20 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 		plan = previous_planner_hook(parse, query_string, cursor_options, bound_params);
 	else
 		plan = standard_planner(parse, query_string, cursor_options, bound_params);
-	if (reports_delete)
-		plan->commandType = CMD_DELETE;
+	if (reported_command != CMD_UNKNOWN)
+		plan->commandType = reported_command;
 	return plan;
 }
 
 static Query *
-route_write(Query *write, RouteContext *context, bool *reports_delete)
+route_write(Query *write, RouteContext *context, CmdType *reported_command)
 {
 	RangeTblEntry *target;
 	Relation	table;
 	Query	   *layer_write;
 	CommonTableExpr *claim = NULL;
 	Oid			branch_lock;
+	bool		moves_keys;
 
 	if (write->resultRelation == 0)
 		return write;
@@ -360,13 +382,18 @@ route_write(Query *write, RouteContext *context, bool *reports_delete)
 		return write;
 	}
 	branch_lock = lock_branch_for_write();
-	layer_write = template_of(RelationGetRelid(table), LAYER_WRITE);
+	moves_keys = write->commandType == CMD_UPDATE && assigns_key(write, table);
+	layer_write = template_of(RelationGetRelid(table), moves_keys ? LAYER_MOVE : LAYER_WRITE);
 	if (write->commandType != CMD_INSERT)
 		claim = claim_of(write, table, context);
 	else if (write->onConflict != NULL)
 		claim = claim_of_given_keys(write, table, context);
-	write = move_target_to_layer(write, table, layer_write, context);
-	if (write->commandType == CMD_INSERT)
+	if (moves_keys)
+	{
+		write = move_rows_to_new_keys(write, table, layer_write, context);
+		*reported_command = CMD_UPDATE;
+	}
+	else if ((write = move_target_to_layer(write, table, layer_write, context))->commandType == CMD_INSERT)
 	{
 		OnConflictExpr *stated = write->onConflict;
 
@@ -383,7 +410,7 @@ route_write(Query *write, RouteContext *context, bool *reports_delete)
 		{
 			mark_dead_instead_of_delete(write);
 			return_null_for(write, VAR_RETURNING_NEW, false);
-			*reports_delete = true;
+			*reported_command = CMD_DELETE;
 		}
 	}
 	if (claim != NULL)
@@ -407,10 +434,10 @@ route_writes_in_with(Query *statement, RouteContext *context)
 	{
 		CommonTableExpr *with_query = lfirst_node(CommonTableExpr, cell);
 		Query	   *part = castNode(Query, with_query->ctequery);
-		bool		reports_delete;
+		CmdType		reported_command;
 
 		if (part->commandType != CMD_SELECT)
-			with_query->ctequery = (Node *) route_write(part, context, &reports_delete);
+			with_query->ctequery = (Node *) route_write(part, context, &reported_command);
 	}
 	context->outer_with_queries = NIL;
 }
@@ -425,7 +452,8 @@ is_routable_write(Query *write, Relation table)
 		case CMD_INSERT:
 			return write->onConflict == NULL || is_conflict_on_the_key(write, table);
 		case CMD_UPDATE:
-			return !assigns_key(write, table) && !current_of_walker(write->jointree->quals, NULL);
+			return !current_of_walker(write->jointree->quals, NULL) &&
+				!(assigns_key(write, table) && (assigns_from_one_subquery(write) || returns_more_than_the_new_row(write)));
 		case CMD_DELETE:
 			return !current_of_walker(write->jointree->quals, NULL);
 		default:
@@ -482,6 +510,55 @@ assigns_key(Query *write, Relation table)
 			return true;
 	}
 	return false;
+}
+
+static bool
+assigns_from_one_subquery(Query *write)
+{
+	ListCell   *cell;
+
+	foreach(cell, write->targetList)
+	{
+		if (lfirst_node(TargetEntry, cell)->resjunk)
+			return true;
+	}
+	return false;
+}
+
+static bool
+returns_more_than_the_new_row(Query *write)
+{
+	OtherValueSearch search = {.target_index = write->resultRelation};
+
+	return other_value_walker((Node *) write->returningList, &search);
+}
+
+static bool
+other_value_walker(Node *node, void *context_pointer)
+{
+	OtherValueSearch *search = context_pointer;
+
+	if (node == NULL)
+		return false;
+	if (IsA(node, Var))
+	{
+		Var		   *var = (Var *) node;
+
+		return var->varlevelsup == search->sublevels_up &&
+			(var->varno != search->target_index || var->varreturningtype == VAR_RETURNING_OLD);
+	}
+	if (IsA(node, ReturningExpr))
+		return true;
+	if (IsA(node, Query))
+	{
+		bool		found;
+
+		search->sublevels_up++;
+		found = query_tree_walker((Query *) node, other_value_walker, search, 0);
+		search->sublevels_up--;
+		return found;
+	}
+	return expression_tree_walker(node, other_value_walker, search);
 }
 
 static bool
@@ -802,6 +879,90 @@ point_at_given_rows(Query *own_text)
 
 	own_text->cteList = NIL;
 	query_tree_walker(own_text, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
+}
+
+static Query *
+move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *context)
+{
+	CommonTableExpr *moved_rows = linitial_node(CommonTableExpr, put->cteList);
+	RangeTblEntry *moved_rows_read = linitial_node(RangeTblEntry, given_rows_of(put)->rtable);
+	Node	   *inherits_key = (Node *) linitial_node(TargetEntry, put->returningList)->expr;
+	Node	   *own_rows = (Node *) lsecond_node(TargetEntry, put->returningList)->expr;
+	CaseWhen   *when_inherited = linitial_node(CaseWhen, castNode(CaseExpr, inherits_key)->args);
+	Query	   *key_probe = castNode(Query, castNode(SubLink, when_inherited->expr)->subselect);
+	WithCheckOption *key_is_free = makeNode(WithCheckOption);
+	Index		target_index = write->resultRelation;
+	CteLevelContext levels = {.levels_added = 1};
+	RangeTblEntry *target;
+
+	write = move_target_to_layer(write, table, put, context);
+	target = rt_fetch(put->resultRelation, put->rtable);
+	target->eref = makeAlias(NEW_KEYS_MARK, target->eref->colnames);
+	context->routed_reads = lappend(context->routed_reads, linitial_node(RangeTblEntry, key_probe->rtable)->subquery);
+	key_is_free->kind = WCO_RLS_INSERT_CHECK;
+	key_is_free->relname = pstrdup(RelationGetRelationName(table));
+	key_is_free->qual = inherits_key;
+	put->withCheckOptions = list_make1(key_is_free);
+	check_as_an_inserted_row(put, write->withCheckOptions, target_index);
+	put->returningList = write->returningList;
+	ChangeVarNodes((Node *) put->returningList, target_index, put->resultRelation, 0);
+	put->cteList = list_concat(write->cteList, put->cteList);
+	put->hasModifyingCTE = true;
+	put->queryId = write->queryId;
+	put->stmt_location = write->stmt_location;
+	put->stmt_len = write->stmt_len;
+	target = rt_fetch(target_index, write->rtable);
+	target->eref = makeAlias(MOVED_MARK, target->eref->colnames);
+	ChangeVarNodes(own_rows, put->resultRelation, target_index, 0);
+	write->jointree->quals = make_and_qual(write->jointree->quals, own_rows);
+	write->returningList = values_at_the_new_key(write->targetList, table, target_index);
+	write->targetList = list_make1(makeTargetEntry((Expr *) makeBoolConst(true, false), LAYER_DEAD_ATTNO, "rb_dead", false));
+	write->withCheckOptions = NIL;
+	write->cteList = NIL;
+	write->canSetTag = false;
+	query_tree_walker(write, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
+	moved_rows->ctename = MOVED_MARK;
+	moved_rows->ctequery = (Node *) write;
+	moved_rows_read->ctename = MOVED_MARK;
+	return put;
+}
+
+static List *
+values_at_the_new_key(List *assignments, Relation table, Index target_index)
+{
+	TupleDesc	columns = RelationGetDescr(table);
+	List	   *values = NIL;
+
+	for (int column = 0; column < columns->natts; column++)
+	{
+		Form_pg_attribute attribute = TupleDescAttr(columns, column);
+		AttrNumber	layer_attno = attribute->attnum + LAYER_FIXED_COLUMNS;
+		TargetEntry *assigned;
+		Expr	   *value;
+
+		if (attribute->attisdropped || attribute->attgenerated != '\0')
+			continue;
+		assigned = get_tle_by_resno(assignments, layer_attno);
+		value = assigned != NULL ? assigned->expr :
+			(Expr *) makeVar(target_index, layer_attno, attribute->atttypid, attribute->atttypmod, attribute->attcollation, 0);
+		values = lappend(values, makeTargetEntry(value, list_length(values) + 1, pstrdup(NameStr(attribute->attname)), false));
+	}
+	return values;
+}
+
+static void
+check_as_an_inserted_row(Query *put, List *checks_of_the_update, Index target_index)
+{
+	ListCell   *cell;
+
+	foreach(cell, checks_of_the_update)
+	{
+		WithCheckOption *check = lfirst_node(WithCheckOption, cell);
+
+		ChangeVarNodes(check->qual, target_index, put->resultRelation, 0);
+		check->kind = WCO_RLS_INSERT_CHECK;
+		put->withCheckOptions = lappend(put->withCheckOptions, check);
+	}
 }
 
 static Query *
@@ -1616,8 +1777,9 @@ claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 {
 	EState	   *estate = query_desc->estate;
 	List	   *claims = claims_not_run(estate);
+	List	   *puts = puts_not_prepared(query_desc);
 
-	if (claims != NIL)
+	if (claims != NIL || puts != NIL)
 	{
 		CommandId	claim_command = estate->es_output_cid;
 		ListCell   *cell;
@@ -1625,6 +1787,13 @@ claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 		CommandCounterIncrement();
 		estate->es_output_cid = GetCurrentCommandId(true);
 		estate->es_snapshot->curcid = estate->es_output_cid;
+		if (puts != NIL)
+		{
+			CommandCounterIncrement();
+			(void) GetCurrentCommandId(true);
+		}
+		foreach(cell, puts)
+			((PlanState *) lfirst(cell))->ExecProcNode = put_after_the_move;
 		foreach(cell, claims)
 			run_claim(lfirst(cell), estate, claim_command);
 	}
@@ -1648,6 +1817,80 @@ claims_not_run(EState *estate)
 			claims = lappend(claims, writer);
 	}
 	return claims;
+}
+
+static List *
+puts_not_prepared(QueryDesc *query_desc)
+{
+	EState	   *estate = query_desc->estate;
+	List	   *writers = list_concat(list_make1(query_desc->planstate), estate->es_subplanstates);
+	List	   *puts = NIL;
+	ListCell   *cell;
+
+	foreach(cell, writers)
+	{
+		PlanState  *writer = lfirst(cell);
+
+		if (is_write_marked(writer, estate, CMD_INSERT, NEW_KEYS_MARK) && writer->ExecProcNode != put_after_the_move)
+			puts = lappend(puts, writer);
+	}
+	return puts;
+}
+
+static TupleTableSlot *
+put_after_the_move(PlanState *put)
+{
+	EState	   *estate = put->state;
+	CommandId	command_of_the_caller = estate->es_output_cid;
+	TupleTableSlot *row;
+
+	estate->es_output_cid = estate->es_snapshot->curcid;
+	(void) move_walker(outerPlanState(put), NULL);
+	estate->es_output_cid = estate->es_snapshot->curcid + 1;
+	if (put->instrument)
+		InstrStartNode(put->instrument);
+	row = put->ExecProcNodeReal(put);
+	if (put->instrument)
+		InstrStopNode(put->instrument, TupIsNull(row) ? 0.0 : 1.0);
+	estate->es_output_cid = command_of_the_caller;
+	return row;
+}
+
+static bool
+move_walker(PlanState *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, CteScanState))
+	{
+		CteScanState *reader = (CteScanState *) node;
+
+		if (is_write_marked(reader->cteplanstate, node->state, CMD_UPDATE, MOVED_MARK) && !reader->leader->eof_cte)
+		{
+			MemoryContext caller_context = MemoryContextSwitchTo(node->state->es_query_cxt);
+			TupleTableSlot *row;
+
+			do
+				row = ExecProcNode(node);
+			while (!TupIsNull(row));
+			ExecReScan(node);
+			MemoryContextSwitchTo(caller_context);
+		}
+		return false;
+	}
+	return planstate_tree_walker(node, move_walker, context);
+}
+
+static bool
+is_write_marked(PlanState *node, EState *estate, CmdType operation, const char *mark)
+{
+	ModifyTable *plan;
+
+	if (node == NULL || !IsA(node, ModifyTableState))
+		return false;
+	plan = (ModifyTable *) node->plan;
+	return plan->operation == operation && list_length(plan->resultRelations) == 1 &&
+		is_marked(exec_rt_fetch(linitial_int(plan->resultRelations), estate), mark);
 }
 
 static void

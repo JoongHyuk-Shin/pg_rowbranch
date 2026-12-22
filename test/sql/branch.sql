@@ -50,7 +50,6 @@ SET rowbranch.branch = 'feature';
 EXECUTE by_id(3);
 SELECT tableoid FROM item;
 MERGE INTO item USING tag ON item.id = tag.item_id WHEN MATCHED THEN UPDATE SET qty = 0;
-UPDATE item SET id = 30 WHERE id = 3;
 SELECT qty FROM item WHERE id = 3 FOR UPDATE;
 SELECT qty FROM item_view WHERE id = 3 FOR KEY SHARE;
 SELECT i.id, t.label FROM item i JOIN tag t ON t.item_id = i.id ORDER BY i.id FOR UPDATE OF t;
@@ -444,7 +443,7 @@ SELECT count(*) AS rows_of_the_branch_that_differ_from_the_plain_tables
         UNION ALL (SELECT *, 0 FROM crate EXCEPT SELECT *, 0 FROM plain_crate) UNION ALL (SELECT *, 0 FROM plain_crate EXCEPT SELECT *, 0 FROM crate)) AS differing;
 WITH pick AS (SELECT picked_once() AS id), u AS (UPDATE shelf s SET seen = 3 FROM pick WHERE s.id = pick.id RETURNING s.id) SELECT * FROM u;
 WITH m AS (MERGE INTO shelf s USING (VALUES (1)) g(id) ON s.id = g.id WHEN MATCHED THEN UPDATE SET v = 0 RETURNING s.id) SELECT * FROM m;
-WITH k AS (UPDATE shelf SET id = 99 WHERE id = 1 RETURNING id) SELECT * FROM k;
+WITH k AS (UPDATE shelf SET id = 99 WHERE id = 1 RETURNING old.id) SELECT * FROM k;
 SET ROLE regress_rb_looker;
 WITH u AS (UPDATE shelf SET v = 0 WHERE id = 1 RETURNING v) SELECT * FROM u;
 RESET ROLE;
@@ -706,6 +705,114 @@ SELECT id, amount, twice FROM ledger ORDER BY id;
 SELECT rowbranch.drop_branch('copied');
 DROP TABLE ledger, plain_ledger, docket, plain_docket;
 DROP ROLE regress_rb_copier;
+
+CREATE TABLE moved (id integer PRIMARY KEY, gone integer, v text, n integer DEFAULT 0, twice integer GENERATED ALWAYS AS (n * 2) STORED);
+ALTER TABLE moved DROP COLUMN gone;
+INSERT INTO moved (id, v, n) SELECT i, 'v' || i, i * 10 FROM generate_series(1, 6) i;
+INSERT INTO moved (id, v) VALUES (90, 'kept');
+CREATE TABLE paired (a integer, b numeric, note text, PRIMARY KEY (a, b));
+INSERT INTO paired VALUES (1, 1.0, 'p11'), (1, 2.0, 'p12'), (2, 1.0, 'p21');
+CREATE SEQUENCE moved_key START 500;
+CREATE ROLE regress_rb_mover;
+GRANT SELECT, UPDATE (v) ON moved TO regress_rb_mover;
+ALTER TABLE moved ENABLE ROW LEVEL SECURITY;
+CREATE POLICY some_rows ON moved TO regress_rb_mover USING (v <> 'kept') WITH CHECK (id < 3000);
+CREATE VIEW moved_seen AS SELECT id, v, 'seen'::text AS how FROM moved;
+SELECT rowbranch.enable('moved');
+SELECT rowbranch.enable('paired');
+SELECT rowbranch.create_branch('rekeyed');
+SET rowbranch.branch = 'rekeyed';
+\set QUIET off
+UPDATE moved SET id = 3 WHERE id = 1;
+UPDATE moved SET id = 70 WHERE id = 1 RETURNING id, new.id AS new_id, moved, twice, (SELECT count(*) FROM moved a, moved b WHERE a.id = 1 AND b.id < moved.id) AS rows_under_the_new_key_before;
+SELECT (SELECT v FROM moved WHERE id = 70) AS at_the_new_key, (SELECT count(*) FROM moved WHERE id = 1) AS rows_at_the_old_key;
+SET compute_query_id = on;
+CREATE FUNCTION pg_temp.explained(options text, statement text) RETURNS SETOF text LANGUAGE plpgsql AS $$ BEGIN RETURN QUERY EXECUTE format('EXPLAIN (%s) %s', options, statement); END $$;
+SELECT count(*) FILTER (WHERE line LIKE 'Query Identifier:%') AS query_identifiers_of_an_update_of_a_key,
+       count(*) FILTER (WHERE line ~ ' on rowbranch_storage\.layer_[0-9]+ l(_[0-9]+)?$') AS reads_of_the_layer_for_what_the_branch_inherits
+  FROM pg_temp.explained('VERBOSE, COSTS OFF', 'UPDATE moved SET id = 71 WHERE id = 70') AS line;
+RESET compute_query_id;
+SELECT count(*) FILTER (WHERE line ~ '^Insert on .* \(actual rows=6(\.00)? loops=1\)$') AS inserts_that_count_the_rows_put,
+       count(*) FILTER (WHERE line ~ 'CTE Scan on .* loops=2\)$') AS reads_of_the_rows_moved_that_ran_twice
+  FROM pg_temp.explained('ANALYZE, COSTS OFF, TIMING OFF, BUFFERS OFF, SUMMARY OFF', 'UPDATE moved SET id = id WHERE id < 90 RETURNING id') AS line;
+INSERT INTO moved (id, v) VALUES (1, 'again');
+DELETE FROM moved WHERE id = 6;
+UPDATE moved SET id = 6, n = n + 1 WHERE id = 2 RETURNING *;
+UPDATE moved SET id = 9 - id WHERE id IN (4, 5);
+UPDATE moved SET id = id + 1 WHERE id < 90;
+SELECT * FROM moved ORDER BY id;
+SELECT rowbranch.create_branch('rekeyed_then', 'rekeyed');
+UPDATE moved SET id = 50 WHERE id IN (5, 6);
+UPDATE moved SET id = 5 WHERE id = 6;
+UPDATE moved SET id = id, v = 'same key' WHERE id = 5 RETURNING v;
+UPDATE moved SET id = 5 WHERE id = 999;
+UPDATE moved m SET id = o.new_id, v = m.v || o.tag FROM (VALUES (2, 20, '+a'), (71, 72, '+b')) AS o(old_id, new_id, tag) WHERE m.id = o.old_id RETURNING id, v;
+WITH x AS (SELECT 40 AS new_id, 4 AS old_id) UPDATE moved SET id = x.new_id FROM x WHERE id = x.old_id RETURNING id, (SELECT new_id FROM x) AS again;
+WITH u AS (UPDATE moved SET id = id + 100 WHERE id = 5 RETURNING id, v) SELECT * FROM u;
+WITH rb_moved AS (SELECT 1 AS one), u AS (UPDATE moved SET id = id + 1 WHERE id = 105 RETURNING id) SELECT * FROM u, rb_moved;
+UPDATE moved SET id = nextval('moved_key') WHERE id IN (6, 7) RETURNING id;
+SELECT last_value FROM moved_key;
+UPDATE moved SET (id, v) = (SELECT 77, 'm') WHERE id = 20;
+UPDATE moved SET id = 77 WHERE id = 20 RETURNING old.id;
+UPDATE moved m SET id = 77 FROM paired p WHERE m.id = 20 RETURNING p.note;
+UPDATE moved_seen SET id = 77 WHERE id = 20 RETURNING old.how;
+DO $$
+DECLARE
+    moved_rows bigint;
+BEGIN
+    UPDATE moved SET id = id + 1000 WHERE id > 100;
+    GET DIAGNOSTICS moved_rows = ROW_COUNT;
+    RAISE NOTICE 'moved % rows of rekeyed', moved_rows;
+END
+$$;
+SET plan_cache_mode = force_generic_plan;
+PREPARE shift(integer, integer) AS UPDATE moved SET id = $2 WHERE id = $1 RETURNING id;
+EXECUTE shift(20, 21);
+EXECUTE shift(21, 1);
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SAVEPOINT before_the_move;
+UPDATE moved SET id = 9 WHERE id = 1;
+ROLLBACK TO before_the_move;
+UPDATE moved SET id = 8 WHERE id = 1;
+SELECT v FROM moved WHERE id = 8;
+UPDATE moved SET id = 9 WHERE id = 8;
+COMMIT;
+UPDATE paired SET b = b + 1 WHERE a = 1;
+UPDATE paired SET b = 1.00 WHERE a = 2 RETURNING b;
+WITH i AS (INSERT INTO paired VALUES (3, 3.0, 'p33') RETURNING a) UPDATE moved SET id = id + (SELECT a FROM i) WHERE id = 40 RETURNING id;
+UPDATE moved SET n = 1 WHERE id = 90;
+SET ROLE regress_rb_mover;
+UPDATE moved SET id = 2 WHERE id = 40;
+RESET ROLE;
+RESET rowbranch.branch;
+GRANT UPDATE (id) ON moved TO regress_rb_mover;
+SET rowbranch.branch = 'rekeyed';
+SET ROLE regress_rb_mover;
+UPDATE moved SET id = 3500 WHERE id = 9;
+EXECUTE shift(9, 3500);
+UPDATE moved SET id = 90 WHERE id = 9;
+UPDATE moved SET id = 91 WHERE id = 90;
+UPDATE moved SET id = 2 WHERE id = 9;
+RESET ROLE;
+RESET plan_cache_mode;
+DEALLOCATE shift;
+\set QUIET on
+SELECT * FROM moved ORDER BY id;
+SELECT * FROM paired ORDER BY a, b;
+SET rowbranch.branch = 'rekeyed_then';
+SELECT * FROM moved ORDER BY id;
+RESET rowbranch.branch;
+SELECT * FROM moved ORDER BY id;
+SELECT rowbranch.drop_branch('rekeyed_then');
+SELECT tbl, pk, op FROM rowbranch.diff('rekeyed') ORDER BY tbl::text, pk::text;
+SELECT rowbranch.merge('rekeyed');
+SELECT * FROM moved ORDER BY id;
+SELECT * FROM paired ORDER BY a, b;
+SELECT rowbranch.drop_branch('rekeyed');
+DROP VIEW moved_seen;
+DROP TABLE moved, paired;
+DROP SEQUENCE moved_key;
+DROP ROLE regress_rb_mover;
 
 SELECT current_user AS boot, current_database() AS home \gset
 CREATE ROLE regress_rb_installer SUPERUSER LOGIN;

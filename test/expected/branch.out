@@ -144,8 +144,6 @@ SELECT tableoid FROM item;
 ERROR:  a system column of "item" cannot be read on a branch
 MERGE INTO item USING tag ON item.id = tag.item_id WHEN MATCHED THEN UPDATE SET qty = 0;
 ERROR:  this way of writing "item" from a session on branch "feature" is not supported yet
-UPDATE item SET id = 30 WHERE id = 3;
-ERROR:  this way of writing "item" from a session on branch "feature" is not supported yet
 SELECT qty FROM item WHERE id = 3 FOR UPDATE;
 ERROR:  rows of "item" cannot be locked from a session on branch "feature" yet
 SELECT qty FROM item_view WHERE id = 3 FOR KEY SHARE;
@@ -1231,7 +1229,7 @@ NOTICE:  picked
 
 WITH m AS (MERGE INTO shelf s USING (VALUES (1)) g(id) ON s.id = g.id WHEN MATCHED THEN UPDATE SET v = 0 RETURNING s.id) SELECT * FROM m;
 ERROR:  this way of writing "shelf" from a session on branch "parts" is not supported yet
-WITH k AS (UPDATE shelf SET id = 99 WHERE id = 1 RETURNING id) SELECT * FROM k;
+WITH k AS (UPDATE shelf SET id = 99 WHERE id = 1 RETURNING old.id) SELECT * FROM k;
 ERROR:  this way of writing "shelf" from a session on branch "parts" is not supported yet
 SET ROLE regress_rb_looker;
 WITH u AS (UPDATE shelf SET v = 0 WHERE id = 1 RETURNING v) SELECT * FROM u;
@@ -1704,6 +1702,380 @@ SELECT rowbranch.drop_branch('copied');
 
 DROP TABLE ledger, plain_ledger, docket, plain_docket;
 DROP ROLE regress_rb_copier;
+CREATE TABLE moved (id integer PRIMARY KEY, gone integer, v text, n integer DEFAULT 0, twice integer GENERATED ALWAYS AS (n * 2) STORED);
+ALTER TABLE moved DROP COLUMN gone;
+INSERT INTO moved (id, v, n) SELECT i, 'v' || i, i * 10 FROM generate_series(1, 6) i;
+INSERT INTO moved (id, v) VALUES (90, 'kept');
+CREATE TABLE paired (a integer, b numeric, note text, PRIMARY KEY (a, b));
+INSERT INTO paired VALUES (1, 1.0, 'p11'), (1, 2.0, 'p12'), (2, 1.0, 'p21');
+CREATE SEQUENCE moved_key START 500;
+CREATE ROLE regress_rb_mover;
+GRANT SELECT, UPDATE (v) ON moved TO regress_rb_mover;
+ALTER TABLE moved ENABLE ROW LEVEL SECURITY;
+CREATE POLICY some_rows ON moved TO regress_rb_mover USING (v <> 'kept') WITH CHECK (id < 3000);
+CREATE VIEW moved_seen AS SELECT id, v, 'seen'::text AS how FROM moved;
+SELECT rowbranch.enable('moved');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.enable('paired');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('rekeyed');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'rekeyed';
+\set QUIET off
+UPDATE moved SET id = 3 WHERE id = 1;
+ERROR:  duplicate key value violates unique constraint "moved_pkey"
+UPDATE moved SET id = 70 WHERE id = 1 RETURNING id, new.id AS new_id, moved, twice, (SELECT count(*) FROM moved a, moved b WHERE a.id = 1 AND b.id < moved.id) AS rows_under_the_new_key_before;
+ id | new_id |     moved     | twice | rows_under_the_new_key_before 
+----+--------+---------------+-------+-------------------------------
+ 70 |     70 | (70,v1,10,20) |    20 |                             6
+(1 row)
+
+UPDATE 1
+SELECT (SELECT v FROM moved WHERE id = 70) AS at_the_new_key, (SELECT count(*) FROM moved WHERE id = 1) AS rows_at_the_old_key;
+ at_the_new_key | rows_at_the_old_key 
+----------------+---------------------
+ v1             |                   0
+(1 row)
+
+SET compute_query_id = on;
+SET
+CREATE FUNCTION pg_temp.explained(options text, statement text) RETURNS SETOF text LANGUAGE plpgsql AS $$ BEGIN RETURN QUERY EXECUTE format('EXPLAIN (%s) %s', options, statement); END $$;
+CREATE FUNCTION
+SELECT count(*) FILTER (WHERE line LIKE 'Query Identifier:%') AS query_identifiers_of_an_update_of_a_key,
+       count(*) FILTER (WHERE line ~ ' on rowbranch_storage\.layer_[0-9]+ l(_[0-9]+)?$') AS reads_of_the_layer_for_what_the_branch_inherits
+  FROM pg_temp.explained('VERBOSE, COSTS OFF', 'UPDATE moved SET id = 71 WHERE id = 70') AS line;
+ query_identifiers_of_an_update_of_a_key | reads_of_the_layer_for_what_the_branch_inherits 
+-----------------------------------------+-------------------------------------------------
+                                       1 |                                               4
+(1 row)
+
+RESET compute_query_id;
+RESET
+SELECT count(*) FILTER (WHERE line ~ '^Insert on .* \(actual rows=6(\.00)? loops=1\)$') AS inserts_that_count_the_rows_put,
+       count(*) FILTER (WHERE line ~ 'CTE Scan on .* loops=2\)$') AS reads_of_the_rows_moved_that_ran_twice
+  FROM pg_temp.explained('ANALYZE, COSTS OFF, TIMING OFF, BUFFERS OFF, SUMMARY OFF', 'UPDATE moved SET id = id WHERE id < 90 RETURNING id') AS line;
+ inserts_that_count_the_rows_put | reads_of_the_rows_moved_that_ran_twice 
+---------------------------------+----------------------------------------
+                               1 |                                      1
+(1 row)
+
+INSERT INTO moved (id, v) VALUES (1, 'again');
+INSERT 0 1
+DELETE FROM moved WHERE id = 6;
+DELETE 1
+UPDATE moved SET id = 6, n = n + 1 WHERE id = 2 RETURNING *;
+ id | v  | n  | twice 
+----+----+----+-------
+  6 | v2 | 21 |    42
+(1 row)
+
+UPDATE 1
+UPDATE moved SET id = 9 - id WHERE id IN (4, 5);
+UPDATE 2
+UPDATE moved SET id = id + 1 WHERE id < 90;
+UPDATE 6
+SELECT * FROM moved ORDER BY id;
+ id |   v   | n  | twice 
+----+-------+----+-------
+  2 | again |  0 |     0
+  4 | v3    | 30 |    60
+  5 | v5    | 50 |   100
+  6 | v4    | 40 |    80
+  7 | v2    | 21 |    42
+ 71 | v1    | 10 |    20
+ 90 | kept  |  0 |     0
+(7 rows)
+
+SELECT rowbranch.create_branch('rekeyed_then', 'rekeyed');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE moved SET id = 50 WHERE id IN (5, 6);
+ERROR:  duplicate key value violates unique constraint "moved_pkey"
+UPDATE moved SET id = 5 WHERE id = 6;
+ERROR:  duplicate key value violates unique constraint "moved_pkey"
+UPDATE moved SET id = id, v = 'same key' WHERE id = 5 RETURNING v;
+    v     
+----------
+ same key
+(1 row)
+
+UPDATE 1
+UPDATE moved SET id = 5 WHERE id = 999;
+UPDATE 0
+UPDATE moved m SET id = o.new_id, v = m.v || o.tag FROM (VALUES (2, 20, '+a'), (71, 72, '+b')) AS o(old_id, new_id, tag) WHERE m.id = o.old_id RETURNING id, v;
+ id |    v    
+----+---------
+ 20 | again+a
+ 72 | v1+b
+(2 rows)
+
+UPDATE 2
+WITH x AS (SELECT 40 AS new_id, 4 AS old_id) UPDATE moved SET id = x.new_id FROM x WHERE id = x.old_id RETURNING id, (SELECT new_id FROM x) AS again;
+ id | again 
+----+-------
+ 40 |    40
+(1 row)
+
+UPDATE 1
+WITH u AS (UPDATE moved SET id = id + 100 WHERE id = 5 RETURNING id, v) SELECT * FROM u;
+ id  |    v     
+-----+----------
+ 105 | same key
+(1 row)
+
+WITH rb_moved AS (SELECT 1 AS one), u AS (UPDATE moved SET id = id + 1 WHERE id = 105 RETURNING id) SELECT * FROM u, rb_moved;
+ id  | one 
+-----+-----
+ 106 |   1
+(1 row)
+
+UPDATE moved SET id = nextval('moved_key') WHERE id IN (6, 7) RETURNING id;
+ id  
+-----
+ 500
+ 501
+(2 rows)
+
+UPDATE 2
+SELECT last_value FROM moved_key;
+ last_value 
+------------
+        501
+(1 row)
+
+UPDATE moved SET (id, v) = (SELECT 77, 'm') WHERE id = 20;
+ERROR:  this way of writing "moved" from a session on branch "rekeyed" is not supported yet
+UPDATE moved SET id = 77 WHERE id = 20 RETURNING old.id;
+ERROR:  this way of writing "moved" from a session on branch "rekeyed" is not supported yet
+UPDATE moved m SET id = 77 FROM paired p WHERE m.id = 20 RETURNING p.note;
+ERROR:  this way of writing "moved" from a session on branch "rekeyed" is not supported yet
+UPDATE moved_seen SET id = 77 WHERE id = 20 RETURNING old.how;
+ERROR:  this way of writing "moved" from a session on branch "rekeyed" is not supported yet
+DO $$
+DECLARE
+    moved_rows bigint;
+BEGIN
+    UPDATE moved SET id = id + 1000 WHERE id > 100;
+    GET DIAGNOSTICS moved_rows = ROW_COUNT;
+    RAISE NOTICE 'moved % rows of rekeyed', moved_rows;
+END
+$$;
+NOTICE:  moved 3 rows of rekeyed
+DO
+SET plan_cache_mode = force_generic_plan;
+SET
+PREPARE shift(integer, integer) AS UPDATE moved SET id = $2 WHERE id = $1 RETURNING id;
+PREPARE
+EXECUTE shift(20, 21);
+ id 
+----
+ 21
+(1 row)
+
+UPDATE 1
+EXECUTE shift(21, 1);
+ id 
+----
+  1
+(1 row)
+
+UPDATE 1
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+BEGIN
+SAVEPOINT before_the_move;
+SAVEPOINT
+UPDATE moved SET id = 9 WHERE id = 1;
+UPDATE 1
+ROLLBACK TO before_the_move;
+ROLLBACK
+UPDATE moved SET id = 8 WHERE id = 1;
+UPDATE 1
+SELECT v FROM moved WHERE id = 8;
+    v    
+---------
+ again+a
+(1 row)
+
+UPDATE moved SET id = 9 WHERE id = 8;
+UPDATE 1
+COMMIT;
+COMMIT
+UPDATE paired SET b = b + 1 WHERE a = 1;
+UPDATE 2
+UPDATE paired SET b = 1.00 WHERE a = 2 RETURNING b;
+  b   
+------
+ 1.00
+(1 row)
+
+UPDATE 1
+WITH i AS (INSERT INTO paired VALUES (3, 3.0, 'p33') RETURNING a) UPDATE moved SET id = id + (SELECT a FROM i) WHERE id = 40 RETURNING id;
+ id 
+----
+ 43
+(1 row)
+
+UPDATE 1
+UPDATE moved SET n = 1 WHERE id = 90;
+UPDATE 1
+SET ROLE regress_rb_mover;
+SET
+UPDATE moved SET id = 2 WHERE id = 40;
+ERROR:  permission denied for table moved
+RESET ROLE;
+RESET
+RESET rowbranch.branch;
+RESET
+GRANT UPDATE (id) ON moved TO regress_rb_mover;
+GRANT
+SET rowbranch.branch = 'rekeyed';
+SET
+SET ROLE regress_rb_mover;
+SET
+UPDATE moved SET id = 3500 WHERE id = 9;
+ERROR:  new row violates row-level security policy for table "moved"
+EXECUTE shift(9, 3500);
+ERROR:  new row violates row-level security policy for table "moved"
+UPDATE moved SET id = 90 WHERE id = 9;
+ERROR:  duplicate key value violates unique constraint "moved_pkey"
+UPDATE moved SET id = 91 WHERE id = 90;
+UPDATE 0
+UPDATE moved SET id = 2 WHERE id = 9;
+UPDATE 1
+RESET ROLE;
+RESET
+RESET plan_cache_mode;
+RESET
+DEALLOCATE shift;
+DEALLOCATE
+\set QUIET on
+SELECT * FROM moved ORDER BY id;
+  id  |    v     | n  | twice 
+------+----------+----+-------
+    2 | again+a  |  0 |     0
+   43 | v3       | 30 |    60
+   72 | v1+b     | 10 |    20
+   90 | kept     |  1 |     2
+ 1106 | same key | 50 |   100
+ 1500 | v4       | 40 |    80
+ 1501 | v2       | 21 |    42
+(7 rows)
+
+SELECT * FROM paired ORDER BY a, b;
+ a |  b   | note 
+---+------+------
+ 1 |  2.0 | p11
+ 1 |  3.0 | p12
+ 2 | 1.00 | p21
+ 3 |  3.0 | p33
+(4 rows)
+
+SET rowbranch.branch = 'rekeyed_then';
+SELECT * FROM moved ORDER BY id;
+ id |   v   | n  | twice 
+----+-------+----+-------
+  2 | again |  0 |     0
+  4 | v3    | 30 |    60
+  5 | v5    | 50 |   100
+  6 | v4    | 40 |    80
+  7 | v2    | 21 |    42
+ 71 | v1    | 10 |    20
+ 90 | kept  |  0 |     0
+(7 rows)
+
+RESET rowbranch.branch;
+SELECT * FROM moved ORDER BY id;
+ id |  v   | n  | twice 
+----+------+----+-------
+  1 | v1   | 10 |    20
+  2 | v2   | 20 |    40
+  3 | v3   | 30 |    60
+  4 | v4   | 40 |    80
+  5 | v5   | 50 |   100
+  6 | v6   | 60 |   120
+ 90 | kept |  0 |     0
+(7 rows)
+
+SELECT rowbranch.drop_branch('rekeyed_then');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT tbl, pk, op FROM rowbranch.diff('rekeyed') ORDER BY tbl::text, pk::text;
+  tbl   |         pk          |   op   
+--------+---------------------+--------
+ moved  | {"id": 1106}        | insert
+ moved  | {"id": 1500}        | insert
+ moved  | {"id": 1501}        | insert
+ moved  | {"id": 1}           | delete
+ moved  | {"id": 2}           | update
+ moved  | {"id": 3}           | delete
+ moved  | {"id": 43}          | insert
+ moved  | {"id": 4}           | delete
+ moved  | {"id": 5}           | delete
+ moved  | {"id": 6}           | delete
+ moved  | {"id": 72}          | insert
+ moved  | {"id": 90}          | update
+ paired | {"a": 1, "b": 1.0}  | delete
+ paired | {"a": 1, "b": 2.0}  | update
+ paired | {"a": 1, "b": 3.0}  | insert
+ paired | {"a": 2, "b": 1.00} | update
+ paired | {"a": 3, "b": 3.0}  | insert
+(17 rows)
+
+SELECT rowbranch.merge('rekeyed');
+ merge 
+-------
+    17
+(1 row)
+
+SELECT * FROM moved ORDER BY id;
+  id  |    v     | n  | twice 
+------+----------+----+-------
+    2 | again+a  |  0 |     0
+   43 | v3       | 30 |    60
+   72 | v1+b     | 10 |    20
+   90 | kept     |  1 |     2
+ 1106 | same key | 50 |   100
+ 1500 | v4       | 40 |    80
+ 1501 | v2       | 21 |    42
+(7 rows)
+
+SELECT * FROM paired ORDER BY a, b;
+ a |  b   | note 
+---+------+------
+ 1 |  2.0 | p11
+ 1 |  3.0 | p12
+ 2 | 1.00 | p21
+ 3 |  3.0 | p33
+(4 rows)
+
+SELECT rowbranch.drop_branch('rekeyed');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP VIEW moved_seen;
+DROP TABLE moved, paired;
+DROP SEQUENCE moved_key;
+DROP ROLE regress_rb_mover;
 SELECT current_user AS boot, current_database() AS home \gset
 CREATE ROLE regress_rb_installer SUPERUSER LOGIN;
 CREATE ROLE regress_rb_reader;

@@ -1584,6 +1584,93 @@ SELECT rowbranch.drop_branch('recast'), rowbranch.drop_branch('cast');
              | 
 (1 row)
 
+CREATE TABLE formed (k numeric PRIMARY KEY, v text);
+INSERT INTO formed SELECT g, 'main' FROM generate_series(1, 5) g;
+SELECT rowbranch.enable('formed');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('form');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('reform', 'form');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'reform';
+UPDATE formed SET k = 1.00 WHERE k = 1;
+UPDATE formed SET k = 2.00, v = 'reform' WHERE k = 2;
+UPDATE formed SET k = 30 WHERE k = 3;
+DELETE FROM formed WHERE k = 4;
+INSERT INTO formed VALUES (40, 'reform');
+RESET rowbranch.branch;
+SELECT pk, op FROM rowbranch.diff('reform') ORDER BY pk::text;
+     pk      |   op   
+-------------+--------
+ {"k": 1.00} | update
+ {"k": 2.00} | update
+ {"k": 30}   | insert
+ {"k": 3}    | delete
+ {"k": 40}   | insert
+ {"k": 4}    | delete
+(6 rows)
+
+SELECT rowbranch.merge('reform');
+ merge 
+-------
+     6
+(1 row)
+
+SET rowbranch.branch = 'form';
+SELECT * FROM formed ORDER BY k;
+  k   |   v    
+------+--------
+ 1.00 | main
+ 2.00 | reform
+    5 | main
+   30 | main
+   40 | reform
+(5 rows)
+
+UPDATE formed SET k = 55 WHERE k = 5;
+RESET rowbranch.branch;
+UPDATE formed SET k = 50 WHERE k = 5;
+SELECT pk FROM rowbranch.conflicts('form');
+ pk 
+----
+(0 rows)
+
+SELECT rowbranch.merge('form');
+ merge 
+-------
+     8
+(1 row)
+
+SELECT * FROM formed ORDER BY k;
+  k   |   v    
+------+--------
+ 1.00 | main
+ 2.00 | reform
+   30 | main
+   40 | reform
+   50 | main
+   55 | main
+(6 rows)
+
+SELECT rowbranch.drop_branch('reform'), rowbranch.drop_branch('form');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+DROP TABLE formed;
 \set VERBOSITY terse
 CREATE TABLE nest (id integer PRIMARY KEY, gone integer, v text, n integer);
 ALTER TABLE nest DROP COLUMN gone;
