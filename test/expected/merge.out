@@ -793,7 +793,9 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  note_changed_columns
  pin_state
  record_history
-(7 rows)
+ same_key
+ same_key_support
+(9 rows)
 
 SELECT rowbranch.changed_columns(row_now, row_was)
   FROM (VALUES (ROW(1, 2), ROW(1, 3)), (ROW('x'::text), ROW('y'::text))) pairs(row_now, row_was);
@@ -1397,6 +1399,120 @@ SELECT (k).v, w FROM folding ORDER BY w;
 (3 rows)
 
 SELECT rowbranch.drop_branch('folds');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+CREATE TYPE tone AS ENUM ('a1', 'a2');
+CREATE FUNCTION tone_number(tone) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT ascii($1::text)';
+CREATE CAST (tone AS integer) WITH FUNCTION tone_number(tone) AS IMPLICIT;
+CREATE DOMAIN shop_tone AS tone;
+CREATE TYPE spot AS (a integer, b integer);
+CREATE FUNCTION spot_number(spot) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT ($1).a + ($1).b';
+CREATE CAST (spot AS integer) WITH FUNCTION spot_number(spot) AS IMPLICIT;
+CREATE TABLE toned (k tone PRIMARY KEY, w integer);
+CREATE TABLE shop_toned (k shop_tone PRIMARY KEY, w integer);
+CREATE TABLE spotted (k spot PRIMARY KEY, w integer);
+INSERT INTO toned VALUES ('a1', 1), ('a2', 2);
+INSERT INTO shop_toned VALUES ('a1', 1), ('a2', 2);
+INSERT INTO spotted VALUES (ROW(1, 2), 1), (ROW(2, 1), 2);
+SELECT rowbranch.enable('toned'), rowbranch.enable('shop_toned'), rowbranch.enable('spotted');
+ enable | enable | enable 
+--------+--------+--------
+        |        | 
+(1 row)
+
+SELECT rowbranch.create_branch('casting');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'casting';
+UPDATE toned SET w = 10 WHERE w = 1;
+UPDATE shop_toned SET w = 10 WHERE w = 1;
+UPDATE spotted SET w = 10 WHERE w = 1;
+INSERT INTO toned VALUES ('a2', 20);
+ERROR:  duplicate key value violates unique constraint "toned_pkey"
+INSERT INTO shop_toned VALUES ('a2', 20);
+ERROR:  duplicate key value violates unique constraint "shop_toned_pkey"
+INSERT INTO spotted VALUES (ROW(2, 1), 20);
+ERROR:  duplicate key value violates unique constraint "spotted_pkey"
+SELECT 'toned' AS tbl, k::text, w FROM toned UNION ALL SELECT 'shop_toned', k::text, w FROM shop_toned
+UNION ALL SELECT 'spotted', k::text, w FROM spotted ORDER BY 1, 3;
+    tbl     |   k   | w  
+------------+-------+----
+ shop_toned | a2    |  2
+ shop_toned | a1    | 10
+ spotted    | (2,1) |  2
+ spotted    | (1,2) | 10
+ toned      | a2    |  2
+ toned      | a1    | 10
+(6 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.create_tag('cast_first');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE toned SET w = 22 WHERE w = 2;
+UPDATE shop_toned SET w = 22 WHERE w = 2;
+UPDATE spotted SET w = 22 WHERE w = 2;
+SELECT rowbranch.create_tag('cast_second');
+ create_tag 
+------------
+ 
+(1 row)
+
+SELECT tbl, pk, op FROM rowbranch.diff('casting') ORDER BY tbl::text, pk::text;
+    tbl     |           pk            |   op   
+------------+-------------------------+--------
+ shop_toned | {"k": "a1"}             | update
+ spotted    | {"k": {"a": 1, "b": 2}} | update
+ toned      | {"k": "a1"}             | update
+(3 rows)
+
+SELECT tbl, pk FROM rowbranch.conflicts('casting');
+ tbl | pk 
+-----+----
+(0 rows)
+
+SELECT rowbranch.merge('casting');
+ merge 
+-------
+     3
+(1 row)
+
+SELECT 'toned' AS tbl, k::text, w FROM toned UNION ALL SELECT 'shop_toned', k::text, w FROM shop_toned
+UNION ALL SELECT 'spotted', k::text, w FROM spotted ORDER BY 1, 3;
+    tbl     |   k   | w  
+------------+-------+----
+ shop_toned | a1    | 10
+ shop_toned | a2    | 22
+ spotted    | (1,2) | 10
+ spotted    | (2,1) | 22
+ toned      | a1    | 10
+ toned      | a2    | 22
+(6 rows)
+
+SELECT tag, row_seen FROM rowbranch.history('shop_toned', '{"k": "a2"}');
+     tag     |       row_seen       
+-------------+----------------------
+ cast_first  | {"k": "a2", "w": 2}
+ cast_second | {"k": "a2", "w": 22}
+             | {"k": "a2", "w": 22}
+(3 rows)
+
+SELECT rowbranch.drop_tag('cast_first'), rowbranch.drop_tag('cast_second');
+ drop_tag | drop_tag 
+----------+----------
+          | 
+(1 row)
+
+SELECT rowbranch.drop_branch('casting');
  drop_branch 
 -------------
  

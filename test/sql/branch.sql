@@ -525,6 +525,21 @@ SELECT rowbranch.drop_branch('seen_by_analyze');
 SELECT rowbranch.drop_branch('made_later');
 DROP FUNCTION indexes_the_layer_is_read_by(text);
 
+CREATE TYPE shelf AS ENUM ('north', 'south');
+CREATE DOMAIN part_name AS varchar(8);
+CREATE TABLE parted (doc shelf, part part_name, v integer, PRIMARY KEY (doc, part));
+INSERT INTO parted SELECT (ARRAY['north', 'south'])[g % 2 + 1]::shelf, 'p' || g, 0 FROM generate_series(1, 2000) g;
+SELECT rowbranch.enable('parted');
+SELECT rowbranch.create_branch('read_by_key');
+CREATE FUNCTION pg_temp.plan_of(statement text) RETURNS SETOF text LANGUAGE plpgsql AS $$ BEGIN RETURN QUERY EXECUTE 'EXPLAIN (COSTS OFF) ' || statement; END $$;
+SET rowbranch.branch = 'read_by_key';
+SELECT count(*) FILTER (WHERE line ~ 'north' AND line ~ 'p80') AS lookups_by_the_key_the_statement_gives, count(*) FILTER (WHERE NOT (line ~ 'north' AND line ~ 'p80')) AS lookups_by_less
+  FROM pg_temp.plan_of('SELECT v FROM parted WHERE doc = ''north'' AND part = ''p80''') AS line WHERE line ~ 'Index Cond';
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('read_by_key');
+SELECT rowbranch.same_key('1 day'::interval, '24 hours') AS equal_as_the_type_has_it, rowbranch.same_key('a'::text, 'b') AS equal_when_different;
+SELECT rowbranch.same_key(doc, doc) FROM (VALUES ('1'::json), ('2')) AS typed(doc);
+
 CREATE TABLE tallied (id integer PRIMARY KEY, grp integer NOT NULL, v integer NOT NULL);
 INSERT INTO tallied SELECT g, g % 2000, 0 FROM generate_series(1, 20000) g;
 CREATE INDEX tallied_grp ON tallied (grp);

@@ -1,0 +1,63 @@
+#include "postgres.h"
+
+#include "catalog/pg_type.h"
+#include "fmgr.h"
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "nodes/supportnodes.h"
+#include "parser/parse_coerce.h"
+#include "utils/builtins.h"
+#include "utils/lsyscache.h"
+#include "utils/typcache.h"
+
+PG_FUNCTION_INFO_V1(rowbranch_same_key_support);
+PG_FUNCTION_INFO_V1(rowbranch_same_key);
+
+static Expr *as_operand(Node *key, Oid operand_type);
+
+Datum
+rowbranch_same_key_support(PG_FUNCTION_ARGS)
+{
+	Node	   *request = (Node *) PG_GETARG_POINTER(0);
+	FuncExpr   *call;
+	Node	   *left;
+	Node	   *right;
+	Oid			equality;
+	Oid			left_type;
+	Oid			right_type;
+
+	if (!IsA(request, SupportRequestSimplify))
+		PG_RETURN_POINTER(NULL);
+	call = ((SupportRequestSimplify *) request)->fcall;
+	left = linitial(call->args);
+	right = lsecond(call->args);
+	equality = lookup_type_cache(exprType(left), TYPECACHE_EQ_OPR)->eq_opr;
+	if (!OidIsValid(equality))
+		PG_RETURN_POINTER(NULL);
+	op_input_types(equality, &left_type, &right_type);
+	PG_RETURN_POINTER(make_opclause(equality, BOOLOID, false, as_operand(left, left_type), as_operand(right, right_type),
+									InvalidOid, call->inputcollid));
+}
+
+Datum
+rowbranch_same_key(PG_FUNCTION_ARGS)
+{
+	Oid			key_type = get_fn_expr_argtype(fcinfo->flinfo, 0);
+	TypeCacheEntry *type = lookup_type_cache(key_type, TYPECACHE_EQ_OPR_FINFO);
+
+	if (!OidIsValid(type->eq_opr_finfo.fn_oid))
+		ereport(ERROR,
+				(errcode(ERRCODE_UNDEFINED_FUNCTION),
+				 errmsg("could not identify an equality operator for type %s", format_type_be(key_type))));
+	PG_RETURN_DATUM(FunctionCall2Coll(&type->eq_opr_finfo, PG_GET_COLLATION(), PG_GETARG_DATUM(0), PG_GETARG_DATUM(1)));
+}
+
+static Expr *
+as_operand(Node *key, Oid operand_type)
+{
+	Node	   *operand = coerce_type(NULL, key, exprType(key), operand_type, -1, COERCION_IMPLICIT, COERCE_IMPLICIT_CAST, -1);
+
+	if (operand != key)
+		exprSetCollation(operand, exprCollation(key));
+	return (Expr *) operand;
+}

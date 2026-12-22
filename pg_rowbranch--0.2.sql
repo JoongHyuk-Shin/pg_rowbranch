@@ -505,9 +505,9 @@ BEGIN
       INTO table_columns, history_columns, layer_columns
       FROM pg_attribute
      WHERE attrelid = tbl AND attnum > 0;
-    SELECT string_agg(format('h.%1$I %2$s rb_main.%1$I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), ' AND '),
-           string_agg(format('l.%1$I %2$s rb_main.%1$I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), ' AND '),
-           string_agg(format('l.%1$I %2$s h.%1$I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), ' AND ')
+    SELECT string_agg(format('rowbranch.same_key(h.%1$I, rb_main.%1$I)', a.attname), ' AND '),
+           string_agg(format('rowbranch.same_key(l.%1$I, rb_main.%1$I)', a.attname), ' AND '),
+           string_agg(format('rowbranch.same_key(l.%1$I, h.%1$I)', a.attname), ' AND ')
       INTO same_key, layer_has_table_key, layer_has_history_key
       FROM pg_index i
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
@@ -750,13 +750,13 @@ BEGIN
     END IF;
     superseded_after_the_pin := format(
         'EXISTS (SELECT 1 FROM %s h WHERE %s AND (h.rb_died_seq > p.seq OR (h.rb_died_xid <> p.xid AND NOT pg_visible_in_snapshot(h.rb_died_xid, p.snapshot))))',
-        storage.history, rowbranch.key_list(tbl, 'h.%1$I %2$s rb_key.%1$I', ' AND '));
+        storage.history, rowbranch.key_list(tbl, 'rowbranch.same_key(h.%1$I, rb_key.%1$I)', ' AND '));
     row_in_the_history := format(
         'SELECT to_jsonb(ROW(%s)::%s) FROM %s h WHERE %s'
         ' AND (h.rb_died_seq > p.seq OR (h.rb_died_xid <> p.xid AND NOT pg_visible_in_snapshot(h.rb_died_xid, p.snapshot)))'
         ' AND NOT (h.rb_born_seq > p.seq OR (h.rb_born_xid <> p.xid AND NOT pg_visible_in_snapshot(h.rb_born_xid, p.snapshot)))'
         ' AND NOT h.rb_absent',
-        rowbranch.column_list(tbl, 'h.%I', 'all'), tbl, storage.history, rowbranch.key_list(tbl, 'h.%1$I %2$s rb_key.%1$I', ' AND '));
+        rowbranch.column_list(tbl, 'h.%I', 'all'), tbl, storage.history, rowbranch.key_list(tbl, 'rowbranch.same_key(h.%1$I, rb_key.%1$I)', ' AND '));
     RETURN QUERY SELECT listed.c1, listed.c2, listed.c3, listed.c4 FROM rowbranch.rows_as(caller, format(
         'SELECT seen.name, seen.taken_at, seen.taken_by, seen.row_seen FROM ('
         'SELECT b.name, p.taken_at, p.taken_by, p.seq, CASE WHEN %1$s THEN (%2$s) ELSE (SELECT to_jsonb(rb_now) FROM %3$s rb_now WHERE %4$s) END AS row_seen'
@@ -766,7 +766,7 @@ BEGIN
         ' SELECT NULL, NULL, NULL, NULL, (SELECT to_jsonb(rb_now) FROM %3$s rb_now WHERE %4$s)'
         ' FROM jsonb_to_record(%5$L::jsonb) AS rb_key(%6$s)'
         ') seen ORDER BY seen.seq NULLS LAST',
-        superseded_after_the_pin, row_in_the_history, tbl, rowbranch.key_list(tbl, 'rb_now.%1$I %2$s rb_key.%1$I', ' AND '), pk, key_definitions),
+        superseded_after_the_pin, row_in_the_history, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(rb_now.%1$I, rb_key.%1$I)', ' AND '), pk, key_definitions),
         caller_path, true) AS listed(c1 text, c2 timestamptz, c3 name, c4 jsonb);
 END
 $$;
@@ -841,7 +841,7 @@ BEGIN
       FROM pg_attribute
      WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
     SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position),
-           string_agg(format('rb_read.%1$I %2$s rb_key.%1$I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), ' AND ')
+           string_agg(format('rowbranch.same_key(rb_read.%1$I, rb_key.%1$I)', a.attname), ' AND ')
       INTO key_columns, same_key
       FROM pg_index i
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
@@ -912,7 +912,7 @@ BEGIN
       FROM pg_attribute
      WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
     SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position),
-           string_agg(format('rb_inherited.%1$I %2$s rb_row.%1$I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), ' AND ')
+           string_agg(format('rowbranch.same_key(rb_inherited.%1$I, rb_row.%1$I)', a.attname), ' AND ')
       INTO key_columns, inherits_key
       FROM pg_index i
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
@@ -1101,13 +1101,13 @@ BEGIN
     IF deletes THEN
         delete_arm := format(
             'DELETE FROM %2$s m USING c_%1$s c WHERE %3$s AND c.rb_gone AND NOT c.rb_parent_is_branch AND %4$s RETURNING 1',
-            mark, tbl, rowbranch.key_list(tbl, 'm.%1$I %2$s c.%1$I', ' AND '), parent_has_the_base);
+            mark, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1$I, c.%1$I)', ' AND '), parent_has_the_base);
     END IF;
     IF assignments IS NOT NULL THEN
         update_arm := format(
             'UPDATE %2$s m SET %3$s FROM c_%1$s c WHERE %4$s AND NOT c.rb_gone AND NOT c.rb_new AND NOT c.rb_parent_is_branch AND %5$s'
             ' AND (SELECT count(*) FROM d_%1$s) >= 0 RETURNING 1',
-            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1$I %2$s c.%1$I', ' AND '), parent_has_the_base);
+            mark, tbl, assignments, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1$I, c.%1$I)', ' AND '), parent_has_the_base);
     END IF;
     IF inserts THEN
         insert_arm := format(
@@ -1132,7 +1132,7 @@ BEGIN
     SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
     IF with_parent THEN
         parent_columns := rowbranch.parent_columns_sql(tbl, 'rb_base.%I', 'l.%I', base_is_absent, 'l.rb_dead');
-        parent_join := format(' LEFT JOIN %s rb_parent ON %s', tbl, rowbranch.key_list(tbl, 'rb_parent.%1$I %2$s l.%1$I', ' AND '));
+        parent_join := format(' LEFT JOIN %s rb_parent ON %s', tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(rb_parent.%1$I, l.%1$I)', ' AND '));
     END IF;
     RETURN format(
         'SELECT %1$s, l.rb_dead AS rb_gone, %2$s AS rb_new'
@@ -1143,7 +1143,7 @@ BEGIN
         ' ELSE NOT (ROW(%12$s)::record OPERATOR(pg_catalog.*=) ROW(%13$s)::record) END',
         rowbranch.key_list(tbl, 'l.%I', ', '), base_is_absent, rowbranch.column_list(tbl, 'l.%I', 'all'), tbl,
         rowbranch.column_list(tbl, 'rb_base.%I', 'all'), parent_columns, storage.layer, rowbranch.as_of_sql(tbl, changed.pin),
-        rowbranch.key_list(tbl, 'rb_at_pin.%1$I %2$s l.%1$I', ' AND '), parent_join, changed.layer,
+        rowbranch.key_list(tbl, 'rowbranch.same_key(rb_at_pin.%1$I, l.%1$I)', ' AND '), parent_join, changed.layer,
         rowbranch.column_list(tbl, 'l.%I', 'compared'), rowbranch.column_list(tbl, 'rb_base.%I', 'compared'));
 END
 $$;
@@ -1152,7 +1152,7 @@ CREATE FUNCTION rowbranch.kept_changes_sql(tbl regclass, kept_changes text) RETU
 LANGUAGE sql STABLE AS $$
     SELECT format('SELECT x.*%s FROM %I x LEFT JOIN %s rb_parent ON %s',
                   rowbranch.parent_columns_sql(tbl, '(x.rb_was).%I', '(x.rb_now).%I', 'x.rb_new', 'x.rb_gone'),
-                  kept_changes, tbl, rowbranch.key_list(tbl, 'rb_parent.%1$I %2$s x.%1$I', ' AND '))
+                  kept_changes, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(rb_parent.%1$I, x.%1$I)', ' AND '))
 $$;
 
 CREATE FUNCTION rowbranch.parent_columns_sql(tbl regclass, base_column text, branch_column text, is_new text, is_gone text) RETURNS text
@@ -1189,24 +1189,15 @@ LANGUAGE sql STABLE AS $$
                             rowbranch.column_list(tbl, '(c.rb_now).%I', 'always'), rowbranch.column_list(tbl, '(c.rb_was).%I', 'always')) END
 $$;
 
-CREATE FUNCTION rowbranch.key_equality_operator(tbl regclass, key_position integer) RETURNS text
-LANGUAGE sql STABLE AS $$
-    SELECT CASE WHEN m.amname = 'btree'
-                THEN (SELECT format('OPERATOR(%I.%s)', n.nspname, o.oprname)
-                        FROM pg_amop p
-                        JOIN pg_operator o ON o.oid = p.amopopr
-                        JOIN pg_namespace n ON n.oid = o.oprnamespace
-                       WHERE p.amopfamily = c.opcfamily AND p.amoplefttype = c.opcintype AND p.amoprighttype = c.opcintype AND p.amopstrategy = 3)
-                ELSE 'OPERATOR(pg_catalog.=)' END
-      FROM pg_index i
-      JOIN pg_opclass c ON c.oid = i.indclass[key_position - 1]
-      JOIN pg_am m ON m.oid = c.opcmethod
-     WHERE i.indrelid = tbl AND i.indisprimary
-$$;
+CREATE FUNCTION rowbranch.same_key_support(internal) RETURNS internal
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_same_key_support';
+
+CREATE FUNCTION rowbranch.same_key(anyelement, anyelement) RETURNS boolean
+LANGUAGE c IMMUTABLE STRICT PARALLEL SAFE SUPPORT rowbranch.same_key_support AS 'MODULE_PATHNAME', 'rowbranch_same_key';
 
 CREATE FUNCTION rowbranch.key_list(tbl regclass, pattern text, separator text) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT string_agg(format(pattern, a.attname, rowbranch.key_equality_operator(tbl, k.position::integer)), separator ORDER BY k.position)
+    SELECT string_agg(format(pattern, a.attname), separator ORDER BY k.position)
       FROM pg_index i
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum

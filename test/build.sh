@@ -646,34 +646,34 @@ case "$mutation" in
     sed -i '/^CREATE FUNCTION rowbranch.key_out_of_step(/,/^\$\$;/s/^           =$/           IS NOT DISTINCT FROM/' pg_rowbranch--0.2.sql
     grep -c '^           IS NOT DISTINCT FROM$' pg_rowbranch--0.2.sql ;;
   history_key_compared_by_a_bare_operator)
-    sed -i "s/format('h.%1.I %2.s rb_main.%1.I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer))/format('h.%1\$I = rb_main.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
+    sed -i "s/format('rowbranch.same_key(h.%1.I, rb_main.%1.I)', a.attname)/format('h.%1\$I = rb_main.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
     grep -c "format('h.%1.I = rb_main.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
   layer_key_compared_with_the_table_by_a_bare_operator)
-    sed -i "s/format('l.%1.I %2.s rb_main.%1.I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer))/format('l.%1\$I = rb_main.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
+    sed -i "s/format('rowbranch.same_key(l.%1.I, rb_main.%1.I)', a.attname)/format('l.%1\$I = rb_main.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
     grep -c "format('l.%1.I = rb_main.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
   layer_key_compared_with_the_history_by_a_bare_operator)
-    sed -i "s/format('l.%1.I %2.s h.%1.I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer))/format('l.%1\$I = h.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
+    sed -i "s/format('rowbranch.same_key(l.%1.I, h.%1.I)', a.attname)/format('l.%1\$I = h.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
     grep -c "format('l.%1.I = h.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
   given_keys_compared_by_a_bare_operator)
-    sed -i "s/format('rb_read.%1.I %2.s rb_key.%1.I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer))/format('rb_read.%1\$I = rb_key.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
+    sed -i "s/format('rowbranch.same_key(rb_read.%1.I, rb_key.%1.I)', a.attname)/format('rb_read.%1\$I = rb_key.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
     grep -c "format('rb_read.%1.I = rb_key.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
   inherited_keys_compared_by_a_bare_operator)
-    sed -i "s/format('rb_inherited.%1.I %2.s rb_row.%1.I', a.attname, rowbranch.key_equality_operator(tbl, k.position::integer))/format('rb_inherited.%1\$I = rb_row.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
+    sed -i "s/format('rowbranch.same_key(rb_inherited.%1.I, rb_row.%1.I)', a.attname)/format('rb_inherited.%1\$I = rb_row.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
     grep -c "format('rb_inherited.%1.I = rb_row.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
   merged_deletes_compared_by_a_bare_operator)
-    sed -i "s/^            mark, tbl, rowbranch.key_list(tbl, 'm.%1.I %2.s c.%1.I', ' AND '), parent_has_the_base);\$/            mark, tbl, rowbranch.key_list(tbl, 'm.%1\$I = c.%1\$I', ' AND '), parent_has_the_base);/" pg_rowbranch--0.2.sql
+    sed -i "s/^            mark, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1.I, c.%1.I)', ' AND '), parent_has_the_base);\$/            mark, tbl, rowbranch.key_list(tbl, 'm.%1\$I = c.%1\$I', ' AND '), parent_has_the_base);/" pg_rowbranch--0.2.sql
     grep -c "^            mark, tbl, rowbranch.key_list(tbl, 'm.%1.I = c.%1.I', ' AND '), parent_has_the_base);\$" pg_rowbranch--0.2.sql ;;
   merged_updates_compared_by_a_bare_operator)
-    sed -i "s/^            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1.I %2.s c.%1.I', ' AND '), parent_has_the_base);\$/            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1\$I = c.%1\$I', ' AND '), parent_has_the_base);/" pg_rowbranch--0.2.sql
+    sed -i "s/^            mark, tbl, assignments, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1.I, c.%1.I)', ' AND '), parent_has_the_base);\$/            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1\$I = c.%1\$I', ' AND '), parent_has_the_base);/" pg_rowbranch--0.2.sql
     grep -c "^            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1.I = c.%1.I', ' AND '), parent_has_the_base);\$" pg_rowbranch--0.2.sql ;;
   parent_rows_of_changes_compared_by_a_bare_operator)
-    sed -i "s/rowbranch.key_list(tbl, 'rb_parent.%1.I %2.s l.%1.I', ' AND ')/rowbranch.key_list(tbl, 'rb_parent.%1\$I = l.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
+    sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(rb_parent.%1.I, l.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'rb_parent.%1\$I = l.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
     grep -c "rowbranch.key_list(tbl, 'rb_parent.%1.I = l.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
   base_rows_of_changes_compared_by_a_bare_operator)
-    sed -i "s/rowbranch.key_list(tbl, 'rb_at_pin.%1.I %2.s l.%1.I', ' AND ')/rowbranch.key_list(tbl, 'rb_at_pin.%1\$I = l.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
+    sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(rb_at_pin.%1.I, l.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'rb_at_pin.%1\$I = l.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
     grep -c "rowbranch.key_list(tbl, 'rb_at_pin.%1.I = l.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
   parent_rows_of_kept_changes_compared_by_a_bare_operator)
-    sed -i "s/rowbranch.key_list(tbl, 'rb_parent.%1.I %2.s x.%1.I', ' AND ')/rowbranch.key_list(tbl, 'rb_parent.%1\$I = x.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
+    sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(rb_parent.%1.I, x.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'rb_parent.%1\$I = x.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
     grep -c "rowbranch.key_list(tbl, 'rb_parent.%1.I = x.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
   new_columns_wait_for_a_column_that_is_there)
     sed -i '/^                       WHERE o.beside_name IS NULL$/d' pg_rowbranch--0.2.sql
@@ -883,8 +883,8 @@ case "$mutation" in
     sed -i 's/^    PERFORM rowbranch.forget_plans(e.history) FROM rowbranch.enabled e;$/    PERFORM rowbranch.forget_plans(e.layer) FROM rowbranch.enabled e;/' pg_rowbranch--0.2.sql
     grep -c '^    PERFORM rowbranch.forget_plans(e.layer) FROM rowbranch.enabled e;$' pg_rowbranch--0.2.sql ;;
   row_now_named_as_a_column_can_be)
-    sed -i 's/(SELECT to_jsonb(rb_now) FROM %3\$s rb_now WHERE %4\$s)/(SELECT to_jsonb(t) FROM %3$s t WHERE %4$s)/g; s/rowbranch.key_list(tbl, '"'"'rb_now\.%1\$I %2\$s rb_key\.%1\$I'"'"', /rowbranch.key_list(tbl, '"'"'t.%1$I %2$s rb_key.%1$I'"'"', /' pg_rowbranch--0.2.sql
-    echo $(($(grep -c '(SELECT to_jsonb(t) FROM %3\$s t WHERE %4\$s)' pg_rowbranch--0.2.sql) + $(grep -c "rowbranch.key_list(tbl, 't\.%1\$I %2\$s rb_key\.%1\$I', " pg_rowbranch--0.2.sql) - 2)) ;;
+    sed -i 's/(SELECT to_jsonb(rb_now) FROM %3\$s rb_now WHERE %4\$s)/(SELECT to_jsonb(t) FROM %3$s t WHERE %4$s)/g; s/rowbranch.key_list(tbl, '"'"'rowbranch.same_key(rb_now\.%1\$I, rb_key\.%1\$I)'"'"', /rowbranch.key_list(tbl, '"'"'rowbranch.same_key(t.%1$I, rb_key.%1$I)'"'"', /' pg_rowbranch--0.2.sql
+    echo $(($(grep -c '(SELECT to_jsonb(t) FROM %3\$s t WHERE %4\$s)' pg_rowbranch--0.2.sql) + $(grep -c "rowbranch.key_list(tbl, 'rowbranch.same_key(t\.%1\$I, rb_key\.%1\$I)', " pg_rowbranch--0.2.sql) - 2)) ;;
   rows_written_ahead_of_enable_left_without_a_record)
     sed -i 's/^\t\t\t !rowbranch_this_transaction_enabled_after(RelationGetRelid(source), HeapTupleHeaderGetCmin(superseded->t_data)))$/\t\t\t true)/' src/history.c
     grep -c '^			 true)$' src/history.c ;;
@@ -948,6 +948,36 @@ case "$mutation" in
   disable_beside_tags_alone_refused_in_the_words_of_a_branch)
     sed -i "s/THEN 'branch' ELSE 'tag' END USING ERRCODE = 'RB400';\$/THEN 'branch' ELSE 'branch' END USING ERRCODE = 'RB400';/" pg_rowbranch--0.2.sql
     grep -c "THEN 'branch' ELSE 'branch' END USING ERRCODE = 'RB400';\$" pg_rowbranch--0.2.sql ;;
+  key_comparison_left_as_a_call)
+    sed -i 's/^\tif (!IsA(request, SupportRequestSimplify))$/\tif (true)/' src/keys.c
+    grep -c '^	if (true)$' src/keys.c ;;
+  key_operand_relabeled_without_its_collation)
+    sed -i 's/^\tif (operand != key)$/\tif (false)/' src/keys.c
+    grep -c '^	if (false)$' src/keys.c ;;
+  key_call_over_constants_always_true)
+    sed -i 's/^\tPG_RETURN_DATUM(FunctionCall2Coll(&type->eq_opr_finfo, PG_GET_COLLATION(), PG_GETARG_DATUM(0), PG_GETARG_DATUM(1)));$/\tPG_RETURN_BOOL(true);/' src/keys.c
+    grep -c '^	PG_RETURN_BOOL(true);$' src/keys.c ;;
+  key_of_a_type_without_equality_given_an_operator)
+    sed -i 's/^\tif (!OidIsValid(equality))$/\tif (false)/' src/keys.c
+    grep -c '^	if (false)$' src/keys.c ;;
+  key_of_a_polymorphic_equality_left_as_a_call)
+    sed -i 's/^\top_input_types(equality, &left_type, &right_type);$/\top_input_types(equality, \&left_type, \&right_type);\n\tif (IsPolymorphicType(left_type))\n\t\tPG_RETURN_POINTER(NULL);/' src/keys.c
+    grep -c '^	if (IsPolymorphicType(left_type))$' src/keys.c ;;
+  key_of_a_domain_left_as_a_call)
+    sed -i 's/^\tequality = lookup_type_cache(exprType(left), TYPECACHE_EQ_OPR)->eq_opr;$/\tequality = lookup_type_cache(exprType(left), TYPECACHE_EQ_OPR)->eq_opr;\n\tif (get_typtype(exprType(left)) == TYPTYPE_DOMAIN)\n\t\tPG_RETURN_POINTER(NULL);/' src/keys.c
+    grep -c '^	if (get_typtype(exprType(left)) == TYPTYPE_DOMAIN)$' src/keys.c ;;
+  key_call_over_constants_without_its_collation)
+    sed -i 's/^\tPG_RETURN_DATUM(FunctionCall2Coll(&type->eq_opr_finfo, PG_GET_COLLATION(), PG_GETARG_DATUM(0), PG_GETARG_DATUM(1)));$/\tPG_RETURN_DATUM(FunctionCall2Coll(\&type->eq_opr_finfo, InvalidOid, PG_GETARG_DATUM(0), PG_GETARG_DATUM(1)));/' src/keys.c
+    grep -c '^	PG_RETURN_DATUM(FunctionCall2Coll(&type->eq_opr_finfo, InvalidOid, PG_GETARG_DATUM(0), PG_GETARG_DATUM(1)));$' src/keys.c ;;
+  superseded_rows_of_a_key_compared_by_a_bare_operator)
+    sed -i "s/^        storage.history, rowbranch.key_list(tbl, 'rowbranch.same_key(h.%1.I, rb_key.%1.I)', ' AND '));\$/        storage.history, rowbranch.key_list(tbl, 'h.%1\$I = rb_key.%1\$I', ' AND '));/" pg_rowbranch--0.2.sql
+    grep -c "^        storage.history, rowbranch.key_list(tbl, 'h.%1.I = rb_key.%1.I', ' AND '));\$" pg_rowbranch--0.2.sql ;;
+  history_rows_of_a_key_compared_by_a_bare_operator)
+    sed -i "s/'all'), tbl, storage.history, rowbranch.key_list(tbl, 'rowbranch.same_key(h.%1.I, rb_key.%1.I)', ' AND '));\$/'all'), tbl, storage.history, rowbranch.key_list(tbl, 'h.%1\$I = rb_key.%1\$I', ' AND '));/" pg_rowbranch--0.2.sql
+    grep -c "'all'), tbl, storage.history, rowbranch.key_list(tbl, 'h.%1.I = rb_key.%1.I', ' AND '));\$" pg_rowbranch--0.2.sql ;;
+  row_now_of_a_key_compared_by_a_bare_operator)
+    sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(rb_now.%1.I, rb_key.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'rb_now.%1\$I = rb_key.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
+    grep -c "rowbranch.key_list(tbl, 'rb_now.%1.I = rb_key.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
