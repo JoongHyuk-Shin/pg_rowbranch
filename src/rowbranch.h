@@ -24,6 +24,7 @@ extern bool rowbranch_this_transaction_left_rows_without_history(void);
 extern bool rowbranch_this_transaction_enabled_after(Oid table_oid, CommandId command);
 extern void rowbranch_follow_catalog_changes(void);
 extern void rowbranch_hold_back_writers_of_the_branch(void);
+extern void rowbranch_wait_for_whoever_holds_back_writers(void);
 extern bool rowbranch_truncate_restarts_identity(void);
 
 #endif

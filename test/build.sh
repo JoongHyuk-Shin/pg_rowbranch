@@ -37,12 +37,8 @@ case "$mutation" in
   system_columns_at_the_top_level_only)
     sed -i 's/^\t\tfound = query_tree_walker((Query \*) node, system_column_walker, search, 0);$/\t\tfound = false;/' src/routing.c
     grep -c 'found = false;' src/routing.c ;;
-  row_marks_on_a_branch_read)
-    sed -i 's/^\t\t\tif (get_parse_rowmark(query, range_table_index) != NULL)$/\t\t\tif (false)/' src/routing.c
-    grep -c 'if (false)' src/routing.c ;;
   sample_every_row_of_a_branch)
-    sed -i 's/^\t\t\tif (reference->tablesample != NULL)$/\t\t\tif ((reference->tablesample = NULL) != NULL)/' src/routing.c
-    grep -c 'if ((reference->tablesample = NULL) != NULL)' src/routing.c ;;
+    OLD='	if (reference->tablesample != NULL)' NEW='	if ((reference->tablesample = NULL) != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   route_foreign_key_checks)
     sed -i '/^route_planner(/,/^}$/s/^\tif (is_on_branch() \&\& !InNoForceRLSOperation())$/\tif (is_on_branch() \&\& true)/' src/routing.c
     grep -c 'if (is_on_branch() && true)' src/routing.c ;;
@@ -162,11 +158,9 @@ case "$mutation" in
     sed -i 's/^\tbranch_lock = lock_branch_for_write(lock_mode);$/\tbranch_lock = InvalidOid;/' src/routing.c
     grep -c '^	branch_lock = InvalidOid;$' src/routing.c ;;
   update_of_a_key_planned_with_the_lock_of_a_write)
-    sed -i 's/^\tbranch_lock = lock_branch_for_write(lock_mode);$/\tbranch_lock = lock_branch_for_write(RowExclusiveLock);/' src/routing.c
-    grep -c '^	branch_lock = lock_branch_for_write(RowExclusiveLock);$' src/routing.c ;;
+    OLD='branch_lock = lock_branch_for_write(lock_mode);' NEW='branch_lock = lock_branch_for_write(RowExclusiveLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   kept_plan_of_an_update_of_a_key_with_the_lock_of_a_write)
-    sed -i 's/branch_lock_holder_of(branch_lock, lock_mode));$/branch_lock_holder_of(branch_lock, RowExclusiveLock));/' src/routing.c
-    grep -c 'branch_lock_holder_of(branch_lock, RowExclusiveLock));$' src/routing.c ;;
+    OLD='branch_lock_holder_of(branch_lock, lock_mode)' NEW='branch_lock_holder_of(branch_lock, RowExclusiveLock)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   every_write_with_the_lock_of_an_update_of_a_key)
     sed -i 's/^\tlock_mode = moves_keys ? ShareRowExclusiveLock : RowExclusiveLock;$/\tlock_mode = ShareRowExclusiveLock;/' src/routing.c
     grep -c '^	lock_mode = ShareRowExclusiveLock;$' src/routing.c ;;
@@ -334,8 +328,7 @@ case "$mutation" in
     sed -i 's/^\t\t\t\tAcceptInvalidationMessages();$/\t\t\t\t(void) shown_pin;/' src/routing.c
     grep -c '^				(void) shown_pin;$' src/routing.c ;;
   kept_plans_without_the_lock_of_the_branch)
-    sed -i 's/^\tif (OidIsValid(branch_lock))$/\tif (false)/' src/routing.c
-    grep -c '^	if (false)$' src/routing.c ;;
+    OLD='	if (OidIsValid(branch_lock))' NEW='	if (false)' perl -0pi -e 's{(^route_write\(Query.*?\n\})}{my $body = $1; $places = $body =~ s/\Q$ENV{OLD}\E/$ENV{NEW}/g; $body}mse; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merge_over_a_changed_parent)
     sed -i "s/ AND NOT c.rb_new AND NOT c.rb_parent_is_branch AND %5\\\$s'\$/ AND NOT c.rb_new AND NOT c.rb_parent_is_branch'/" pg_rowbranch--0.2.sql
     grep -c "AND NOT c.rb_new AND NOT c.rb_parent_is_branch'$" pg_rowbranch--0.2.sql ;;
@@ -405,8 +398,8 @@ case "$mutation" in
     sed -i 's/^\testate->es_output_cid = estate->es_snapshot->curcid + 1;$/\testate->es_output_cid = estate->es_snapshot->curcid;/' src/routing.c
     echo $(($(grep -c '^	estate->es_output_cid = estate->es_snapshot->curcid;$' src/routing.c) - 2)) ;;
   no_command_kept_for_the_rows_put)
-    sed -i 's/^\t\t\tCommandCounterIncrement();$/\t\t\t(void) 0;/' src/routing.c
-    grep -c '^			(void) 0;$' src/routing.c ;;
+    sed -i 's/^\t\tCommandCounterIncrement();$/\t\t(void) 0;/' src/routing.c
+    grep -c '^		(void) 0;$' src/routing.c ;;
   rows_moved_again_for_each_row_returned)
     sed -i 's/ && !reader->leader->eof_cte)$/)/' src/routing.c
     grep -c 'is_write_marked(reader->cteplanstate, node->state, CMD_UPDATE, MOVED_MARK))$' src/routing.c ;;
@@ -465,20 +458,23 @@ case "$mutation" in
     sed -i 's/^\t\t\tclaims = lappend(claims, writer);$/\t\t\tclaims = lcons(writer, claims);/' src/routing.c
     grep -c 'claims = lcons(writer, claims);' src/routing.c ;;
   copies_hidden_from_the_next_claim)
-    sed -i -e '/^\t\testate->es_snapshot->curcid = estate->es_output_cid;$/d' -e 's/^\t\t\trun_claim(lfirst(cell), estate, claim_command);$/&\n\t\testate->es_snapshot->curcid = GetCurrentCommandId(true);/' src/routing.c
-    echo $(($(grep -c 'estate->es_snapshot->curcid = GetCurrentCommandId(true);' src/routing.c) - $(grep -c 'estate->es_snapshot->curcid = estate->es_output_cid;' src/routing.c))) ;;
+    OLD='	estate->es_snapshot->curcid = estate->es_output_cid;
+	if (puts' NEW='	if (puts' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c
+    OLD='			run_claim(lfirst(cell), estate, claim_command);
+' NEW='			run_claim(lfirst(cell), estate, claim_command);
+		estate->es_snapshot->curcid = GetCurrentCommandId(true);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$ENV{NEW}/ge' src/routing.c ;;
   with_queries_of_the_statement_not_counted_for_a_claim)
     sed -i 's/^\t\t\tcount_reference(context->outer_with_queries, reference->ctename);$/\t\t\t(void) reference;/' src/routing.c
     grep -c '(void) reference;' src/routing.c ;;
   keep_command_id)
-    sed -i 's/^\t\testate->es_snapshot->curcid = estate->es_output_cid;$/\t\t(void) estate;/' src/routing.c
+    sed -i 's/^\testate->es_snapshot->curcid = estate->es_output_cid;$/\t(void) estate;/' src/routing.c
     grep -c '(void) estate;' src/routing.c ;;
   claim_rows_twice)
     sed -i 's/^\t\tkeep_one_row_per_key(claimed_rows, table, target_index);$/\t\t(void) table;/' src/routing.c
     grep -c '(void) table;' src/routing.c ;;
   claim_through_volatile)
-    sed -i 's/if (!reaches_through_volatile_function(write))/if (true)/' src/routing.c
-    grep -c 'if (true)' src/routing.c ;;
+    OLD='if (reach_can_be_read && !contain_volatile_functions((Node *) reach_of(write)) &&' NEW='if (reach_can_be_read &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   texts_under_the_session_search_path)
     sed -i 's/^\t(void) set_config_option("search_path", "pg_catalog, pg_temp", .*$/\t(void) settings_level;/' src/routing.c
     grep -c '(void) settings_level;' src/routing.c ;;
@@ -1499,7 +1495,7 @@ case "$mutation" in
     sed -i '/^\t\tforget_moves_from(0);$/d' src/routing.c
     echo $((1 - $(grep -c 'forget_moves_from(0);$' src/routing.c))) ;;
   write_in_a_utility_statement_without_the_lock)
-    sed -i '/^\t\trowbranch_hold_back_writers_of_the_branch();$/d' src/copy.c
+    sed -i 's/^\t\t\trowbranch_hold_back_writers_of_the_branch();$/\t\t\t(void) 0;/' src/copy.c
     echo $((2 - $(grep -c 'rowbranch_hold_back_writers_of_the_branch();' src/copy.c))) ;;
   write_in_a_utility_statement_under_its_snapshot)
     sed -i 's/^\t\tPushActiveSnapshot(GetTransactionSnapshot());$/\t\tPushActiveSnapshot(GetActiveSnapshot());/' src/copy.c
@@ -1798,6 +1794,108 @@ case "$mutation" in
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   check_asks_the_branches_under_the_policies_of_the_owner)
     perl -0pi -e 's/(refuse_rows_that_break_a_check\(storage rowbranch\.enabled, held_by oid\) RETURNS void\nLANGUAGE plpgsql SET rowbranch\.branch = .main. SET row_security = )off/$places++; $1 . "on"/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  claims_of_locks_run_in_the_order_of_the_list)
+    OLD='for (int nth = list_length(claims) - 1; nth >= 0; nth--)' NEW='for (int nth = 0; nth < list_length(claims); nth++)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claims_of_locks_run_among_the_claims_of_writes)
+    OLD='	return is_marked(exec_rt_fetch(linitial_int(((ModifyTable *) claim->ps.plan)->resultRelations), estate), LOCK_CLAIM_MARK);' NEW='	return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  own_rows_of_a_lock_asked_in_where)
+    OLD='	locked->securityQuals = lcons(is_own_row, locked->securityQuals);
+' NEW='	query->jointree->quals = query->jointree->quals == NULL ? is_own_row : (Node *) makeBoolExpr(AND_EXPR, list_make2(is_own_row, query->jointree->quals), -1);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  policies_dropped_from_a_lock)
+    OLD='locked->securityQuals = lcons(is_own_row, locked->securityQuals);' NEW='locked->securityQuals = list_make1(is_own_row);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  lock_marked_as_a_modifying_select)
+    OLD='	locked->securityQuals = lcons(is_own_row, locked->securityQuals);
+	table_close(table, NoLock);
+' NEW='	locked->securityQuals = lcons(is_own_row, locked->securityQuals);
+	table_close(table, NoLock);
+	context->statement->hasModifyingCTE = true;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claims_of_locks_run_without_a_trigger_level)
+    OLD='	if (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)
+		AfterTriggerBeginQuery();
+' NEW='	if (false)
+		AfterTriggerBeginQuery();
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  layer_of_a_lock_not_locked)
+    OLD='	LockRelationOid(layer_oid, locked->rellockmode);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_share_kept_on_a_branch)
+    OLD='if (row_mark->strength == LCS_FORKEYSHARE)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claim_asks_a_locking_subquery_too)
+    OLD=' &&
+		!query_tree_walker(reach_of(write), row_lock_walker, NULL, 0))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  lock_not_obtained_names_the_layer)
+    OLD='			raise_lock_of_the_table(raised, holder->eref->colnames);
+' NEW='			(void) raise_lock_of_the_table;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  references_moved_before_the_next_claim)
+    OLD='		context->lock_claims = lappend(context->lock_claims, claim);
+	}
+	foreach(cell, locked_indexes)
+		number_columns_as_in_the_layer(query, lfirst_int(cell));
+	foreach(cell, locked_indexes)
+		lock_the_layer_instead(query, lfirst_int(cell), context);
+' NEW='		context->lock_claims = lappend(context->lock_claims, claim);
+		number_columns_as_in_the_layer(query, lfirst_int(cell));
+		lock_the_layer_instead(query, lfirst_int(cell), context);
+	}
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claim_of_a_lock_reads_a_writing_with_query)
+    OLD='(depth > 0 || statement->hasModifyingCTE)' NEW='(depth > 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claim_of_a_lock_reads_a_with_query_from_below)
+    OLD='(depth > 0 || statement->hasModifyingCTE)' NEW='(statement->hasModifyingCTE)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claim_of_a_lock_reads_the_level_above)
+    OLD='for (int above = 1; above <= depth; above++)' NEW='for (int above = 1; above <= 0; above++)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claim_made_for_a_grouped_level)
+    OLD='	CheckSelectLocking(query, linitial_node(RowMarkClause, query->rowMarks)->strength);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  lock_taken_beside_the_lock_of_the_branch)
+    OLD='	CheckSelectLocking(query, linitial_node(RowMarkClause, query->rowMarks)->strength);
+	branch_lock = lock_branch_for_write(RowExclusiveLock);
+' NEW='	CheckSelectLocking(query, linitial_node(RowMarkClause, query->rowMarks)->strength);
+	branch_lock = InvalidOid;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  kept_plan_of_a_lock_without_the_lock_of_the_branch)
+    OLD='		statement->rtable = lappend(statement->rtable, branch_lock_holder_of(branch_lock, RowExclusiveLock));' NEW='		(void) statement;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  privileges_of_a_lock_not_checked)
+    OLD='permission_holder_of(locked->relid, locked->perminfoindex)' NEW='permission_holder_of(locked->relid, 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claims_of_a_cursor_run_at_its_first_fetch)
+    OLD='if (query_desc->operation == CMD_SELECT && !query_desc->plannedstmt->hasModifyingCTE &&' NEW='if (false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  errors_of_a_claim_name_the_layer)
+    OLD='		run_claims_of(query_desc);
+	}
+' NEW='		run_claims_of(query_desc);
+	}
+	PG_CATCH();
+	{
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	PG_TRY();
+	{
+	}
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claim_of_a_lock_reads_merge_action)
+    OLD='if (merge_support_walker((Node *) reach, NULL))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_moved_beside_a_lock_of_its_rows)
+    OLD='if (moves_keys && (branch_row_lock_walker((Node *) write->targetList, NULL) ||' NEW='if (moves_keys && (false ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_moved_beside_a_with_query_that_locks)
+    OLD='(with_query_reference_walker((Node *) write->targetList, NULL) &&' NEW='(false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_not_moved_beside_a_lock_of_a_plain_table)
+    OLD='(rowbranch_is_enabled_table(locked->relid) || is_layer(locked->relid))' NEW='OidIsValid(locked->relid)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  snapshot_of_a_raw_lock_not_behind_the_lock)
+    OLD='search->locks_rows |= ((SelectStmt *) node)->lockingClause != NIL;' NEW='(void) search;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  snapshot_of_a_lock_not_behind_the_lock)
+    OLD='search->locks_rows |= query->rowMarks != NIL;' NEW='(void) search;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  snapshot_of_a_cursor_not_behind_the_lock)
+    OLD='return ((DeclareCursorStmt *) utility)->query;' NEW='return NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  snapshot_of_execute_not_behind_the_lock)
+    OLD='	if (IsA(utility, ExecuteStmt))
+		return utility;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  snapshot_of_an_executed_lock_not_behind_the_lock)
+    OLD='return prepared != NULL && expression_tree_walker(' NEW='return false && expression_tree_walker(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

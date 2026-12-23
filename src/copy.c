@@ -18,6 +18,7 @@
 #include "executor/tuptable.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
 #include "nodes/parsenodes.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/prep.h"
@@ -44,6 +45,12 @@
 
 #define COPIED_ROWS_NAME "rb_copied"
 
+typedef struct LockSearch
+{
+	bool		locks_rows;
+	bool		reaches_enabled_table;
+} LockSearch;
+
 static ProcessUtility_hook_type previous_process_utility_hook = NULL;
 static bool truncate_restarts_identity = false;
 
@@ -53,7 +60,10 @@ static void route_copy(PlannedStmt *statement, const char *query_string, bool re
 static Oid	table_named_by_a_concurrent_index_statement(Node *utility);
 static bool route_truncate(TruncateStmt *truncate, const char *branch);
 static void refuse_to_freeze(CopyStmt *copy);
-static bool is_write_run_under_the_snapshot_of_its_statement(Node *utility);
+static Node *query_run_under_the_snapshot_of(Node *utility);
+static bool may_lock_rows_of_enabled_table(Node *query);
+static bool analyzed_lock_walker(Node *node, LockSearch *search);
+static bool raw_lock_walker(Node *node, LockSearch *search);
 static bool may_write_enabled_table(Node *query);
 static bool may_reach_enabled_table(Oid relation_oid);
 static List *enabled_tables_reached(TruncateStmt *truncate, bool *reaches_plain_table, List **cascaded_to);
@@ -84,8 +94,9 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	Oid			table_of_a_concurrent_index_statement = table_named_by_a_concurrent_index_statement(statement->utilityStmt);
 
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
-	bool		takes_its_snapshot_behind_the_lock = branch != NULL && !IsolationUsesXactSnapshot() &&
-		is_write_run_under_the_snapshot_of_its_statement(statement->utilityStmt);
+	Node	   *query_of_the_snapshot = branch != NULL && !IsolationUsesXactSnapshot() ? query_run_under_the_snapshot_of(statement->utilityStmt) : NULL;
+	bool		may_write = query_of_the_snapshot != NULL && !IsA(query_of_the_snapshot, ExecuteStmt) && may_write_enabled_table(query_of_the_snapshot);
+	bool		takes_its_snapshot_behind_the_lock = may_write || (query_of_the_snapshot != NULL && may_lock_rows_of_enabled_table(query_of_the_snapshot));
 
 	if (IsA(statement->utilityStmt, TruncateStmt) && route_truncate((TruncateStmt *) statement->utilityStmt, branch))
 	{
@@ -117,7 +128,10 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		truncate_restarts_identity = ((TruncateStmt *) statement->utilityStmt)->restart_seqs;
 	if (takes_its_snapshot_behind_the_lock)
 	{
-		rowbranch_hold_back_writers_of_the_branch();
+		if (may_write)
+			rowbranch_hold_back_writers_of_the_branch();
+		else
+			rowbranch_wait_for_whoever_holds_back_writers();
 		PushActiveSnapshot(GetTransactionSnapshot());
 	}
 	PG_TRY();
@@ -159,13 +173,17 @@ refuse_to_freeze(CopyStmt *copy)
 	}
 }
 
-static bool
-is_write_run_under_the_snapshot_of_its_statement(Node *utility)
+static Node *
+query_run_under_the_snapshot_of(Node *utility)
 {
 	if (IsA(utility, CopyStmt))
-		return ((CopyStmt *) utility)->query != NULL && may_write_enabled_table(((CopyStmt *) utility)->query);
+		return ((CopyStmt *) utility)->query;
 	if (IsA(utility, CreateTableAsStmt))
-		return may_write_enabled_table(((CreateTableAsStmt *) utility)->query);
+		return ((CreateTableAsStmt *) utility)->query;
+	if (IsA(utility, DeclareCursorStmt))
+		return ((DeclareCursorStmt *) utility)->query;
+	if (IsA(utility, ExecuteStmt))
+		return utility;
 	if (IsA(utility, ExplainStmt))
 	{
 		bool		runs_the_statement = false;
@@ -175,9 +193,62 @@ is_write_run_under_the_snapshot_of_its_statement(Node *utility)
 			if (strcmp(option->defname, "analyze") == 0)
 				runs_the_statement = defGetBoolean(option);
 		}
-		return runs_the_statement && may_write_enabled_table(((ExplainStmt *) utility)->query);
+		return runs_the_statement ? ((ExplainStmt *) utility)->query : NULL;
 	}
-	return false;
+	return NULL;
+}
+
+static bool
+may_lock_rows_of_enabled_table(Node *query)
+{
+	LockSearch	search = {false, false};
+
+	if (IsA(query, Query) || IsA(query, ExecuteStmt))
+		(void) analyzed_lock_walker(query, &search);
+	else
+		(void) raw_lock_walker(query, &search);
+	return search.locks_rows && search.reaches_enabled_table;
+}
+
+static bool
+analyzed_lock_walker(Node *node, LockSearch *search)
+{
+	Query	   *query = (Query *) node;
+
+	if (node == NULL)
+		return false;
+	if (IsA(node, RangeTblEntry))
+	{
+		if (((RangeTblEntry *) node)->rtekind == RTE_RELATION)
+			search->reaches_enabled_table |= may_reach_enabled_table(((RangeTblEntry *) node)->relid);
+		return false;
+	}
+	if (IsA(node, ExecuteStmt))
+	{
+		PreparedStatement *prepared = FetchPreparedStatement(((ExecuteStmt *) node)->name, false);
+
+		return prepared != NULL && expression_tree_walker((Node *) prepared->plansource->query_list, analyzed_lock_walker, search);
+	}
+	if (!IsA(node, Query))
+		return expression_tree_walker(node, analyzed_lock_walker, search);
+	if (query->commandType == CMD_UTILITY && IsA(query->utilityStmt, CreateTableAsStmt))
+		return analyzed_lock_walker(((CreateTableAsStmt *) query->utilityStmt)->query, search);
+	if (query->commandType == CMD_UTILITY)
+		return IsA(query->utilityStmt, ExecuteStmt) && analyzed_lock_walker(query->utilityStmt, search);
+	search->locks_rows |= query->rowMarks != NIL;
+	return query_tree_walker(query, analyzed_lock_walker, search, QTW_EXAMINE_RTES_BEFORE);
+}
+
+static bool
+raw_lock_walker(Node *node, LockSearch *search)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, RangeVar))
+		search->reaches_enabled_table |= may_reach_enabled_table(RangeVarGetRelid((RangeVar *) node, NoLock, true));
+	if (IsA(node, SelectStmt))
+		search->locks_rows |= ((SelectStmt *) node)->lockingClause != NIL;
+	return raw_expression_tree_walker(node, raw_lock_walker, search);
 }
 
 static bool

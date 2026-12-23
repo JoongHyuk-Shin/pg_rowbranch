@@ -145,9 +145,17 @@ ERROR:  a system column of "item" cannot be read on a branch
 MERGE INTO item USING tag ON item.id = tag.item_id WHEN MATCHED THEN UPDATE SET qty = 0;
 ERROR:  this way of writing "item" from a session on branch "feature" is not supported yet
 SELECT qty FROM item WHERE id = 3 FOR UPDATE;
-ERROR:  rows of "item" cannot be locked from a session on branch "feature" yet
+ qty 
+-----
+  33
+(1 row)
+
 SELECT qty FROM item_view WHERE id = 3 FOR KEY SHARE;
-ERROR:  rows of "item" cannot be locked from a session on branch "feature" yet
+ qty 
+-----
+  33
+(1 row)
+
 SELECT i.id, t.label FROM item i JOIN tag t ON t.item_id = i.id ORDER BY i.id FOR UPDATE OF t;
  id | label 
 ----+-------
