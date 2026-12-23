@@ -40,7 +40,7 @@ case "$mutation" in
   sample_every_row_of_a_branch)
     OLD='	if (reference->tablesample != NULL)' NEW='	if ((reference->tablesample = NULL) != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   route_foreign_key_checks)
-    sed -i '/^route_planner(/,/^}$/s/^\tif (is_on_branch() \&\& !InNoForceRLSOperation())$/\tif (is_on_branch() \&\& true)/' src/routing.c
+    sed -i '/^route_planner(/,/^}$/s/^\tif (is_on_branch() \&\& (!InNoForceRLSOperation() || rowbranch_relay_is_under_way()))$/\tif (is_on_branch() \&\& true)/' src/routing.c
     grep -c 'if (is_on_branch() && true)' src/routing.c ;;
   delete_returns_a_new_row)
     sed -i 's/^\t\t\treturn_null_for(write, VAR_RETURNING_NEW, false);$/\t\t\t(void) write;/' src/routing.c
@@ -174,7 +174,7 @@ case "$mutation" in
     sed -i "s/^    PERFORM rowbranch.bind_to_table(format('rowbranch.branch_%s', layer_id)::regclass, 'rowbranch.branch_list'::regclass);\$/    NULL;/" pg_rowbranch--0.2.sql
     grep -c '^    NULL;$' pg_rowbranch--0.2.sql ;;
   kept_statements_open_to_every_role)
-    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
+    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
     grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
   names_of_kept_rows_start_again_in_every_call)
     sed -i 's/^\tuint64\t\tkept_before = kept_rows_named;$/\tuint64\t\tkept_before = kept_rows_named = 0;/' src/calls.c
@@ -238,11 +238,11 @@ case "$mutation" in
     sed -i 's/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\tSetUserIdAndSecContext(caller, caller_security_context | SECURITY_LOCAL_USERID_CHANGE);/' src/routing.c
     grep -c '^	SetUserIdAndSecContext(caller, caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$' src/routing.c ;;
   relations_of_a_text_checked_for_the_caller)
-    sed -i 's/^\t\t\tpermission->checkAsUser = owner_of_relation(permission->relid);$/\t\t\tpermission->checkAsUser = InvalidOid;/' src/routing.c
+    sed -i 's/^\t\t\tpermission->checkAsUser = rowbranch_owner_of_relation(permission->relid);$/\t\t\tpermission->checkAsUser = InvalidOid;/' src/routing.c
     grep -c '^			permission->checkAsUser = InvalidOid;$' src/routing.c ;;
   table_arm_checked_for_the_caller)
-    sed -i 's/^\t\t\tpermission->checkAsUser = owner_of_relation(permission->relid);$/\t\t\tpermission->checkAsUser = get_rel_namespace(permission->relid) == get_namespace_oid("rowbranch", false) ? owner_of_relation(permission->relid) : InvalidOid;/' src/routing.c
-    grep -c 'get_namespace_oid("rowbranch", false) ? owner_of_relation(permission->relid) : InvalidOid;$' src/routing.c ;;
+    sed -i 's/^\t\t\tpermission->checkAsUser = rowbranch_owner_of_relation(permission->relid);$/\t\t\tpermission->checkAsUser = get_rel_namespace(permission->relid) == get_namespace_oid("rowbranch", false) ? rowbranch_owner_of_relation(permission->relid) : InvalidOid;/' src/routing.c
+    grep -c 'get_namespace_oid("rowbranch", false) ? rowbranch_owner_of_relation(permission->relid) : InvalidOid;$' src/routing.c ;;
   reads_without_the_entry_of_the_statement)
     sed -i 's/^\tif (reference->perminfoindex != 0)$/\tif (false)/' src/routing.c
     grep -c '^	if (false)$' src/routing.c ;;
@@ -250,7 +250,7 @@ case "$mutation" in
     sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), .* FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
     grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
   statements_as_a_role_open_to_every_role)
-    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
+    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
     grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
   unchecked_functions_open_to_every_role)
     sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), .* FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
@@ -299,7 +299,7 @@ case "$mutation" in
     sed -i 's/^\thistory_oid = relation_named(trigger->tgargs\[0\]);$/\thistory_oid = DatumGetObjectId(DirectFunctionCall1(regclassin, CStringGetDatum(trigger->tgargs[0])));/' src/history.c
     grep -c '^	history_oid = DatumGetObjectId(DirectFunctionCall1(regclassin, CStringGetDatum(trigger->tgargs\[0\])));$' src/history.c ;;
   layer_writes_checked_for_the_caller)
-    sed -i 's/^\tlayer_permission->checkAsUser = owner_of_relation(layer_oid);$/\tlayer_permission->checkAsUser = InvalidOid;/' src/routing.c
+    sed -i 's/^\tlayer_permission->checkAsUser = rowbranch_owner_of_relation(layer_oid);$/\tlayer_permission->checkAsUser = InvalidOid;/' src/routing.c
     grep -c '^	layer_permission->checkAsUser = InvalidOid;$' src/routing.c ;;
   conflict_clause_for_a_key_without_overlaps)
     sed -i "s/^        skips_taken_keys := '';\$/        skips_taken_keys := skips_taken_keys || '';/" pg_rowbranch--0.2.sql
@@ -626,8 +626,8 @@ case "$mutation" in
     sed -i 's/^            PERFORM rowbranch.copy_missing_value(storage.relid, change.attnum, beside.relid, change.attnum + beside.fixed);$/            NULL;/' pg_rowbranch--0.2.sql
     grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
   stored_default_copied_to_any_relation)
-    sed -i '/^rowbranch_copy_missing_value(/,/^}$/s/^\trequire_own_storage_relation(beside_oid);$/\t(void) require_own_storage_relation;/' src/storage.c
-    grep -c '(void) require_own_storage_relation;' src/storage.c ;;
+    sed -i '/^rowbranch_copy_missing_value(/,/^}$/s/^\trowbranch_require_own_storage_relation(beside_oid);$/\t(void) rowbranch_require_own_storage_relation;/' src/storage.c
+    grep -c '(void) rowbranch_require_own_storage_relation;' src/storage.c ;;
   stored_default_copied_to_another_type)
     sed -i 's/^\t\tTupleDescAttr(RelationGetDescr(table), table_attnum - 1)->atttypid != TupleDescAttr(RelationGetDescr(beside), beside_attnum - 1)->atttypid)$/\t\tfalse)/' src/storage.c
     grep -c '^		false)$' src/storage.c ;;
@@ -937,11 +937,11 @@ case "$mutation" in
     sed -i 's/^\t\tOidIsValid(get_relname_relid(named, get_rel_namespace(beside_oid))))$/\t\tfalse)/' src/storage.c
     grep -c '^		false)$' src/storage.c ;;
   copy_made_beside_a_relation_outside_the_schema)
-    sed -i '/^rowbranch_copy_index(/,/^}$/s/^\trequire_own_storage_relation(beside_oid);$/\t(void) require_own_storage_relation;/' src/storage.c
-    grep -c '(void) require_own_storage_relation;' src/storage.c ;;
+    sed -i '/^rowbranch_copy_index(/,/^}$/s/^\trowbranch_require_own_storage_relation(beside_oid);$/\t(void) rowbranch_require_own_storage_relation;/' src/storage.c
+    grep -c '(void) rowbranch_require_own_storage_relation;' src/storage.c ;;
   copy_dropped_from_a_relation_outside_the_schema)
-    sed -i '/^rowbranch_drop_copy(/,/^}$/s/^\trequire_own_storage_relation(beside_oid);$/\t(void) require_own_storage_relation;/' src/storage.c
-    grep -c '(void) require_own_storage_relation;' src/storage.c ;;
+    sed -i '/^rowbranch_drop_copy(/,/^}$/s/^\trowbranch_require_own_storage_relation(beside_oid);$/\t(void) rowbranch_require_own_storage_relation;/' src/storage.c
+    grep -c '(void) rowbranch_require_own_storage_relation;' src/storage.c ;;
   copies_left_as_they_are_behind_a_concurrent_build)
     sed -i 's/^\tif (IsA(utility, IndexStmt) \&\& ((IndexStmt \*) utility)->concurrent)$/\tif (IsA(utility, IndexStmt) \&\& false)/' src/copy.c
     grep -c '^	if (IsA(utility, IndexStmt) && false)$' src/copy.c ;;
@@ -1313,8 +1313,8 @@ case "$mutation" in
     sed -i 's/^\t\twhen_held->expr = (Expr \*) check->qual;$/\t\twhen_held->expr = (Expr *) makeBoolConst(false, false);/' src/routing.c
     grep -c '^		when_held->expr = (Expr \*) makeBoolConst(false, false);$' src/routing.c ;;
   errors_at_the_end_of_a_statement_raised_as_of_the_layer)
-    sed -i 's/^\tExecutorFinish_hook = finish_with_the_errors_of_the_table;$/\t(void) finish_with_the_errors_of_the_table;/' src/routing.c
-    grep -c '^	(void) finish_with_the_errors_of_the_table;$' src/routing.c ;;
+    sed -i 's/^\t\tfinish_with_the_errors_of_the_table(query_desc);$/\t\tstandard_ExecutorFinish(query_desc);/' src/routing.c
+    grep -c '^		standard_ExecutorFinish(query_desc);$' src/routing.c ;;
   duplicate_of_the_layer_raised_as_it_is)
     sed -i 's/^\t\traise_unique_of_the_table(raised, holder->eref->colnames);$/\t\t(void) raise_unique_of_the_table;/' src/routing.c
     grep -c '^		(void) raise_unique_of_the_table;$' src/routing.c ;;
@@ -1450,7 +1450,7 @@ case "$mutation" in
     sed -i 's/^\tif (is_on_branch() \&\& !is_key_statement_of_postgres(query_desc, eflags))$/\tif (is_on_branch())/' src/routing.c
     echo $((1 - $(grep -c 'if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))$' src/routing.c))) ;;
   lazy_function_reads_taken_for_key_statements)
-    sed -i 's/^\treturn InNoForceRLSOperation() \&\& (eflags \& EXEC_FLAG_SKIP_TRIGGERS) != 0 \&\&$/\treturn InNoForceRLSOperation() \&\& (eflags \& EXEC_FLAG_SKIP_TRIGGERS) != 0;/; /^\t\t(query_desc->dest == NULL || query_desc->dest->mydest != DestSQLFunction);$/d' src/routing.c
+    sed -i 's/^\treturn InNoForceRLSOperation() \&\& !rowbranch_relay_is_under_way() \&\& (eflags \& EXEC_FLAG_SKIP_TRIGGERS) != 0 \&\&$/\treturn InNoForceRLSOperation() \&\& !rowbranch_relay_is_under_way() \&\& (eflags \& EXEC_FLAG_SKIP_TRIGGERS) != 0;/; /^\t\t(query_desc->dest == NULL || query_desc->dest->mydest != DestSQLFunction);$/d' src/routing.c
     echo $(($(grep -c 'EXEC_FLAG_SKIP_TRIGGERS) != 0;$' src/routing.c) - $(grep -c 'mydest != DestSQLFunction' src/routing.c))) ;;
   refused_plans_kept)
     sed -i '/^refuse_reference_left_on_main(/,/^}$/{/^\tResetPlanCache();$/d}' src/routing.c
@@ -1896,6 +1896,121 @@ case "$mutation" in
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   snapshot_of_an_executed_lock_not_behind_the_lock)
     OLD='return prepared != NULL && expression_tree_walker(' NEW='return false && expression_tree_walker(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  keys_of_a_branch_followed_on_the_table)
+    OLD='if (is_on_branch() && (!InNoForceRLSOperation() || rowbranch_relay_is_under_way()))' NEW='if (is_on_branch() && !InNoForceRLSOperation())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  plans_of_the_table_kept_for_a_branch)
+    OLD='	if (key_plans_last_asked_for == KEY_PLANS_OF_THE_TABLE)
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  plans_of_a_branch_kept_for_the_table)
+    OLD='	if (key_plans_last_asked_for == KEY_PLANS_OF_A_BRANCH)
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  copies_checked_against_keys)
+    OLD='	rowbranch_write_under_way = ROWS_ARE_COPIED;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  truncate_checked_against_keys)
+    OLD='rowbranch_writes_are_copies = true;' NEW='rowbranch_writes_are_copies = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  rows_taken_from_the_source_checked_one_by_one)
+    OLD='rowbranch_writes_are_copies = PG_GETARG_BOOL(4);' NEW='rowbranch_writes_are_copies = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  key_moves_followed_as_deletes)
+    OLD='		rowbranch_write_under_way = KEYS_ARE_MOVED;
+' NEW='		rowbranch_write_under_way = ROWS_ARE_WRITTEN_AS_STATED;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_moves_not_followed)
+    OLD='		rowbranch_write_under_way = KEYS_ARE_MOVED;
+' NEW='		rowbranch_write_under_way = ROWS_ARE_COPIED;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  writes_left_to_the_end_not_checked)
+    OLD='ExecutorFinish_hook = finish_with_the_kind_of_write_noted;' NEW='ExecutorFinish_hook = finish_with_the_errors_of_the_table;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  actions_followed_into_plain_tables)
+    OLD='call_key_function(event, trigger, false, !rowbranch_is_enabled_table(trigger->tgconstrrelid));' NEW='call_key_function(event, trigger, false, false);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  keys_moved_under_an_on_update_action)
+    OLD='		refuse_to_move_keys_an_action_follows(table);
+' NEW='		(void) table;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  deferrable_keys_checked_at_the_statement)
+    OLD=' : trigger->tgdeferrable)' NEW=' : false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  deferrable_keys_not_checked)
+    OLD='FROM rowbranch.keys_relayed(tbl) k WHERE k.is_deferrable
+' NEW='FROM rowbranch.keys_relayed(tbl) k WHERE false
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  deferred_keys_checked_on_the_branch_of_the_session)
+    OLD='	if (!enter_the_branch_of(layer, row_after))' NEW='	if (false && !enter_the_branch_of(layer, row_after))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  rows_replaced_since_checked_against_keys)
+    OLD='if (event->new_row != NULL && event->is_new_row_current &&' NEW='if (event->new_row != NULL &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  changed_key_values_not_checked)
+    OLD='is_changed = event->old_row == NULL ||' NEW='is_changed = false ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  updated_key_values_not_checked)
+    OLD='			is_changed = !is_same_value(event, key->referencing[nth], values[nth]);' NEW='			is_changed = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  match_full_with_some_nulls_taken)
+    OLD='if (null_count > 0 && null_count < key->column_count &&' NEW='if (false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  referenced_rows_read_as_the_writer)
+    OLD='SetUserIdAndSecContext(rowbranch_owner_of_relation(key->form->confrelid),' NEW='SetUserIdAndSecContext(caller,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  key_values_shown_to_whoever_writes)
+    OLD='may_read_the_key(event->table, key) ?' NEW='true ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  disabled_keys_checked_on_a_branch)
+    OLD='if (trigger->tgenabled == TRIGGER_DISABLED ||' NEW='if (false ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  triggers_of_a_deferrable_key_left_to_the_key)
+    OLD='	if (OidIsValid(key_oid))
+	{
+		ObjectAddress layer' NEW='	if (false)
+	{
+		ObjectAddress layer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  rows_that_break_an_added_key_kept)
+    OLD='PERFORM rowbranch.refuse_rows_that_break_a_key(k.held_by)' NEW='PERFORM k.held_by' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  keys_not_validated_asked_of_branches)
+    OLD='c.convalidated AND (c.conrelid = tbl' NEW='true AND (c.conrelid = tbl' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  keys_added_later_not_followed)
+    OLD='                       OR rowbranch.keys_are_out_of_step(e.relid, e.layer) LOOP' NEW='                       LOOP' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  keys_asked_under_an_old_snapshot)
+    OLD='    IF current_setting('"'"'transaction_isolation'"'"') NOT IN ('"'"'read committed'"'"', '"'"'read uncommitted'"'"') THEN
+        RAISE EXCEPTION '"'"'table %, enabled for branching, cannot have a foreign key' NEW='    IF false THEN
+        RAISE EXCEPTION '"'"'table %, enabled for branching, cannot have a foreign key' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  taken_rows_not_asked_for_their_parents)
+    OLD='        IF held.conrelid = ANY (changed_by_the_taker) THEN
+' NEW='        IF false THEN
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  taken_rows_not_asked_for_their_children)
+    OLD='        IF held.confrelid = ANY (changed_by_the_taker) THEN
+' NEW='        IF false THEN
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  combined_key_columns_not_asked)
+    OLD='OR cardinality(c.conkey) > 1 AND c.conrelid = ANY (changed_by_the_source))' NEW='OR false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  writes_read_by_another_write_not_checked)
+    OLD='	note_writes_as_stated(query_desc);
+	if (estate' NEW='	if (estate' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  old_keys_of_a_move_taken_as_stated)
+    OLD=' && !is_write_marked(writer, estate, CMD_UPDATE, MOVED_MARK))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_moves_read_by_another_write_not_followed)
+    OLD='	if (write_of_a_statement() == ROWS_ARE_WRITTEN_AS_STATED)
+' NEW='	if (write_of_the_statement == ROWS_ARE_WRITTEN_AS_STATED)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_written_twice_not_checked_at_the_commit)
+    OLD=' || (OidIsValid(event->only_key) && event->was_old_row_written_by_this_transaction)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  statements_inside_an_action_taken_for_the_action)
+    OLD='	relay_under_way = false;
+	return is_relayed;' NEW='	return is_relayed;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  functions_inside_an_action_past_the_branch)
+    OLD=' & ~SECURITY_NOFORCE_RLS' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  branch_of_a_layer_kept_past_the_statement)
+    OLD='layer_last_relayed.command == command && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  new_branches_not_asked_for_keys_left_to_the_commit)
+    OLD='    PERFORM rowbranch.refuse_keys_left_to_the_commit(create_branch.branch);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  takers_not_asked_for_keys_left_to_the_commit)
+    OLD='    PERFORM rowbranch.refuse_keys_left_to_the_commit(taker.name);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  keys_of_two_owners_read_by_one)
+    OLD='    IF reads_both IS NULL THEN
+' NEW='    IF false THEN
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  rows_of_a_key_read_under_forced_policies)
+    OLD='	if (past_forced_policies)
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  owners_under_a_policy_read_keys_at_once)
+    OLD=' OR rowbranch.is_policed(t.tbl, o.owner))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

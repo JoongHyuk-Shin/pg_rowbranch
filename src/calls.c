@@ -54,7 +54,7 @@ static void refuse_other_columns(TupleDesc returned, TupleDesc named);
 static KeptRows *new_kept_rows(void);
 static void remember_kept_rows(KeptRows *kept);
 static void forget_kept_rows(void *kept);
-static TupleDesc run_as(Oid running_role, const char *statement, const char *path_to_run_under, bool read_only, Tuplestorestate *into,
+static TupleDesc run_as(Oid running_role, const char *statement, const char *path_to_run_under, bool read_only, bool past_forced_policies, Tuplestorestate *into,
 						MemoryContext into_context);
 static void name_kept_rows(void);
 static void note_columns(DestReceiver *self, int operation, TupleDesc columns);
@@ -162,11 +162,20 @@ rowbranch_rows_as(PG_FUNCTION_ARGS)
 	int			settings_level = NewGUCNestLevel();
 	TupleDesc	returned;
 
-	if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(3))
-		elog(ERROR, "rowbranch.rows_as() takes a role, a statement and whether it only reads");
+	if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(3) || PG_ARGISNULL(4) || PG_ARGISNULL(5))
+		elog(ERROR, "rowbranch.rows_as() takes a role, a statement, whether it only reads, whether its writes are checked against the foreign keys later and whether it reads past the policies forced on an owner");
 	InitMaterializedSRF(fcinfo, MAT_SRF_USE_EXPECTED_DESC);
-	returned = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), PG_ARGISNULL(2) ? NULL : text_to_cstring(PG_GETARG_TEXT_PP(2)),
-					  PG_GETARG_BOOL(3), rsinfo->setResult, rsinfo->econtext->ecxt_per_query_memory);
+	rowbranch_writes_are_copies = PG_GETARG_BOOL(4);
+	PG_TRY();
+	{
+		returned = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), PG_ARGISNULL(2) ? NULL : text_to_cstring(PG_GETARG_TEXT_PP(2)),
+						  PG_GETARG_BOOL(3), PG_GETARG_BOOL(5), rsinfo->setResult, rsinfo->econtext->ecxt_per_query_memory);
+	}
+	PG_FINALLY();
+	{
+		rowbranch_writes_are_copies = false;
+	}
+	PG_END_TRY();
 	refuse_other_columns(returned, rsinfo->setDesc);
 	AtEOXact_GUC(true, settings_level);
 	return (Datum) 0;
@@ -178,7 +187,7 @@ rowbranch_keep_rows(PG_FUNCTION_ARGS)
 	int			settings_level = NewGUCNestLevel();
 	KeptRows   *kept = new_kept_rows();
 
-	kept->columns = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), text_to_cstring(PG_GETARG_TEXT_PP(2)), false, kept->rows,
+	kept->columns = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), text_to_cstring(PG_GETARG_TEXT_PP(2)), false, PG_GETARG_BOOL(3), kept->rows,
 						   kept->context);
 	AtEOXact_GUC(true, settings_level);
 	remember_kept_rows(kept);
@@ -263,7 +272,7 @@ forget_kept_rows(void *kept)
 }
 
 static TupleDesc
-run_as(Oid running_role, const char *statement, const char *path_to_run_under, bool read_only, Tuplestorestate *into, MemoryContext into_context)
+run_as(Oid running_role, const char *statement, const char *path_to_run_under, bool read_only, bool past_forced_policies, Tuplestorestate *into, MemoryContext into_context)
 {
 	RowsReceiver receiver = {.pub = {.receiveSlot = put_row,.rStartup = note_columns,.rShutdown = nothing_to_end,.rDestroy = nothing_to_end,.mydest = DestTuplestore},
 	.into = into,.into_context = into_context};
@@ -273,6 +282,8 @@ run_as(Oid running_role, const char *statement, const char *path_to_run_under, b
 
 	GetUserIdAndSecContext(&owner, &owner_security_context);
 	rowbranch_mark_next_statement_own(true, path_to_run_under, running_role);
+	if (past_forced_policies)
+		SetUserIdAndSecContext(owner, owner_security_context | SECURITY_NOFORCE_RLS);
 	PG_TRY();
 	{
 		SPI_connect();

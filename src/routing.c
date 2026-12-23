@@ -16,6 +16,7 @@
 #include "catalog/pg_language_d.h"
 #include "catalog/pg_namespace.h"
 #include "catalog/pg_proc.h"
+#include "catalog/pg_trigger.h"
 #include "catalog/pg_type.h"
 #include "commands/trigger.h"
 #include "executor/executor.h"
@@ -84,8 +85,6 @@ StaticAssertDecl(sizeof(CLAIM_MARK) > NAMEDATALEN, "a statement must not be able
 StaticAssertDecl(sizeof(LOCK_CLAIM_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the claim ahead of a lock");
 StaticAssertDecl(sizeof(PERMISSION_HOLDER_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the privilege holder");
 StaticAssertDecl(sizeof(GIVEN_MARK) > NAMEDATALEN, "a statement must not be able to name a WITH query as the given rows are named");
-#define LAYER_NUMBER_ATTNO 1
-#define LAYER_DEAD_ATTNO 2
 #define TEMPLATE_CHECKS_AHEAD_OF_VALUES 2
 #define PARKED_INDEX 1000000
 
@@ -184,6 +183,7 @@ static void end_analysis_of_own_statement(ParseState *pstate, Query *statement, 
 static PlannedStmt *route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params);
 static Query *route_write(Query *write, RouteContext *context, CmdType *reported_command);
 static bool branch_row_lock_walker(Node *node, void *context);
+static void refuse_to_move_keys_an_action_follows(Relation table);
 static void route_writes_in_with(Query *statement, RouteContext *context);
 static bool is_routable_write(Query *write, Relation table);
 static bool is_conflict_on_the_key(Query *write, Relation table);
@@ -257,7 +257,6 @@ static Query *build_template(Oid table_oid, TemplateKind kind, int64 *built_for_
 static bool own_statement_walker(Node *node, void *context);
 static Snapshot snapshot_of_the_branch_list(void);
 static bool own_text_walker(Node *node, void *context);
-static Oid	owner_of_relation(Oid relation_oid);
 static void keep_leaky_conditions_above(RangeTblEntry *branch_read);
 static bool names_system_column(Query *query, Index range_table_index);
 static bool system_column_walker(Node *node, void *context_pointer);
@@ -266,6 +265,7 @@ static void refuse_what_is_not_routed(QueryDesc *query_desc, int eflags);
 static void refuse_rule_statement_on_enabled_table(PlannedStmt *rule_statement);
 static void refuse_snapshot_older_than_a_truncate(QueryDesc *query_desc);
 static void refuse_reads_of_key_statement(PlannedStmt *key_statement);
+static void note_writes_of_key_statement(PlannedStmt *key_statement);
 static void refuse_reference_left_on_main(RangeTblEntry *reference, bool is_written);
 static bool is_key_statement_of_postgres(QueryDesc *query_desc, int eflags);
 static bool is_table_arm(RangeTblEntry *reference, int64 *planned_pin);
@@ -275,6 +275,9 @@ static void refuse_write_on_a_tag(void);
 static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
 static bool is_layer(Oid relation_oid);
 static void claim_as_the_cursor_opens(QueryDesc *query_desc);
+static void run_with_the_kind_of_write_noted(QueryDesc *query_desc, ScanDirection direction, uint64 count);
+static void finish_with_the_kind_of_write_noted(QueryDesc *query_desc);
+static RowbranchWriteKind write_of_a_statement(void);
 static void claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void run_claims_of(QueryDesc *query_desc);
 static void finish_with_the_errors_of_the_table(QueryDesc *query_desc);
@@ -288,6 +291,8 @@ static void raise_unique_of_the_table(ErrorData *raised, List *names);
 static char *without_leading_values(const char *detail, const char *opening, int values);
 static List *claims_not_run(EState *estate);
 static List *puts_not_prepared(QueryDesc *query_desc);
+static void note_writes_as_stated(QueryDesc *query_desc);
+static TupleTableSlot *write_as_stated(PlanState *write);
 static bool is_stopped_with_rows_to_put(QueryDesc *query_desc);
 static void note_move_under_way(PlanState *put);
 static void forget_moves_from(int nest_level);
@@ -322,9 +327,9 @@ rowbranch_install_routing(void)
 	previous_executor_start_hook = ExecutorStart_hook;
 	ExecutorStart_hook = refuse_what_is_not_routed;
 	previous_executor_run_hook = ExecutorRun_hook;
-	ExecutorRun_hook = claim_before_run;
+	ExecutorRun_hook = run_with_the_kind_of_write_noted;
 	previous_executor_finish_hook = ExecutorFinish_hook;
-	ExecutorFinish_hook = finish_with_the_errors_of_the_table;
+	ExecutorFinish_hook = finish_with_the_kind_of_write_noted;
 }
 
 Datum
@@ -402,7 +407,7 @@ own_statement_walker(Node *node, void *context)
 			Oid			schema_of_relation = get_rel_namespace(permission->relid);
 
 			if (schema_of_relation == extension_schema || schema_of_relation == storage_schema)
-				permission->checkAsUser = owner_of_relation(permission->relid);
+				permission->checkAsUser = rowbranch_owner_of_relation(permission->relid);
 			else if (OidIsValid(role_to_run_as) &&
 					 object_aclcheck(NamespaceRelationId, schema_of_relation, role_to_run_as, ACL_USAGE) != ACLCHECK_OK)
 				aclcheck_error(ACLCHECK_NO_PRIV, OBJECT_SCHEMA, get_namespace_name(schema_of_relation));
@@ -419,7 +424,7 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 	PlannedStmt *plan;
 	bool		is_rule_statement_of_key_action = is_on_branch() && InNoForceRLSOperation() && parse->querySource != QSRC_ORIGINAL;
 
-	if (is_on_branch() && !InNoForceRLSOperation())
+	if (is_on_branch() && (!InNoForceRLSOperation() || rowbranch_relay_is_under_way()))
 	{
 		RouteContext context = {NIL};
 		ListCell   *cell;
@@ -482,6 +487,8 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 		return write;
 	}
 	moves_keys = write->commandType == CMD_UPDATE && assigns_key(write, table);
+	if (moves_keys)
+		refuse_to_move_keys_an_action_follows(table);
 	if (moves_keys && (branch_row_lock_walker((Node *) write->targetList, NULL) ||
 					   (with_query_reference_walker((Node *) write->targetList, NULL) &&
 						branch_row_lock_walker((Node *) list_concat_copy(context->outer_with_queries, write->cteList), NULL))))
@@ -554,6 +561,25 @@ branch_row_lock_walker(Node *node, void *context)
 		return query_tree_walker(query, branch_row_lock_walker, context, 0);
 	}
 	return expression_tree_walker(node, branch_row_lock_walker, context);
+}
+
+static void
+refuse_to_move_keys_an_action_follows(Relation table)
+{
+	TriggerDesc *triggers = table->trigdesc;
+
+	for (int nth = 0; triggers != NULL && nth < triggers->numtriggers; nth++)
+	{
+		Trigger    *trigger = &triggers->triggers[nth];
+
+		if (RI_FKey_trigger_type(trigger->tgfoid) == RI_TRIGGER_PK && TRIGGER_FOR_UPDATE(trigger->tgtype) &&
+			trigger->tgfoid != F_RI_FKEY_NOACTION_UPD && rowbranch_is_enabled_table(trigger->tgconstrrelid))
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("a key of \"%s\" cannot be updated from a session on branch \"%s\" while foreign key \"%s\" of \"%s\" has an ON UPDATE action",
+							RelationGetRelationName(table), session_branch, get_constraint_name(trigger->tgconstraint),
+							get_rel_name(trigger->tgconstrrelid))));
+	}
 }
 
 static void
@@ -1336,7 +1362,7 @@ layer_permission_of(Oid layer_oid, RTEPermissionInfo *table_permission)
 	RTEPermissionInfo *layer_permission = makeNode(RTEPermissionInfo);
 
 	layer_permission->relid = layer_oid;
-	layer_permission->checkAsUser = owner_of_relation(layer_oid);
+	layer_permission->checkAsUser = rowbranch_owner_of_relation(layer_oid);
 	layer_permission->requiredPerms = ACL_SELECT | ACL_UPDATE;
 	layer_permission->selectedCols = layer_columns_of(table_permission->selectedCols);
 	layer_permission->selectedCols = bms_add_member(layer_permission->selectedCols, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber);
@@ -2124,15 +2150,15 @@ own_text_walker(Node *node, void *context)
 		{
 			RTEPermissionInfo *permission = lfirst_node(RTEPermissionInfo, cell);
 
-			permission->checkAsUser = owner_of_relation(permission->relid);
+			permission->checkAsUser = rowbranch_owner_of_relation(permission->relid);
 		}
 		return query_tree_walker(text, own_text_walker, context, QTW_EXAMINE_RTES_BEFORE);
 	}
 	return expression_tree_walker(node, own_text_walker, context);
 }
 
-static Oid
-owner_of_relation(Oid relation_oid)
+Oid
+rowbranch_owner_of_relation(Oid relation_oid)
 {
 	HeapTuple	class_tuple = SearchSysCache1(RELOID, ObjectIdGetDatum(relation_oid));
 	Oid			owner;
@@ -2249,7 +2275,10 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 		}
 	}
 	else if (is_on_branch() && query_desc->operation != CMD_SELECT)
+	{
 		refuse_reads_of_key_statement(query_desc->plannedstmt);
+		note_writes_of_key_statement(query_desc->plannedstmt);
+	}
 	if (previous_executor_start_hook)
 		previous_executor_start_hook(query_desc, eflags);
 	else
@@ -2297,6 +2326,18 @@ refuse_snapshot_older_than_a_truncate(QueryDesc *query_desc)
 			continue;
 		table_oid = atooid(relation_name + strlen("hist_"));
 		rowbranch_refuse_snapshot_older_than_the_mark(query_desc->snapshot, table_oid);
+	}
+}
+
+static void
+note_writes_of_key_statement(PlannedStmt *key_statement)
+{
+	ListCell   *cell;
+
+	foreach(cell, key_statement->resultRelations)
+	{
+		if (rowbranch_is_enabled_table(rt_fetch(lfirst_int(cell), key_statement->rtable)->relid))
+			rowbranch_note_key_statement_of_the_table();
 	}
 }
 
@@ -2360,7 +2401,7 @@ refuse_rows_of_branches_under_a_move(PlannedStmt *statement)
 static bool
 is_key_statement_of_postgres(QueryDesc *query_desc, int eflags)
 {
-	return InNoForceRLSOperation() && (eflags & EXEC_FLAG_SKIP_TRIGGERS) != 0 &&
+	return InNoForceRLSOperation() && !rowbranch_relay_is_under_way() && (eflags & EXEC_FLAG_SKIP_TRIGGERS) != 0 &&
 		(query_desc->dest == NULL || query_desc->dest->mydest != DestSQLFunction);
 }
 
@@ -2456,6 +2497,52 @@ is_layer(Oid relation_oid)
 }
 
 static void
+run_with_the_kind_of_write_noted(QueryDesc *query_desc, ScanDirection direction, uint64 count)
+{
+	RowbranchWriteKind write_of_the_caller = rowbranch_write_under_way;
+	int			security_context;
+	bool		is_relayed = rowbranch_run_as_nested_in_the_relay(&security_context);
+
+	rowbranch_write_under_way = write_of_a_statement();
+	PG_TRY();
+	{
+		claim_before_run(query_desc, direction, count);
+	}
+	PG_FINALLY();
+	{
+		rowbranch_write_under_way = write_of_the_caller;
+		rowbranch_go_on_with_the_relay(is_relayed, security_context);
+	}
+	PG_END_TRY();
+}
+
+static void
+finish_with_the_kind_of_write_noted(QueryDesc *query_desc)
+{
+	RowbranchWriteKind write_of_the_caller = rowbranch_write_under_way;
+	int			security_context;
+	bool		is_relayed = rowbranch_run_as_nested_in_the_relay(&security_context);
+
+	rowbranch_write_under_way = write_of_a_statement();
+	PG_TRY();
+	{
+		finish_with_the_errors_of_the_table(query_desc);
+	}
+	PG_FINALLY();
+	{
+		rowbranch_write_under_way = write_of_the_caller;
+		rowbranch_go_on_with_the_relay(is_relayed, security_context);
+	}
+	PG_END_TRY();
+}
+
+static RowbranchWriteKind
+write_of_a_statement(void)
+{
+	return is_on_branch() && !rowbranch_writes_are_copies ? ROWS_ARE_WRITTEN_AS_STATED : ROWS_ARE_COPIED;
+}
+
+static void
 claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 {
 	MemoryContext caller_context = CurrentMemoryContext;
@@ -2502,6 +2589,7 @@ run_claims_of(QueryDesc *query_desc)
 	}
 	foreach(cell, puts)
 		((PlanState *) lfirst(cell))->ExecProcNode = put_after_the_move;
+	note_writes_as_stated(query_desc);
 	if (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)
 		AfterTriggerBeginQuery();
 	for (int nth = list_length(claims) - 1; nth >= 0; nth--)
@@ -2516,6 +2604,41 @@ run_claims_of(QueryDesc *query_desc)
 	}
 	if (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)
 		AfterTriggerEndQuery(estate);
+}
+
+static void
+note_writes_as_stated(QueryDesc *query_desc)
+{
+	EState	   *estate = query_desc->estate;
+	List	   *writers = list_concat(list_make1(query_desc->planstate), estate->es_subplanstates);
+	ListCell   *cell;
+
+	if (rowbranch_write_under_way != ROWS_ARE_WRITTEN_AS_STATED)
+		return;
+	foreach(cell, writers)
+	{
+		PlanState  *writer = lfirst(cell);
+
+		if (writer != NULL && IsA(writer, ModifyTableState) && !is_claim((ModifyTableState *) writer, estate) &&
+			writer->ExecProcNode != put_after_the_move && !is_write_marked(writer, estate, CMD_UPDATE, MOVED_MARK))
+			writer->ExecProcNode = write_as_stated;
+	}
+}
+
+static TupleTableSlot *
+write_as_stated(PlanState *write)
+{
+	RowbranchWriteKind write_that_reads_it = rowbranch_write_under_way;
+	TupleTableSlot *row;
+
+	rowbranch_write_under_way = ROWS_ARE_WRITTEN_AS_STATED;
+	if (write->instrument)
+		InstrStartNode(write->instrument);
+	row = write->ExecProcNodeReal(write);
+	if (write->instrument)
+		InstrStopNode(write->instrument, TupIsNull(row) ? 0.0 : 1.0);
+	rowbranch_write_under_way = write_that_reads_it;
+	return row;
 }
 
 static bool
@@ -2737,9 +2860,12 @@ put_after_the_move(PlanState *put)
 {
 	EState	   *estate = put->state;
 	CommandId	command_of_the_caller = estate->es_output_cid;
+	RowbranchWriteKind write_of_the_statement = rowbranch_write_under_way;
 	TupleTableSlot *row;
 
 	note_move_under_way(put);
+	if (write_of_a_statement() == ROWS_ARE_WRITTEN_AS_STATED)
+		rowbranch_write_under_way = KEYS_ARE_MOVED;
 	estate->es_output_cid = estate->es_snapshot->curcid;
 	(void) move_walker(outerPlanState(put), NULL);
 	estate->es_output_cid = estate->es_snapshot->curcid + 1;
@@ -2749,6 +2875,7 @@ put_after_the_move(PlanState *put)
 	if (put->instrument)
 		InstrStopNode(put->instrument, TupIsNull(row) ? 0.0 : 1.0);
 	estate->es_output_cid = command_of_the_caller;
+	rowbranch_write_under_way = write_of_the_statement;
 	if (TupIsNull(row))
 		forget_move(put);
 	return row;
@@ -2853,12 +2980,15 @@ static void
 run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command)
 {
 	CommandId	statement_command = estate->es_output_cid;
+	RowbranchWriteKind write_of_the_statement = rowbranch_write_under_way;
 	MemoryContext caller_context = MemoryContextSwitchTo(estate->es_query_cxt);
 
 	outerPlanState(claim)->ExecProcNode = compute_at_statement_command;
 	estate->es_output_cid = claim_command;
+	rowbranch_write_under_way = ROWS_ARE_COPIED;
 	while (!TupIsNull(ExecProcNode(&claim->ps)))
 		;
+	rowbranch_write_under_way = write_of_the_statement;
 	estate->es_output_cid = statement_command;
 	MemoryContextSwitchTo(caller_context);
 }
@@ -2921,6 +3051,29 @@ static bool
 is_on_branch(void)
 {
 	return session_branch != NULL && session_branch[0] != '\0' && strcmp(session_branch, "main") != 0;
+}
+
+char *
+rowbranch_name_of_the_branch_at(int32 layer)
+{
+	Relation	branch_list = table_open(get_relname_relid("branch_list", get_namespace_oid("rowbranch", false)), AccessShareLock);
+	ScanKeyData layer_is;
+	SysScanDesc listed_branches;
+	HeapTuple	listed;
+	char	   *name = NULL;
+
+	ScanKeyInit(&layer_is, BRANCH_LIST_LAYER, BTEqualStrategyNumber, F_INT4EQ, Int32GetDatum(layer));
+	listed_branches = systable_beginscan(branch_list, InvalidOid, false, NULL, 1, &layer_is);
+	listed = systable_getnext(listed_branches);
+	if (HeapTupleIsValid(listed))
+	{
+		bool		is_null;
+
+		name = TextDatumGetCString(heap_getattr(listed, BRANCH_LIST_NAME, RelationGetDescr(branch_list), &is_null));
+	}
+	systable_endscan(listed_branches);
+	table_close(branch_list, AccessShareLock);
+	return name;
 }
 
 const char *

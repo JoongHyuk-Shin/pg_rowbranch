@@ -1,0 +1,658 @@
+\set VERBOSITY terse
+CREATE SCHEMA keys;
+SET search_path = keys;
+CREATE TABLE parent (gone integer, id integer PRIMARY KEY, code integer UNIQUE, name text);
+ALTER TABLE parent DROP COLUMN gone;
+CREATE TABLE c_na (id integer PRIMARY KEY, pid integer REFERENCES parent, note text);
+CREATE TABLE c_dc (id integer PRIMARY KEY, pid integer REFERENCES parent ON DELETE CASCADE);
+CREATE TABLE c_dc_of_dc (id integer PRIMARY KEY, up integer REFERENCES c_dc ON DELETE CASCADE);
+CREATE TABLE c_code (id integer PRIMARY KEY, code integer REFERENCES parent (code) ON DELETE CASCADE);
+CREATE TABLE c_rs (id integer PRIMARY KEY, pid integer REFERENCES parent ON DELETE RESTRICT);
+CREATE TABLE c_sn (id integer PRIMARY KEY, pid integer REFERENCES parent ON DELETE SET NULL);
+CREATE TABLE c_sd (id integer PRIMARY KEY, pid integer DEFAULT 15 REFERENCES parent ON DELETE SET DEFAULT);
+CREATE TABLE pair (a integer, b bigint, PRIMARY KEY (a, b));
+CREATE TABLE pair_child (id integer PRIMARY KEY, a integer, b integer, FOREIGN KEY (a, b) REFERENCES pair MATCH FULL);
+CREATE TABLE self (id integer PRIMARY KEY, up integer REFERENCES self);
+CREATE TABLE late (id integer PRIMARY KEY, pid integer REFERENCES parent DEFERRABLE INITIALLY DEFERRED);
+CREATE TABLE soon (id integer PRIMARY KEY, pid integer REFERENCES parent DEFERRABLE);
+INSERT INTO parent SELECT n, 100 + n, 'p' || n FROM generate_series(1, 20) n;
+INSERT INTO c_na VALUES (1, 1);
+INSERT INTO c_dc VALUES (1, 2), (2, 4);
+INSERT INTO c_dc_of_dc VALUES (1, 2);
+INSERT INTO c_code VALUES (1, 103);
+INSERT INTO c_rs VALUES (1, 12);
+INSERT INTO c_sn VALUES (1, 13);
+INSERT INTO c_sd VALUES (1, 14);
+INSERT INTO pair VALUES (1, 1), (2, 2);
+INSERT INTO self VALUES (1, NULL), (2, 1), (3, 2);
+INSERT INTO late VALUES (1, 17), (2, 19);
+SELECT count(rowbranch.enable(oid)) FROM pg_class WHERE relnamespace = 'keys'::regnamespace AND relkind = 'r';
+ count 
+-------
+    13
+(1 row)
+
+SELECT rowbranch.create_branch('keys'), rowbranch.create_branch('keys_beside');
+ create_branch | create_branch 
+---------------+---------------
+               | 
+(1 row)
+
+CREATE FUNCTION left_of_the_rows() RETURNS TABLE (tbl text, keys integer[]) LANGUAGE sql AS $$
+  SELECT 'parent', array_agg(id ORDER BY id) FROM parent UNION ALL SELECT 'c_na', array_agg(pid ORDER BY id) FROM c_na
+  UNION ALL SELECT 'c_dc', array_agg(pid ORDER BY id) FROM c_dc UNION ALL SELECT 'c_dc_of_dc', array_agg(up ORDER BY id) FROM c_dc_of_dc
+  UNION ALL SELECT 'c_code', array_agg(code ORDER BY id) FROM c_code UNION ALL SELECT 'c_sn', array_agg(pid ORDER BY id) FROM c_sn
+  UNION ALL SELECT 'c_sd', array_agg(pid ORDER BY id) FROM c_sd UNION ALL SELECT 'pair_child', array_agg(a ORDER BY id) FROM pair_child
+  UNION ALL SELECT 'self', array_agg(id ORDER BY id) FROM self UNION ALL SELECT 'late', array_agg(pid ORDER BY id) FROM late
+  UNION ALL SELECT 'soon', array_agg(pid ORDER BY id) FROM soon
+$$;
+SET rowbranch.branch = 'keys';
+INSERT INTO c_na VALUES (2, 99);
+ERROR:  insert or update on table "c_na" violates foreign key constraint "c_na_pid_fkey"
+INSERT INTO c_na VALUES (2, 5), (3, NULL);
+UPDATE c_na SET note = 'x' WHERE id = 1;
+UPDATE c_na SET pid = 98 WHERE id = 1;
+ERROR:  insert or update on table "c_na" violates foreign key constraint "c_na_pid_fkey"
+INSERT INTO c_na VALUES (2, 98) ON CONFLICT (id) DO UPDATE SET pid = excluded.pid;
+ERROR:  insert or update on table "c_na" violates foreign key constraint "c_na_pid_fkey"
+COPY c_na (id, pid) FROM stdin;
+ERROR:  insert or update on table "c_na" violates foreign key constraint "c_na_pid_fkey"
+WITH unread AS (INSERT INTO c_na VALUES (4, 97)) SELECT 1;
+ERROR:  insert or update on table "c_na" violates foreign key constraint "c_na_pid_fkey"
+WITH made AS (INSERT INTO parent VALUES (21, 121)) INSERT INTO c_na VALUES (4, 21);
+\set VERBOSITY default
+INSERT INTO c_na VALUES (5, 99);
+ERROR:  insert or update on table "c_na" violates foreign key constraint "c_na_pid_fkey"
+DETAIL:  Key (pid)=(99) is not present in table "parent".
+DELETE FROM parent WHERE id = 5;
+ERROR:  update or delete on table "parent" violates foreign key constraint "c_na_pid_fkey" on table "c_na"
+DETAIL:  Key (id)=(5) is still referenced from table "c_na".
+\set VERBOSITY terse
+UPDATE parent SET name = 'renamed' WHERE id = 5;
+DELETE FROM parent WHERE id = 4;
+DELETE FROM parent WHERE id IN (13, 14);
+DELETE FROM parent WHERE id = 12;
+ERROR:  update or delete on table "parent" violates RESTRICT setting of foreign key constraint "c_rs_pid_fkey" on table "c_rs"
+DELETE FROM self WHERE id = 2;
+ERROR:  update or delete on table "self" violates foreign key constraint "self_up_fkey" on table "self"
+BEGIN; DELETE FROM self; ROLLBACK;
+INSERT INTO self VALUES (10, 11), (11, 10);
+UPDATE parent SET id = 60 WHERE id = 6;
+UPDATE parent SET id = 100 WHERE id = 1;
+ERROR:  update or delete on table "parent" violates foreign key constraint "c_na_pid_fkey" on table "c_na"
+UPDATE parent SET id = 200 WHERE id = 2;
+ERROR:  update or delete on table "parent" violates foreign key constraint "c_dc_pid_fkey" on table "c_dc"
+UPDATE parent SET id = 30 WHERE id = 3;
+WITH gone AS (DELETE FROM parent WHERE id = 8 RETURNING id) UPDATE parent SET id = 90 WHERE id = 9 AND (SELECT count(*) FROM gone) = 1;
+WITH moved AS (UPDATE parent SET id = 116 WHERE id = 1 RETURNING id) UPDATE c_na SET pid = 116 WHERE pid = 1 AND (SELECT count(*) FROM moved) = 1;
+UPDATE c_na SET id = 9, pid = 99 WHERE id = 3;
+ERROR:  insert or update on table "c_na" violates foreign key constraint "c_na_pid_fkey"
+INSERT INTO pair_child VALUES (1, 1, 1), (2, NULL, NULL);
+INSERT INTO pair_child VALUES (3, 1, NULL);
+ERROR:  insert or update on table "pair_child" violates foreign key constraint "pair_child_a_b_fkey"
+INSERT INTO pair_child VALUES (4, 1, 2);
+ERROR:  insert or update on table "pair_child" violates foreign key constraint "pair_child_a_b_fkey"
+UPDATE pair_child SET a = 2, b = 2 WHERE id = 1;
+DELETE FROM pair WHERE a = 2;
+ERROR:  update or delete on table "pair" violates foreign key constraint "pair_child_a_b_fkey" on table "pair_child"
+DELETE FROM pair WHERE a = 1;
+BEGIN; INSERT INTO late VALUES (10, 30); INSERT INTO late VALUES (11, 51); INSERT INTO parent VALUES (51); COMMIT;
+BEGIN; INSERT INTO late VALUES (12, 52); SELECT 'still here' AS before_commit; COMMIT;
+ before_commit 
+---------------
+ still here
+(1 row)
+
+ERROR:  insert or update on table "late" violates foreign key constraint "late_pid_fkey"
+BEGIN; SET CONSTRAINTS late_pid_fkey IMMEDIATE; INSERT INTO late VALUES (12, 52); COMMIT;
+ERROR:  insert or update on table "late" violates foreign key constraint "late_pid_fkey"
+BEGIN; INSERT INTO late VALUES (13, 52); UPDATE late SET pid = 51 WHERE id = 13; INSERT INTO late VALUES (14, 52); DELETE FROM late WHERE id = 14; COMMIT;
+INSERT INTO soon VALUES (1, 52);
+ERROR:  insert or update on table "soon" violates foreign key constraint "soon_pid_fkey"
+BEGIN; SET CONSTRAINTS ALL DEFERRED; INSERT INTO soon VALUES (1, 53); INSERT INTO parent VALUES (53); COMMIT;
+BEGIN; DELETE FROM parent WHERE id = 17; DELETE FROM late WHERE pid = 17; COMMIT;
+BEGIN; UPDATE parent SET id = 190 WHERE id = 19; SELECT 'still here' AS before_commit; COMMIT;
+ before_commit 
+---------------
+ still here
+(1 row)
+
+ERROR:  update or delete on table "parent" violates foreign key constraint "late_pid_fkey" on table "late"
+BEGIN; INSERT INTO late VALUES (15, 53); SET rowbranch.branch = 'keys_beside'; COMMIT;
+SET rowbranch.branch = 'keys';
+BEGIN; INSERT INTO late VALUES (16, 8); SET rowbranch.branch = 'keys_beside'; COMMIT;
+ERROR:  insert or update on table "late" violates foreign key constraint "late_pid_fkey"
+SELECT * FROM left_of_the_rows() ORDER BY tbl;
+    tbl     |                         keys                          
+------------+-------------------------------------------------------
+ c_code     | {103}
+ c_dc       | {2}
+ c_dc_of_dc | 
+ c_na       | {116,5,NULL,21}
+ c_sd       | {15}
+ c_sn       | {NULL}
+ late       | {19,30,51,51,53}
+ pair_child | {2,NULL}
+ parent     | {2,5,7,10,11,12,15,16,18,19,20,21,30,51,53,60,90,116}
+ self       | {1,2,3,10,11}
+ soon       | {53}
+(11 rows)
+
+SET rowbranch.branch = 'keys_beside';
+DELETE FROM parent WHERE id = 4;
+INSERT INTO c_na VALUES (2, 53);
+ERROR:  insert or update on table "c_na" violates foreign key constraint "c_na_pid_fkey"
+SELECT * FROM left_of_the_rows() ORDER BY tbl;
+    tbl     |                        keys                        
+------------+----------------------------------------------------
+ c_code     | {103}
+ c_dc       | {2}
+ c_dc_of_dc | 
+ c_na       | {1}
+ c_sd       | {14}
+ c_sn       | {13}
+ late       | {17,19}
+ pair_child | 
+ parent     | {1,2,3,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20}
+ self       | {1,2,3}
+ soon       | 
+(11 rows)
+
+RESET rowbranch.branch;
+SELECT * FROM left_of_the_rows() ORDER BY tbl;
+    tbl     |                         keys                         
+------------+------------------------------------------------------
+ c_code     | {103}
+ c_dc       | {2,4}
+ c_dc_of_dc | {2}
+ c_na       | {1}
+ c_sd       | {14}
+ c_sn       | {13}
+ late       | {17,19}
+ pair_child | 
+ parent     | {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20}
+ self       | {1,2,3}
+ soon       | 
+(11 rows)
+
+CREATE TABLE up_parent (id integer PRIMARY KEY);
+CREATE TABLE up_child (id integer PRIMARY KEY, pid integer REFERENCES up_parent ON UPDATE CASCADE);
+CREATE TABLE plain_child (id integer PRIMARY KEY, pid integer REFERENCES up_parent ON UPDATE CASCADE ON DELETE CASCADE);
+CREATE TABLE plain_parent (id integer PRIMARY KEY);
+CREATE TABLE to_plain (id integer PRIMARY KEY, pid integer REFERENCES plain_parent);
+INSERT INTO up_parent VALUES (1), (2), (3);
+INSERT INTO plain_child VALUES (1, 1);
+INSERT INTO plain_parent VALUES (1);
+SELECT rowbranch.enable('up_parent'), rowbranch.enable('to_plain');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+SET rowbranch.branch = 'keys';
+UPDATE up_parent SET id = 10 WHERE id = 1;
+ERROR:  update or delete on table "up_parent" violates foreign key constraint "plain_child_pid_fkey" on table "plain_child"
+DELETE FROM up_parent WHERE id = 1;
+ERROR:  update or delete on table "up_parent" violates foreign key constraint "plain_child_pid_fkey" on table "plain_child"
+UPDATE up_parent SET id = 20 WHERE id = 2;
+INSERT INTO to_plain VALUES (1, 1);
+INSERT INTO to_plain VALUES (2, 2);
+ERROR:  insert or update on table "to_plain" violates foreign key constraint "to_plain_pid_fkey"
+RESET rowbranch.branch;
+SELECT rowbranch.enable('up_child');
+ enable 
+--------
+ 
+(1 row)
+
+SET rowbranch.branch = 'keys';
+UPDATE up_parent SET id = 30 WHERE id = 3;
+ERROR:  a key of "up_parent" cannot be updated from a session on branch "keys" while foreign key "up_child_pid_fkey" of "up_child" has an ON UPDATE action
+TRUNCATE up_parent;
+ERROR:  cannot truncate a table referenced in a foreign key constraint
+BEGIN; TRUNCATE self; SELECT count(*) FROM self; ROLLBACK;
+ count 
+-------
+     0
+(1 row)
+
+RESET rowbranch.branch;
+SELECT * FROM plain_child;
+ id | pid 
+----+-----
+  1 |   1
+(1 row)
+
+ALTER TABLE up_child DISABLE TRIGGER ALL;
+SET rowbranch.branch = 'keys';
+INSERT INTO up_child VALUES (1, 77);
+RESET rowbranch.branch;
+ALTER TABLE up_child ENABLE TRIGGER ALL;
+CREATE ROLE regress_key_writer;
+GRANT USAGE ON SCHEMA keys TO regress_key_writer;
+GRANT SELECT, INSERT, UPDATE, DELETE ON c_na TO regress_key_writer;
+SET rowbranch.branch = 'keys';
+SET ROLE regress_key_writer;
+INSERT INTO c_na VALUES (6, 7);
+RESET ROLE;
+RESET rowbranch.branch;
+REVOKE SELECT ON c_na FROM regress_key_writer;
+SET rowbranch.branch = 'keys';
+SET ROLE regress_key_writer;
+\set VERBOSITY default
+INSERT INTO c_na VALUES (7, 99);
+ERROR:  insert or update on table "c_na" violates foreign key constraint "c_na_pid_fkey"
+DETAIL:  Key is not present in table "parent".
+\set VERBOSITY terse
+RESET ROLE;
+RESET rowbranch.branch;
+CREATE TABLE top (id integer PRIMARY KEY);
+CREATE TABLE mid (id integer PRIMARY KEY, top integer REFERENCES top ON DELETE CASCADE);
+CREATE TABLE leaf (id integer PRIMARY KEY, mid integer REFERENCES mid);
+INSERT INTO top VALUES (1), (2), (3);
+INSERT INTO mid VALUES (1, 1), (2, 2), (3, 3);
+INSERT INTO leaf VALUES (1, 1), (2, 2), (3, 3);
+SELECT rowbranch.enable('mid'), rowbranch.enable('leaf');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+SET plan_cache_mode = force_generic_plan;
+SET rowbranch.branch = 'keys';
+DELETE FROM leaf;
+DELETE FROM top WHERE id = 3;
+ERROR:  update or delete on table "mid" violates foreign key constraint "leaf_mid_fkey" on table "leaf"
+DELETE FROM mid WHERE id = 2;
+DELETE FROM top WHERE id = 1;
+ERROR:  update or delete on table "mid" violates foreign key constraint "leaf_mid_fkey" on table "leaf"
+RESET rowbranch.branch;
+RESET plan_cache_mode;
+SELECT (SELECT array_agg(id ORDER BY id) FROM top) AS top, (SELECT array_agg(id ORDER BY id) FROM mid) AS mid;
+   top   |   mid   
+---------+---------
+ {1,2,3} | {1,2,3}
+(1 row)
+
+CREATE TABLE added_parent (id integer PRIMARY KEY);
+CREATE TABLE added_child (id integer PRIMARY KEY, pid integer);
+INSERT INTO added_parent VALUES (1), (2);
+INSERT INTO added_child VALUES (1, 1);
+SELECT rowbranch.enable('added_parent'), rowbranch.enable('added_child');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+CREATE VIEW key_triggers AS SELECT count(*) AS made, count(*) FILTER (WHERE tgdeferrable) AS deferrable, count(*) FILTER (WHERE tginitdeferred) AS deferred
+  FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid IN ('added_parent'::regclass, 'added_child'::regclass) AND t.tgname LIKE 'rb_keys%';
+SET rowbranch.branch = 'keys';
+INSERT INTO added_child VALUES (2, 9);
+RESET rowbranch.branch;
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+ALTER TABLE added_child ADD CONSTRAINT added FOREIGN KEY (pid) REFERENCES added_parent;
+ERROR:  insert or update on table "added_child" violates foreign key constraint "added"
+DETAIL:  Branch "keys" reads such a row.
+\set VERBOSITY terse
+ALTER TABLE added_child ADD CONSTRAINT added FOREIGN KEY (pid) REFERENCES added_parent NOT VALID;
+SET rowbranch.branch = 'keys';
+INSERT INTO added_child VALUES (3, 9);
+ERROR:  insert or update on table "added_child" violates foreign key constraint "added"
+RESET rowbranch.branch;
+ALTER TABLE added_child VALIDATE CONSTRAINT added;
+ERROR:  insert or update on table "added_child" violates foreign key constraint "added"
+SET rowbranch.branch = 'keys';
+DELETE FROM added_child WHERE id = 2;
+RESET rowbranch.branch;
+BEGIN ISOLATION LEVEL REPEATABLE READ; ALTER TABLE added_child VALIDATE CONSTRAINT added; ROLLBACK;
+ERROR:  table keys.added_child, enabled for branching, cannot have a foreign key added or validated in a transaction above READ COMMITTED
+ALTER TABLE added_child VALIDATE CONSTRAINT added;
+TABLE key_triggers;
+ made | deferrable | deferred 
+------+------------+----------
+    4 |          0 |        0
+(1 row)
+
+ALTER TABLE added_child ALTER CONSTRAINT added DEFERRABLE INITIALLY DEFERRED;
+TABLE key_triggers;
+ made | deferrable | deferred 
+------+------------+----------
+    8 |          4 |        4
+(1 row)
+
+ALTER TABLE added_child DROP CONSTRAINT added;
+TABLE key_triggers;
+ made | deferrable | deferred 
+------+------------+----------
+    0 |          0 |        0
+(1 row)
+
+CREATE TABLE taken_parent (a integer, b integer, note text, PRIMARY KEY (a, b));
+CREATE TABLE taken_child (id integer PRIMARY KEY, a integer, b integer, note text, FOREIGN KEY (a, b) REFERENCES taken_parent);
+INSERT INTO taken_parent SELECT a, b FROM generate_series(1, 5) a, generate_series(1, 2) b WHERE (a, b) <> (2, 2);
+INSERT INTO taken_child VALUES (1, 1, 1), (2, 1, 1), (3, 1, 1);
+SELECT rowbranch.enable('taken_parent'), rowbranch.enable('taken_child');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+SELECT count(rowbranch.create_branch('taking_' || n)) FROM generate_series(1, 4) n;
+ count 
+-------
+     4
+(1 row)
+
+SET rowbranch.branch = 'taking_1';
+INSERT INTO taken_child VALUES (10, 4, 1);
+SET rowbranch.branch = 'taking_2';
+DELETE FROM taken_parent WHERE (a, b) = (5, 1);
+SET rowbranch.branch = 'taking_3';
+UPDATE taken_child SET a = 2 WHERE id = 1;
+SET rowbranch.branch = 'taking_4';
+UPDATE taken_child SET note = 'of the branch' WHERE id = 2;
+RESET rowbranch.branch;
+UPDATE taken_child SET note = 'of main' WHERE id = 3;
+SET rowbranch.branch = 'taking_3';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          1
+(1 row)
+
+RESET rowbranch.branch;
+UPDATE taken_child SET b = 2 WHERE id = 1;
+SET rowbranch.branch = 'taking_3';
+SELECT rowbranch.merge_from('main');
+ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
+RESET rowbranch.branch;
+DELETE FROM taken_parent WHERE (a, b) = (4, 1);
+INSERT INTO taken_parent VALUES (6, 1);
+INSERT INTO taken_child VALUES (11, 5, 1);
+UPDATE taken_child SET a = 6 WHERE id = 2;
+SET rowbranch.branch = 'taking_1';
+SELECT rowbranch.merge_from('main');
+ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
+SET rowbranch.branch = 'taking_2';
+SELECT rowbranch.merge_from('main');
+ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
+SET rowbranch.branch = 'taking_4';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          6
+(1 row)
+
+SELECT * FROM taken_child WHERE id = 2;
+ id | a | b |     note      
+----+---+---+---------------
+  2 | 6 | 1 | of the branch
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('under_taking_4', 'taking_4');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'under_taking_4';
+INSERT INTO taken_child VALUES (12, 3, 1);
+SET rowbranch.branch = 'taking_4';
+DELETE FROM taken_parent WHERE (a, b) = (3, 1);
+RESET rowbranch.branch;
+SELECT rowbranch.merge('under_taking_4');
+ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
+SET rowbranch.branch = 'taking_4';
+INSERT INTO taken_parent VALUES (3, 1);
+RESET rowbranch.branch;
+SELECT rowbranch.merge('under_taking_4');
+ merge 
+-------
+     1
+(1 row)
+
+SELECT rowbranch.create_branch('deciding');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'deciding';
+UPDATE taken_child SET a = 3 WHERE id = 3;
+RESET rowbranch.branch;
+INSERT INTO taken_parent VALUES (7, 1);
+UPDATE taken_child SET a = 7 WHERE id = 3;
+SET rowbranch.branch = 'deciding';
+SELECT rowbranch.resolve('main', 'taken_child', '{"id": 3}', 'theirs');
+ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
+INSERT INTO taken_parent VALUES (7, 1);
+SELECT rowbranch.resolve('main', 'taken_child', '{"id": 3}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          0
+(1 row)
+
+RESET rowbranch.branch;
+CREATE TABLE read_parent (id integer PRIMARY KEY);
+CREATE TABLE read_child (id integer PRIMARY KEY, pid integer REFERENCES read_parent ON DELETE CASCADE);
+CREATE TABLE reader (id integer PRIMARY KEY, n integer);
+CREATE TABLE read_late (id integer PRIMARY KEY, pid integer REFERENCES read_parent DEFERRABLE INITIALLY DEFERRED, note text);
+INSERT INTO read_parent SELECT generate_series(1, 9);
+INSERT INTO read_child SELECT n, n FROM generate_series(1, 5) n;
+INSERT INTO reader SELECT n, 0 FROM generate_series(1, 9) n;
+SELECT rowbranch.enable('read_parent'), rowbranch.enable('read_child'), rowbranch.enable('reader'), rowbranch.enable('read_late');
+ enable | enable | enable | enable 
+--------+--------+--------+--------
+        |        |        | 
+(1 row)
+
+SELECT rowbranch.create_branch('reading');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'reading';
+WITH gone AS (DELETE FROM read_parent WHERE id = 1 RETURNING id) UPDATE reader SET n = 1 FROM gone WHERE reader.id = gone.id;
+WITH gone AS (DELETE FROM read_parent WHERE id = 2 RETURNING id) UPDATE reader SET id = (SELECT id + 10 FROM gone) WHERE id = 2;
+WITH moved AS (UPDATE read_parent SET id = 13 WHERE id = 3 RETURNING id) UPDATE reader SET n = 1 FROM moved WHERE reader.id = moved.id - 10;
+ERROR:  update or delete on table "read_parent" violates foreign key constraint "read_child_pid_fkey" on table "read_child"
+WITH moved AS (UPDATE read_parent SET id = 19 WHERE id = 9 RETURNING id) UPDATE reader SET n = 1 FROM moved WHERE reader.id = moved.id - 10;
+WITH added AS (INSERT INTO read_child VALUES (6, 99) RETURNING id) UPDATE reader SET n = 1 FROM added WHERE reader.id = added.id;
+ERROR:  insert or update on table "read_child" violates foreign key constraint "read_child_pid_fkey"
+SELECT array_agg(id ORDER BY id) AS children, (SELECT array_agg(id ORDER BY id) FROM read_parent) AS parents FROM read_child;
+ children |     parents      
+----------+------------------
+ {3,4,5}  | {3,4,5,6,7,8,19}
+(1 row)
+
+WITH switched AS (INSERT INTO read_child VALUES (7, 9) RETURNING set_config('rowbranch.branch', 'main', false)) SELECT * FROM switched;
+ERROR:  insert or update on table "read_child" violates foreign key constraint "read_child_pid_fkey"
+SET rowbranch.branch = 'reading';
+BEGIN;
+INSERT INTO read_late VALUES (1, 99);
+UPDATE read_late SET note = 'written again' WHERE id = 1;
+COMMIT;
+ERROR:  insert or update on table "read_late" violates foreign key constraint "read_late_pid_fkey"
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('under_reading', 'reading');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'reading';
+BEGIN;
+INSERT INTO read_late VALUES (1, 99);
+SELECT rowbranch.merge_from('main');
+ERROR:  insert or update on table "read_late" violates foreign key constraint "read_late_pid_fkey"
+ROLLBACK;
+BEGIN;
+INSERT INTO read_late VALUES (1, 4);
+SELECT rowbranch.create_branch('beside_reading', 'reading');
+ create_branch 
+---------------
+ 
+(1 row)
+
+INSERT INTO read_late VALUES (2, 99);
+SELECT rowbranch.create_branch('never_made', 'reading');
+ERROR:  insert or update on table "read_late" violates foreign key constraint "read_late_pid_fkey"
+ROLLBACK;
+RESET rowbranch.branch;
+CREATE TABLE visited_parent (id integer PRIMARY KEY);
+CREATE TABLE visited_child (id integer REFERENCES visited_parent);
+CREATE TABLE follower (id integer PRIMARY KEY, pid integer REFERENCES visited_parent ON DELETE CASCADE);
+INSERT INTO visited_parent VALUES (1), (2);
+INSERT INTO follower VALUES (1, 1), (2, 2);
+SET keys.parent = 5;
+CREATE FUNCTION parent_from_a_function() RETURNS integer LANGUAGE plpgsql AS $$
+BEGIN
+    DELETE FROM visited_parent WHERE id = 1;
+    INSERT INTO visited_child VALUES (2);
+    IF current_setting('keys.parent') = '5' THEN
+        UPDATE reader SET n = 5 WHERE id = 5;
+    END IF;
+    RETURN current_setting('keys.parent');
+END
+$$;
+CREATE TABLE middle (id integer PRIMARY KEY, root integer REFERENCES visited_parent ON DELETE CASCADE);
+CREATE TABLE defaulted (id integer PRIMARY KEY, pid integer DEFAULT parent_from_a_function() REFERENCES middle ON DELETE SET DEFAULT DEFERRABLE INITIALLY DEFERRED);
+INSERT INTO visited_parent VALUES (3);
+INSERT INTO middle VALUES (5, NULL), (6, NULL), (7, 3);
+INSERT INTO defaulted VALUES (1, 6), (2, 7);
+SELECT rowbranch.enable('follower'), rowbranch.enable('middle'), rowbranch.enable('defaulted');
+ enable | enable | enable 
+--------+--------+--------
+        |        | 
+(1 row)
+
+SELECT rowbranch.create_branch('defaulting');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'defaulting';
+UPDATE defaulted SET pid = 5 WHERE id = 2;
+SET plan_cache_mode = force_generic_plan;
+BEGIN;
+DELETE FROM middle WHERE id = 6;
+SELECT (SELECT array_agg(pid ORDER BY id) FROM defaulted) AS defaulted, (SELECT n FROM reader WHERE id = 5) AS reader, (SELECT array_agg(id ORDER BY id) FROM follower) AS follower;
+ defaulted | reader | follower 
+-----------+--------+----------
+ {5,5}     |      5 | {1,2}
+(1 row)
+
+SET keys.parent = 7;
+SAVEPOINT before_the_table;
+DELETE FROM visited_parent WHERE id = 3;
+ERROR:  update or delete on table "middle" violates foreign key constraint "defaulted_pid_fkey" on table "defaulted"
+ROLLBACK TO before_the_table;
+COMMIT;
+RESET plan_cache_mode;
+RESET rowbranch.branch;
+SELECT (SELECT array_agg(pid ORDER BY id) FROM defaulted) AS defaulted, (SELECT n FROM reader WHERE id = 5) AS reader, (SELECT array_agg(id ORDER BY id) FROM follower) AS follower;
+ defaulted | reader | follower 
+-----------+--------+----------
+ {6,7}     |      0 | {2}
+(1 row)
+
+CREATE ROLE regress_key_parent_owner;
+CREATE ROLE regress_key_child_owner;
+GRANT USAGE ON SCHEMA keys TO regress_key_parent_owner, regress_key_child_owner;
+CREATE TABLE owned_parent (id integer PRIMARY KEY, note text);
+CREATE TABLE owned_child (id integer PRIMARY KEY, pid integer);
+INSERT INTO owned_parent VALUES (1), (2);
+INSERT INTO owned_child VALUES (1, 1);
+SELECT rowbranch.enable('owned_parent'), rowbranch.enable('owned_child');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+ALTER TABLE owned_parent OWNER TO regress_key_parent_owner;
+ALTER TABLE owned_child OWNER TO regress_key_child_owner;
+ALTER TABLE owned_parent ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+ALTER TABLE owned_child ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+SELECT rowbranch.create_branch('owned');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'owned';
+INSERT INTO owned_child VALUES (2, 9);
+RESET rowbranch.branch;
+ALTER TABLE owned_child ADD FOREIGN KEY (pid) REFERENCES owned_parent;
+ERROR:  insert or update on table "owned_child" violates foreign key constraint "owned_child_pid_fkey"
+SET rowbranch.branch = 'owned';
+UPDATE owned_child SET pid = 2 WHERE id = 2;
+RESET rowbranch.branch;
+ALTER TABLE owned_child ADD FOREIGN KEY (pid) REFERENCES owned_parent;
+UPDATE owned_parent SET note = 'of main' WHERE id = 1;
+SET rowbranch.branch = 'owned';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          1
+(1 row)
+
+RESET rowbranch.branch;
+GRANT SELECT ON owned_parent TO regress_key_child_owner;
+DELETE FROM owned_parent WHERE id = 2;
+SET rowbranch.branch = 'owned';
+SELECT rowbranch.merge_from('main');
+ERROR:  insert or update on table "owned_child" violates foreign key constraint "owned_child_pid_fkey"
+RESET rowbranch.branch;
+BEGIN;
+SET LOCAL rowbranch.branch = 'defaulting';
+DELETE FROM read_parent WHERE id = 7;
+SET LOCAL rowbranch.branch = 'main';
+SELECT rowbranch.drop_branch('defaulting');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+COMMIT;
+SELECT count(rowbranch.drop_branch(name)) FROM (VALUES ('under_reading'), ('reading'), ('owned')) AS made(name);
+ count 
+-------
+     3
+(1 row)
+
+SELECT rowbranch.drop_branch('under_taking_4');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name LIKE 'keys%' OR name LIKE 'taking%' OR name = 'deciding';
+ count 
+-------
+     7
+(1 row)
+
+DROP OWNED BY regress_key_writer;
+DROP ROLE regress_key_writer;
+SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
+ count 
+-------
+    31
+(1 row)
+
+RESET search_path;
+SET client_min_messages = warning;
+DROP SCHEMA keys CASCADE;
+DROP ROLE regress_key_parent_owner, regress_key_child_owner;
+RESET client_min_messages;
+\set VERBOSITY default

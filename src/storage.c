@@ -87,7 +87,6 @@ static void note_enabled_by_this_transaction(Oid table_oid);
 static void call_body_for_the_owner_of(Oid table_oid, char *body_name);
 static CreateTrigStmt *trigger_calling(char *trigger_name, char *function_name);
 static void add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ObjectAddress *history);
-static void require_own_storage_relation(Oid beside_oid);
 static void require_owner(Oid relation_oid);
 static void refuse_stored_expression_that_reads_tableoid(Oid table_oid, int attnum);
 static bool reads_system_column(char *stored_expression);
@@ -120,7 +119,7 @@ rowbranch_bind_to_table(PG_FUNCTION_ARGS)
 	ObjectAddress beside = {RelationRelationId, PG_GETARG_OID(0), 0};
 	ObjectAddress table = {RelationRelationId, PG_GETARG_OID(1), 0};
 
-	require_own_storage_relation(beside.objectId);
+	rowbranch_require_own_storage_relation(beside.objectId);
 	require_owner(table.objectId);
 	recordDependencyOn(&beside, &table, DEPENDENCY_INTERNAL);
 	PG_RETURN_VOID();
@@ -131,7 +130,7 @@ rowbranch_unbind_from_table(PG_FUNCTION_ARGS)
 {
 	Oid			beside_oid = PG_GETARG_OID(0);
 
-	require_own_storage_relation(beside_oid);
+	rowbranch_require_own_storage_relation(beside_oid);
 	deleteDependencyRecordsForClass(RelationRelationId, beside_oid, RelationRelationId, DEPENDENCY_INTERNAL);
 	PG_RETURN_VOID();
 }
@@ -340,7 +339,7 @@ rowbranch_copy_missing_value(PG_FUNCTION_ARGS)
 	Datum		stored_default;
 	bool		has_none;
 
-	require_own_storage_relation(beside_oid);
+	rowbranch_require_own_storage_relation(beside_oid);
 	table = table_open(table_oid, AccessShareLock);
 	beside = table_open(beside_oid, AccessExclusiveLock);
 	if (table_attnum < 1 || table_attnum > RelationGetDescr(table)->natts ||
@@ -372,7 +371,7 @@ rowbranch_copy_generation_expression(PG_FUNCTION_ARGS)
 	Oid			placeholder_oid;
 	bool		found_whole_row;
 
-	require_own_storage_relation(beside_oid);
+	rowbranch_require_own_storage_relation(beside_oid);
 	table = table_open(table_oid, AccessShareLock);
 	beside = table_open(beside_oid, AccessExclusiveLock);
 	if (table_attnum < 1 || table_attnum > RelationGetDescr(table)->natts ||
@@ -440,7 +439,7 @@ rowbranch_copy_check(PG_FUNCTION_ARGS)
 	Constraint *copy = makeNode(Constraint);
 	Relation	layer;
 
-	require_own_storage_relation(layer_oid);
+	rowbranch_require_own_storage_relation(layer_oid);
 	layer = table_open(layer_oid, AccessExclusiveLock);
 	copy->contype = CONSTR_CHECK;
 	copy->conname = get_constraint_name(constraint_oid);
@@ -499,7 +498,7 @@ rowbranch_copy_index(PG_FUNCTION_ARGS)
 	Oid			index_oid = PG_GETARG_OID(0);
 	Oid			beside_oid = PG_GETARG_OID(1);
 
-	require_own_storage_relation(beside_oid);
+	rowbranch_require_own_storage_relation(beside_oid);
 	make_copy(index_oid, IndexGetRelation(index_oid, true), beside_oid, NameStr(*PG_GETARG_NAME(2)), PG_GETARG_BOOL(3), false);
 	PG_RETURN_VOID();
 }
@@ -519,7 +518,7 @@ rowbranch_drop_copy(PG_FUNCTION_ARGS)
 
 	if (!OidIsValid(beside_oid) || !CheckRelationOidLockedByMe(table_oid, AccessExclusiveLock, true))
 		PG_RETURN_VOID();
-	require_own_storage_relation(beside_oid);
+	rowbranch_require_own_storage_relation(beside_oid);
 	LockRelationOid(beside_oid, AccessExclusiveLock);
 	if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(copy.objectId)))
 		performDeletion(&copy, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
@@ -716,8 +715,8 @@ add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, Obje
 	recordDependencyOn(&made, history, DEPENDENCY_INTERNAL);
 }
 
-static void
-require_own_storage_relation(Oid beside_oid)
+void
+rowbranch_require_own_storage_relation(Oid beside_oid)
 {
 	if (get_rel_namespace(beside_oid) != get_namespace_oid("rowbranch", false) &&
 		get_rel_namespace(beside_oid) != get_namespace_oid("rowbranch_storage", false))
