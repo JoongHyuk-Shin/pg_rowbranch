@@ -6,6 +6,10 @@ build_tree=${BUILD_TREE:-/tmp/rowbranch-build}
 rm -rf "$build_tree"
 cp -r "$source_tree" "$build_tree"
 cd "$build_tree"
+in_function() {
+  FUNCTION=$1 OLD=$2 NEW=$3 perl -0pi -e 's{(^CREATE FUNCTION rowbranch\.\Q$ENV{FUNCTION}\E\(.*?\n\$\$;)}{my $body = $1; my $places = $body =~ s/\Q$ENV{OLD}\E/$ENV{NEW}/g; print STDOUT $places + 0, "\n"; $body}mse' pg_rowbranch--0.2.sql
+}
+
 mutate() {
 case "$mutation" in
   none) ;;
@@ -148,14 +152,12 @@ case "$mutation" in
     sed -i 's/^\t\tif (generation_before == cached_reads_generation || is_pin_of_the_branch_now(built_for_pin))$/\t\tif (true)/' src/routing.c
     grep -c 'if (true)' src/routing.c ;;
   merge_beside_writers)
-    sed -i "/^CREATE FUNCTION rowbranch.merge_body(/,/^\\\$\\\$;/s/^    EXECUTE format('LOCK TABLE .*\$/    NULL;/" pg_rowbranch--0.2.sql
-    grep -c '^    NULL;$' pg_rowbranch--0.2.sql ;;
+    in_function take_from_branch '    EXECUTE format('"'"'LOCK TABLE rowbranch.branch_%s IN SHARE ROW EXCLUSIVE MODE'"'"', merged.layer);' '    NULL;' ;;
   drop_beside_writers)
     sed -i "/^CREATE FUNCTION rowbranch.drop_branch_body(/,/^\\\$\\\$;/s/^    PERFORM rowbranch.drop_view_of_a_branch(dropped.layer);\$/    NULL;/" pg_rowbranch--0.2.sql
     grep -c '^    NULL;$' pg_rowbranch--0.2.sql ;;
   merge_holds_back_every_branch)
-    sed -i "/^CREATE FUNCTION rowbranch.merge_body(/,/^\\\$\\\$;/s/^    EXECUTE format('LOCK TABLE .*\$/    EXECUTE (SELECT string_agg(format('LOCK TABLE %s IN SHARE ROW EXCLUSIVE MODE', e.layer), '; ' ORDER BY e.relid) FROM rowbranch.enabled e);/" pg_rowbranch--0.2.sql
-    grep -c "^    EXECUTE (SELECT string_agg(format('LOCK TABLE" pg_rowbranch--0.2.sql ;;
+    in_function take_from_branch '    EXECUTE format('"'"'LOCK TABLE rowbranch.branch_%s IN SHARE ROW EXCLUSIVE MODE'"'"', merged.layer);' '    EXECUTE (SELECT string_agg(format('"'"'LOCK TABLE %s IN SHARE ROW EXCLUSIVE MODE'"'"', e.layer), '"'"'; '"'"' ORDER BY e.relid) FROM rowbranch.enabled e);' ;;
   writes_without_the_lock_of_the_branch)
     sed -i 's/^\tbranch_lock = lock_branch_for_write(lock_mode);$/\tbranch_lock = InvalidOid;/' src/routing.c
     grep -c '^	branch_lock = InvalidOid;$' src/routing.c ;;
@@ -286,8 +288,7 @@ case "$mutation" in
     sed -i 's/^            rowbranch.changes_sql(storage.relid, compared, false)), caller_path, true)$/            rowbranch.changes_sql(storage.relid, compared, false)), NULL, true)/' pg_rowbranch--0.2.sql
     grep -c '^            rowbranch.changes_sql(storage.relid, compared, false)), NULL, true)$' pg_rowbranch--0.2.sql ;;
   conflicts_read_under_the_path_of_its_writer)
-    sed -i 's/^            rowbranch.changes_sql(storage.relid, compared, true)), caller_path, true)$/            rowbranch.changes_sql(storage.relid, compared, true)), NULL, true)/' pg_rowbranch--0.2.sql
-    grep -c '^            rowbranch.changes_sql(storage.relid, compared, true)), NULL, true)$' pg_rowbranch--0.2.sql ;;
+    in_function conflicts_body 'compared, true)), caller_path, true)' 'compared, true)), NULL, true)' ;;
   kept_read_under_the_path_of_its_writer)
     sed -i "s/^     CROSS JOIN LATERAL rowbranch.keep_rows(caller, rowbranch.changes_sql(e.relid, merged, false), caller_path) kept(changes)\$/     CROSS JOIN LATERAL rowbranch.keep_rows(caller, rowbranch.changes_sql(e.relid, merged, false), 'pg_catalog, pg_temp') kept(changes)/" pg_rowbranch--0.2.sql
     grep -c "rowbranch.changes_sql(e.relid, merged, false), 'pg_catalog, pg_temp') kept(changes)\$" pg_rowbranch--0.2.sql ;;
@@ -295,8 +296,7 @@ case "$mutation" in
     sed -i "s/^        IF NOT has_table_privilege(caller, held.relid::oid, 'DELETE') THEN\$/        IF false THEN/" pg_rowbranch--0.2.sql
     grep -c '^        IF false THEN$' pg_rowbranch--0.2.sql ;;
   calls_over_the_policies_of_the_role)
-    sed -i 's/^        IF rowbranch.is_policed(storage.relid, caller) THEN$/        IF false THEN/' pg_rowbranch--0.2.sql
-    grep -c '^        IF false THEN$' pg_rowbranch--0.2.sql ;;
+    in_function held_tables 'IF rowbranch.is_policed(storage.relid, caller) THEN' 'IF false THEN' ;;
   merge_under_the_path_of_the_session)
     sed -i "/^CREATE FUNCTION rowbranch.merge_body(/,/^\\\$\\\$;/s/^LANGUAGE plpgsql SET rowbranch.branch = 'main' SET search_path = pg_catalog, pg_temp AS \\\$\\\$\$/LANGUAGE plpgsql SET rowbranch.branch = 'main' AS \$\$/" pg_rowbranch--0.2.sql
     grep -c "^LANGUAGE plpgsql SET rowbranch.branch = 'main' AS" pg_rowbranch--0.2.sql ;;
@@ -358,8 +358,7 @@ case "$mutation" in
     sed -i "s/^        ', CASE WHEN %7\\\$s THEN %1\\\$s WHEN %1\\\$s THEN false ELSE .* END AS rb_parent_is_branch',\$/        ', false AS rb_parent_is_branch',/" pg_rowbranch--0.2.sql
     grep -c "^        ', false AS rb_parent_is_branch',$" pg_rowbranch--0.2.sql ;;
   diff_on_the_branch_of_the_session)
-    sed -i "/^CREATE FUNCTION rowbranch.diff_body(/,/^DECLARE\$/s/ SET rowbranch.branch = 'main'//" pg_rowbranch--0.2.sql
-    grep -c "^LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS" pg_rowbranch--0.2.sql ;;
+    in_function diff_body ' SET rowbranch.branch = '"'"'main'"'"'' '' ;;
   disable_beside_a_branch)
     sed -i '/^CREATE FUNCTION rowbranch.disable_body(/,/^\$\$;/s/^    IF EXISTS (SELECT 1 FROM rowbranch.branch_list) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
@@ -1021,8 +1020,7 @@ case "$mutation" in
     sed -i 's/^    PERFORM rowbranch.forget_plans(e.history) FROM rowbranch.enabled e;$/    PERFORM 1;/' pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
   dropped_tag_kept_in_the_plans_of_other_sessions)
-    sed -i 's/^    PERFORM rowbranch.forget_plans(e.history) FROM rowbranch.enabled e;$/    PERFORM rowbranch.forget_plans(e.layer) FROM rowbranch.enabled e;/' pg_rowbranch--0.2.sql
-    grep -c '^    PERFORM rowbranch.forget_plans(e.layer) FROM rowbranch.enabled e;$' pg_rowbranch--0.2.sql ;;
+    in_function drop_tag 'PERFORM rowbranch.forget_plans(e.history)' 'PERFORM rowbranch.forget_plans(e.layer)' ;;
   row_now_named_as_a_column_can_be)
     sed -i 's/(SELECT to_jsonb(rb_now) FROM %3\$s rb_now WHERE %4\$s)/(SELECT to_jsonb(t) FROM %3$s t WHERE %4$s)/g; s/rowbranch.key_list(tbl, '"'"'rowbranch.same_key(rb_now\.%1\$I, rb_key\.%1\$I)'"'"', /rowbranch.key_list(tbl, '"'"'rowbranch.same_key(t.%1$I, rb_key.%1$I)'"'"', /' pg_rowbranch--0.2.sql
     echo $(($(grep -c '(SELECT to_jsonb(t) FROM %3\$s t WHERE %4\$s)' pg_rowbranch--0.2.sql) + $(grep -c "rowbranch.key_list(tbl, 'rowbranch.same_key(t\.%1\$I, rb_key\.%1\$I)', " pg_rowbranch--0.2.sql) - 2)) ;;
@@ -1180,17 +1178,13 @@ case "$mutation" in
     sed -i 's/WHERE b.layer = l.layer OR l.layer = ANY (b.layers_under)) LOOP$/WHERE l.layer = ANY (b.layers_under)) LOOP/' pg_rowbranch--0.2.sql
     grep -c 'WHERE l.layer = ANY (b.layers_under)) LOOP$' pg_rowbranch--0.2.sql ;;
   pin_read_from_above_dropped_with_a_branch_over_it)
-    sed -i 's/WHERE b.pin = p.seq OR p.seq = ANY (b.pins_under));$/WHERE b.pin = p.seq);/' pg_rowbranch--0.2.sql
-    grep -c 'WHERE b.pin = p.seq);$' pg_rowbranch--0.2.sql ;;
+    in_function drop_what_no_branch_reads ' OR p.seq = ANY (b.pins_under)' '' ;;
   pin_of_a_branch_dropped_with_a_branch_over_it)
-    sed -i 's/WHERE b.pin = p.seq OR p.seq = ANY (b.pins_under));$/WHERE p.seq = ANY (b.pins_under));/' pg_rowbranch--0.2.sql
-    grep -c 'WHERE p.seq = ANY (b.pins_under));$' pg_rowbranch--0.2.sql ;;
+    in_function drop_what_no_branch_reads 'WHERE b.pin = p.seq OR p.seq' 'WHERE p.seq' ;;
   what_a_merged_branch_read_before_kept_after_its_merge)
-    sed -i "s/^    PERFORM rowbranch.drop_what_no_branch_reads(merged.layers_under, merged.pin || merged.pins_under);\$/    PERFORM rowbranch.drop_what_no_branch_reads('{}', '{}');/" pg_rowbranch--0.2.sql
-    grep -c "^    PERFORM rowbranch.drop_what_no_branch_reads('{}', '{}');\$" pg_rowbranch--0.2.sql ;;
+    in_function merge_body 'drop_what_no_branch_reads(merged.layers_under, array_remove(merged.common_pin || (merged.pin || merged.pins_under), NULL))' 'drop_what_no_branch_reads('"'"'{}'"'"', '"'"'{}'"'"')' ;;
   what_a_dropped_branch_read_from_below_kept)
-    sed -i 's/drop_what_no_branch_reads(dropped.layer || dropped.layers_under, dropped.pin || dropped.pins_under);$/drop_what_no_branch_reads(ARRAY[dropped.layer], ARRAY[dropped.pin]);/' pg_rowbranch--0.2.sql
-    grep -c 'drop_what_no_branch_reads(ARRAY\[dropped.layer\], ARRAY\[dropped.pin\]);$' pg_rowbranch--0.2.sql ;;
+    in_function drop_branch_body 'drop_what_no_branch_reads(dropped.layer || dropped.layers_under, array_remove(dropped.common_pin || (dropped.pin || dropped.pins_under), NULL))' 'drop_what_no_branch_reads(ARRAY[dropped.layer], ARRAY[dropped.pin])' ;;
   branch_of_a_branch_merged_into_main)
     sed -i "s/^    PERFORM set_config('rowbranch.branch', merged.source, true);\$/    PERFORM set_config('rowbranch.branch', 'main'::text, true);/" pg_rowbranch--0.2.sql
     grep -c "^    PERFORM set_config('rowbranch.branch', 'main'::text, true);\$" pg_rowbranch--0.2.sql ;;
@@ -1201,8 +1195,7 @@ case "$mutation" in
     sed -i 's/ELSE parent.layer || parent.layers_under END,$/ELSE ARRAY[parent.layer] END,/' pg_rowbranch--0.2.sql
     grep -c 'ELSE ARRAY\[parent.layer\] END,$' pg_rowbranch--0.2.sql ;;
   merged_branch_reads_its_parent_without_the_pins_under_it)
-    sed -i 's/ELSE parent.pin || parent.pins_under END$/ELSE ARRAY[parent.pin] END/' pg_rowbranch--0.2.sql
-    grep -c 'ELSE ARRAY\[parent.pin\] END$' pg_rowbranch--0.2.sql ;;
+    in_function merge_body 'ELSE parent.pin || parent.pins_under END' 'ELSE ARRAY[parent.pin] END' ;;
   null_under_a_branch_of_a_branch_looked_for_in_the_table_alone)
     sed -i 's/rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name)$/rowbranch.as_of_sql(tbl, branch.pin), column_name)/' pg_rowbranch--0.2.sql
     grep -c 'rowbranch.as_of_sql(tbl, branch.pin), column_name)$' pg_rowbranch--0.2.sql ;;
@@ -1216,14 +1209,12 @@ case "$mutation" in
     sed -i "s/^    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under);\$/    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, '{}', '{}');/" pg_rowbranch--0.2.sql
     grep -c "^    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, '{}', '{}');\$" pg_rowbranch--0.2.sql ;;
   base_of_a_branch_of_a_branch_read_from_the_table_alone)
-    sed -i 's/rowbranch.read_sql(tbl, changed.pin, NULL, true, changed.layers_under, changed.pins_under),$/rowbranch.as_of_sql(tbl, changed.pin),/' pg_rowbranch--0.2.sql
-    grep -c 'rowbranch.as_of_sql(tbl, changed.pin),$' pg_rowbranch--0.2.sql ;;
+    in_function common_point_sql 'THEN rowbranch.read_sql(tbl, of_branch.pin, NULL, true, of_branch.layers_under, of_branch.pins_under)' 'THEN rowbranch.as_of_sql(tbl, of_branch.pin)' ;;
   branch_of_a_branch_read_without_the_layers_under_it)
     sed -i "s/^                              read_branch.layers_under, read_branch.pins_under);\$/                              '{}', '{}');/" pg_rowbranch--0.2.sql
     grep -c "^                              '{}', '{}');\$" pg_rowbranch--0.2.sql ;;
   conflicts_of_a_branch_of_a_branch_looked_for_in_main)
-    sed -i "s/CASE WHEN changed.source <> 'main' THEN format('(%s)', rowbranch.branch_sql(tbl, changed.source)) END);\$/tbl::text);/" pg_rowbranch--0.2.sql
-    grep -c "^ *tbl::text);\$" pg_rowbranch--0.2.sql ;;
+    in_function changes_sql 'WHEN changed.source <> '"'"'main'"'"' THEN format('"'"'(%s)'"'"', rowbranch.branch_sql(tbl, changed.source)) END);' 'ELSE tbl::text END);' ;;
   conflicts_read_in_a_session_on_the_parent)
     sed -i "s/^    FOR storage IN SELECT \* FROM rowbranch.held_tables(compared.layer, caller, 'conflicts') LOOP\$/    PERFORM set_config('rowbranch.branch', compared.source, true);\n&/" pg_rowbranch--0.2.sql
     grep -c "^    PERFORM set_config('rowbranch.branch', compared.source, true);\$" pg_rowbranch--0.2.sql ;;
@@ -1231,26 +1222,21 @@ case "$mutation" in
     sed -i 's/^    PERFORM rowbranch.lock_branches_of_one_branch_of_main(branch);$/    PERFORM 1;/' pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
   branch_merged_without_locking_the_branches_beside_it)
-    sed -i 's/^    PERFORM rowbranch.lock_branches_of_one_branch_of_main(merge_body.branch);$/    PERFORM 1;/' pg_rowbranch--0.2.sql
-    grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+    in_function take_from_branch '    PERFORM rowbranch.lock_branches_of_one_branch_of_main(take_from_branch.branch);' '    PERFORM 1;' ;;
   branches_beside_locked_by_the_row_of_the_branch_itself)
     sed -i "s/^        SELECT line.name INTO first_under_main FROM line WHERE line.source = 'main';\$/        SELECT line.name INTO first_under_main FROM line WHERE line.name = branch;/" pg_rowbranch--0.2.sql
     grep -c '^        SELECT line.name INTO first_under_main FROM line WHERE line.name = branch;$' pg_rowbranch--0.2.sql ;;
   merged_branch_keeps_the_pins_it_read_under_it)
-    sed -i 's/ELSE parent.pin || parent.pins_under END$/ELSE b.pins_under END/' pg_rowbranch--0.2.sql
-    grep -c 'ELSE b.pins_under END$' pg_rowbranch--0.2.sql ;;
+    in_function merge_body 'ELSE parent.pin || parent.pins_under END' 'ELSE b.pins_under END' ;;
   pins_a_merged_branch_read_under_it_kept_after_its_merge)
-    sed -i 's/drop_what_no_branch_reads(merged.layers_under, merged.pin || merged.pins_under);$/drop_what_no_branch_reads(merged.layers_under, ARRAY[merged.pin]);/' pg_rowbranch--0.2.sql
-    grep -c 'drop_what_no_branch_reads(merged.layers_under, ARRAY\[merged.pin\]);$' pg_rowbranch--0.2.sql ;;
+    in_function merge_body 'array_remove(merged.common_pin || (merged.pin || merged.pins_under), NULL)' 'ARRAY[merged.pin]' ;;
   layers_a_merged_branch_read_under_it_kept_after_its_merge)
-    sed -i "s/drop_what_no_branch_reads(merged.layers_under, merged.pin || merged.pins_under);\$/drop_what_no_branch_reads('{}', merged.pin || merged.pins_under);/" pg_rowbranch--0.2.sql
-    grep -c "drop_what_no_branch_reads('{}', merged.pin || merged.pins_under);\$" pg_rowbranch--0.2.sql ;;
+    in_function merge_body 'drop_what_no_branch_reads(merged.layers_under,' 'drop_what_no_branch_reads('"'"'{}'"'"',' ;;
   plans_kept_after_a_merge_moved_the_layer)
     sed -i 's/^        PERFORM rowbranch.forget_plans(e.layer) FROM rowbranch.enabled e;$/        PERFORM 1;/' pg_rowbranch--0.2.sql
     grep -c '^        PERFORM 1;$' pg_rowbranch--0.2.sql ;;
   view_of_a_moved_layer_not_bound)
-    sed -i "s/^        PERFORM rowbranch.bind_to_table(format('rowbranch.branch_%s', new_layer)::regclass, 'rowbranch.branch_list'::regclass);\$/        PERFORM 1;/" pg_rowbranch--0.2.sql
-    grep -c '^        PERFORM 1;$' pg_rowbranch--0.2.sql ;;
+    in_function merge_body 'PERFORM rowbranch.bind_to_table(format('"'"'rowbranch.branch_%s'"'"', new_layer)::regclass, '"'"'rowbranch.branch_list'"'"'::regclass);' 'PERFORM 1;' ;;
   relations_beside_kept_by_the_owner_of_the_schema_at_enable)
     sed -i "s/^    PERFORM rowbranch.give_to_the_owner_of(tbl, format('rowbranch_storage.%I', beside_name)::regclass)\$/    PERFORM 1/" pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1$' pg_rowbranch--0.2.sql ;;
@@ -1647,6 +1633,50 @@ case "$mutation" in
   old_snapshot_refused_on_a_branch_only)
     sed -i 's/^\trefuse_snapshot_older_than_a_truncate(query_desc);$/\tif (is_on_branch()) refuse_snapshot_older_than_a_truncate(query_desc);/' src/routing.c
     grep -c '^	if (is_on_branch()) refuse_snapshot_older_than_a_truncate(query_desc);$' src/routing.c ;;
+  common_point_not_moved_when_the_source_takes)
+    in_function merge_between 'UPDATE rowbranch.branch_list b SET common_pin = rowbranch.take_pin() WHERE b.name = giver;' 'PERFORM rowbranch.take_pin();' ;;
+  common_point_before_the_last_kept)
+    in_function merge_between 'PERFORM rowbranch.drop_what_no_branch_reads('"'"'{}'"'"', ARRAY[given.common_pin]);' 'PERFORM 1;' ;;
+  common_point_kept_when_the_branch_takes)
+    in_function take_from_source ', common_pin = NULL' '' ;;
+  pin_kept_when_the_branch_takes)
+    in_function take_from_source 'SET pin = new_pin, layer' 'SET layer' ;;
+  rows_of_the_source_kept_in_the_layer)
+    in_function take_from_source 'WHERE l.rb_layer = %2$s AND NOT EXISTS (SELECT 1' 'WHERE l.rb_layer = %2$s AND false AND NOT EXISTS (SELECT 1' ;;
+  rows_that_stay_left_in_the_old_layer)
+    in_function take_from_source 'WHERE l.rb_layer = %2$s AND EXISTS (SELECT 1' 'WHERE l.rb_layer = %2$s AND false AND EXISTS (SELECT 1' ;;
+  layer_a_branch_reads_rewritten_in_place)
+    in_function take_from_source '        new_layer := rowbranch.next_layer();' '        NULL;' ;;
+  history_of_the_layer_kept_when_the_branch_takes)
+    in_function take_from_source 'EXECUTE format('"'"'DELETE FROM %s WHERE rb_layer = %s AND rb_died_xid <> pg_current_xact_id()'"'"', storage.layer_history, taker.layer);' 'NULL;' ;;
+  history_of_the_own_transaction_dropped_when_the_branch_takes)
+    in_function take_from_source ' AND rb_died_xid <> pg_current_xact_id()' '' ;;
+  what_the_branch_read_kept_when_it_takes)
+    in_function take_from_source 'array_remove(taker.common_pin || (taker.pin || taker.pins_under), NULL)' ''"'"'{}'"'"'' ;;
+  policies_passed_over_when_the_branch_takes)
+    in_function take_from_source 'IF rowbranch.is_policed(storage.relid, caller) THEN' 'IF false THEN' ;;
+  unique_values_not_checked_when_the_branch_takes)
+    in_function take_from_source 'WHERE e.relid = ANY (holding)' 'WHERE false' ;;
+  conflicts_passed_over_when_the_branch_takes)
+    in_function take_from_source 'IF changed_differently > 0 THEN' 'IF false THEN' ;;
+  source_compared_as_it_is_now_when_the_branch_takes)
+    in_function take_from_source 'rowbranch.read_sql(storage.relid, new_pin, NULL, true, new_layers, new_pins_under)' 'CASE WHEN taker.source = '"'"'main'"'"' THEN format('"'"'SELECT * FROM %s'"'"', storage.relid) ELSE rowbranch.branch_sql(storage.relid, taker.source) END' ;;
+  rows_under_a_moved_layer_not_looked_at)
+    in_function keys_changed_under_sql 'IF taker.layers_under[level] <> new_layers[level] THEN' 'IF false THEN' ;;
+  rows_changed_in_a_layer_under_it_not_looked_at)
+    in_function keys_changed_under_sql 'ELSIF old_pins[level] <> new_pins[level] THEN' 'ELSIF false THEN' ;;
+  rows_changed_in_main_not_looked_at)
+    in_function keys_changed_under_sql 'IF old_pins[levels + 1] <> new_pins[levels + 1] THEN' 'IF false THEN' ;;
+  rows_the_branch_changed_too_counted_as_taken)
+    in_function count_rows_to_take ' k%2$s%3$s%4$s WHERE NOT %5$s AND %6$s' ' k%2$s%3$s%4$s WHERE NOT %5$s' ;;
+  deletes_taken_without_the_privilege)
+    in_function count_rows_to_take 'taken.deletes AND NOT' 'false AND NOT' ;;
+  inserts_taken_without_the_privilege)
+    in_function count_rows_to_take 'taken.inserts AND EXISTS' 'false AND EXISTS' ;;
+  updates_taken_without_the_privilege)
+    in_function count_rows_to_take 'a.attname = ANY (taken.updated)' false ;;
+  rows_of_the_two_sides_exchanged_in_conflicts_from)
+    in_function conflicts_between 'from_the_source THEN '"'"'rb_now'"'"' ELSE '"'"'rb_parent'"'"' END, CASE WHEN from_the_source THEN '"'"'rb_parent'"'"' ELSE '"'"'rb_now'"'"' END' 'from_the_source THEN '"'"'rb_parent'"'"' ELSE '"'"'rb_now'"'"' END, CASE WHEN from_the_source THEN '"'"'rb_now'"'"' ELSE '"'"'rb_parent'"'"' END' ;;
   newest_pin_not_loaded_by_a_write_after_a_restart)
     sed -i 's/^\tint64\t\tafter_the_newest_pin = newest_pin_seq(pins_of_this_database()) + 1;$/\tint64\t\tafter_the_newest_pin = (int64) pg_atomic_read_u64(\&pins_of_this_database()->newest_pin_seq) + 1;/' src/pins.c
     grep -c 'after_the_newest_pin = (int64) pg_atomic_read_u64' src/pins.c ;;

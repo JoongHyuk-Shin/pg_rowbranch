@@ -1,0 +1,705 @@
+\set VERBOSITY terse
+\setenv PGDATABASE :DBNAME
+SELECT '/tmp/rowbranch_both_ways_' || pg_backend_pid() AS scratch \gset
+\setenv ROWBRANCH_SCRATCH :scratch
+SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS pg_rowbranch;
+RESET client_min_messages;
+CREATE TABLE goods (id integer PRIMARY KEY, qty integer, note text, doubled integer GENERATED ALWAYS AS (qty * 2) STORED);
+INSERT INTO goods SELECT n, n * 10, 'made' FROM generate_series(1, 12) AS n;
+SELECT rowbranch.enable('goods');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT layer AS goods_layer, layer_history AS goods_layer_history FROM rowbranch.enabled WHERE relid = 'goods'::regclass \gset
+CREATE VIEW listed AS SELECT name, source, common_pin IS NOT NULL AS shares_a_point_of_its_own, cardinality(layers_under) AS layers_under FROM rowbranch.branch_list WHERE name IN ('b', 'c') ORDER BY name;
+SELECT count(*) AS pins_before FROM rowbranch.pins \gset
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE goods SET qty = 11 WHERE id = 1;
+DELETE FROM goods WHERE id = 2;
+INSERT INTO goods VALUES (13, 130, 'made on main');
+SET rowbranch.branch = 'b';
+UPDATE goods SET qty = 33 WHERE id = 3;
+INSERT INTO goods VALUES (14, 140, 'made on b');
+DELETE FROM goods WHERE id = 4;
+UPDATE goods SET note = 'changed' WHERE id = 5;
+UPDATE goods SET note = 'made' WHERE id = 5;
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           3
+(1 row)
+
+SELECT * FROM goods WHERE id IN (1, 2, 3, 4, 13, 14) ORDER BY id;
+ id | qty |     note     | doubled 
+----+-----+--------------+---------
+  1 |  11 | made         |      22
+  3 |  33 | made         |      66
+ 13 | 130 | made on main |     260
+ 14 | 140 | made on b    |     280
+(4 rows)
+
+SELECT id, rb_dead, qty FROM :goods_layer ORDER BY id;
+ id | rb_dead | qty 
+----+---------+-----
+  3 | f       |  33
+  4 | t       |  40
+ 14 | f       | 140
+(3 rows)
+
+SELECT count(*) AS layer_history_records FROM :goods_layer_history;
+ layer_history_records 
+-----------------------
+                     0
+(1 row)
+
+RESET rowbranch.branch;
+SELECT pk, op FROM rowbranch.diff('b') ORDER BY pk;
+     pk     |   op   
+------------+--------
+ {"id": 3}  | update
+ {"id": 4}  | delete
+ {"id": 14} | insert
+(3 rows)
+
+SELECT rowbranch.merge_from('b') AS rows_main_took;
+ rows_main_took 
+----------------
+              3
+(1 row)
+
+SELECT * FROM goods WHERE id IN (1, 2, 3, 4, 13, 14) ORDER BY id;
+ id | qty |     note     | doubled 
+----+-----+--------------+---------
+  1 |  11 | made         |      22
+  3 |  33 | made         |      66
+ 13 | 130 | made on main |     260
+ 14 | 140 | made on b    |     280
+(4 rows)
+
+SELECT pk, op FROM rowbranch.diff('b') ORDER BY pk;
+ pk | op 
+----+----
+(0 rows)
+
+SELECT rowbranch.merge_from('b') AS rows_main_took_again;
+ rows_main_took_again 
+----------------------
+                    0
+(1 row)
+
+SELECT * FROM listed;
+ name | source | shares_a_point_of_its_own | layers_under 
+------+--------+---------------------------+--------------
+ b    | main   | t                         |            0
+(1 row)
+
+SET rowbranch.branch = 'b';
+UPDATE goods SET qty = 77 WHERE id = 7;
+RESET rowbranch.branch;
+SELECT rowbranch.merge_from('b') AS rows_main_took;
+ rows_main_took 
+----------------
+              1
+(1 row)
+
+UPDATE goods SET qty = 78 WHERE id = 7;
+UPDATE goods SET qty = 88 WHERE id = 8;
+SET rowbranch.branch = 'b';
+UPDATE goods SET qty = 99 WHERE id = 9;
+SELECT * FROM rowbranch.conflicts_from('main');
+ tbl | pk | base_row | session_row | branch_row 
+-----+----+----------+-------------+------------
+(0 rows)
+
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           2
+(1 row)
+
+SELECT id, qty FROM goods WHERE id IN (7, 8, 9) ORDER BY id;
+ id | qty 
+----+-----
+  7 |  78
+  8 |  88
+  9 |  99
+(3 rows)
+
+SELECT * FROM listed;
+ name | source | shares_a_point_of_its_own | layers_under 
+------+--------+---------------------------+--------------
+ b    | main   | f                         |            0
+(1 row)
+
+RESET rowbranch.branch;
+SELECT count(*) - :pins_before AS pins_of_these_branches FROM rowbranch.pins;
+ pins_of_these_branches 
+------------------------
+                      1
+(1 row)
+
+UPDATE goods SET qty = 1000 WHERE id = 10;
+UPDATE goods SET note = 'same on both' WHERE id = 11;
+DELETE FROM goods WHERE id = 12;
+SET rowbranch.branch = 'b';
+UPDATE goods SET qty = 1001 WHERE id = 10;
+UPDATE goods SET note = 'same on both' WHERE id = 11;
+UPDATE goods SET qty = 1201 WHERE id = 12;
+SELECT * FROM rowbranch.conflicts_from('main') ORDER BY pk;
+  tbl  |     pk     |                        base_row                        |                       session_row                        |                        branch_row                        
+-------+------------+--------------------------------------------------------+----------------------------------------------------------+----------------------------------------------------------
+ goods | {"id": 10} | {"id": 10, "qty": 100, "note": "made", "doubled": 200} | {"id": 10, "qty": 1001, "note": "made", "doubled": 2002} | {"id": 10, "qty": 1000, "note": "made", "doubled": 2000}
+ goods | {"id": 12} | {"id": 12, "qty": 120, "note": "made", "doubled": 240} | {"id": 12, "qty": 1201, "note": "made", "doubled": 2402} | 
+(2 rows)
+
+SELECT rowbranch.merge_from('main');
+ERROR:  branch "b" changed rows that its parent changed differently
+SELECT id, qty FROM goods WHERE id IN (10, 12) ORDER BY id;
+ id | qty  
+----+------
+ 10 | 1001
+ 12 | 1201
+(2 rows)
+
+RESET rowbranch.branch;
+SELECT * FROM rowbranch.conflicts_from('b') ORDER BY pk;
+  tbl  |     pk     |                        base_row                        |                       session_row                        |                        branch_row                        
+-------+------------+--------------------------------------------------------+----------------------------------------------------------+----------------------------------------------------------
+ goods | {"id": 10} | {"id": 10, "qty": 100, "note": "made", "doubled": 200} | {"id": 10, "qty": 1000, "note": "made", "doubled": 2000} | {"id": 10, "qty": 1001, "note": "made", "doubled": 2002}
+ goods | {"id": 12} | {"id": 12, "qty": 120, "note": "made", "doubled": 240} |                                                          | {"id": 12, "qty": 1201, "note": "made", "doubled": 2402}
+(2 rows)
+
+SELECT rowbranch.merge_from('b');
+ERROR:  branch "b" changed rows that its parent changed differently
+SELECT id, qty FROM goods WHERE id IN (9, 10, 12) ORDER BY id;
+ id | qty  
+----+------
+  9 |   90
+ 10 | 1000
+(2 rows)
+
+SET rowbranch.branch = 'b';
+UPDATE goods SET qty = 1000 WHERE id = 10;
+DELETE FROM goods WHERE id = 12;
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           0
+(1 row)
+
+SELECT id, rb_dead, qty FROM :goods_layer ORDER BY id;
+ id | rb_dead | qty 
+----+---------+-----
+  9 | f       |  99
+(1 row)
+
+UPDATE goods SET note = 'last of b' WHERE id = 5;
+RESET rowbranch.branch;
+SELECT rowbranch.merge_from('b') AS rows_main_took;
+ rows_main_took 
+----------------
+              2
+(1 row)
+
+SELECT rowbranch.merge('b') AS rows_listed;
+ rows_listed 
+-------------
+           0
+(1 row)
+
+SELECT * FROM listed;
+ name | source | shares_a_point_of_its_own | layers_under 
+------+--------+---------------------------+--------------
+ b    | main   | f                         |            0
+(1 row)
+
+SELECT count(*) - :pins_before AS pins_of_these_branches FROM rowbranch.pins;
+ pins_of_these_branches 
+------------------------
+                      1
+(1 row)
+
+SET rowbranch.branch = 'b';
+UPDATE goods SET note = 'b before c' WHERE id = 1;
+UPDATE goods SET note = 'b until c' WHERE id = 10;
+SELECT rowbranch.create_branch('c', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE goods SET note = 'b after c' WHERE id = 3;
+DELETE FROM goods WHERE id = 5;
+SET rowbranch.branch = 'c';
+UPDATE goods SET note = 'c' WHERE id = 6;
+SELECT rowbranch.merge_from('b') AS rows_c_took;
+ rows_c_took 
+-------------
+           2
+(1 row)
+
+SELECT id, note FROM goods WHERE id IN (1, 3, 5, 6) ORDER BY id;
+ id |    note    
+----+------------
+  1 | b before c
+  3 | b after c
+  6 | c
+(3 rows)
+
+SET rowbranch.branch = 'b';
+SELECT rowbranch.merge_from('c') AS rows_b_took;
+ rows_b_took 
+-------------
+           1
+(1 row)
+
+SELECT id, note FROM goods WHERE id IN (1, 3, 5, 6) ORDER BY id;
+ id |    note    
+----+------------
+  1 | b before c
+  3 | b after c
+  6 | c
+(3 rows)
+
+RESET rowbranch.branch;
+SELECT count(*) AS rows_main_took_unasked FROM goods WHERE note LIKE '%c';
+ rows_main_took_unasked 
+------------------------
+                      0
+(1 row)
+
+UPDATE goods SET note = 'main' WHERE id = 7;
+SET rowbranch.branch = 'c';
+UPDATE goods SET note = 'c again' WHERE id = 8;
+PREPARE read_of_c AS SELECT id, note FROM goods WHERE id IN (3, 6, 7, 8, 9, 10) ORDER BY id;
+EXECUTE read_of_c;
+ id |   note    
+----+-----------
+  3 | b after c
+  6 | c
+  7 | made
+  8 | c again
+  9 | made
+ 10 | b until c
+(6 rows)
+
+SET rowbranch.branch = 'b';
+UPDATE goods SET note = 'b again' WHERE id = 9;
+UPDATE goods SET note = 'made' WHERE id = 10;
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           1
+(1 row)
+
+EXECUTE read_of_c;
+ id |   note    
+----+-----------
+  3 | b after c
+  6 | c
+  7 | main
+  8 | made
+  9 | b again
+ 10 | made
+(6 rows)
+
+SET rowbranch.branch = 'c';
+EXECUTE read_of_c;
+ id |   note    
+----+-----------
+  3 | b after c
+  6 | c
+  7 | made
+  8 | c again
+  9 | made
+ 10 | b until c
+(6 rows)
+
+SELECT rowbranch.merge_from('b') AS rows_c_took;
+ rows_c_took 
+-------------
+           3
+(1 row)
+
+EXECUTE read_of_c;
+ id |   note    
+----+-----------
+  3 | b after c
+  6 | c
+  7 | main
+  8 | c again
+  9 | b again
+ 10 | made
+(6 rows)
+
+DEALLOCATE read_of_c;
+RESET rowbranch.branch;
+SELECT pk, op FROM rowbranch.diff('b') ORDER BY pk;
+    pk     |   op   
+-----------+--------
+ {"id": 1} | update
+ {"id": 3} | update
+ {"id": 5} | delete
+ {"id": 6} | update
+ {"id": 9} | update
+(5 rows)
+
+SELECT pk, op FROM rowbranch.diff('c') ORDER BY pk;
+    pk     |   op   
+-----------+--------
+ {"id": 8} | update
+(1 row)
+
+SELECT rowbranch.create_branch('sibling');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_tag('named');
+ create_tag 
+------------
+ 
+(1 row)
+
+SELECT rowbranch.merge_from('main');
+ERROR:  branch "main" cannot be merged into itself
+SELECT rowbranch.merge_from('nobody');
+ERROR:  branch "nobody" does not exist
+SELECT rowbranch.merge_from('named');
+ERROR:  "named" is a tag, and a tag holds no changes
+SELECT rowbranch.merge_from('c');
+ERROR:  neither of branches "main" and "c" was made from the other
+SET rowbranch.branch = 'sibling';
+SELECT * FROM rowbranch.conflicts_from('b');
+ERROR:  neither of branches "sibling" and "b" was made from the other
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT rowbranch.merge_from('main');
+ERROR:  rowbranch.merge_from() runs under READ COMMITTED only
+ROLLBACK;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('c');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_tag('named');
+ drop_tag 
+----------
+ 
+(1 row)
+
+SELECT count(*) - :pins_before AS pins_of_these_branches FROM rowbranch.pins;
+ pins_of_these_branches 
+------------------------
+                      1
+(1 row)
+
+SELECT count(*) AS layer_rows FROM :goods_layer;
+ layer_rows 
+------------
+          0
+(1 row)
+
+CREATE TABLE tagged (id integer PRIMARY KEY, code text UNIQUE, other text);
+CREATE TABLE untouched (id integer PRIMARY KEY);
+INSERT INTO tagged VALUES (1, 'x'), (2, 'y'), (3, 'z');
+SELECT rowbranch.enable('tagged');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.enable('untouched');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('u');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE tagged SET code = 'x2' WHERE id = 1;
+INSERT INTO tagged VALUES (4, 'w');
+SET rowbranch.branch = 'u';
+UPDATE tagged SET code = 'w' WHERE id = 2;
+SELECT rowbranch.merge_from('main');
+ERROR:  duplicate key value violates unique constraint "tagged_code_key"
+UPDATE tagged SET code = 'y2' WHERE id = 2;
+SELECT rowbranch.merge_from('main') AS rows_u_took;
+ rows_u_took 
+-------------
+           2
+(1 row)
+
+SELECT * FROM tagged ORDER BY id;
+ id | code | other 
+----+------+-------
+  1 | x2   | 
+  2 | y2   | 
+  3 | z    | 
+  4 | w    | 
+(4 rows)
+
+CREATE ROLE regress_rb_taker;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_taker;
+GRANT EXECUTE ON FUNCTION rowbranch.merge_from(text), rowbranch.conflicts_from(text) TO regress_rb_taker;
+GRANT SELECT, INSERT, DELETE, UPDATE (id, code) ON tagged TO regress_rb_taker;
+RESET rowbranch.branch;
+UPDATE tagged SET other = 'main' WHERE id = 3;
+SET rowbranch.branch = 'u';
+SET ROLE regress_rb_taker;
+SELECT rowbranch.merge_from('main');
+ERROR:  permission denied for table tagged
+RESET ROLE;
+GRANT UPDATE (other) ON tagged TO regress_rb_taker;
+SET ROLE regress_rb_taker;
+SELECT rowbranch.merge_from('main') AS rows_u_took;
+ rows_u_took 
+-------------
+           1
+(1 row)
+
+RESET ROLE;
+REVOKE INSERT, DELETE ON tagged FROM regress_rb_taker;
+RESET rowbranch.branch;
+INSERT INTO tagged VALUES (5, 'v');
+SET rowbranch.branch = 'u';
+SET ROLE regress_rb_taker;
+SELECT rowbranch.merge_from('main');
+ERROR:  permission denied for table tagged
+RESET ROLE;
+SELECT rowbranch.merge_from('main') AS rows_u_took;
+ rows_u_took 
+-------------
+           1
+(1 row)
+
+RESET rowbranch.branch;
+DELETE FROM tagged WHERE id = 5;
+SET rowbranch.branch = 'u';
+SET ROLE regress_rb_taker;
+SELECT rowbranch.merge_from('main');
+ERROR:  permission denied for table tagged
+RESET ROLE;
+SELECT rowbranch.merge_from('main') AS rows_u_took;
+ rows_u_took 
+-------------
+           1
+(1 row)
+
+ALTER TABLE tagged ENABLE ROW LEVEL SECURITY;
+SET ROLE regress_rb_taker;
+SELECT rowbranch.merge_from('main');
+ERROR:  rowbranch.merge_from() does not apply row-level security policies yet, and those of table public.tagged apply to role regress_rb_taker
+RESET ROLE;
+ALTER TABLE tagged DISABLE ROW LEVEL SECURITY;
+BEGIN;
+UPDATE tagged SET other = 'written on the branch' WHERE id = 1;
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'u'" -c "SET lock_timeout = '300ms'" -c "SELECT rowbranch.merge_from('main')"
+ERROR:  canceling statement due to lock timeout
+COMMIT;
+RESET rowbranch.branch;
+BEGIN;
+UPDATE tagged SET other = 'committed after the pin' WHERE id = 4;
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'u'" -c "SET lock_timeout = '5s'" -c "SELECT 'rows taken beside a writer of main: ' || rowbranch.merge_from('main')"
+rows taken beside a writer of main: 0
+COMMIT;
+SET rowbranch.branch = 'u';
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT * FROM tagged ORDER BY id;
+ id | code |         other         
+----+------+-----------------------
+  1 | x2   | written on the branch
+  2 | y2   | 
+  3 | z    | main
+  4 | w    | 
+(4 rows)
+
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'u'" -c "SET lock_timeout = '5s'" -c "SELECT 'rows taken once it committed: ' || rowbranch.merge_from('main')"
+rows taken once it committed: 1
+SELECT * FROM tagged ORDER BY id;
+ERROR:  could not serialize access to branch "u" due to a concurrent create, merge or drop
+UPDATE tagged SET other = 'on the older snapshot' WHERE id = 3;
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
+ROLLBACK;
+SELECT * FROM tagged ORDER BY id;
+ id | code |          other          
+----+------+-------------------------
+  1 | x2   | written on the branch
+  2 | y2   | 
+  3 | z    | main
+  4 | w    | committed after the pin
+(4 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('over_u', 'u');
+ create_branch 
+---------------
+ 
+(1 row)
+
+BEGIN;
+UPDATE tagged SET other = 'committed while the branch takes' WHERE id = 2;
+ALTER SEQUENCE rowbranch.layer_seq OWNED BY NONE;
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'u'" -c "SELECT 'rows taken as of the point of the call: ' || rowbranch.merge_from('main')" > $ROWBRANCH_SCRATCH.taken 2>&1 &
+DO $$ BEGIN
+    FOR attempt IN 1..200 LOOP
+        EXIT WHEN EXISTS (SELECT 1 FROM pg_locks WHERE relation = 'rowbranch.layer_seq'::regclass AND NOT granted);
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+END $$;
+SELECT count(*) AS calls_waiting FROM pg_locks WHERE relation = 'rowbranch.layer_seq'::regclass AND NOT granted;
+ calls_waiting 
+---------------
+             1
+(1 row)
+
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.taken && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.taken; rm -f $ROWBRANCH_SCRATCH.*
+rows taken as of the point of the call: 0
+SET rowbranch.branch = 'u';
+SELECT pk, session_row ->> 'other' AS on_the_branch, branch_row ->> 'other' AS on_main FROM rowbranch.conflicts_from('main');
+    pk     | on_the_branch |             on_main              
+-----------+---------------+----------------------------------
+ {"id": 2} |               | committed while the branch takes
+(1 row)
+
+RESET rowbranch.branch;
+CREATE TABLE in_one (id integer PRIMARY KEY, v text);
+INSERT INTO in_one VALUES (1, 'made'), (2, 'made'), (3, 'made');
+SELECT rowbranch.enable('in_one');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('whole');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE in_one SET v = 'main' WHERE id = 3;
+BEGIN;
+SET LOCAL rowbranch.branch = 'whole';
+UPDATE in_one SET v = 'first' WHERE id < 3;
+SELECT rowbranch.merge_from('main') AS rows_the_branch_took;
+ rows_the_branch_took 
+----------------------
+                    1
+(1 row)
+
+SELECT rowbranch.create_branch('over_whole', 'whole');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET LOCAL rowbranch.branch = 'main';
+SELECT rowbranch.merge_from('whole') AS rows_main_took;
+ rows_main_took 
+----------------
+              2
+(1 row)
+
+SET LOCAL rowbranch.branch = 'whole';
+UPDATE in_one SET v = 'second' WHERE id = 1;
+DELETE FROM in_one WHERE id = 2;
+COMMIT;
+SELECT pk, op, old_row ->> 'v' AS v_was, new_row ->> 'v' AS v FROM rowbranch.diff('whole');
+    pk     |   op   | v_was |   v    
+-----------+--------+-------+--------
+ {"id": 1} | update | first | second
+ {"id": 2} | delete | first | 
+(2 rows)
+
+SET rowbranch.branch = 'over_whole';
+SELECT * FROM in_one ORDER BY id;
+ id |   v   
+----+-------
+  1 | first
+  2 | first
+  3 | main
+(3 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.merge_from('whole') AS rows_main_took;
+ rows_main_took 
+----------------
+              2
+(1 row)
+
+SELECT * FROM in_one ORDER BY id;
+ id |   v    
+----+--------
+  1 | second
+  3 | main
+(2 rows)
+
+CREATE TABLE large (id integer PRIMARY KEY, v integer);
+INSERT INTO large SELECT n, n FROM generate_series(1, 20000) AS n;
+SELECT rowbranch.enable('large');
+ enable 
+--------
+ 
+(1 row)
+
+VACUUM ANALYZE large;
+SELECT rowbranch.create_branch('of_large');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE large SET v = 0 WHERE id = 5;
+SET rowbranch.branch = 'of_large';
+BEGIN;
+SELECT seq_scan AS scans_before FROM pg_stat_xact_user_tables WHERE relname = 'large' \gset
+SELECT rowbranch.merge_from('main') AS rows_taken;
+ rows_taken 
+------------
+          1
+(1 row)
+
+SELECT seq_scan - :scans_before AS whole_reads_of_large FROM pg_stat_xact_user_tables WHERE relname = 'large';
+ whole_reads_of_large 
+----------------------
+                    0
+(1 row)
+
+COMMIT;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['of_large', 'over_whole', 'whole', 'sibling', 'over_u', 'u']) AS name;
+ drop_branch 
+-------------
+ 
+ 
+ 
+ 
+ 
+ 
+(6 rows)
+
+DROP TABLE goods, tagged, untouched, in_one, large CASCADE;
+DROP OWNED BY regress_rb_taker;
+DROP ROLE regress_rb_taker;
+\set VERBOSITY default
