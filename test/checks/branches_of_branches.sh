@@ -23,7 +23,7 @@ read_beside_merges() {
 }
 processed_of() { sed -n 's/^number of transactions actually processed: \([0-9]*\).*/\1/p' "$1"; }
 merge_until_done() {
-  while [ ! -e "$w/done" ]; do
+  while [ ! -e "$w/done" ] && kill -0 "$$" 2>/dev/null; do
     q -c "select rowbranch.merge('$1')" > /dev/null 2>> "$w/merge_$1.err" || true
   done
 }
