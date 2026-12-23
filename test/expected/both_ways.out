@@ -115,8 +115,8 @@ UPDATE goods SET qty = 88 WHERE id = 8;
 SET rowbranch.branch = 'b';
 UPDATE goods SET qty = 99 WHERE id = 9;
 SELECT * FROM rowbranch.conflicts_from('main');
- tbl | pk | base_row | session_row | branch_row 
------+----+----------+-------------+------------
+ tbl | pk | base_row | session_row | branch_row | columns 
+-----+----+----------+-------------+------------+---------
 (0 rows)
 
 SELECT rowbranch.merge_from('main') AS rows_b_took;
@@ -154,10 +154,10 @@ UPDATE goods SET qty = 1001 WHERE id = 10;
 UPDATE goods SET note = 'same on both' WHERE id = 11;
 UPDATE goods SET qty = 1201 WHERE id = 12;
 SELECT * FROM rowbranch.conflicts_from('main') ORDER BY pk;
-  tbl  |     pk     |                        base_row                        |                       session_row                        |                        branch_row                        
--------+------------+--------------------------------------------------------+----------------------------------------------------------+----------------------------------------------------------
- goods | {"id": 10} | {"id": 10, "qty": 100, "note": "made", "doubled": 200} | {"id": 10, "qty": 1001, "note": "made", "doubled": 2002} | {"id": 10, "qty": 1000, "note": "made", "doubled": 2000}
- goods | {"id": 12} | {"id": 12, "qty": 120, "note": "made", "doubled": 240} | {"id": 12, "qty": 1201, "note": "made", "doubled": 2402} | 
+  tbl  |     pk     |                        base_row                        |                       session_row                        |                        branch_row                        | columns 
+-------+------------+--------------------------------------------------------+----------------------------------------------------------+----------------------------------------------------------+---------
+ goods | {"id": 10} | {"id": 10, "qty": 100, "note": "made", "doubled": 200} | {"id": 10, "qty": 1001, "note": "made", "doubled": 2002} | {"id": 10, "qty": 1000, "note": "made", "doubled": 2000} | {qty}
+ goods | {"id": 12} | {"id": 12, "qty": 120, "note": "made", "doubled": 240} | {"id": 12, "qty": 1201, "note": "made", "doubled": 2402} |                                                          | 
 (2 rows)
 
 SELECT rowbranch.merge_from('main');
@@ -171,10 +171,10 @@ SELECT id, qty FROM goods WHERE id IN (10, 12) ORDER BY id;
 
 RESET rowbranch.branch;
 SELECT * FROM rowbranch.conflicts_from('b') ORDER BY pk;
-  tbl  |     pk     |                        base_row                        |                       session_row                        |                        branch_row                        
--------+------------+--------------------------------------------------------+----------------------------------------------------------+----------------------------------------------------------
- goods | {"id": 10} | {"id": 10, "qty": 100, "note": "made", "doubled": 200} | {"id": 10, "qty": 1000, "note": "made", "doubled": 2000} | {"id": 10, "qty": 1001, "note": "made", "doubled": 2002}
- goods | {"id": 12} | {"id": 12, "qty": 120, "note": "made", "doubled": 240} |                                                          | {"id": 12, "qty": 1201, "note": "made", "doubled": 2402}
+  tbl  |     pk     |                        base_row                        |                       session_row                        |                        branch_row                        | columns 
+-------+------------+--------------------------------------------------------+----------------------------------------------------------+----------------------------------------------------------+---------
+ goods | {"id": 10} | {"id": 10, "qty": 100, "note": "made", "doubled": 200} | {"id": 10, "qty": 1000, "note": "made", "doubled": 2000} | {"id": 10, "qty": 1001, "note": "made", "doubled": 2002} | {qty}
+ goods | {"id": 12} | {"id": 12, "qty": 120, "note": "made", "doubled": 240} |                                                          | {"id": 12, "qty": 1201, "note": "made", "doubled": 2402} | 
 (2 rows)
 
 SELECT rowbranch.merge_from('b');
@@ -578,10 +578,9 @@ COMMIT;
 rows taken as of the point of the call: 0
 SET rowbranch.branch = 'u';
 SELECT pk, session_row ->> 'other' AS on_the_branch, branch_row ->> 'other' AS on_main FROM rowbranch.conflicts_from('main');
-    pk     | on_the_branch |             on_main              
------------+---------------+----------------------------------
- {"id": 2} |               | committed while the branch takes
-(1 row)
+ pk | on_the_branch | on_main 
+----+---------------+---------
+(0 rows)
 
 RESET rowbranch.branch;
 CREATE TABLE in_one (id integer PRIMARY KEY, v text);

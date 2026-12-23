@@ -237,11 +237,9 @@ case "$mutation" in
     sed -i 's/^    IF assignments IS NOT NULL THEN$/    IF true THEN/' pg_rowbranch--0.2.sql
     grep -c '^    IF true THEN$' pg_rowbranch--0.2.sql ;;
   the_same_change_beside_a_merge_is_a_conflict)
-    sed -i 's/^        IF changed_differently > 0 THEN$/        IF true THEN/' pg_rowbranch--0.2.sql
-    grep -c '^        IF true THEN$' pg_rowbranch--0.2.sql ;;
+    in_function take_from_branch 'IF changed_differently > 0 THEN' 'IF true THEN' ;;
   merge_over_rows_a_trigger_kept_out)
-    sed -i 's/^        IF kept_out > 0 THEN$/        IF false THEN/' pg_rowbranch--0.2.sql
-    grep -c '^        IF false THEN$' pg_rowbranch--0.2.sql ;;
+    in_function take_from_branch 'EXIT WHEN written = due;' 'EXIT WHEN written = due OR due >= due_before;' ;;
   texts_made_as_the_caller)
     sed -i 's/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\tSetUserIdAndSecContext(caller, caller_security_context | SECURITY_LOCAL_USERID_CHANGE);/' src/routing.c
     grep -c '^	SetUserIdAndSecContext(caller, caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$' src/routing.c ;;
@@ -1726,11 +1724,43 @@ case "$mutation" in
   decisions_of_a_dropped_branch_kept)
     in_function drop_branch_body 'DELETE FROM rowbranch.decisions d WHERE branch IN (d.taker, d.giver);' 'PERFORM 1;' ;;
   decided_row_listed_as_a_conflict)
-    in_function conflicts_between 'AND NOT x.rb_parent_is_branch AND NOT %s' 'AND NOT x.rb_parent_is_branch AND (true OR %s)' ;;
+    in_function conflicts_between 'IS DISTINCT FROM 0 AND NOT %s' 'IS DISTINCT FROM 0 AND (true OR %s)' ;;
   decision_passed_over_when_the_source_takes)
-    in_function take_from_branch 'AND NOT x.rb_parent_is_base AND NOT %s)' 'AND NOT x.rb_parent_is_base AND (true OR %s))' ;;
+    in_function take_from_branch 'IS DISTINCT FROM 0 AND NOT %s)' 'IS DISTINCT FROM 0 AND (true OR %s))' ;;
   decision_passed_over_when_the_branch_takes)
-    in_function take_from_source 'WHERE NOT x.rb_parent_is_base AND NOT %s' 'WHERE NOT x.rb_parent_is_base AND (true OR %s)' ;;
+    in_function take_from_source 'IS DISTINCT FROM 0 AND NOT %2$s)' 'IS DISTINCT FROM 0 AND (true OR %2$s))' ;;
+  row_of_the_giver_written_whole_over_the_combined_one)
+    in_function merge_sql 'mark, tbl, combined_assignments,' 'mark, tbl, assignments,' ;;
+  clash_not_looked_for_in_the_row_as_found)
+    in_function merge_sql 'format('"'"'((%s OR %s) AND %s)'"'"'' 'format('"'"'((true OR %s OR %s) AND %s)'"'"'' ;;
+  clash_looked_for_in_the_row_as_read)
+    in_function merge_sql 'rowbranch.no_clash_sql(tbl, '"'"'m.%I'"'"'' 'rowbranch.no_clash_sql(tbl, '"'"'(c.rb_parent).%I'"'"'' ;;
+  merge_not_run_again_after_a_shortfall)
+    in_function take_from_branch 'IF due >= due_before THEN' 'IF true THEN' ;;
+  merge_run_again_while_a_trigger_undoes_a_row)
+    in_function take_from_branch 'IF due >= due_before THEN' 'IF written = 0 AND due_before IS NOT NULL THEN' ;;
+  clashing_rows_passed_over_when_the_source_takes)
+    in_function take_from_branch 'NOT c.rb_parent_is_base AND cardinality(c.rb_clash) IS DISTINCT FROM 0' 'NOT c.rb_parent_is_base AND c.rb_clash IS NULL' ;;
+  clashing_rows_passed_over_when_the_branch_takes)
+    in_function take_from_source 'cardinality(x.rb_clash) IS DISTINCT FROM 0' 'x.rb_clash IS NULL' ;;
+  combined_row_gives_up_the_columns_of_the_branch)
+    in_function combine_rows_of_the_branch 'ELSE t.%1$I END' 'ELSE (x.rb_parent).%1$I END' ;;
+  combined_rows_written_over_an_identity_column)
+    in_function combine_rows_of_the_branch 'a.attidentity = '"'"'a'"'"'' false ;;
+  combined_rows_not_counted)
+    in_function take_from_source 'beside.combined + beside.equal_to_the_source' beside.equal_to_the_source ;;
+  rows_the_source_has_whole_not_counted)
+    in_function take_from_source 'beside.combined + beside.equal_to_the_source' beside.combined ;;
+  rows_the_source_has_whole_kept_in_the_layer)
+    in_function take_from_source ''"'"'(cardinality(x.rb_clash) = 0 AND NOT x.rb_only_branch)'"'"'' ''"'"'(false AND cardinality(x.rb_clash) = 0)'"'"'' ;;
+  rows_the_source_has_whole_taken_without_the_rights)
+    in_function take_from_source 'PERFORM rowbranch.require_the_rights_to_write(storage.relid, caller, false, false, beside.other_columns);' 'PERFORM 1;' ;;
+  whole_row_written_when_columns_clash)
+    in_function decide_between 'coalesce(rb_one.rb_clash, rowbranch.changed_columns' 'coalesce(NULL::text[], rowbranch.changed_columns' ;;
+  column_one_side_changed_named_as_clashing)
+    in_function clash_sql 'CASE WHEN NOT (ROW(%1$s)::record OPERATOR(pg_catalog.*=) ROW(%2$s)::record OR' 'CASE WHEN NOT (false OR' ;;
+  two_empty_values_taken_as_a_clash)
+    in_function clash_sql 'ROW(%1$s)::record OPERATOR(pg_catalog.*=) ROW(%3$s)::record) THEN' 'coalesce(%1$s::text = %3$s::text, false)) THEN' ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

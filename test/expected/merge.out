@@ -73,8 +73,8 @@ SELECT count(*) AS changes_seen_from_a_session_on_the_branch FROM rowbranch.diff
 
 RESET rowbranch.branch;
 SELECT * FROM rowbranch.conflicts('work');
- tbl | pk | base_row | branch_row | parent_row 
------+----+----------+------------+------------
+ tbl | pk | base_row | branch_row | parent_row | columns 
+-----+----+----------+------------+------------+---------
 (0 rows)
 
 \set VERBOSITY sqlstate
@@ -134,8 +134,8 @@ SET rowbranch.branch = 'work';
 UPDATE stock SET qty = 12 WHERE id = 1;
 RESET rowbranch.branch;
 SELECT * FROM rowbranch.conflicts('work');
- tbl | pk | base_row | branch_row | parent_row 
------+----+----------+------------+------------
+ tbl | pk | base_row | branch_row | parent_row | columns 
+-----+----+----------+------------+------------+---------
 (0 rows)
 
 SELECT rowbranch.merge('work');
@@ -672,7 +672,7 @@ SELECT id, seen FROM counted ORDER BY id;
 RESET rowbranch.branch;
 SELECT rowbranch.merge('shapes');
 ERROR:  branch "shapes" changed a GENERATED ALWAYS identity column in 1 row(s), which rowbranch.merge() does not write yet
-CONTEXT:  PL/pgSQL function rowbranch.take_from_branch(text,text,oid,text) line 42 at RAISE
+CONTEXT:  PL/pgSQL function rowbranch.take_from_branch(text,text,oid,text) line 60 at RAISE
 PL/pgSQL function rowbranch.merge_body(text,oid,text) line 3 during statement block local variable initialization
 SELECT id, seen FROM counted ORDER BY id;
  id | seen 
@@ -1777,12 +1777,11 @@ SELECT pk, op, old_row, new_row FROM rowbranch.diff('twig') ORDER BY pk::text;
 (4 rows)
 
 SELECT pk, base_row, branch_row, parent_row FROM rowbranch.conflicts('twig') ORDER BY pk::text;
-    pk     |            base_row             |            branch_row             |               parent_row               
------------+---------------------------------+-----------------------------------+----------------------------------------
- {"id": 2} | {"n": 2, "v": "trunk", "id": 2} | {"n": 102, "v": "trunk", "id": 2} | {"n": 2, "v": "trunk latest", "id": 2}
- {"id": 3} |                                 | {"n": 3, "v": "twig", "id": 3}    | {"n": 3, "v": "trunk later", "id": 3}
- {"id": 4} | {"n": 4, "v": "main", "id": 4}  |                                   | {"n": 4, "v": "trunk latest", "id": 4}
-(3 rows)
+    pk     |            base_row            |           branch_row           |               parent_row               
+-----------+--------------------------------+--------------------------------+----------------------------------------
+ {"id": 3} |                                | {"n": 3, "v": "twig", "id": 3} | {"n": 3, "v": "trunk later", "id": 3}
+ {"id": 4} | {"n": 4, "v": "main", "id": 4} |                                | {"n": 4, "v": "trunk latest", "id": 4}
+(2 rows)
 
 SELECT rowbranch.merge('twig');
 ERROR:  branch "twig" changed rows that its parent changed differently
