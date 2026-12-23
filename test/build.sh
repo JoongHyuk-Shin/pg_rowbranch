@@ -1416,6 +1416,18 @@ case "$mutation" in
   unique_index_asks_the_branches_under_the_policies_of_the_owner)
     sed -i "s/ SET rowbranch.branch = 'main' SET row_security = off SET search_path / SET rowbranch.branch = 'main' SET row_security = on SET search_path /" pg_rowbranch--0.2.sql
     grep -c " SET row_security = on " pg_rowbranch--0.2.sql ;;
+  switched_triggers_stay_switched)
+    sed -i "s/^              WHERE p.pronamespace = 'rowbranch'::regnamespace AND t.tgenabled <> 'A') switched;\$/              WHERE p.pronamespace = 'rowbranch'::regnamespace AND false) switched;/" pg_rowbranch--0.2.sql
+    grep -c "::regnamespace AND false) switched;\$" pg_rowbranch--0.2.sql ;;
+  triggers_left_at_origin_stay)
+    sed -i 's/^\t\tif (trigger->tgenabled == TRIGGER_FIRES_ALWAYS || get_func_namespace(trigger->tgfoid) != schema)$/\t\tif (trigger->tgenabled != TRIGGER_DISABLED || get_func_namespace(trigger->tgfoid) != schema)/' src/storage.c
+    grep -c 'if (trigger->tgenabled != TRIGGER_DISABLED || ' src/storage.c ;;
+  triggers_put_back_without_invalidation)
+    sed -i 's/^\tCacheInvalidateRelcacheByRelid(relation_oid);$/\t(void) relation_oid;/' src/storage.c
+    grep -c '(void) relation_oid;' src/storage.c ;;
+  triggers_of_the_layer_stay_switched)
+    sed -i 's/^              CROSS JOIN LATERAL (VALUES (e.relid), (e.history), (e.layer), (e.layer_history)) AS kept(relid)$/              CROSS JOIN LATERAL (VALUES (e.relid)) AS kept(relid)/' pg_rowbranch--0.2.sql
+    grep -c ' (VALUES (e.relid)) AS kept(relid)$' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

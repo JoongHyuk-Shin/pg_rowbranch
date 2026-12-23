@@ -15,6 +15,7 @@
 #include "rewrite/rewriteManip.h"
 #include "catalog/heap.h"
 #include "catalog/index.h"
+#include "catalog/indexing.h"
 #include "catalog/namespace.h"
 #include "catalog/objectaddress.h"
 #include "catalog/pg_am.h"
@@ -31,7 +32,9 @@
 #include "parser/parse_utilcmd.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
+#include "utils/fmgroids.h"
 #include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
@@ -43,6 +46,7 @@ PG_FUNCTION_INFO_V1(rowbranch_disable);
 PG_FUNCTION_INFO_V1(rowbranch_bind_to_table);
 PG_FUNCTION_INFO_V1(rowbranch_unbind_from_table);
 PG_FUNCTION_INFO_V1(rowbranch_add_system_triggers);
+PG_FUNCTION_INFO_V1(rowbranch_fire_always);
 PG_FUNCTION_INFO_V1(rowbranch_copy_missing_value);
 PG_FUNCTION_INFO_V1(rowbranch_copy_generation_expression);
 PG_FUNCTION_INFO_V1(rowbranch_generation_expression_is_copied);
@@ -136,6 +140,36 @@ rowbranch_add_system_triggers(PG_FUNCTION_ARGS)
 	truncating->events = TRIGGER_TYPE_TRUNCATE;
 	add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ALWAYS, &history);
 	note_enabled_by_this_transaction(table_oid);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_fire_always(PG_FUNCTION_ARGS)
+{
+	Oid			relation_oid = PG_GETARG_OID(0);
+	Oid			schema = get_namespace_oid("rowbranch", false);
+	Relation	triggers = table_open(TriggerRelationId, RowExclusiveLock);
+	ScanKeyData key;
+	SysScanDesc scan;
+	HeapTuple	tuple;
+
+	ScanKeyInit(&key, Anum_pg_trigger_tgrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(relation_oid));
+	scan = systable_beginscan(triggers, TriggerRelidNameIndexId, true, NULL, 1, &key);
+	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
+	{
+		Form_pg_trigger trigger = (Form_pg_trigger) GETSTRUCT(tuple);
+		HeapTuple	always;
+
+		if (trigger->tgenabled == TRIGGER_FIRES_ALWAYS || get_func_namespace(trigger->tgfoid) != schema)
+			continue;
+		always = heap_copytuple(tuple);
+		((Form_pg_trigger) GETSTRUCT(always))->tgenabled = TRIGGER_FIRES_ALWAYS;
+		CatalogTupleUpdate(triggers, &always->t_self, always);
+		heap_freetuple(always);
+	}
+	systable_endscan(scan);
+	table_close(triggers, RowExclusiveLock);
+	CacheInvalidateRelcacheByRelid(relation_oid);
 	PG_RETURN_VOID();
 }
 

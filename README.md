@@ -37,6 +37,8 @@ These raise an error on a branch:
 
 The extension keeps column names that start with `rb_` for itself: `enable` refuses a table that has such a column, and `ADD COLUMN` and `RENAME COLUMN` on an enabled table refuse such a name.
 
+`ALTER TABLE ... DISABLE TRIGGER ALL` on an enabled table needs a superuser, as on a table with a foreign key: the extension's own triggers on the table are system triggers. It switches off the table's triggers and key checks and leaves the extension's triggers firing, so the history is still kept and a branch reads what it read before.
+
 These go through on a branch and differ from a plain table:
 
 - A write on a branch is checked against the table's primary key, its unique indexes, `NOT NULL` and the types of its columns. `CHECK` and exclusion constraints, foreign keys and the table's triggers are not applied on a branch: `merge` into `main` writes the table itself, which applies them then and takes nothing of the merge when a row breaks one

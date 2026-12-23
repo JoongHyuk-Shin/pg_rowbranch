@@ -234,6 +234,30 @@ SELECT v AS the_branch_reads_of_key_2 FROM owned WHERE id = 2;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('kept');
 RESET ROLE;
+SELECT rowbranch.create_branch('beside_switched_triggers');
+BEGIN;
+ALTER TABLE owned DISABLE TRIGGER ALL;
+UPDATE owned SET v = 12 WHERE id = 1;
+ALTER TABLE owned ENABLE TRIGGER ALL;
+COMMIT;
+SET session_replication_role = replica;
+UPDATE owned SET v = 22 WHERE id = 2;
+RESET session_replication_role;
+SET rowbranch.branch = 'beside_switched_triggers';
+TABLE owned ORDER BY id;
+UPDATE owned SET v = 13 WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('of_a_branch', 'beside_switched_triggers');
+\set ECHO none
+SELECT format('ALTER TABLE %s DISABLE TRIGGER ALL', layer) FROM rowbranch.enabled WHERE relid = 'owned'::regclass \gexec
+\set ECHO all
+SET rowbranch.branch = 'beside_switched_triggers';
+UPDATE owned SET v = 14 WHERE id = 1;
+SET rowbranch.branch = 'of_a_branch';
+SELECT v AS the_branch_of_a_branch_reads_of_key_1 FROM owned WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('of_a_branch');
+SELECT rowbranch.drop_branch('beside_switched_triggers');
 SELECT rowbranch.take_pin() AS pin_before_truncate \gset
 SET session_replication_role = replica;
 TRUNCATE owned;

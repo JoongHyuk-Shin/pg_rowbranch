@@ -24,6 +24,9 @@ LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_unbind_from_table';
 CREATE FUNCTION rowbranch.add_system_triggers(tbl regclass, history regclass, history_name text, history_key_name text) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_add_system_triggers';
 
+CREATE FUNCTION rowbranch.fire_always(kept regclass) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_fire_always';
+
 CREATE TABLE rowbranch.pins (
     seq bigint PRIMARY KEY,
     snapshot pg_snapshot NOT NULL,
@@ -517,6 +520,13 @@ BEGIN
     FOR storage IN SELECT e.* FROM rowbranch.enabled e JOIN pg_class c ON c.oid = e.relid WHERE c.relpersistence <> 'p' LOOP
         RAISE EXCEPTION 'table %, enabled for branching, cannot be made unlogged', storage.relid USING ERRCODE = '0A000';
     END LOOP;
+    PERFORM rowbranch.fire_always(switched.relid)
+       FROM (SELECT DISTINCT kept.relid
+               FROM rowbranch.enabled e
+              CROSS JOIN LATERAL (VALUES (e.relid), (e.history), (e.layer), (e.layer_history)) AS kept(relid)
+               JOIN pg_trigger t ON t.tgrelid = kept.relid
+               JOIN pg_proc p ON p.oid = t.tgfoid
+              WHERE p.pronamespace = 'rowbranch'::regnamespace AND t.tgenabled <> 'A') switched;
     FOR storage IN SELECT e.*
                      FROM rowbranch.enabled e
                     WHERE rowbranch.key_out_of_step(e.relid, e.history)
@@ -1514,7 +1524,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_b
 REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.add_system_triggers(regclass, regclass, text, text),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.forget_plans(regclass) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.fire_always(regclass),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.key_out_of_step(regclass, regclass), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean),rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass),rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass),rowbranch.refuse_beside_a_branch(regclass, text), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
 
 CREATE EVENT TRIGGER rowbranch_keep_in_step ON ddl_command_end
