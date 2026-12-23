@@ -910,6 +910,7 @@ SELECT rowbranch.drop_branch('pairs');
 DROP TABLE paired, from_itself;
 CREATE TABLE slid (id integer PRIMARY KEY);
 CREATE VIEW slid_low AS SELECT * FROM slid WHERE id < 5000 WITH CHECK OPTION;
+CREATE VIEW slid_low_cascaded AS SELECT * FROM slid_low WITH CASCADED CHECK OPTION;
 CREATE FUNCTION slid_rows() RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT count(*) FROM slid); END $$;
 INSERT INTO slid VALUES (1), (2), (3);
 SELECT rowbranch.enable('slid');
@@ -925,7 +926,18 @@ SELECT run_stopped_after('UPDATE slid SET id = id + 100 WHERE id = 11 RETURNING 
 SELECT run_stopped_after('UPDATE slid SET id = id + 100 WHERE id < 100 RETURNING id', 3) AS rows_of_a_limit_not_reached;
 SELECT run_stopped_after('UPDATE slid SET id = id + 1000', 1) AS rows_of_a_statement_that_returns_none;
 DO $$ DECLARE moved_to integer; BEGIN UPDATE slid SET id = 1 WHERE id = 1111 RETURNING id INTO moved_to; RAISE NOTICE 'moved to %', moved_to; END $$;
+CREATE ROLE regress_rb_viewer;
+GRANT SELECT, INSERT, UPDATE ON slid_low, slid_low_cascaded TO regress_rb_viewer;
+SET ROLE regress_rb_viewer;
+\set VERBOSITY default
 UPDATE slid_low SET id = 9000 WHERE id = 1;
+UPDATE slid_low SET id = id WHERE id = 1;
+UPDATE slid_low_cascaded SET id = 9000 WHERE id = 1;
+UPDATE slid_low_cascaded SET id = id WHERE id = 1;
+UPDATE slid_low SET id = NULL WHERE id = 1;
+INSERT INTO slid_low VALUES (9000);
+\set VERBOSITY terse
+RESET ROLE;
 UPDATE slid SET id = id + slid_rows();
 SELECT slid_rows() AS rows_read_after_a_refused_statement;
 BEGIN;
@@ -946,7 +958,8 @@ DROP FUNCTION counts_slid_after_a_caught_error();
 RESET rowbranch.branch;
 SELECT count(*) AS rows_of_slid_on_main FROM slid;
 SELECT rowbranch.drop_branch('slides');
-DROP VIEW slid_low;
+DROP VIEW slid_low_cascaded, slid_low;
+DROP ROLE regress_rb_viewer;
 DROP TABLE slid;
 DROP FUNCTION run_stopped_after(text, integer), slid_rows();
 CREATE TABLE wiped (id integer PRIMARY KEY);
@@ -1094,15 +1107,20 @@ SET ROLE regress_rb_holder;
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (31, 'r@x')$$);
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (31, 'q@x'), (32, 'q@x')$$);
 SELECT pg_temp.tried('INSERT INTO plain_held (id, email) VALUES (31, NULL)') AS on_the_plain_table, pg_temp.tried('INSERT INTO held (id, email) VALUES (31, NULL)') AS on_the_branch;
+SELECT pg_temp.tried('WITH put AS (INSERT INTO held (id, email) VALUES (31, NULL)) SELECT 1') AS on_the_branch_for_a_write_not_read_to_its_end;
 RESET ROLE;
 \! psql -X -q -At -v SHOW_CONTEXT=never -c "SET SESSION AUTHORIZATION regress_rb_holder" -c "CREATE TEMP TABLE read_by_the_holder (id integer, email text, login text, slot integer, live boolean)" -c "CREATE TEMP TABLE pg_index AS SELECT * FROM pg_catalog.pg_index" -c "UPDATE pg_temp.pg_index SET indrelid = 'read_by_the_holder'::regclass, indpred = (SELECT indpred FROM pg_catalog.pg_index WHERE indexrelid = 'held_slot'::regclass) WHERE indexrelid = 'held_email_key'::regclass" -c "SET rowbranch.branch = 'holds'" -c "INSERT INTO held (id, email, live) VALUES (34, 'r@x', false) RETURNING 'written by a session that hides a catalog under a temporary table'" 2>&1
 GRANT SELECT ON held, plain_held TO regress_rb_holder;
+SET ROLE regress_rb_holder;
+SELECT pg_temp.tried('INSERT INTO held (id, email) VALUES (31, NULL)') AS on_the_branch_for_a_role_that_reads_the_table;
+RESET ROLE;
 ALTER TABLE held ENABLE ROW LEVEL SECURITY;
 ALTER TABLE plain_held ENABLE ROW LEVEL SECURITY;
 CREATE POLICY rows_above ON held TO regress_rb_holder USING (id > 100) WITH CHECK (true);
 CREATE POLICY rows_above ON plain_held TO regress_rb_holder USING (id > 100) WITH CHECK (true);
 SET ROLE regress_rb_holder;
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (31, 'r@x')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (31, NULL)$$);
 RESET ROLE;
 SELECT count(*) AS rows_of_the_branch_that_differ_from_the_plain_table
   FROM (TABLE held EXCEPT TABLE plain_held) AS only_on_the_branch FULL JOIN (TABLE plain_held EXCEPT TABLE held) AS only_on_the_plain_table ON false;

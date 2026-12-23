@@ -2360,6 +2360,7 @@ SELECT rowbranch.drop_branch('pairs');
 DROP TABLE paired, from_itself;
 CREATE TABLE slid (id integer PRIMARY KEY);
 CREATE VIEW slid_low AS SELECT * FROM slid WHERE id < 5000 WITH CHECK OPTION;
+CREATE VIEW slid_low_cascaded AS SELECT * FROM slid_low WITH CASCADED CHECK OPTION;
 CREATE FUNCTION slid_rows() RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT count(*) FROM slid); END $$;
 INSERT INTO slid VALUES (1), (2), (3);
 SELECT rowbranch.enable('slid');
@@ -2419,8 +2420,22 @@ SELECT run_stopped_after('UPDATE slid SET id = id + 1000', 1) AS rows_of_a_state
 
 DO $$ DECLARE moved_to integer; BEGIN UPDATE slid SET id = 1 WHERE id = 1111 RETURNING id INTO moved_to; RAISE NOTICE 'moved to %', moved_to; END $$;
 NOTICE:  moved to 1
+CREATE ROLE regress_rb_viewer;
+GRANT SELECT, INSERT, UPDATE ON slid_low, slid_low_cascaded TO regress_rb_viewer;
+SET ROLE regress_rb_viewer;
+\set VERBOSITY default
 UPDATE slid_low SET id = 9000 WHERE id = 1;
 ERROR:  new row violates check option for view "slid_low"
+UPDATE slid_low SET id = id WHERE id = 1;
+UPDATE slid_low_cascaded SET id = 9000 WHERE id = 1;
+ERROR:  new row violates check option for view "slid_low"
+UPDATE slid_low_cascaded SET id = id WHERE id = 1;
+UPDATE slid_low SET id = NULL WHERE id = 1;
+ERROR:  null value in column "id" of relation "slid" violates not-null constraint
+INSERT INTO slid_low VALUES (9000);
+ERROR:  new row violates check option for view "slid_low"
+\set VERBOSITY terse
+RESET ROLE;
 UPDATE slid SET id = id + slid_rows();
 ERROR:  the rows of "slid" on its branches cannot be read or written inside an UPDATE of its key columns
 SELECT slid_rows() AS rows_read_after_a_refused_statement;
@@ -2477,7 +2492,8 @@ SELECT rowbranch.drop_branch('slides');
  
 (1 row)
 
-DROP VIEW slid_low;
+DROP VIEW slid_low_cascaded, slid_low;
+DROP ROLE regress_rb_viewer;
 DROP TABLE slid;
 DROP FUNCTION run_stopped_after(text, integer), slid_rows();
 CREATE TABLE wiped (id integer PRIMARY KEY);
@@ -2894,15 +2910,29 @@ SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (31, 'q@x'), (
 (1 row)
 
 SELECT pg_temp.tried('INSERT INTO plain_held (id, email) VALUES (31, NULL)') AS on_the_plain_table, pg_temp.tried('INSERT INTO held (id, email) VALUES (31, NULL)') AS on_the_branch;
-                                                                           on_the_plain_table                                                                            |                                                                                                                         on_the_branch                                                                                                                          
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- 23502 / null value in column "email" of relation "plain_held" violates not-null constraint / Failing row contains (id, email) = (31, null). / public.plain_held / email | 23502 / null value in column "email" of relation "held" violates not-null constraint / Failing row contains (id, email, login, slot, live, a, b, n, doubled, code, per) = (31, null, null, null, t, null, null, null, null, null, null). / public.held / email
+                                                                           on_the_plain_table                                                                            |                                               on_the_branch                                                
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------
+ 23502 / null value in column "email" of relation "plain_held" violates not-null constraint / Failing row contains (id, email) = (31, null). / public.plain_held / email | 23502 / null value in column "email" of relation "held" violates not-null constraint / public.held / email
+(1 row)
+
+SELECT pg_temp.tried('WITH put AS (INSERT INTO held (id, email) VALUES (31, NULL)) SELECT 1') AS on_the_branch_for_a_write_not_read_to_its_end;
+                               on_the_branch_for_a_write_not_read_to_its_end                                
+------------------------------------------------------------------------------------------------------------
+ 23502 / null value in column "email" of relation "held" violates not-null constraint / public.held / email
 (1 row)
 
 RESET ROLE;
 \! psql -X -q -At -v SHOW_CONTEXT=never -c "SET SESSION AUTHORIZATION regress_rb_holder" -c "CREATE TEMP TABLE read_by_the_holder (id integer, email text, login text, slot integer, live boolean)" -c "CREATE TEMP TABLE pg_index AS SELECT * FROM pg_catalog.pg_index" -c "UPDATE pg_temp.pg_index SET indrelid = 'read_by_the_holder'::regclass, indpred = (SELECT indpred FROM pg_catalog.pg_index WHERE indexrelid = 'held_slot'::regclass) WHERE indexrelid = 'held_email_key'::regclass" -c "SET rowbranch.branch = 'holds'" -c "INSERT INTO held (id, email, live) VALUES (34, 'r@x', false) RETURNING 'written by a session that hides a catalog under a temporary table'" 2>&1
 ERROR:  duplicate key value violates unique constraint "held_email_key"
 GRANT SELECT ON held, plain_held TO regress_rb_holder;
+SET ROLE regress_rb_holder;
+SELECT pg_temp.tried('INSERT INTO held (id, email) VALUES (31, NULL)') AS on_the_branch_for_a_role_that_reads_the_table;
+                                                                                                         on_the_branch_for_a_role_that_reads_the_table                                                                                                          
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ 23502 / null value in column "email" of relation "held" violates not-null constraint / Failing row contains (id, email, login, slot, live, a, b, n, doubled, code, per) = (31, null, null, null, t, null, null, null, null, null, null). / public.held / email
+(1 row)
+
+RESET ROLE;
 ALTER TABLE held ENABLE ROW LEVEL SECURITY;
 ALTER TABLE plain_held ENABLE ROW LEVEL SECURITY;
 CREATE POLICY rows_above ON held TO regress_rb_holder USING (id > 100) WITH CHECK (true);
@@ -2912,6 +2942,12 @@ SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (31, 'r@x')$$)
  as_on_a_plain_table |                                             on_the_branch                                              
 ---------------------+--------------------------------------------------------------------------------------------------------
  t                   | 23505 / duplicate key value violates unique constraint "held_email_key" / held_email_key / public.held
+(1 row)
+
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (31, NULL)$$);
+ as_on_a_plain_table |                                               on_the_branch                                                
+---------------------+------------------------------------------------------------------------------------------------------------
+ t                   | 23502 / null value in column "email" of relation "held" violates not-null constraint / public.held / email
 (1 row)
 
 RESET ROLE;

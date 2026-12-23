@@ -12,6 +12,7 @@
 #include "catalog/dependency.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_collation.h"
 #include "catalog/pg_language_d.h"
 #include "catalog/pg_namespace.h"
 #include "catalog/pg_proc.h"
@@ -48,12 +49,14 @@
 #include "utils/plancache.h"
 #include "utils/rel.h"
 #include "utils/relcache.h"
+#include "utils/rls.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
 
 #include "rowbranch.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_forget_plans);
+PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 
 #define MAIN_ARM_ALIAS "rb_main"
 #define CLAIM_ALIAS "rb_claim"
@@ -160,6 +163,7 @@ static get_relation_info_hook_type previous_get_relation_info_hook = NULL;
 static needs_fmgr_hook_type previous_needs_fmgr_hook = NULL;
 static ExecutorStart_hook_type previous_executor_start_hook = NULL;
 static ExecutorRun_hook_type previous_executor_run_hook = NULL;
+static ExecutorFinish_hook_type previous_executor_finish_hook = NULL;
 static char *session_branch = NULL;
 static HTAB *cached_reads = NULL;
 static MemoryContext cached_reads_context = NULL;
@@ -203,6 +207,7 @@ static Query *move_rows_to_new_keys(Query *write, Relation table, Query *put, Ro
 static List *values_at_the_new_key(List *assignments, Relation table, Index target_index);
 static void check_as_an_inserted_row(Query *put, List *checks_of_the_update, Index target_index);
 static Query *move_target_to_layer(Query *write, Relation table, Query *layer_write, RouteContext *context);
+static void raise_view_checks_without_the_row(Query *write);
 static RangeTblEntry *permission_holder_of(Oid table_oid, Index permission_index);
 static List *names_for_errors(Relation table, Oid layer_oid, Query *layer_write);
 static Bitmapset *layer_columns_of(Bitmapset *table_columns);
@@ -251,8 +256,10 @@ static void refuse_write_on_a_tag(void);
 static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
 static bool is_layer(Oid relation_oid);
 static void claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count);
+static void finish_with_the_errors_of_the_table(QueryDesc *query_desc);
 static void raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context);
-static void raise_not_null_of_the_table(ErrorData *raised, List *names);
+static void raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid);
+static bool may_read_the_whole_table(Oid table_oid);
 static void raise_unique_of_the_table(ErrorData *raised, List *names);
 static char *without_leading_values(const char *detail, const char *opening, int values);
 static List *claims_not_run(EState *estate);
@@ -291,6 +298,8 @@ rowbranch_install_routing(void)
 	ExecutorStart_hook = refuse_what_is_not_routed;
 	previous_executor_run_hook = ExecutorRun_hook;
 	ExecutorRun_hook = claim_before_run;
+	previous_executor_finish_hook = ExecutorFinish_hook;
+	ExecutorFinish_hook = finish_with_the_errors_of_the_table;
 }
 
 Datum
@@ -298,6 +307,15 @@ rowbranch_forget_plans(PG_FUNCTION_ARGS)
 {
 	CacheInvalidateRelcacheByRelid(PG_GETARG_OID(0));
 	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_raise_check_of_view(PG_FUNCTION_ARGS)
+{
+	ereport(ERROR,
+			(errcode(ERRCODE_WITH_CHECK_OPTION_VIOLATION),
+			 errmsg("new row violates check option for view \"%s\"", text_to_cstring(PG_GETARG_TEXT_PP(0)))));
+	PG_RETURN_BOOL(false);
 }
 
 static void
@@ -1191,6 +1209,7 @@ move_target_to_layer(Query *write, Relation table, Query *layer_write, RouteCont
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("the columns of \"%s\" changed after rowbranch.enable()", RelationGetRelationName(table))));
 	write = (Query *) map_variable_attnos((Node *) write, target_index, 0, layer_attnos, get_rel_type_id(layer_oid), &found_whole_row);
+	raise_view_checks_without_the_row(write);
 	foreach(cell, write->targetList)
 	{
 		TargetEntry *assignment = lfirst_node(TargetEntry, cell);
@@ -1225,6 +1244,37 @@ move_target_to_layer(Query *write, Relation table, Query *layer_write, RouteCont
 	target->inh = false;
 	target->perminfoindex = list_length(write->rteperminfos);
 	return write;
+}
+
+static void
+raise_view_checks_without_the_row(Query *write)
+{
+	Oid			text_type = TEXTOID;
+	Oid			raise_check = GetSysCacheOid3(PROCNAMEARGSNSP, Anum_pg_proc_oid, CStringGetDatum("raise_check_of_view"),
+											  PointerGetDatum(buildoidvector(&text_type, 1)),
+											  ObjectIdGetDatum(get_namespace_oid("rowbranch", false)));
+	ListCell   *cell;
+
+	foreach(cell, write->withCheckOptions)
+	{
+		WithCheckOption *check = lfirst_node(WithCheckOption, cell);
+		CaseWhen   *when_held = makeNode(CaseWhen);
+		CaseExpr   *held_or_raised = makeNode(CaseExpr);
+		Const	   *view_name;
+
+		if (check->kind != WCO_VIEW_CHECK || check->qual == NULL)
+			continue;
+		view_name = makeConst(TEXTOID, -1, DEFAULT_COLLATION_OID, -1, CStringGetTextDatum(check->relname), false, false);
+		when_held->expr = (Expr *) check->qual;
+		when_held->result = (Expr *) makeBoolConst(true, false);
+		when_held->location = -1;
+		held_or_raised->casetype = BOOLOID;
+		held_or_raised->args = list_make1(when_held);
+		held_or_raised->defresult = (Expr *) makeFuncExpr(raise_check, BOOLOID, list_make1(view_name), InvalidOid,
+														 DEFAULT_COLLATION_OID, COERCE_EXPLICIT_CALL);
+		held_or_raised->location = -1;
+		check->qual = (Node *) held_or_raised;
+	}
 }
 
 static RangeTblEntry *
@@ -2181,6 +2231,26 @@ is_stopped_with_rows_to_put(QueryDesc *query_desc)
 }
 
 static void
+finish_with_the_errors_of_the_table(QueryDesc *query_desc)
+{
+	MemoryContext caller_context = CurrentMemoryContext;
+
+	PG_TRY();
+	{
+		if (previous_executor_finish_hook)
+			previous_executor_finish_hook(query_desc);
+		else
+			standard_ExecutorFinish(query_desc);
+	}
+	PG_CATCH();
+	{
+		raise_as_of_the_table(query_desc, caller_context);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
+static void
 raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context)
 {
 	MemoryContext error_context = MemoryContextSwitchTo(caller_context);
@@ -2196,7 +2266,7 @@ raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context)
 		if (!is_marked(holder, PERMISSION_HOLDER_MARK) || list_length(holder->eref->colnames) < 3 ||
 			strcmp(strVal(lthird(holder->eref->colnames)), raised->table_name) != 0)
 			continue;
-		raise_not_null_of_the_table(raised, holder->eref->colnames);
+		raise_not_null_of_the_table(raised, holder->eref->colnames, holder->relid);
 		raise_unique_of_the_table(raised, holder->eref->colnames);
 	}
 	FreeErrorData(raised);
@@ -2204,13 +2274,15 @@ raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context)
 }
 
 static void
-raise_not_null_of_the_table(ErrorData *raised, List *names)
+raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid)
 {
 	char	   *detail = raised->detail;
 
 	if (raised->sqlerrcode != ERRCODE_NOT_NULL_VIOLATION || raised->column_name == NULL)
 		return;
-	if (detail != NULL && strstr(detail, "(rb_layer, rb_dead, ") != NULL)
+	if (detail != NULL && !may_read_the_whole_table(table_oid))
+		detail = NULL;
+	else if (detail != NULL && strstr(detail, "(rb_layer, rb_dead, ") != NULL)
 		detail = without_leading_values(without_leading_values(detail, ") = (", LAYER_FIXED_COLUMNS), "(", LAYER_FIXED_COLUMNS);
 	else if (detail != NULL && strstr(detail, ") = (") == NULL)
 		detail = without_leading_values(detail, "(", LAYER_FIXED_COLUMNS);
@@ -2222,6 +2294,13 @@ raise_not_null_of_the_table(ErrorData *raised, List *names)
 			 err_generic_string(PG_DIAG_SCHEMA_NAME, strVal(linitial(names))),
 			 err_generic_string(PG_DIAG_TABLE_NAME, strVal(lsecond(names))),
 			 err_generic_string(PG_DIAG_COLUMN_NAME, raised->column_name)));
+}
+
+static bool
+may_read_the_whole_table(Oid table_oid)
+{
+	return pg_class_aclcheck(table_oid, GetUserId(), ACL_SELECT) == ACLCHECK_OK &&
+		check_enable_rls(table_oid, InvalidOid, true) != RLS_ENABLED;
 }
 
 static void

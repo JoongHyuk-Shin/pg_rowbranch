@@ -572,6 +572,9 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_keep_rewrites_from_branches';
 CREATE FUNCTION rowbranch.forget_plans(layer_relation regclass) RETURNS void
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_forget_plans';
 
+CREATE FUNCTION rowbranch.raise_check_of_view(view_name text) RETURNS boolean
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_raise_check_of_view';
+
 CREATE FUNCTION rowbranch.read_sql(tbl regclass, pin bigint, layer_id integer, with_own_rows boolean DEFAULT true,
                                    layers_under integer[] DEFAULT '{}', pins_under bigint[] DEFAULT '{}') RETURNS text
 LANGUAGE plpgsql STABLE AS $$

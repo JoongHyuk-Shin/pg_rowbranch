@@ -1312,8 +1312,32 @@ case "$mutation" in
     sed -i "s/^\t\tif (attno > 0 \&\& get_attgenerated(held_by->rd_index->indrelid, attno) != '\\\\0')\$/\t\tif (false)/" src/routing.c
     grep -c '^		if (false)$' src/routing.c ;;
   not_null_of_the_layer_raised_as_it_is)
-    sed -i 's/^\t\traise_not_null_of_the_table(raised, holder->eref->colnames);$/\t\t(void) raise_not_null_of_the_table;/' src/routing.c
+    sed -i 's/^\t\traise_not_null_of_the_table(raised, holder->eref->colnames, holder->relid);$/\t\t(void) raise_not_null_of_the_table;/' src/routing.c
     grep -c '^		(void) raise_not_null_of_the_table;$' src/routing.c ;;
+  row_put_on_a_branch_shown_to_a_role_that_cannot_read_the_table)
+    sed -i 's/ != NULL \&\& !may_read_the_whole_table(table_oid))$/ != NULL \&\& false)/' src/routing.c
+    grep -c ' != NULL && false)$' src/routing.c ;;
+  row_put_on_a_branch_shown_under_row_security)
+    sed -i 's/^\t\tcheck_enable_rls(table_oid, InvalidOid, true) != RLS_ENABLED;$/\t\ttrue;/' src/routing.c
+    grep -c '^		true;$' src/routing.c ;;
+  row_put_on_a_branch_kept_from_a_role_that_reads_the_table)
+    sed -i 's/^\treturn pg_class_aclcheck(table_oid, GetUserId(), ACL_SELECT) == ACLCHECK_OK \&\&$/\treturn false \&\&/' src/routing.c
+    grep -c '^	return false &&$' src/routing.c ;;
+  check_of_a_view_raised_with_the_row_put_on_a_branch)
+    sed -i 's/^\traise_view_checks_without_the_row(write);$/\t(void) raise_view_checks_without_the_row;/' src/routing.c
+    grep -c '^	(void) raise_view_checks_without_the_row;$' src/routing.c ;;
+  check_of_a_view_that_has_no_condition_wrapped)
+    sed -i 's/^\t\tif (check->kind != WCO_VIEW_CHECK || check->qual == NULL)$/\t\tif (check->kind != WCO_VIEW_CHECK || false)/' src/routing.c
+    grep -c '^		if (check->kind != WCO_VIEW_CHECK || false)$' src/routing.c ;;
+  check_of_a_view_raised_with_the_row_an_insert_put_on_a_branch)
+    sed -i 's/^\traise_view_checks_without_the_row(write);$/\tif (write->commandType == CMD_UPDATE) raise_view_checks_without_the_row(write);/' src/routing.c
+    grep -c '^	if (write->commandType == CMD_UPDATE) raise_view_checks_without_the_row(write);$' src/routing.c ;;
+  check_of_a_view_raised_for_a_row_the_view_holds)
+    sed -i 's/^\t\twhen_held->expr = (Expr \*) check->qual;$/\t\twhen_held->expr = (Expr *) makeBoolConst(false, false);/' src/routing.c
+    grep -c '^		when_held->expr = (Expr \*) makeBoolConst(false, false);$' src/routing.c ;;
+  errors_at_the_end_of_a_statement_raised_as_of_the_layer)
+    sed -i 's/^\tExecutorFinish_hook = finish_with_the_errors_of_the_table;$/\t(void) finish_with_the_errors_of_the_table;/' src/routing.c
+    grep -c '^	(void) finish_with_the_errors_of_the_table;$' src/routing.c ;;
   duplicate_of_the_layer_raised_as_it_is)
     sed -i 's/^\t\traise_unique_of_the_table(raised, holder->eref->colnames);$/\t\t(void) raise_unique_of_the_table;/' src/routing.c
     grep -c '^		(void) raise_unique_of_the_table;$' src/routing.c ;;
