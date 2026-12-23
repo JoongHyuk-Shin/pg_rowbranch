@@ -1608,6 +1608,33 @@ case "$mutation" in
   truncate_of_a_branch_under_the_path_of_the_caller)
     sed -i '/^\tRestrictSearchPath();$/d' src/copy.c
     echo $((1 - $(grep -c 'RestrictSearchPath();' src/copy.c))) ;;
+  write_draws_a_number_of_a_sequence)
+    sed -i 's/^\t\tdied_seq = rowbranch_seq_of_a_write(newest_seq_of_the_key, !overwrite_trailing);$/\t\tdied_seq = DatumGetInt64(DirectFunctionCall1(nextval_oid, ObjectIdGetDatum(get_relname_relid("write_seq", get_namespace_oid("rowbranch", false)))));/' src/history.c
+    grep -c 'DirectFunctionCall1(nextval_oid' src/history.c ;;
+  branch_draws_its_pin_with_nextval)
+    sed -i 's/^\t\tpin_seq = number_after_the_last_of(write_seq, SEQS_BETWEEN_PINS);$/\t\tpin_seq = SEQS_BETWEEN_PINS * DatumGetInt64(DirectFunctionCall1(nextval_oid, ObjectIdGetDatum(write_seq)));/' src/pins.c
+    grep -c 'SEQS_BETWEEN_PINS \* DatumGetInt64' src/pins.c ;;
+  branch_draws_its_layer_with_nextval)
+    sed -i 's/^\tPG_RETURN_DATUM(DirectFunctionCall1(int84, Int64GetDatum(number_after_the_last_of(layer_seq, 1))));$/\tPG_RETURN_DATUM(DirectFunctionCall1(int84, DirectFunctionCall1(nextval_oid, ObjectIdGetDatum(layer_seq))));/' src/pins.c
+    grep -c 'DirectFunctionCall1(int84, DirectFunctionCall1(nextval_oid' src/pins.c ;;
+  records_of_a_key_share_a_number)
+    sed -i 's/ + (adds_a_record ? 1 : 0);$/;/' src/pins.c
+    grep -c '^	int64		after_the_key = newest_seq_of_the_key;$' src/pins.c ;;
+  record_written_over_takes_a_new_number)
+    sed -i 's/ + (adds_a_record ? 1 : 0);$/ + 1;/' src/pins.c
+    grep -c '^	int64		after_the_key = newest_seq_of_the_key + 1;$' src/pins.c ;;
+  pins_one_number_apart)
+    sed -i 's/number_after_the_last_of(write_seq, SEQS_BETWEEN_PINS);$/number_after_the_last_of(write_seq, 1);/' src/pins.c
+    grep -c 'number_after_the_last_of(write_seq, 1);$' src/pins.c ;;
+  write_takes_the_number_of_the_next_pin)
+    sed -i 's/^\tif (seq % SEQS_BETWEEN_PINS == 0)$/\tif (false)/' src/pins.c
+    echo $((1 - $(grep -c 'seq % SEQS_BETWEEN_PINS == 0' src/pins.c))) ;;
+  numbers_of_pins_and_layers_read_without_a_lock)
+    sed -i '/^\t\(Unl\|L\)ockRelationOid(sequence, ShareUpdateExclusiveLock);$/d' src/pins.c
+    echo $((1 - $(grep -c 'LockRelationOid(sequence' src/pins.c))) ;;
+  newest_pin_not_loaded_by_a_write_after_a_restart)
+    sed -i 's/^\tint64\t\tafter_the_newest_pin = newest_pin_seq(pins_of_this_database()) + 1;$/\tint64\t\tafter_the_newest_pin = (int64) pg_atomic_read_u64(\&pins_of_this_database()->newest_pin_seq) + 1;/' src/pins.c
+    grep -c 'after_the_newest_pin = (int64) pg_atomic_read_u64' src/pins.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

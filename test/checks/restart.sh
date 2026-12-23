@@ -24,6 +24,9 @@ select rowbranch.enable('r');
 update r set v = 1 where id = 1;
 update r set v = 2 where id = 1;
 update r set v = 1 where id = 2;
+create table first_written (id int primary key, v int not null);
+insert into first_written values (1, 0);
+select rowbranch.enable('first_written');
 SQL
   q -c "select rowbranch.take_pin()" > /tmp/restart_pin
   q -c "update r set v = 2 where id = 2" -c "update r set v = 3 where id = 2"
@@ -34,6 +37,8 @@ fi
 
 pin=$(cat /tmp/restart_pin)
 prepared_pin=$(cat /tmp/restart_prepared_pin)
+q -c "update first_written set v = 1" -c "update first_written set v = 2" -c "update first_written set v = 3"
+records_of_the_first_written=$(q -c "select count(*) from $(q -c "select history from rowbranch.enabled where relid = 'first_written'::regclass")")
 q -c "update r set v = 3 where id = 1" -c "update r set v = 4 where id = 1" -c "update r set v = 4 where id = 2" -c "update r set v = 5 where id = 2"
 q -c "commit prepared 'restart_pin'"
 after_restart=$(read_at_pin "$pin")
@@ -59,10 +64,10 @@ after_kill=$(read_at_pin "$pin")
 prepared_after_kill=$(read_at_pin "$prepared_pin")
 wait || true
 
-echo "restart after: read_at_pin: after_restart=$after_restart after_kill=$after_kill read_at_pin_of_a_prepared_transaction: after_restart=$prepared_after_restart after_kill=$prepared_after_kill newest_pin_published_after_restart=$published_after_restart pins_being_taken: reserved=$count_while_reserved after_terminate=$count_after_terminate before_kill=$count_before_kill after_kill=$count_after_kill now=$(q -c "select string_agg(id || ':' || v, ',' order by id) from r")"
+echo "restart after: read_at_pin: after_restart=$after_restart after_kill=$after_kill read_at_pin_of_a_prepared_transaction: after_restart=$prepared_after_restart after_kill=$prepared_after_kill newest_pin_published_after_restart=$published_after_restart history_records_of_a_row_first_written_after_restart=$records_of_the_first_written pins_being_taken: reserved=$count_while_reserved after_terminate=$count_after_terminate before_kill=$count_before_kill after_kill=$count_after_kill now=$(q -c "select string_agg(id || ':' || v, ',' order by id) from r")"
 dropdb "$db"
 if [ "$after_restart" = "1:2,2:1" ] && [ "$after_kill" = "1:2,2:1" ] &&
-   [ "$prepared_after_restart" = "1:2,2:3" ] && [ "$prepared_after_kill" = "1:2,2:3" ] && [ "$published_after_restart" = t ] &&
+   [ "$prepared_after_restart" = "1:2,2:3" ] && [ "$prepared_after_kill" = "1:2,2:3" ] && [ "$published_after_restart" = t ] && [ "$records_of_the_first_written" = 2 ] &&
    [ "$count_while_reserved" = 1 ] && [ "$count_after_terminate" = 0 ] && [ "$count_before_kill" = 1 ] && [ "$count_after_kill" = 0 ]; then
   echo "restart PASS"
 else

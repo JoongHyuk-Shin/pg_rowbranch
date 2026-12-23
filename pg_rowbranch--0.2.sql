@@ -41,6 +41,9 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_pin_reserve';
 CREATE FUNCTION rowbranch.take_pin() RETURNS bigint
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_take_pin';
 
+CREATE FUNCTION rowbranch.next_layer() RETURNS integer
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_next_layer';
+
 CREATE FUNCTION rowbranch.pin_state(OUT newest_pin_seq bigint, OUT pins_being_taken integer) RETURNS record
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_pin_state';
 
@@ -716,7 +719,7 @@ LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_make_view_of_a_branch';
 CREATE FUNCTION rowbranch.create_branch(branch text, source text DEFAULT 'main') RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-    layer_id integer := nextval('rowbranch.layer_seq');
+    layer_id integer := rowbranch.next_layer();
     parent rowbranch.branch_list;
     layers_of_the_source integer[] := '{}';
     pins_of_the_source bigint[] := '{}';
@@ -892,7 +895,7 @@ BEGIN
     END IF;
     PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
     INSERT INTO rowbranch.branch_list (name, layer, source, pin, is_tag)
-    VALUES (tag, nextval('rowbranch.layer_seq'), 'main', rowbranch.take_pin(), true);
+    VALUES (tag, rowbranch.next_layer(), 'main', rowbranch.take_pin(), true);
 END
 $$;
 
@@ -1325,7 +1328,7 @@ BEGIN
         END IF;
     END IF;
     IF EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE merged.layer = ANY (b.layers_under)) THEN
-        new_layer := nextval('rowbranch.layer_seq');
+        new_layer := rowbranch.next_layer();
         PERFORM rowbranch.unbind_from_table(format('rowbranch.branch_%s', merged.layer)::regclass);
         PERFORM rowbranch.drop_view_of_a_branch(merged.layer);
         PERFORM rowbranch.make_view_of_a_branch(new_layer);
@@ -1528,7 +1531,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_b
 REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.forget_plans(regclass) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.key_out_of_step(regclass, regclass), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean),rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass),rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass),rowbranch.refuse_beside_a_branch(regclass, text), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
 
 CREATE EVENT TRIGGER rowbranch_keep_in_step ON ddl_command_end

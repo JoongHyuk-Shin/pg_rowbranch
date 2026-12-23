@@ -15,6 +15,7 @@
 #include "miscadmin.h"
 #include "port/atomics.h"
 #include "storage/ipc.h"
+#include "storage/lmgr.h"
 #include "storage/proc.h"
 #include "storage/shmem.h"
 #include "storage/spin.h"
@@ -30,9 +31,11 @@
 
 PG_FUNCTION_INFO_V1(rowbranch_pin_reserve);
 PG_FUNCTION_INFO_V1(rowbranch_take_pin);
+PG_FUNCTION_INFO_V1(rowbranch_next_layer);
 PG_FUNCTION_INFO_V1(rowbranch_pin_state);
 
 #define DATABASE_SLOTS 64
+#define SEQS_BETWEEN_PINS INT64CONST(4294967296)
 
 typedef struct DatabasePins
 {
@@ -61,6 +64,8 @@ static uint64 pins_taken = 0;
 
 static DatabasePins *slot_of_this_database(void);
 static void free_slots_of_dropped_databases(void);
+static int64 newest_pin_seq(DatabasePins *pins);
+static int64 number_after_the_last_of(Oid sequence, int64 step);
 
 static void
 request_shared_memory(void)
@@ -211,9 +216,29 @@ rowbranch_no_pin_can_need(int64 born_seq)
 
 	if (pg_atomic_read_membarrier_u32(&pins->pins_being_taken) != 0)
 		return false;
+	return born_seq > newest_pin_seq(pins);
+}
+
+int64
+rowbranch_seq_of_a_write(int64 newest_seq_of_the_key, bool adds_a_record)
+{
+	int64		after_the_newest_pin = newest_pin_seq(pins_of_this_database()) + 1;
+	int64		after_the_key = newest_seq_of_the_key + (adds_a_record ? 1 : 0);
+	int64		seq = Max(after_the_newest_pin, after_the_key);
+
+	if (seq % SEQS_BETWEEN_PINS == 0)
+		ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("a row cannot keep more than %lld versions between two branches or tags", (long long) SEQS_BETWEEN_PINS - 1)));
+	return seq;
+}
+
+static int64
+newest_pin_seq(DatabasePins *pins)
+{
 	if (pg_atomic_read_u32(&pins->newest_pin_seq_loaded) == 0)
 		load_newest_pin_seq(pins);
-	return born_seq > (int64) pg_atomic_read_u64(&pins->newest_pin_seq);
+	return (int64) pg_atomic_read_u64(&pins->newest_pin_seq);
 }
 
 uint64
@@ -322,7 +347,7 @@ rowbranch_take_pin(PG_FUNCTION_ARGS)
 		snapshot_text = DatumGetCString(DirectFunctionCall1(pg_snapshot_out,
 															DirectFunctionCall1Coll(pg_current_snapshot, InvalidOid, (Datum) 0)));
 		PopActiveSnapshot();
-		pin_seq = nextval_internal(write_seq, false);
+		pin_seq = number_after_the_last_of(write_seq, SEQS_BETWEEN_PINS);
 		publish_pin_seq(pins, pin_seq);
 	}
 	PG_FINALLY();
@@ -335,6 +360,32 @@ rowbranch_take_pin(PG_FUNCTION_ARGS)
 	own_pin_seq = pin_seq;
 	pins_taken++;
 	PG_RETURN_INT64(pin_seq);
+}
+
+Datum
+rowbranch_next_layer(PG_FUNCTION_ARGS)
+{
+	Oid			layer_seq = get_relname_relid("layer_seq", get_namespace_oid("rowbranch", false));
+
+	PG_RETURN_DATUM(DirectFunctionCall1(int84, Int64GetDatum(number_after_the_last_of(layer_seq, 1))));
+}
+
+static int64
+number_after_the_last_of(Oid sequence, int64 step)
+{
+	LOCAL_FCINFO(last_value, 1);
+	Datum		last;
+	int64		number;
+
+	LockRelationOid(sequence, ShareUpdateExclusiveLock);
+	InitFunctionCallInfoData(*last_value, NULL, 1, InvalidOid, NULL, NULL);
+	last_value->args[0].value = ObjectIdGetDatum(sequence);
+	last_value->args[0].isnull = false;
+	last = pg_sequence_last_value(last_value);
+	number = (last_value->isnull ? 0 : DatumGetInt64(last)) + step;
+	DirectFunctionCall2(setval_oid, ObjectIdGetDatum(sequence), Int64GetDatum(number));
+	UnlockRelationOid(sequence, ShareUpdateExclusiveLock);
+	return number;
 }
 
 Datum

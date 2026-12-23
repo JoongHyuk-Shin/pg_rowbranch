@@ -9,7 +9,6 @@
 #include "access/xact.h"
 #include "catalog/dependency.h"
 #include "catalog/namespace.h"
-#include "commands/sequence.h"
 #include "commands/trigger.h"
 #include "executor/executor.h"
 #include "executor/tuptable.h"
@@ -42,7 +41,6 @@ typedef struct HistoryTarget
 	Oid			trigger_oid;
 	Oid			history_oid;
 	Oid			key_index_oid;
-	Oid			write_seq_oid;
 } HistoryTarget;
 
 static HTAB *history_targets = NULL;
@@ -155,7 +153,6 @@ history_target_of(Trigger *trigger)
 	target = hash_search(history_targets, &trigger->tgoid, HASH_ENTER, NULL);
 	target->history_oid = history_oid;
 	target->key_index_oid = key_index_oid;
-	target->write_seq_oid = get_relname_relid("write_seq", get_namespace_oid("rowbranch", false));
 	return target;
 }
 
@@ -188,6 +185,7 @@ record_superseded_version(HistoryTarget *target, Relation source, HeapTuple supe
 	int64		born_seq = 0;
 	FullTransactionId died_xid = my_xid;
 	int64		died_seq = 0;
+	int64		newest_seq_of_the_key = 0;
 	bool		is_own_version = !was_absent && TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(superseded->t_data));
 	bool		overwrite_trailing = false;
 	bool		is_null;
@@ -201,6 +199,8 @@ record_superseded_version(HistoryTarget *target, Relation source, HeapTuple supe
 		FullTransactionId trailing_died_xid = DatumGetFullTransactionId(slot_getattr(trailing, COL_DIED_XID + 1, &is_null));
 		int64		trailing_died_seq = DatumGetInt64(slot_getattr(trailing, COL_DIED_SEQ + 1, &is_null));
 		bool		is_own_record = FullTransactionIdEquals(trailing_died_xid, my_xid);
+
+		newest_seq_of_the_key = trailing_died_seq;
 
 		if (is_own_record && !rowbranch_this_transaction_pinned_after(trailing_died_seq))
 		{
@@ -224,7 +224,7 @@ record_superseded_version(HistoryTarget *target, Relation source, HeapTuple supe
 			 !rowbranch_this_transaction_enabled_after(RelationGetRelid(source), HeapTupleHeaderGetCmin(superseded->t_data)))
 		goto done;
 	if (died_seq == 0)
-		died_seq = nextval_internal(target->write_seq_oid, false);
+		died_seq = rowbranch_seq_of_a_write(newest_seq_of_the_key, !overwrite_trailing);
 	InitResultRelInfo(history_info, history, 0, NULL, 0);
 	ExecOpenIndices(history_info, false);
 	ExecClearTuple(record);

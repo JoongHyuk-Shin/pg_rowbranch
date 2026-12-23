@@ -99,11 +99,16 @@ written_on_the_parent=$(processed_of "$w/b2.log")
 main_after=$(q -c "select string_agg(v::text, ',' order by id) from t where id in (11, 12, 13)")
 merge_errors_of_two=$(cat "$w/merge_b.err" "$w/merge_c.err" 2>/dev/null | grep -c ERROR || true)
 
-echo "branches_of_branches: $writers sessions writing two rows of b in one transaction for ${secs}s beside merge('b') in a loop and create_branch(k, 'b') in a loop: transactions=$written main_reads=$main_pair children_made=$made children_reading_outside_what_b_held=$outside children_whose_rows_moved_later=$moved reads_of_b_run_again_after_40001=$(cat "$w/retried" 2>/dev/null | wc -l) layers_kept_for_children=$layers_kept merge_errors=$merge_errors; after the children were dropped: pins,layers=$left rows_in_layers_no_branch_reads=$left_rows; $writers sessions on a child c and $writers on b for ${secs}s beside merge('c') and merge('b') in two loops: transactions_on_c=$written_on_the_child transactions_on_b=$written_on_the_parent main_reads=$main_after merge_errors=$merge_errors_of_two"
+echo "select rowbranch.create_tag('tag_' || pg_backend_pid() || '_' || clock_timestamp())" > "$w/tags.sql"
+pgbench -n -c 8 -j 8 -t 25 -f "$w/tags.sql" "$db" > "$w/tags.log" 2>&1 || true
+tags_made=$(q -c "select count(*) from rowbranch.tags()")
+[ "$tags_made" = 200 ] || failed=$((failed + 1))
+
+echo "branches_of_branches: $writers sessions writing two rows of b in one transaction for ${secs}s beside merge('b') in a loop and create_branch(k, 'b') in a loop: transactions=$written main_reads=$main_pair children_made=$made children_reading_outside_what_b_held=$outside children_whose_rows_moved_later=$moved reads_of_b_run_again_after_40001=$(cat "$w/retried" 2>/dev/null | wc -l) layers_kept_for_children=$layers_kept merge_errors=$merge_errors; after the children were dropped: pins,layers=$left rows_in_layers_no_branch_reads=$left_rows; $writers sessions on a child c and $writers on b for ${secs}s beside merge('c') and merge('b') in two loops: transactions_on_c=$written_on_the_child transactions_on_b=$written_on_the_parent main_reads=$main_after merge_errors=$merge_errors_of_two; 25 tags by each of 8 sessions at once: made=$tags_made"
 if [ "$failed" != 0 ] || [ -z "$written" ] || [ "$main_pair" != "$written,$written" ] || [ "$outside" != 0 ] || [ "$moved" != 0 ] || [ "$made" -lt 3 ] || [ "$layers_kept" -lt 2 ] \
    || [ "$merge_errors" != 0 ] || [ "$left" != "1,1" ] || [ "$left_rows" != 0 ] \
    || [ -z "$written_on_the_child" ] || [ "$main_after" != "$written_on_the_child,$written_on_the_child,$written_on_the_parent" ] || [ "$merge_errors_of_two" != 0 ]; then
-  tail -n 5 "$w/b.log" "$w/c.log" "$w/b2.log" "$w"/merge_*.err
+  tail -n 5 "$w/b.log" "$w/c.log" "$w/b2.log" "$w/tags.log" "$w"/merge_*.err
   echo "branches_of_branches: FAIL"
   exit 1
 fi
