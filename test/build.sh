@@ -557,7 +557,7 @@ case "$mutation" in
     grep -c '(void) target;' src/history.c ;;
   truncate_records_the_rows_of_its_snapshot)
     sed -i 's/rows_at_the_truncation = RegisterSnapshot(GetLatestSnapshot());/rows_at_the_truncation = RegisterSnapshot(GetTransactionSnapshot());/' src/history.c
-    grep -c 'RegisterSnapshot(GetTransactionSnapshot());' src/history.c ;;
+    grep -c 'rows_at_the_truncation = RegisterSnapshot(GetTransactionSnapshot());' src/history.c ;;
   truncate_records_absent_rows)
     sed -i 's/^\t\trecord_superseded_version(target, source, truncated, false);$/\t\trecord_superseded_version(target, source, truncated, true);/' src/history.c
     grep -c 'truncated, true);' src/history.c ;;
@@ -1632,6 +1632,21 @@ case "$mutation" in
   numbers_of_pins_and_layers_read_without_a_lock)
     sed -i '/^\t\(Unl\|L\)ockRelationOid(sequence, ShareUpdateExclusiveLock);$/d' src/pins.c
     echo $((1 - $(grep -c 'LockRelationOid(sequence' src/pins.c))) ;;
+  truncate_on_main_leaves_no_mark)
+    sed -i 's/^\tmark_as_emptied(RelationGetRelid(source));$/\t(void) mark_as_emptied;/' src/history.c
+    grep -c '^	(void) mark_as_emptied;$' src/history.c ;;
+  truncate_of_the_reader_itself_passed_over)
+    sed -i 's/ && !table_tuple_satisfies_snapshot(emptied, scan->slot, snapshot))$/ \&\& !TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(mark->t_data)) \&\& !table_tuple_satisfies_snapshot(emptied, scan->slot, snapshot))/' src/history.c
+    grep -c '!TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(mark->t_data)) &&' src/history.c ;;
+  second_truncate_on_main_leaves_the_mark_of_the_first)
+    sed -i '/^\t\tCatalogTupleUpdate(emptied, &mark_again->t_self, mark_again);$/d' src/history.c
+    echo $((1 - $(grep -c 'CatalogTupleUpdate(emptied' src/history.c))) ;;
+  mark_of_another_truncate_written_over_under_an_old_snapshot)
+    sed -i '/^\trowbranch_refuse_snapshot_older_than_the_mark(snapshot_of_the_transaction, RelationGetRelid(source));$/d' src/history.c
+    echo $((1 - $(grep -c 'older_than_the_mark(snapshot_of_the_transaction' src/history.c))) ;;
+  old_snapshot_refused_on_a_branch_only)
+    sed -i 's/^\trefuse_snapshot_older_than_a_truncate(query_desc);$/\tif (is_on_branch()) refuse_snapshot_older_than_a_truncate(query_desc);/' src/routing.c
+    grep -c '^	if (is_on_branch()) refuse_snapshot_older_than_a_truncate(query_desc);$' src/routing.c ;;
   newest_pin_not_loaded_by_a_write_after_a_restart)
     sed -i 's/^\tint64\t\tafter_the_newest_pin = newest_pin_seq(pins_of_this_database()) + 1;$/\tint64\t\tafter_the_newest_pin = (int64) pg_atomic_read_u64(\&pins_of_this_database()->newest_pin_seq) + 1;/' src/pins.c
     grep -c 'after_the_newest_pin = (int64) pg_atomic_read_u64' src/pins.c ;;

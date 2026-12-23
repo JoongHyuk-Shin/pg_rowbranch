@@ -246,6 +246,7 @@ static bool system_column_walker(Node *node, void *context_pointer);
 static bool keeps_sql_function_whole(Oid function_oid);
 static void refuse_what_is_not_routed(QueryDesc *query_desc, int eflags);
 static void refuse_rule_statement_on_enabled_table(PlannedStmt *rule_statement);
+static void refuse_snapshot_older_than_a_truncate(QueryDesc *query_desc);
 static void refuse_reads_of_key_statement(PlannedStmt *key_statement);
 static void refuse_reference_left_on_main(RangeTblEntry *reference, bool is_written);
 static bool is_key_statement_of_postgres(QueryDesc *query_desc, int eflags);
@@ -1969,6 +1970,7 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 {
 	if (moves_under_way != NIL)
 		refuse_rows_of_branches_under_a_move(query_desc->plannedstmt);
+	refuse_snapshot_older_than_a_truncate(query_desc);
 	if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))
 	{
 		PlannedStmt *statement = query_desc->plannedstmt;
@@ -2012,6 +2014,31 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 		previous_executor_start_hook(query_desc, eflags);
 	else
 		standard_ExecutorStart(query_desc, eflags);
+}
+
+static void
+refuse_snapshot_older_than_a_truncate(QueryDesc *query_desc)
+{
+	Oid			storage_schema = get_namespace_oid("rowbranch_storage", true);
+	ListCell   *cell;
+
+	if (IsParallelWorker() || !OidIsValid(storage_schema) || query_desc->snapshot == InvalidSnapshot || !IsMVCCSnapshot(query_desc->snapshot))
+		return;
+	foreach(cell, query_desc->plannedstmt->rtable)
+	{
+		RangeTblEntry *reference = lfirst_node(RangeTblEntry, cell);
+		char	   *relation_name;
+		Oid			table_oid;
+
+		if (reference->rtekind != RTE_RELATION || reference->relkind != RELKIND_RELATION ||
+			get_rel_namespace(reference->relid) != storage_schema)
+			continue;
+		relation_name = get_rel_name(reference->relid);
+		if (relation_name == NULL || strncmp(relation_name, "hist_", strlen("hist_")) != 0)
+			continue;
+		table_oid = atooid(relation_name + strlen("hist_"));
+		rowbranch_refuse_snapshot_older_than_the_mark(query_desc->snapshot, table_oid);
+	}
 }
 
 static void

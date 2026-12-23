@@ -3,11 +3,13 @@
 #include "access/genam.h"
 #include "access/htup_details.h"
 #include "access/stratnum.h"
+#include "access/relscan.h"
 #include "access/table.h"
 #include "access/tableam.h"
 #include "access/transam.h"
 #include "access/xact.h"
 #include "catalog/dependency.h"
+#include "catalog/indexing.h"
 #include "catalog/namespace.h"
 #include "commands/trigger.h"
 #include "executor/executor.h"
@@ -16,6 +18,7 @@
 #include "nodes/makefuncs.h"
 #include "utils/builtins.h"
 #include "utils/datum.h"
+#include "utils/fmgroids.h"
 #include "utils/fmgrprotos.h"
 #include "utils/hsearch.h"
 #include "utils/lsyscache.h"
@@ -46,6 +49,7 @@ typedef struct HistoryTarget
 static HTAB *history_targets = NULL;
 
 static HistoryTarget *history_target_of(Trigger *trigger);
+static void mark_as_emptied(Oid table_oid);
 static Oid	relation_named(char *qualified_name);
 static void record_superseded_version(HistoryTarget *target, Relation source, HeapTuple superseded, bool was_absent);
 static bool has_columns_of(Relation history, Relation source);
@@ -86,6 +90,7 @@ rowbranch_record_truncate(PG_FUNCTION_ARGS)
 	TriggerData *trigdata = (TriggerData *) fcinfo->context;
 	Relation	source;
 	HistoryTarget *target;
+	Snapshot	snapshot_of_the_transaction;
 	Snapshot	rows_at_the_truncation;
 	TableScanDesc scan;
 	TupleTableSlot *row;
@@ -107,6 +112,9 @@ rowbranch_record_truncate(PG_FUNCTION_ARGS)
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("TRUNCATE cannot restart a sequence of \"%s\", which every branch draws from",
 						RelationGetRelationName(source))));
+	snapshot_of_the_transaction = RegisterSnapshot(GetTransactionSnapshot());
+	rowbranch_refuse_snapshot_older_than_the_mark(snapshot_of_the_transaction, RelationGetRelid(source));
+	UnregisterSnapshot(snapshot_of_the_transaction);
 	target = history_target_of(trigdata->tg_trigger);
 	rows_at_the_truncation = RegisterSnapshot(GetLatestSnapshot());
 	scan = table_beginscan(source, rows_at_the_truncation, 0, NULL);
@@ -123,7 +131,61 @@ rowbranch_record_truncate(PG_FUNCTION_ARGS)
 	ExecDropSingleTupleTableSlot(row);
 	table_endscan(scan);
 	UnregisterSnapshot(rows_at_the_truncation);
+	mark_as_emptied(RelationGetRelid(source));
 	return PointerGetDatum(NULL);
+}
+
+static void
+mark_as_emptied(Oid table_oid)
+{
+	Relation	emptied = table_open(get_relname_relid("emptied", get_namespace_oid("rowbranch", false)), RowExclusiveLock);
+	ScanKeyData of_the_table;
+	SysScanDesc scan;
+	HeapTuple	mark;
+
+	ScanKeyInit(&of_the_table, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(table_oid));
+	scan = systable_beginscan(emptied, RelationGetPrimaryKeyIndex(emptied, false), true, NULL, 1, &of_the_table);
+	mark = systable_getnext(scan);
+	if (HeapTupleIsValid(mark))
+	{
+		HeapTuple	mark_again = heap_copytuple(mark);
+
+		CatalogTupleUpdate(emptied, &mark_again->t_self, mark_again);
+	}
+	else
+	{
+		Datum		values[1] = {ObjectIdGetDatum(table_oid)};
+		bool		nulls[1] = {false};
+
+		CatalogTupleInsert(emptied, heap_form_tuple(RelationGetDescr(emptied), values, nulls));
+	}
+	systable_endscan(scan);
+	table_close(emptied, RowExclusiveLock);
+}
+
+void
+rowbranch_refuse_snapshot_older_than_the_mark(Snapshot snapshot, Oid table_oid)
+{
+	Relation	emptied = table_open(get_relname_relid("emptied", get_namespace_oid("rowbranch", false)), AccessShareLock);
+	ScanKeyData of_the_table;
+	SysScanDesc scan;
+	HeapTuple	mark;
+
+	ScanKeyInit(&of_the_table, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(table_oid));
+	scan = systable_beginscan(emptied, RelationGetPrimaryKeyIndex(emptied, false), true, NULL, 1, &of_the_table);
+	mark = systable_getnext(scan);
+	if (HeapTupleIsValid(mark) && !table_tuple_satisfies_snapshot(emptied, scan->slot, snapshot))
+	{
+		if (TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(mark->t_data)))
+			ereport(ERROR,
+					(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+					 errmsg("the snapshot of this statement is older than the TRUNCATE of \"%s\" in the same transaction", get_rel_name(table_oid))));
+		ereport(ERROR,
+				(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+				 errmsg("could not serialize access to \"%s\" due to a concurrent TRUNCATE", get_rel_name(table_oid))));
+	}
+	systable_endscan(scan);
+	table_close(emptied, AccessShareLock);
 }
 
 static HistoryTarget *

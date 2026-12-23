@@ -32,6 +32,10 @@ CREATE TABLE rowbranch.pins (
     taken_by name NOT NULL
 );
 
+CREATE TABLE rowbranch.emptied (
+    relid oid PRIMARY KEY
+);
+
 CREATE FUNCTION rowbranch.record_history() RETURNS trigger
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_record_history';
 

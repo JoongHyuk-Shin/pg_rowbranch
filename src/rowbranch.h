@@ -2,6 +2,7 @@
 #define ROWBRANCH_H
 
 #include "postgres.h"
+#include "utils/snapshot.h"
 
 extern void rowbranch_install_shared_memory_hooks(void);
 extern void rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid);
@@ -10,6 +11,7 @@ extern void rowbranch_install_routing(void);
 extern void rowbranch_install_copy_routing(void);
 extern const char *rowbranch_branch_of_the_session(void);
 extern bool rowbranch_is_enabled_table(Oid table_oid);
+extern void rowbranch_refuse_snapshot_older_than_the_mark(Snapshot snapshot, Oid table_oid);
 extern Oid	rowbranch_owner_of_the_extension_schema(void);
 extern void rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as);
 extern bool rowbranch_no_pin_can_need(int64 born_seq);

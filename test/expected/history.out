@@ -1354,3 +1354,177 @@ SELECT rowbranch.drop_tag(name) FROM rowbranch.tags() WHERE name LIKE 'turned%';
 (2 rows)
 
 DROP TABLE own_numbers, turned;
+CREATE TABLE beside_a_truncate (id integer PRIMARY KEY, v text);
+INSERT INTO beside_a_truncate VALUES (1, 'one'), (2, 'two');
+SELECT rowbranch.enable('beside_a_truncate');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('older');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_tag('older_tag');
+ create_tag 
+------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'older';
+UPDATE beside_a_truncate SET v = 'one of the branch' WHERE id = 1;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT 1 AS snapshot_taken;
+ snapshot_taken 
+----------------
+              1
+(1 row)
+
+\! psql -X -q -At -c "BEGIN" -c "TRUNCATE beside_a_truncate" -c "ROLLBACK"
+SAVEPOINT before_the_truncate;
+TABLE beside_a_truncate ORDER BY id;
+ id |         v         
+----+-------------------
+  1 | one of the branch
+  2 | two
+(2 rows)
+
+ROLLBACK TO before_the_truncate;
+\! psql -X -q -At -c "SET lock_timeout = '10s'" -c "TRUNCATE beside_a_truncate"
+SAVEPOINT after_the_truncate;
+TABLE beside_a_truncate ORDER BY id;
+ERROR:  could not serialize access to "beside_a_truncate" due to a concurrent TRUNCATE
+ROLLBACK TO after_the_truncate;
+DELETE FROM beside_a_truncate WHERE id = 2;
+ERROR:  could not serialize access to "beside_a_truncate" due to a concurrent TRUNCATE
+ROLLBACK TO after_the_truncate;
+SET LOCAL rowbranch.branch = 'older_tag';
+TABLE beside_a_truncate ORDER BY id;
+ERROR:  could not serialize access to "beside_a_truncate" due to a concurrent TRUNCATE
+ROLLBACK TO after_the_truncate;
+SET LOCAL rowbranch.branch = 'main';
+SELECT op, new_row FROM rowbranch.diff('older');
+ERROR:  could not serialize access to "beside_a_truncate" due to a concurrent TRUNCATE
+ROLLBACK;
+TABLE beside_a_truncate ORDER BY id;
+ id |         v         
+----+-------------------
+  1 | one of the branch
+  2 | two
+(2 rows)
+
+RESET rowbranch.branch;
+INSERT INTO beside_a_truncate VALUES (3, 'three');
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT 1 AS snapshot_taken;
+ snapshot_taken 
+----------------
+              1
+(1 row)
+
+SAVEPOINT released;
+TRUNCATE beside_a_truncate;
+RELEASE released;
+SET LOCAL rowbranch.branch = 'older';
+TABLE beside_a_truncate ORDER BY id;
+ id |         v         
+----+-------------------
+  1 | one of the branch
+  2 | two
+(2 rows)
+
+COMMIT;
+INSERT INTO beside_a_truncate VALUES (4, 'four');
+SELECT rowbranch.create_branch('later_than_a_truncate');
+ create_branch 
+---------------
+ 
+(1 row)
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT 1 AS snapshot_taken;
+ snapshot_taken 
+----------------
+              1
+(1 row)
+
+\! psql -X -q -At -c "SET lock_timeout = '10s'" -c "TRUNCATE beside_a_truncate"
+SAVEPOINT after_the_truncate;
+SET LOCAL rowbranch.branch = 'later_than_a_truncate';
+TABLE beside_a_truncate ORDER BY id;
+ERROR:  could not serialize access to "beside_a_truncate" due to a concurrent TRUNCATE
+ROLLBACK TO after_the_truncate;
+TRUNCATE beside_a_truncate;
+ERROR:  could not serialize access to "beside_a_truncate" due to a concurrent TRUNCATE
+ROLLBACK;
+SET rowbranch.branch = 'later_than_a_truncate';
+TABLE beside_a_truncate ORDER BY id;
+ id |  v   
+----+------
+  4 | four
+(1 row)
+
+RESET rowbranch.branch;
+INSERT INTO beside_a_truncate VALUES (5, 'five');
+SELECT rowbranch.create_branch('at_five');
+ create_branch 
+---------------
+ 
+(1 row)
+
+CREATE FUNCTION rows_at_five() RETURNS bigint LANGUAGE plpgsql STABLE SET rowbranch.branch = 'at_five' AS $$ BEGIN RETURN (SELECT count(*) FROM beside_a_truncate); END $$;
+CREATE FUNCTION empty_it() RETURNS text LANGUAGE plpgsql AS $$ BEGIN TRUNCATE beside_a_truncate; RETURN 'emptied'; END $$;
+SELECT empty_it(), rows_at_five();
+ERROR:  the snapshot of this statement is older than the TRUNCATE of "beside_a_truncate" in the same transaction
+BEGIN;
+DECLARE beside_two_truncates CURSOR FOR SELECT n, CASE WHEN n = 2 THEN rows_at_five() END AS rows_at_five FROM generate_series(1, 2) AS n;
+FETCH beside_two_truncates;
+ n | rows_at_five 
+---+--------------
+ 1 |             
+(1 row)
+
+\! psql -X -q -At -c "SET lock_timeout = '10s'" -c "TRUNCATE beside_a_truncate"
+TRUNCATE beside_a_truncate;
+FETCH beside_two_truncates;
+ERROR:  the snapshot of this statement is older than the TRUNCATE of "beside_a_truncate" in the same transaction
+ROLLBACK;
+BEGIN;
+TRUNCATE beside_a_truncate;
+TRUNCATE beside_a_truncate;
+SELECT rows_at_five();
+ rows_at_five 
+--------------
+            1
+(1 row)
+
+COMMIT;
+DROP FUNCTION rows_at_five(), empty_it();
+SELECT rowbranch.drop_branch('at_five');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('later_than_a_truncate');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_tag('older_tag');
+ drop_tag 
+----------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('older');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE beside_a_truncate;
