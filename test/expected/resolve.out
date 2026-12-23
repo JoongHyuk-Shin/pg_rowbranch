@@ -1,0 +1,684 @@
+\set VERBOSITY terse
+\setenv PGDATABASE :DBNAME
+CREATE TABLE decided (id integer PRIMARY KEY, qty numeric, note text);
+CREATE TABLE decided_too (z text, a integer, code text UNIQUE, made integer GENERATED ALWAYS AS IDENTITY, PRIMARY KEY (z, a));
+INSERT INTO decided SELECT n, nullif(n * 10, 20), 'made' FROM generate_series(1, 12) AS n;
+INSERT INTO decided_too SELECT 'k', n, 'code ' || n FROM generate_series(1, 5) AS n;
+SELECT rowbranch.enable('decided'), rowbranch.enable('decided_too');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE decided SET note = 'main' WHERE id IN (1, 2, 3, 5);
+DELETE FROM decided WHERE id = 4;
+UPDATE decided_too SET code = 'main' WHERE a = 1;
+DELETE FROM decided_too WHERE a = 2;
+SET rowbranch.branch = 'b';
+UPDATE decided SET note = 'b' WHERE id IN (1, 2, 3, 4);
+DELETE FROM decided WHERE id = 5;
+UPDATE decided_too SET code = 'b' WHERE a = 1;
+UPDATE decided_too SET code = 'main' WHERE a = 2;
+SELECT tbl, pk, session_row ->> 'note' AS mine, branch_row ->> 'note' AS theirs FROM rowbranch.conflicts_from('main') ORDER BY tbl, pk;
+     tbl     |         pk         | mine | theirs 
+-------------+--------------------+------+--------
+ decided     | {"id": 1}          | b    | main
+ decided     | {"id": 2}          | b    | main
+ decided     | {"id": 3}          | b    | main
+ decided     | {"id": 4}          | b    | 
+ decided     | {"id": 5}          |      | main
+ decided_too | {"a": 1, "z": "k"} |      | 
+ decided_too | {"a": 2, "z": "k"} |      | 
+(7 rows)
+
+SELECT rowbranch.resolve('main', 'decided', '{"id": 1}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('main', 'decided', '{"id": 2}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('main', 'decided', '{"id": 4}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('main', 'decided', '{"id": 5}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('main', 'decided_too', '{"a": 1, "z": "k"}', 'theirs');
+ERROR:  duplicate key value violates unique constraint "decided_too_code_key"
+SELECT rowbranch.resolve('main', 'decided_too', '{"a": 2, "z": "k"}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('main', 'decided_too', '{"a": 1, "z": "k"}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT tbl, pk FROM rowbranch.conflicts_from('main') ORDER BY tbl, pk;
+   tbl   |    pk     
+---------+-----------
+ decided | {"id": 3}
+(1 row)
+
+SELECT id, note FROM decided WHERE id <= 5 ORDER BY id;
+ id | note 
+----+------
+  1 | b
+  2 | main
+  3 | b
+  5 | main
+(4 rows)
+
+SELECT a, code FROM decided_too ORDER BY a;
+ a |  code  
+---+--------
+ 1 | main
+ 3 | code 3
+ 4 | code 4
+ 5 | code 5
+(4 rows)
+
+RESET rowbranch.branch;
+SELECT id, note FROM decided WHERE id <= 5 ORDER BY id;
+ id | note 
+----+------
+  1 | main
+  2 | main
+  3 | main
+  5 | main
+(4 rows)
+
+SET rowbranch.branch = 'b';
+SELECT rowbranch.merge_from('main');
+ERROR:  branch "b" changed rows that its parent changed differently
+SELECT rowbranch.resolve('main', 'decided', '{"id": 3}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('main', 'decided', '{"id": 3}', 'undecided');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.merge_from('main');
+ERROR:  branch "b" changed rows that its parent changed differently
+SELECT rowbranch.resolve('main', 'decided', '{"id": 3}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+RESET rowbranch.branch;
+UPDATE decided SET note = 'main again' WHERE id = 3;
+SET rowbranch.branch = 'b';
+SELECT pk, session_row ->> 'note' AS mine, branch_row ->> 'note' AS theirs FROM rowbranch.conflicts_from('main') ORDER BY pk;
+    pk     | mine |   theirs   
+-----------+------+------------
+ {"id": 3} | b    | main again
+(1 row)
+
+SELECT rowbranch.merge_from('main');
+ERROR:  branch "b" changed rows that its parent changed differently
+SELECT rowbranch.resolve('main', 'decided', '{"id": 3}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+UPDATE decided SET note = 'b again' WHERE id = 3;
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           0
+(1 row)
+
+SELECT id, note FROM decided WHERE id <= 5 ORDER BY id;
+ id |  note   
+----+---------
+  1 | b
+  2 | main
+  3 | b again
+  5 | main
+(4 rows)
+
+SELECT count(*) AS decisions_left FROM rowbranch.decisions;
+ decisions_left 
+----------------
+              0
+(1 row)
+
+RESET rowbranch.branch;
+SELECT pk, op FROM rowbranch.diff('b') ORDER BY pk;
+    pk     |   op   
+-----------+--------
+ {"id": 1} | update
+ {"id": 3} | update
+(2 rows)
+
+SELECT rowbranch.merge_from('b') AS rows_main_took;
+ rows_main_took 
+----------------
+              2
+(1 row)
+
+SELECT id, note FROM decided WHERE id <= 5 ORDER BY id;
+ id |  note   
+----+---------
+  1 | b
+  2 | main
+  3 | b again
+  5 | main
+(4 rows)
+
+UPDATE decided SET note = 'main' WHERE id IN (6, 7, 8);
+INSERT INTO decided VALUES (20, 1, 'main'), (21, 1, NULL);
+SET rowbranch.branch = 'b';
+UPDATE decided SET note = 'b' WHERE id IN (6, 7);
+DELETE FROM decided WHERE id = 8;
+INSERT INTO decided VALUES (20, 2, 'b'), (21, 2, 'b');
+RESET rowbranch.branch;
+SELECT rowbranch.resolve('b', 'decided', '{"id": 6}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('b', 'decided', '{"id": 7}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('b', 'decided', '{"id": 8}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('b', 'decided', '{"id": 20}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.merge_from('b');
+ERROR:  branch "b" changed rows that its parent changed differently
+SELECT rowbranch.resolve('b', 'decided', '{"id": 21}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.merge_from('b') AS rows_main_took;
+ rows_main_took 
+----------------
+              0
+(1 row)
+
+SELECT id, qty, note FROM decided WHERE id IN (6, 7, 8, 20, 21) ORDER BY id;
+ id | qty | note 
+----+-----+------
+  6 |  60 | main
+  7 |  70 | b
+ 20 |   1 | main
+ 21 |   2 | b
+(4 rows)
+
+SELECT pk, op FROM rowbranch.diff('b') ORDER BY pk;
+ pk | op 
+----+----
+(0 rows)
+
+SET rowbranch.branch = 'b';
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           2
+(1 row)
+
+SELECT id, qty, note FROM decided WHERE id IN (6, 7, 8, 20, 21) ORDER BY id;
+ id | qty | note 
+----+-----+------
+  6 |  60 | main
+  7 |  70 | b
+ 20 |   1 | main
+ 21 |   2 | b
+(4 rows)
+
+UPDATE decided SET note = 'b' WHERE id = 9;
+SELECT rowbranch.create_branch('c', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('d', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE decided SET note = 'b before the others' WHERE id = 10;
+SET rowbranch.branch = 'c';
+UPDATE decided SET note = 'c' WHERE id = 10;
+SELECT rowbranch.resolve('b', 'decided', '{"id": 10}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SET rowbranch.branch = 'd';
+UPDATE decided SET note = 'd' WHERE id = 10;
+SELECT rowbranch.resolve('b', 'decided', '{"id": 10}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+RESET rowbranch.branch;
+UPDATE decided SET note = 'main' WHERE id = 9;
+SELECT rowbranch.merge('b');
+ERROR:  branch "b" changed rows that its parent changed differently
+SELECT rowbranch.resolve('b', 'decided', '{"id": 9}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT taker, giver, pk FROM rowbranch.decisions ORDER BY taker, giver;
+ taker | giver |     pk     
+-------+-------+------------
+ c     | b     | {"id": 10}
+ d     | b     | {"id": 10}
+ main  | b     | {"id": 9}
+(3 rows)
+
+SELECT rowbranch.merge('b') AS rows_listed;
+ rows_listed 
+-------------
+           2
+(1 row)
+
+SELECT id, note FROM decided WHERE id IN (9, 10) ORDER BY id;
+ id |        note         
+----+---------------------
+  9 | main
+ 10 | b before the others
+(2 rows)
+
+SELECT taker, giver, pk FROM rowbranch.decisions ORDER BY taker, giver;
+ taker | giver |     pk     
+-------+-------+------------
+ c     | b     | {"id": 10}
+ d     | b     | {"id": 10}
+(2 rows)
+
+SET rowbranch.branch = 'c';
+SELECT rowbranch.merge_from('b') AS rows_c_took;
+ rows_c_took 
+-------------
+           1
+(1 row)
+
+SELECT id, note FROM decided WHERE id IN (9, 10) ORDER BY id;
+ id | note 
+----+------
+  9 | main
+ 10 | c
+(2 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('d');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('c');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT count(*) AS decisions_left FROM rowbranch.decisions;
+ decisions_left 
+----------------
+              0
+(1 row)
+
+UPDATE decided SET qty = 2.0 WHERE id = 11;
+UPDATE decided SET note = 'main' WHERE id = 12;
+INSERT INTO decided_too VALUES ('k', 9, 'nine of main');
+SET rowbranch.branch = 'b';
+UPDATE decided SET qty = 3 WHERE id = 11;
+UPDATE decided SET note = 'b' WHERE id = 12;
+INSERT INTO decided_too VALUES ('k', 9, 'nine of b');
+SELECT rowbranch.resolve('main', 'decided_too', '{"a": 9, "z": "k"}', 'theirs');
+ERROR:  the two rows of table public.decided_too differ in a GENERATED ALWAYS identity column, which rowbranch.resolve() does not write yet
+SELECT rowbranch.resolve('main', 'decided_too', '{"a": 9, "z": "k"}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('main', 'decided', '{"id": 11}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+RESET rowbranch.branch;
+UPDATE decided SET qty = 2.00 WHERE id = 11;
+SET rowbranch.branch = 'b';
+SELECT pk FROM rowbranch.conflicts_from('main') ORDER BY pk;
+     pk     
+------------
+ {"id": 12}
+(1 row)
+
+CREATE ROLE regress_rb_decider;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_decider;
+GRANT EXECUTE ON FUNCTION rowbranch.resolve(text, regclass, jsonb, text) TO regress_rb_decider;
+GRANT SELECT ON decided TO regress_rb_decider;
+SET ROLE regress_rb_decider;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 12}', 'mine');
+ERROR:  permission denied for table decided
+SELECT rowbranch.resolve('main', 'decided', '{"id": 12}', 'theirs');
+ERROR:  permission denied for table decided
+SELECT count(*) FROM rowbranch.decisions;
+ERROR:  permission denied for table decisions
+RESET ROLE;
+GRANT UPDATE (note) ON decided TO regress_rb_decider;
+SET ROLE regress_rb_decider;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 12}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('main', 'decided', '{"id": 12}', 'undecided');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('main', 'decided', '{"id": 12}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+RESET ROLE;
+ALTER TABLE decided ENABLE ROW LEVEL SECURITY;
+SET ROLE regress_rb_decider;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 11}', 'mine');
+ERROR:  rowbranch.resolve() does not apply row-level security policies yet, and those of table public.decided apply to role regress_rb_decider
+RESET ROLE;
+ALTER TABLE decided DISABLE ROW LEVEL SECURITY;
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           0
+(1 row)
+
+SELECT rowbranch.resolve('main', 'decided', '{"id": 1}', 'mine');
+ERROR:  row {"id": 1} of table public.decided is not in conflict between "b" and "main"
+SELECT rowbranch.resolve('main', 'decided', NULL, 'mine');
+ERROR:  row <NULL> of table public.decided is not in conflict between "b" and "main"
+SELECT rowbranch.resolve('main', 'decided', '{"id": 1}', 'both');
+ERROR:  a row in conflict is kept as 'mine' or 'theirs', or left 'undecided'
+SELECT rowbranch.resolve('main', 'decided', '{"id": 1}', NULL);
+ERROR:  a row in conflict is kept as 'mine' or 'theirs', or left 'undecided'
+SELECT rowbranch.resolve('main', 'pg_class', '{"id": 1}', 'mine');
+ERROR:  table pg_class is not enabled for branching
+SELECT rowbranch.resolve('b', 'decided', '{"id": 1}', 'mine');
+ERROR:  branch "b" cannot be merged into itself
+SELECT rowbranch.resolve(NULL, 'decided', '{"id": 1}', 'mine');
+ERROR:  neither of branches "b" and "<NULL>" was made from the other
+RESET rowbranch.branch;
+UPDATE decided SET note = 'main' WHERE id = 1;
+SET rowbranch.branch = 'b';
+UPDATE decided SET note = 'changed on b' WHERE id = 1;
+SELECT '/tmp/rowbranch_resolve_' || pg_backend_pid() AS scratch \gset
+\setenv ROWBRANCH_SCRATCH :scratch
+CREATE FUNCTION waits_for_a_transaction() RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+    FOR attempt IN 1..100 LOOP
+        IF EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = 'transactionid') THEN
+            RETURN true;
+        END IF;
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+    RETURN false;
+END
+$$;
+BEGIN;
+UPDATE decided SET note = 'b, written beside' WHERE id = 1;
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'b'" -c "SELECT rowbranch.resolve('main', 'decided', '{\"id\": 1}', 'theirs')" > $ROWBRANCH_SCRATCH.decided 2>&1 &
+SELECT waits_for_a_transaction();
+ waits_for_a_transaction 
+-------------------------
+ t
+(1 row)
+
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.decided && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.decided; rm -f $ROWBRANCH_SCRATCH.*
+ERROR:  rowbranch.resolve() could not write the row of table public.decided: another transaction changed it, or a trigger, a rule or a policy of the table kept it out
+SELECT id, note FROM decided WHERE id = 1;
+ id |       note        
+----+-------------------
+  1 | b, written beside
+(1 row)
+
+UPDATE decided SET note = 'main' WHERE id = 1;
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           0
+(1 row)
+
+INSERT INTO decided VALUES (13, 1, 'b');
+DELETE FROM decided_too;
+RESET rowbranch.branch;
+DELETE FROM decided_too;
+SELECT rowbranch.merge_from('b') AS rows_main_took;
+ rows_main_took 
+----------------
+              2
+(1 row)
+
+RESET rowbranch.branch;
+UPDATE decided SET note = 'main merged' WHERE id = 13;
+SET rowbranch.branch = 'b';
+UPDATE decided SET note = 'b merged' WHERE id = 13;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.resolve('b', 'decided', '{"id": 13}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.merge('b');
+ merge 
+-------
+     1
+(1 row)
+
+SELECT taker, giver, pk FROM rowbranch.decisions;
+ taker | giver | pk 
+-------+-------+----
+(0 rows)
+
+RESET rowbranch.branch;
+UPDATE decided SET note = 'main takes' WHERE id = 13;
+SET rowbranch.branch = 'b';
+UPDATE decided SET note = 'b takes' WHERE id = 13;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.resolve('b', 'decided', '{"id": 13}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.merge_from('b');
+ merge_from 
+------------
+          0
+(1 row)
+
+SELECT taker, giver, pk FROM rowbranch.decisions;
+ taker | giver | pk 
+-------+-------+----
+(0 rows)
+
+RESET rowbranch.branch;
+UPDATE decided SET note = 'main is taken' WHERE id = 13;
+SET rowbranch.branch = 'b';
+UPDATE decided SET note = 'b is taken' WHERE id = 13;
+RESET rowbranch.branch;
+SELECT rowbranch.resolve('b', 'decided', '{"id": 13}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SET rowbranch.branch = 'b';
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          0
+(1 row)
+
+SELECT taker, giver, pk FROM rowbranch.decisions;
+ taker | giver | pk 
+-------+-------+----
+(0 rows)
+
+RESET rowbranch.branch;
+UPDATE decided SET note = 'main set back' WHERE id = 13;
+SET rowbranch.branch = 'b';
+UPDATE decided SET note = 'b set back' WHERE id = 13;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+UPDATE decided SET note = 'main set back' WHERE id = 13;
+GRANT EXECUTE ON FUNCTION rowbranch.resolve(text, regclass, jsonb, text) TO regress_rb_decider;
+REVOKE UPDATE (note) ON decided FROM regress_rb_decider;
+SET ROLE regress_rb_decider;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'undecided');
+ERROR:  permission denied for table decided
+RESET ROLE;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'undecided');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'undecided');
+ERROR:  row {"id": 13} of table public.decided is not in conflict between "b" and "main"
+SELECT taker, giver, pk FROM rowbranch.decisions;
+ taker | giver | pk 
+-------+-------+----
+(0 rows)
+
+RESET rowbranch.branch;
+UPDATE decided SET note = 'main and another session' WHERE id = 13;
+SET rowbranch.branch = 'b';
+UPDATE decided SET note = 'b and another session' WHERE id = 13;
+BEGIN;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'b'" -c "SELECT 'decided beside', rowbranch.resolve('main', 'decided', '{\"id\": 13}', 'mine')" > $ROWBRANCH_SCRATCH.decided 2>&1 &
+SELECT waits_for_a_transaction();
+ waits_for_a_transaction 
+-------------------------
+ t
+(1 row)
+
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.decided && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.decided; rm -f $ROWBRANCH_SCRATCH.*
+decided beside|
+SELECT taker, giver, pk FROM rowbranch.decisions;
+ taker | giver |     pk     
+-------+-------+------------
+ b     | main  | {"id": 13}
+(1 row)
+
+RESET rowbranch.branch;
+BEGIN;
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'b'" -c "SELECT rowbranch.resolve('main', 'decided', '{\"id\": 13}', 'mine')" > $ROWBRANCH_SCRATCH.decided 2>&1 &
+SELECT waits_for_a_transaction();
+ waits_for_a_transaction 
+-------------------------
+ t
+(1 row)
+
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.decided && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.decided; rm -f $ROWBRANCH_SCRATCH.*
+ERROR:  branch "b" does not exist
+SELECT count(*) AS decisions_left FROM rowbranch.decisions;
+ decisions_left 
+----------------
+              0
+(1 row)
+
+DROP FUNCTION waits_for_a_transaction();
+DROP TABLE decided, decided_too;
+DROP OWNED BY regress_rb_decider;
+DROP ROLE regress_rb_decider;
+\set VERBOSITY default

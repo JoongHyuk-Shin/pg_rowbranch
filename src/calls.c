@@ -64,7 +64,11 @@ static void nothing_to_end(DestReceiver *self);
 Datum
 rowbranch_call_body(PG_FUNCTION_ARGS)
 {
-	Oid			argument_types[3] = {TEXTOID, OIDOID, TEXTOID};
+	int			given = PG_NARGS();
+	Oid		   *given_types;
+	int			declared;
+	Oid		   *argument_types = palloc(sizeof(Oid) * (given + 2));
+	FunctionCallInfo body_call = palloc(SizeForFunctionCallInfo(given + 2));
 	Datum		caller_path = CStringGetTextDatum(namespace_search_path);
 	Datum		returned = (Datum) 0;
 	uint64		kept_before = kept_rows_named;
@@ -72,19 +76,21 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	int			caller_security_context;
 	FmgrInfo	body;
 
-	LOCAL_FCINFO(body_call, 3);
-
+	(void) get_func_signature(fcinfo->flinfo->fn_oid, &given_types, &declared);
+	memcpy(argument_types, given_types, sizeof(Oid) * given);
+	argument_types[given] = OIDOID;
+	argument_types[given + 1] = TEXTOID;
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
 	PG_TRY();
 	{
-		fmgr_info(LookupFuncName(list_make2(makeString("rowbranch"), makeString(body_name_of(fcinfo))), 3, argument_types, false), &body);
-		InitFunctionCallInfoData(*body_call, &body, 3, PG_GET_COLLATION(), NULL, NULL);
-		body_call->args[0] = fcinfo->args[0];
-		body_call->args[1].value = ObjectIdGetDatum(caller);
-		body_call->args[1].isnull = false;
-		body_call->args[2].value = caller_path;
-		body_call->args[2].isnull = false;
+		fmgr_info(LookupFuncName(list_make2(makeString("rowbranch"), makeString(body_name_of(fcinfo))), given + 2, argument_types, false), &body);
+		InitFunctionCallInfoData(*body_call, &body, given + 2, PG_GET_COLLATION(), NULL, NULL);
+		memcpy(body_call->args, fcinfo->args, sizeof(NullableDatum) * given);
+		body_call->args[given].value = ObjectIdGetDatum(caller);
+		body_call->args[given].isnull = false;
+		body_call->args[given + 1].value = caller_path;
+		body_call->args[given + 1].isnull = false;
 		returned = FunctionCallInvoke(body_call);
 		fcinfo->isnull = body_call->isnull;
 		drop_rows_kept_after(kept_before);

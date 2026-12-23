@@ -322,8 +322,7 @@ case "$mutation" in
     sed -i 's/ AND i.indnkeyatts = 1;$/ AND i.indnkeyatts >= 1;/' pg_rowbranch--0.2.sql
     grep -c ' AND i.indnkeyatts >= 1;$' pg_rowbranch--0.2.sql ;;
   merge_deletes_where_the_branch_deleted_nothing)
-    sed -i 's/^    IF deletes THEN$/    IF true THEN/' pg_rowbranch--0.2.sql
-    grep -c '^    IF true THEN$' pg_rowbranch--0.2.sql ;;
+    in_function merge_sql 'IF deletes THEN' 'IF true THEN' ;;
   merge_inserts_where_the_branch_inserted_nothing)
     sed -i 's/^    IF inserts THEN$/    IF true THEN/' pg_rowbranch--0.2.sql
     grep -c '^    IF true THEN$' pg_rowbranch--0.2.sql ;;
@@ -1672,16 +1671,66 @@ case "$mutation" in
   rows_the_branch_changed_too_counted_as_taken)
     in_function count_rows_to_take ' k%2$s%3$s%4$s WHERE NOT %5$s AND %6$s' ' k%2$s%3$s%4$s WHERE NOT %5$s' ;;
   deletes_taken_without_the_privilege)
-    in_function count_rows_to_take 'taken.deletes AND NOT' 'false AND NOT' ;;
+    in_function require_the_rights_to_write 'IF deletes AND NOT' 'IF false AND NOT' ;;
   inserts_taken_without_the_privilege)
-    in_function count_rows_to_take 'taken.inserts AND EXISTS' 'false AND EXISTS' ;;
+    in_function require_the_rights_to_write 'OR inserts AND EXISTS' 'OR false AND EXISTS' ;;
   updates_taken_without_the_privilege)
-    in_function count_rows_to_take 'a.attname = ANY (taken.updated)' false ;;
+    in_function require_the_rights_to_write 'a.attname = ANY (updated)' false ;;
   rows_of_the_two_sides_exchanged_in_conflicts_from)
     in_function conflicts_between 'from_the_source THEN '"'"'rb_now'"'"' ELSE '"'"'rb_parent'"'"' END, CASE WHEN from_the_source THEN '"'"'rb_parent'"'"' ELSE '"'"'rb_now'"'"' END' 'from_the_source THEN '"'"'rb_parent'"'"' ELSE '"'"'rb_now'"'"' END, CASE WHEN from_the_source THEN '"'"'rb_now'"'"' ELSE '"'"'rb_parent'"'"' END' ;;
   newest_pin_not_loaded_by_a_write_after_a_restart)
     sed -i 's/^\tint64\t\tafter_the_newest_pin = newest_pin_seq(pins_of_this_database()) + 1;$/\tint64\t\tafter_the_newest_pin = (int64) pg_atomic_read_u64(\&pins_of_this_database()->newest_pin_seq) + 1;/' src/pins.c
     grep -c 'after_the_newest_pin = (int64) pg_atomic_read_u64' src/pins.c ;;
+  decision_held_without_what_was_seen)
+    in_function is_decided_sql ' AND rb_d.seen IS NOT DISTINCT FROM to_jsonb(%s.%s)' '' ;;
+  row_of_the_other_recorded_and_not_written)
+    in_function decide_between 'IF keep = '"'"'mine'"'"' THEN' 'IF keep <> '"'"'undecided'"'"' THEN' ;;
+  row_of_the_other_written_when_mine_is_kept)
+    in_function decide_between 'ELSIF keep = '"'"'theirs'"'"' THEN' 'END IF; IF keep <> '"'"'undecided'"'"' THEN' ;;
+  decision_left_when_made_undecided)
+    in_function decide_between '    IF keep = '"'"'undecided'"'"' THEN' '    IF false THEN' ;;
+  decision_taken_back_only_while_in_conflict)
+    in_function decide_between '    IF keep = '"'"'undecided'"'"' THEN' '    IF keep = '"'"'undecided'"'"' AND EXISTS (SELECT 1 FROM rowbranch.conflicts_from_body(giver, caller, caller_path) c WHERE c.pk = decide_between.pk) THEN' ;;
+  decision_taken_back_without_the_rights)
+    in_function decide_between 'NOT has_any_column_privilege(caller, tbl, '"'"'INSERT, UPDATE'"'"')' false ;;
+  decision_of_two_sessions_not_joined)
+    in_function decide_between ' ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET seen = EXCLUDED.seen' '' ;;
+  row_of_the_taker_kept_as_seen)
+    in_function decide_between 'to_jsonb(rb_one.%1$s)' 'to_jsonb(rb_one.%2$s)' ;;
+  row_with_an_empty_column_taken_as_no_row)
+    in_function decide_between 'WHERE y.%1$s IS DISTINCT FROM NULL AND y.%2$s IS DISTINCT FROM NULL' 'WHERE y.%1$s IS NOT NULL AND y.%2$s IS NOT NULL' ;;
+  decision_made_without_the_rights_to_write)
+    in_function decide_between 'PERFORM rowbranch.require_the_rights_to_write(tbl, caller, met.deletes, met.inserts, met.updated);' 'PERFORM 1;' ;;
+  decision_made_over_the_policies_of_the_role)
+    in_function decide_between 'IF rowbranch.is_policed(tbl, caller) THEN' 'IF false THEN' ;;
+  decision_made_beside_a_drop_of_the_branch)
+    in_function decide_between ' FOR KEY SHARE' '' ;;
+  row_changed_beside_the_decision_written_over)
+    in_function write_the_row_of_the_other 'AND ROW(%s)::record OPERATOR(pg_catalog.*=) ROW(%s)::record' 'AND (true OR ROW(%s)::record OPERATOR(pg_catalog.*=) ROW(%s)::record)' ;;
+  identity_left_apart_by_the_row_of_the_other)
+    in_function write_the_row_of_the_other 'a.attidentity = '"'"'a'"'"'' false ;;
+  decisions_of_the_other_side_kept_after_a_merge)
+    in_function merge_body ', (merged.name, merged.source))' ')' ;;
+  decisions_kept_after_a_merge)
+    in_function merge_body 'DELETE FROM rowbranch.decisions d WHERE (d.taker, d.giver) IN ((merged.source, merged.name), (merged.name, merged.source));' 'PERFORM 1;' ;;
+  decisions_of_other_takers_dropped_by_a_merge)
+    in_function merge_body 'WHERE (d.taker, d.giver) IN ((merged.source, merged.name), (merged.name, merged.source));' 'WHERE merged.name IN (d.taker, d.giver);' ;;
+  decisions_of_the_other_side_kept_after_the_source_takes)
+    in_function merge_between ', (merge_between.giver, merge_between.taker))' ')' ;;
+  decisions_kept_after_the_source_takes)
+    in_function merge_between 'DELETE FROM rowbranch.decisions d WHERE (d.taker, d.giver) IN ((merge_between.taker, merge_between.giver), (merge_between.giver, merge_between.taker));' 'PERFORM 1;' ;;
+  decisions_of_the_other_side_kept_after_the_branch_takes)
+    in_function take_from_source ', (taker.source, take_from_source.branch))' ')' ;;
+  decisions_kept_after_the_branch_takes)
+    in_function take_from_source 'DELETE FROM rowbranch.decisions d WHERE (d.taker, d.giver) IN ((take_from_source.branch, taker.source), (taker.source, take_from_source.branch));' 'PERFORM 1;' ;;
+  decisions_of_a_dropped_branch_kept)
+    in_function drop_branch_body 'DELETE FROM rowbranch.decisions d WHERE branch IN (d.taker, d.giver);' 'PERFORM 1;' ;;
+  decided_row_listed_as_a_conflict)
+    in_function conflicts_between 'AND NOT x.rb_parent_is_branch AND NOT %s' 'AND NOT x.rb_parent_is_branch AND (true OR %s)' ;;
+  decision_passed_over_when_the_source_takes)
+    in_function take_from_branch 'AND NOT x.rb_parent_is_base AND NOT %s)' 'AND NOT x.rb_parent_is_base AND (true OR %s))' ;;
+  decision_passed_over_when_the_branch_takes)
+    in_function take_from_source 'WHERE NOT x.rb_parent_is_base AND NOT %s' 'WHERE NOT x.rb_parent_is_base AND (true OR %s)' ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

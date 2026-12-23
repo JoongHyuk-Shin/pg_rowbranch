@@ -6,7 +6,7 @@ bin=$("$pg_config" --bindir)
 share=$("$pg_config" --sharedir)
 lib=$("$pg_config" --pkglibdir)
 pg_regress=$(dirname "$("$pg_config" --pgxs)")/../test/regress/pg_regress
-tests=(history branch merge both_ways columns tags)
+tests=(history branch merge both_ways resolve columns tags)
 run=$(mktemp -d /tmp/rowbranch-test.XXXXXX)
 stop() {
   "$bin/pg_ctl" -D "$run/data" -m immediate stop > /dev/null 2>&1 || true
