@@ -2617,6 +2617,16 @@ watch_writes_of(QueryDesc *query_desc)
 	}
 }
 
+void
+rowbranch_ask_no_check(ModifyTableState *writer)
+{
+	ResultRelInfo *written = writer->resultRelInfo;
+	TupleConstr *constraints = RelationGetDescr(written->ri_RelationDesc)->constr;
+
+	if (constraints != NULL && constraints->num_check > 0)
+		written->ri_CheckConstraintExprs = MemoryContextAllocZero(writer->ps.state->es_query_cxt, constraints->num_check * sizeof(ExprState *));
+}
+
 CmdType
 rowbranch_command_stated(ModifyTableState *writer, bool *also_updates)
 {
@@ -2681,7 +2691,10 @@ run_claims_of(QueryDesc *query_desc)
 		((PlanState *) lfirst(cell))->ExecProcNode = put_after_the_move;
 	}
 	foreach(cell, claims)
+	{
 		rowbranch_hide_from_the_statement_triggers(lfirst_node(ModifyTableState, cell));
+		rowbranch_ask_no_check(lfirst_node(ModifyTableState, cell));
+	}
 	if (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)
 		AfterTriggerBeginQuery();
 	for (int nth = list_length(claims) - 1; nth >= 0; nth--)

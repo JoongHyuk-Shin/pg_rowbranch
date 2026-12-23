@@ -331,6 +331,56 @@ SELECT * FROM checks_beside('owned');
 -------+-------
 (0 rows)
 
+CREATE FUNCTION is_let_in(integer) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT $1 < coalesce(nullif(current_setting('regress.most', true), ''), '100')::integer $$;
+REVOKE EXECUTE ON FUNCTION is_let_in(integer) FROM PUBLIC;
+CREATE TABLE gated (id integer PRIMARY KEY, v integer CHECK (is_let_in(v)));
+INSERT INTO gated SELECT g, 50 FROM generate_series(1, 5) g;
+CREATE TABLE plain_gated (LIKE gated INCLUDING ALL);
+INSERT INTO plain_gated TABLE gated;
+CREATE ROLE regress_rb_outside;
+GRANT SELECT, UPDATE, DELETE ON gated, plain_gated TO regress_rb_outside;
+SELECT rowbranch.enable('gated');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('gate');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'gate';
+SET regress.most = 10;
+SELECT t AS written, tried(format('UPDATE %s SET v = 5 WHERE id = 1', t)) AS from_a_row_the_check_now_refuses, tried(format('UPDATE %s SET v = 15 WHERE id = 2', t)) AS to_such_a_row,
+       tried(format('SELECT FROM %s WHERE id = 3 FOR UPDATE', t)) AS locked, tried(format('DELETE FROM %s WHERE id = 4', t)) AS deleted
+  FROM unnest(ARRAY['gated', 'plain_gated']) AS t;
+   written   | from_a_row_the_check_now_refuses |                                                                   to_such_a_row                                                                   |  locked   |  deleted  
+-------------+----------------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------+-----------+-----------
+ gated       | 1 written                        | new row for relation "gated" violates check constraint "gated_v_check" / Failing row contains (2, 15). / gated_v_check / public.gated             | 1 written | 1 written
+ plain_gated | 1 written                        | new row for relation "plain_gated" violates check constraint "gated_v_check" / Failing row contains (2, 15). / gated_v_check / public.plain_gated | 1 written | 1 written
+(2 rows)
+
+SET ROLE regress_rb_outside;
+DELETE FROM gated WHERE id IN (1, 5) RETURNING id;
+ id 
+----
+  1
+  5
+(2 rows)
+
+SELECT id FROM gated WHERE id = 2 FOR UPDATE;
+ id 
+----
+  2
+(1 row)
+
+UPDATE gated SET v = 1 WHERE id = 2;
+ERROR:  permission denied for function is_let_in
+RESET ROLE;
+RESET regress.most;
+RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('made_beside');
  drop_branch 
 -------------
@@ -343,8 +393,14 @@ SELECT rowbranch.drop_branch('owning');
  
 (1 row)
 
-DROP TABLE bound, plain_bound, gains, owned;
-DROP FUNCTION tried(text), on_both(text), checks_beside(regclass), is_wide(cidr), names_the_role(integer);
-DROP ROLE regress_rb_bound, regress_rb_checker;
+SELECT rowbranch.drop_branch('gate');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE bound, plain_bound, gains, owned, gated, plain_gated;
+DROP FUNCTION is_let_in(integer), tried(text), on_both(text), checks_beside(regclass), is_wide(cidr), names_the_role(integer);
+DROP ROLE regress_rb_bound, regress_rb_checker, regress_rb_outside;
 \set VERBOSITY default
 \set SHOW_CONTEXT errors

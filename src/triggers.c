@@ -327,8 +327,11 @@ void
 rowbranch_watch_write(ModifyTableState *writer, bool is_of_a_merge)
 {
 	bool		also_updates;
+	CmdType		command = rowbranch_command_stated(writer, &also_updates);
 
-	if (rowbranch_command_stated(writer, &also_updates) != CMD_UNKNOWN)
+	if (command == CMD_DELETE)
+		rowbranch_ask_no_check(writer);
+	if (command != CMD_UNKNOWN)
 		writer->ps.ExecProcNode = !is_of_a_merge && has_statement_triggers(rowbranch_table_of_the_layer(writer->resultRelInfo->ri_RelationDesc)) ?
 			write_between_statement_triggers : write_as_stated;
 	else if (!is_of_a_merge)

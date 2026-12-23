@@ -63,6 +63,7 @@ extern Oid	rowbranch_table_of_the_layer(Relation layer);
 extern bool rowbranch_is_dead(TupleTableSlot *layer_row);
 extern TupleTableSlot *rowbranch_store_row_of_the_table(TupleTableSlot *row, TupleTableSlot *layer_row);
 extern Bitmapset *rowbranch_columns_of_the_table(const Bitmapset *layer_columns);
+extern void rowbranch_ask_no_check(ModifyTableState *writer);
 extern CmdType rowbranch_command_stated(ModifyTableState *writer, bool *also_updates);
 extern bool rowbranch_fires_in_the_session(Trigger *trigger);
 extern bool rowbranch_trigger_may_assign(Oid table_oid);

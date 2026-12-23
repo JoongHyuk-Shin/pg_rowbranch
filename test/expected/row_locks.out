@@ -426,11 +426,18 @@ SET regress.accepts = 'nothing';
 SET rowbranch.branch = 'd';
 \set VERBOSITY default
 SELECT id FROM job WHERE id = 4 FOR UPDATE;
-ERROR:  new row for relation "job" violates check constraint "accepted"
-DETAIL:  Failing row contains (4, 40, null).
+ id 
+----
+  4
+(1 row)
+
 SET ROLE regress_rb_locker;
 SELECT id FROM job WHERE id = 4 FOR UPDATE;
-ERROR:  new row for relation "job" violates check constraint "accepted"
+ id 
+----
+  4
+(1 row)
+
 \set VERBOSITY terse
 RESET ROLE;
 RESET regress.accepts;

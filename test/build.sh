@@ -2182,6 +2182,13 @@ case "$mutation" in
 ' NEW='	reference->subquery = read;
 	reference->relid = InvalidOid;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claims_ask_the_checks)
+    OLD='		rowbranch_ask_no_check(lfirst_node(ModifyTableState, cell));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  deletes_ask_the_checks)
+    OLD='		rowbranch_ask_no_check(writer);
+' NEW='		(void) 0;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   triggers_run_inside_the_relay)
     OLD='is_inside_a_relay = rowbranch_set_relay_under_way(false);' NEW='is_inside_a_relay = rowbranch_set_relay_under_way(rowbranch_relay_is_under_way());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   settings_of_a_trigger_lost)
