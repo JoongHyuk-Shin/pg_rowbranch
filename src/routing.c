@@ -195,6 +195,7 @@ static void branch_changed(const char *new_value, void *extra);
 static void end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState *jstate);
 static PlannedStmt *route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params);
 static void add_arbiters(PlannedStmt *plan, Plan *node);
+static List *every_index_that_holds(Oid layer_oid);
 static const char *copies_met_by(RangeTblEntry *target, bool *rows_meet_each_other);
 static Query *route_write(Query *write, RouteContext *context, CmdType *reported_command);
 static bool branch_row_lock_walker(Node *node, void *context);
@@ -497,11 +498,15 @@ static void
 add_arbiters(PlannedStmt *plan, Plan *node)
 {
 	ModifyTable *writer = (ModifyTable *) node;
+	RangeTblEntry *target;
 	const char *copies;
 
 	if (node == NULL || !IsA(node, ModifyTable) || writer->operation != CMD_INSERT || writer->onConflictAction != ONCONFLICT_UPDATE)
 		return;
-	copies = copies_met_by(rt_fetch(linitial_int(writer->resultRelations), plan->rtable), NULL);
+	target = rt_fetch(linitial_int(writer->resultRelations), plan->rtable);
+	if (is_marked(target, CLAIM_MARK) || is_marked(target, LOCK_CLAIM_MARK))
+		writer->arbiterIndexes = every_index_that_holds(target->relid);
+	copies = copies_met_by(target, NULL);
 	while (copies != NULL && *copies == ' ')
 	{
 		char	   *behind;
@@ -509,6 +514,24 @@ add_arbiters(PlannedStmt *plan, Plan *node)
 		writer->arbiterIndexes = lappend_oid(writer->arbiterIndexes, (Oid) strtoul(copies + 1, &behind, 10));
 		copies = behind;
 	}
+}
+
+static List *
+every_index_that_holds(Oid layer_oid)
+{
+	Relation	layer = table_open(layer_oid, NoLock);
+	List	   *holding = NIL;
+
+	foreach_oid(index_oid, RelationGetIndexList(layer))
+	{
+		Relation	index = index_open(index_oid, AccessShareLock);
+
+		if (index->rd_index->indisunique || index->rd_index->indisexclusion)
+			holding = lappend_oid(holding, index_oid);
+		index_close(index, NoLock);
+	}
+	table_close(layer, NoLock);
+	return holding;
 }
 
 static const char *
