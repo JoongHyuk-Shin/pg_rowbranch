@@ -232,6 +232,12 @@ ALTER EVENT TRIGGER rowbranch_keep_enabled_tables_apart ENABLE ALWAYS;
 CREATE FUNCTION rowbranch.has_column_made_from_tableoid(tbl regclass) RETURNS boolean
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_has_column_made_from_tableoid';
 
+CREATE FUNCTION rowbranch.copy_check(held_by oid, layer regclass) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_copy_check';
+
+CREATE FUNCTION rowbranch.check_is_copied(held_by oid, layer_check oid) RETURNS boolean
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_check_is_copied';
+
 CREATE FUNCTION rowbranch.generation_expression_is_copied(tbl regclass, table_attnum integer, beside regclass, fixed integer) RETURNS boolean
 LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_generation_expression_is_copied';
 
@@ -444,6 +450,85 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION rowbranch.checks_out_of_step(tbl regclass, layer regclass) RETURNS TABLE (to_drop name, to_copy oid)
+LANGUAGE sql STABLE AS $$
+    WITH held AS (
+        SELECT c.oid, c.conname
+          FROM pg_constraint c
+         WHERE c.conrelid = tbl AND c.contype = 'c' AND c.convalidated AND 0 < ALL (coalesce(c.conkey, '{}'))
+    ), made AS (
+        SELECT c.oid, c.conname FROM pg_constraint c WHERE c.conrelid = layer AND c.contype = 'c'
+    ), in_step AS (
+        SELECT held.oid AS held, made.oid AS made
+          FROM held
+          JOIN made ON made.conname = held.conname AND rowbranch.check_is_copied(held.oid, made.oid)
+    )
+    SELECT made.conname, NULL::oid FROM made WHERE NOT EXISTS (SELECT 1 FROM in_step WHERE in_step.made = made.oid)
+    UNION ALL
+    SELECT NULL::name, held.oid FROM held WHERE NOT EXISTS (SELECT 1 FROM in_step WHERE in_step.held = held.oid)
+$$;
+
+CREATE FUNCTION rowbranch.drop_checks_out_of_step(storage rowbranch.enabled) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    drops text := (SELECT string_agg(format('DROP CONSTRAINT %I', o.to_drop), ', ') FROM rowbranch.checks_out_of_step(storage.relid, storage.layer) o WHERE o.to_drop IS NOT NULL);
+BEGIN
+    IF drops IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE %s %s', storage.layer, drops);
+    END IF;
+END
+$$;
+
+CREATE FUNCTION rowbranch.follow_checks(storage rowbranch.enabled) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    gained oid;
+BEGIN
+    PERFORM rowbranch.drop_checks_out_of_step(storage);
+    FOREACH gained IN ARRAY ARRAY(SELECT o.to_copy FROM rowbranch.checks_out_of_step(storage.relid, storage.layer) o) LOOP
+        PERFORM rowbranch.refuse_rows_that_break_a_check(storage, gained);
+        PERFORM rowbranch.copy_check(gained, storage.layer);
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.refuse_rows_that_break_a_check(storage rowbranch.enabled, held_by oid) RETURNS void
+LANGUAGE plpgsql SET rowbranch.branch = 'main' SET row_security = off SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    branch rowbranch.branch_list;
+    held record;
+    is_broken boolean;
+BEGIN
+    LOCK TABLE rowbranch.branch_list IN SHARE MODE;
+    EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', storage.layer);
+    IF pg_relation_size(storage.layer) = 0 AND pg_relation_size(storage.history) = 0 THEN
+        RETURN;
+    END IF;
+    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN
+        RAISE EXCEPTION 'table %, enabled for branching, cannot have a CHECK constraint added or validated in a transaction above READ COMMITTED', storage.relid
+            USING ERRCODE = '0A000';
+    END IF;
+    SELECT c.conname, t.relname, n.nspname, t.relowner, pg_get_expr(c.conbin, c.conrelid) AS expression
+      INTO held
+      FROM pg_constraint c
+      JOIN pg_class t ON t.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+     WHERE c.oid = held_by;
+    FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE NOT b.is_tag ORDER BY b.name LOOP
+        SELECT found.is_broken INTO is_broken
+          FROM rowbranch.rows_as(held.relowner,
+                                 format('SELECT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) AS rb_all OFFSET 0) AS rb_read WHERE (%s) IS FALSE)',
+                                        rowbranch.read_sql(storage.relid, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), held.expression),
+                                 'pg_catalog, pg_temp', true) AS found(is_broken boolean);
+        IF is_broken THEN
+            RAISE EXCEPTION 'check constraint "%" of relation "%" is violated by some row', held.conname, held.relname
+                USING ERRCODE = '23514', SCHEMA = held.nspname, TABLE = held.relname, CONSTRAINT = held.conname,
+                      DETAIL = format('Branch "%s" reads such a row.', branch.name);
+        END IF;
+    END LOOP;
+END
+$$;
+
 CREATE FUNCTION rowbranch.refuse_values_held_twice(tbl regclass, held_by regclass) RETURNS void
 LANGUAGE plpgsql SET rowbranch.branch = 'main' SET row_security = off SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -536,13 +621,16 @@ BEGIN
                        OR EXISTS (SELECT 1
                                     FROM (VALUES (e.history, 5), (e.layer, 2), (e.layer_history, 7)) AS relation_beside(relid, fixed)
                                    CROSS JOIN LATERAL rowbranch.columns_out_of_step(e.relid, relation_beside.relid, relation_beside.fixed))
-                       OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(e.relid, e.layer)) LOOP
+                       OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(e.relid, e.layer))
+                       OR EXISTS (SELECT 1 FROM rowbranch.checks_out_of_step(e.relid, e.layer)) LOOP
+        PERFORM rowbranch.drop_checks_out_of_step(storage);
         PERFORM rowbranch.follow_columns(storage);
         IF NOT rowbranch.key_out_of_step(storage.relid, storage.history)
            AND NOT EXISTS (SELECT 1
                              FROM (VALUES (storage.history, 5), (storage.layer, 2), (storage.layer_history, 7)) AS relation_beside(relid, fixed)
                             CROSS JOIN LATERAL rowbranch.columns_out_of_step(storage.relid, relation_beside.relid, relation_beside.fixed)) THEN
             PERFORM rowbranch.follow_not_null(storage);
+            PERFORM rowbranch.follow_checks(storage);
             CONTINUE;
         END IF;
         IF ahead_of_a_branch THEN
@@ -2011,6 +2099,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean) FROM PUBL
 REVOKE EXECUTE ON FUNCTION rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(regclass, regclass), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.key_out_of_step(regclass, regclass), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean),rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass),rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass),rowbranch.refuse_beside_a_branch(regclass, text), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
 
 CREATE EVENT TRIGGER rowbranch_keep_in_step ON ddl_command_end

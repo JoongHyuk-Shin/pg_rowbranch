@@ -10,6 +10,7 @@
 #include "catalog/dependency.h"
 #include "catalog/pg_namespace.h"
 #include "catalog/pg_attrdef.h"
+#include "catalog/pg_constraint.h"
 #include "storage/lmgr.h"
 #include "tcop/pquery.h"
 #include "utils/memutils.h"
@@ -56,6 +57,8 @@ PG_FUNCTION_INFO_V1(rowbranch_add_system_triggers);
 PG_FUNCTION_INFO_V1(rowbranch_copy_missing_value);
 PG_FUNCTION_INFO_V1(rowbranch_copy_generation_expression);
 PG_FUNCTION_INFO_V1(rowbranch_generation_expression_is_copied);
+PG_FUNCTION_INFO_V1(rowbranch_copy_check);
+PG_FUNCTION_INFO_V1(rowbranch_check_is_copied);
 PG_FUNCTION_INFO_V1(rowbranch_copy_index);
 PG_FUNCTION_INFO_V1(rowbranch_drop_copy);
 PG_FUNCTION_INFO_V1(rowbranch_table_is_held);
@@ -94,6 +97,8 @@ static void start_the_next_transaction(MemoryContext of_the_portal);
 static void drop_concurrently(Oid copy_oid);
 static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, bool concurrently);
 static AttrMap *places_beside(Relation table, Oid beside_oid);
+static Node *check_of_the_layer(Oid constraint_oid, Oid layer_oid);
+static Node *check_expression(Oid constraint_oid, Oid *relation_oid);
 
 Datum
 rowbranch_enable(PG_FUNCTION_ARGS)
@@ -425,6 +430,67 @@ rowbranch_generation_expression_is_copied(PG_FUNCTION_ARGS)
 	table_close(beside, AccessShareLock);
 	table_close(table, AccessShareLock);
 	PG_RETURN_BOOL(is_copied);
+}
+
+Datum
+rowbranch_copy_check(PG_FUNCTION_ARGS)
+{
+	Oid			constraint_oid = PG_GETARG_OID(0);
+	Oid			layer_oid = PG_GETARG_OID(1);
+	Constraint *copy = makeNode(Constraint);
+	Relation	layer;
+
+	require_own_storage_relation(layer_oid);
+	layer = table_open(layer_oid, AccessExclusiveLock);
+	copy->contype = CONSTR_CHECK;
+	copy->conname = get_constraint_name(constraint_oid);
+	copy->cooked_expr = nodeToString(check_of_the_layer(constraint_oid, layer_oid));
+	copy->is_enforced = true;
+	copy->initially_valid = true;
+	(void) AddRelationNewConstraints(layer, NIL, list_make1(copy), false, true, true, NULL);
+	CommandCounterIncrement();
+	table_close(layer, NoLock);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_check_is_copied(PG_FUNCTION_ARGS)
+{
+	Oid			layer_oid;
+	Node	   *copy = check_expression(PG_GETARG_OID(1), &layer_oid);
+
+	PG_RETURN_BOOL(equal(check_of_the_layer(PG_GETARG_OID(0), layer_oid), copy));
+}
+
+static Node *
+check_of_the_layer(Oid constraint_oid, Oid layer_oid)
+{
+	Oid			table_oid;
+	Node	   *expression = check_expression(constraint_oid, &table_oid);
+	Node	   *is_dead = (Node *) makeVar(1, get_attnum(layer_oid, "rb_dead"), BOOLOID, -1, InvalidOid, 0);
+	Relation	table = table_open(table_oid, AccessShareLock);
+	AttrMap    *places = make_attrmap(RelationGetDescr(table)->natts);
+	bool		found_whole_row;
+
+	for (int place = 0; place < places->maplen; place++)
+		places->attnums[place] = place + 1 + LAYER_FIXED_COLUMNS;
+	table_close(table, AccessShareLock);
+	expression = map_variable_attnos(expression, 1, 0, places, InvalidOid, &found_whole_row);
+	return (Node *) makeBoolExpr(OR_EXPR, list_make2(is_dead, expression), -1);
+}
+
+static Node *
+check_expression(Oid constraint_oid, Oid *relation_oid)
+{
+	HeapTuple	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(constraint_oid));
+	Node	   *expression;
+
+	if (!HeapTupleIsValid(constraint) || ((Form_pg_constraint) GETSTRUCT(constraint))->contype != CONSTRAINT_CHECK)
+		elog(ERROR, "constraint %u is not a CHECK constraint", constraint_oid);
+	*relation_oid = ((Form_pg_constraint) GETSTRUCT(constraint))->conrelid;
+	expression = stringToNode(TextDatumGetCString(SysCacheGetAttrNotNull(CONSTROID, constraint, Anum_pg_constraint_conbin)));
+	ReleaseSysCache(constraint);
+	return expression;
 }
 
 Datum

@@ -74,7 +74,6 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define GIVEN_MARK "rb_given: the rows an INSERT ... ON CONFLICT gives, computed once, as named by pg_rowbranch"
 #define MOVED_MARK "rb_moved: the rows an UPDATE of a key leaves at their old keys, as named by pg_rowbranch"
 #define NEW_KEYS_MARK "rb_row: the rows an UPDATE of a key puts at their new keys, as named by pg_rowbranch"
-#define LAYER_FIXED_COLUMNS 2
 
 StaticAssertDecl(sizeof(MOVED_MARK) > NAMEDATALEN, "a statement must not be able to name a WITH query as the moved rows are named");
 StaticAssertDecl(sizeof(NEW_KEYS_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the rows at their new keys");
@@ -261,6 +260,8 @@ static void finish_with_the_errors_of_the_table(QueryDesc *query_desc);
 static void raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context);
 static void raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid);
 static bool may_read_the_whole_table(Oid table_oid);
+static void raise_check_of_the_table(ErrorData *raised, List *names, Oid table_oid);
+static char *failing_row_of_the_table(char *detail, Oid table_oid);
 static void raise_unique_of_the_table(ErrorData *raised, List *names);
 static char *without_leading_values(const char *detail, const char *opening, int values);
 static List *claims_not_run(EState *estate);
@@ -2294,6 +2295,7 @@ raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context)
 			strcmp(strVal(lthird(holder->eref->colnames)), raised->table_name) != 0)
 			continue;
 		raise_not_null_of_the_table(raised, holder->eref->colnames, holder->relid);
+		raise_check_of_the_table(raised, holder->eref->colnames, holder->relid);
 		raise_unique_of_the_table(raised, holder->eref->colnames);
 	}
 	FreeErrorData(raised);
@@ -2303,16 +2305,11 @@ raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context)
 static void
 raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid)
 {
-	char	   *detail = raised->detail;
+	char	   *detail;
 
 	if (raised->sqlerrcode != ERRCODE_NOT_NULL_VIOLATION || raised->column_name == NULL)
 		return;
-	if (detail != NULL && !may_read_the_whole_table(table_oid))
-		detail = NULL;
-	else if (detail != NULL && strstr(detail, "(rb_layer, rb_dead, ") != NULL)
-		detail = without_leading_values(without_leading_values(detail, ") = (", LAYER_FIXED_COLUMNS), "(", LAYER_FIXED_COLUMNS);
-	else if (detail != NULL && strstr(detail, ") = (") == NULL)
-		detail = without_leading_values(detail, "(", LAYER_FIXED_COLUMNS);
+	detail = failing_row_of_the_table(raised->detail, table_oid);
 	FlushErrorState();
 	ereport(ERROR,
 			(errcode(ERRCODE_NOT_NULL_VIOLATION),
@@ -2321,6 +2318,36 @@ raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid)
 			 err_generic_string(PG_DIAG_SCHEMA_NAME, strVal(linitial(names))),
 			 err_generic_string(PG_DIAG_TABLE_NAME, strVal(lsecond(names))),
 			 err_generic_string(PG_DIAG_COLUMN_NAME, raised->column_name)));
+}
+
+static void
+raise_check_of_the_table(ErrorData *raised, List *names, Oid table_oid)
+{
+	char	   *detail;
+
+	if (raised->sqlerrcode != ERRCODE_CHECK_VIOLATION || raised->constraint_name == NULL)
+		return;
+	detail = failing_row_of_the_table(raised->detail, table_oid);
+	FlushErrorState();
+	ereport(ERROR,
+			(errcode(ERRCODE_CHECK_VIOLATION),
+			 errmsg("new row for relation \"%s\" violates check constraint \"%s\"", strVal(lsecond(names)), raised->constraint_name),
+			 detail ? errdetail_internal("%s", detail) : 0,
+			 err_generic_string(PG_DIAG_SCHEMA_NAME, strVal(linitial(names))),
+			 err_generic_string(PG_DIAG_TABLE_NAME, strVal(lsecond(names))),
+			 err_generic_string(PG_DIAG_CONSTRAINT_NAME, raised->constraint_name)));
+}
+
+static char *
+failing_row_of_the_table(char *detail, Oid table_oid)
+{
+	if (detail == NULL || !may_read_the_whole_table(table_oid))
+		return NULL;
+	if (strstr(detail, "(rb_layer, rb_dead, ") != NULL)
+		return without_leading_values(without_leading_values(detail, ") = (", LAYER_FIXED_COLUMNS), "(", LAYER_FIXED_COLUMNS);
+	if (strstr(detail, ") = (") == NULL)
+		return without_leading_values(detail, "(", LAYER_FIXED_COLUMNS);
+	return detail;
 }
 
 static bool

@@ -648,8 +648,7 @@ case "$mutation" in
     sed -i "/^CREATE FUNCTION rowbranch.refuse_null_at_a_pin(/,/^\\\$\\\$;/s/^    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
   not_null_alone_not_looked_at)
-    sed -i 's/^                       OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(e.relid, e.layer)) LOOP$/                       OR false LOOP/' pg_rowbranch--0.2.sql
-    grep -c '^                       OR false LOOP$' pg_rowbranch--0.2.sql ;;
+    in_function bring_in_step 'OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(e.relid, e.layer))' '' ;;
   not_null_followed_before_the_columns_are_in_step)
     sed -i '/^CREATE FUNCTION rowbranch.bring_in_step(/,/^\$\$;/s/^        PERFORM rowbranch.follow_columns(storage);$/        PERFORM rowbranch.follow_columns(storage); PERFORM rowbranch.follow_not_null(storage);/' pg_rowbranch--0.2.sql
     grep -c '^        PERFORM rowbranch.follow_columns(storage); PERFORM rowbranch.follow_not_null(storage);$' pg_rowbranch--0.2.sql ;;
@@ -1298,8 +1297,7 @@ case "$mutation" in
     sed -i 's/^\t\traise_not_null_of_the_table(raised, holder->eref->colnames, holder->relid);$/\t\t(void) raise_not_null_of_the_table;/' src/routing.c
     grep -c '^		(void) raise_not_null_of_the_table;$' src/routing.c ;;
   row_put_on_a_branch_shown_to_a_role_that_cannot_read_the_table)
-    sed -i 's/ != NULL \&\& !may_read_the_whole_table(table_oid))$/ != NULL \&\& false)/' src/routing.c
-    grep -c ' != NULL && false)$' src/routing.c ;;
+    OLD='if (detail == NULL || !may_read_the_whole_table(table_oid))' NEW='if (detail == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   row_put_on_a_branch_shown_under_row_security)
     sed -i 's/^\t\tcheck_enable_rls(table_oid, InvalidOid, true) != RLS_ENABLED;$/\t\ttrue;/' src/routing.c
     grep -c '^		true;$' src/routing.c ;;
@@ -1328,11 +1326,13 @@ case "$mutation" in
     sed -i 's/^\t\t\tdetail = without_leading_values(without_leading_values(detail, "=(", 1), "(", 1);$/\t\t\t(void) without_leading_values;/' src/routing.c
     grep -c '^			(void) without_leading_values;$' src/routing.c ;;
   failing_row_shown_with_the_columns_of_the_layer)
-    sed -i 's/^\t\tdetail = without_leading_values(detail, "(", LAYER_FIXED_COLUMNS);$/\t\t(void) without_leading_values;/' src/routing.c
-    grep -c '^		(void) without_leading_values;$' src/routing.c ;;
+    OLD='		return without_leading_values(detail, "(", LAYER_FIXED_COLUMNS);
+' NEW='		return detail;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   failing_row_named_with_the_columns_of_the_layer)
-    sed -i 's/^\t\tdetail = without_leading_values(without_leading_values(detail, ") = (", LAYER_FIXED_COLUMNS), "(", LAYER_FIXED_COLUMNS);$/\t\t(void) without_leading_values;/' src/routing.c
-    grep -c '^		(void) without_leading_values;$' src/routing.c ;;
+    OLD='		return without_leading_values(without_leading_values(detail, ") = (", LAYER_FIXED_COLUMNS), "(", LAYER_FIXED_COLUMNS);
+' NEW='		return detail;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   value_refused_for_a_row_outside_the_predicate)
     sed -i "s/' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3\$s)'\$/' WHERE rb_inherited.rb_in AND %3\$s)'/" pg_rowbranch--0.2.sql
     grep -c "' WHERE rb_inherited.rb_in AND %3\$s)'\$" pg_rowbranch--0.2.sql ;;
@@ -1403,14 +1403,12 @@ case "$mutation" in
     sed -i 's/^    PERFORM rowbranch.refuse_values_held_twice(e.relid, out_of_step.to_copy)$/    PERFORM 1/' pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1$' pg_rowbranch--0.2.sql ;;
   unique_index_asks_the_tags)
-    sed -i 's/^    FOR branch IN SELECT \* FROM rowbranch.branch_list b WHERE NOT b.is_tag ORDER BY b.name LOOP$/    FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE true ORDER BY b.name LOOP/' pg_rowbranch--0.2.sql
-    grep -c '^    FOR branch IN SELECT \* FROM rowbranch.branch_list b WHERE true ORDER BY b.name LOOP$' pg_rowbranch--0.2.sql ;;
+    in_function refuse_values_held_twice ' WHERE NOT b.is_tag' '' ;;
   unique_index_made_above_read_committed)
     sed -i '/^CREATE FUNCTION rowbranch.refuse_values_held_twice(/,/^\$\$;$/s/^    IF current_setting(.transaction_isolation.) NOT IN (.read committed., .read uncommitted.) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
   unique_index_asks_the_branches_of_a_table_just_enabled)
-    sed -i 's/^    IF pg_relation_size(storage.layer) = 0 AND pg_relation_size(storage.history) = 0 THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
-    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+    in_function refuse_values_held_twice 'IF pg_relation_size(storage.layer) = 0 AND pg_relation_size(storage.history) = 0 THEN' 'IF false THEN' ;;
   unique_index_asks_the_branches_while_they_write)
     sed -i "s/^    EXECUTE format('LOCK TABLE %s IN SHARE MODE', storage.layer);\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
@@ -1418,8 +1416,7 @@ case "$mutation" in
     sed -i "s/^          FROM rowbranch.rows_as(held.table_owner,\$/          FROM rowbranch.rows_as((SELECT nspowner FROM pg_namespace WHERE nspname = 'rowbranch'),/" pg_rowbranch--0.2.sql
     grep -c "^          FROM rowbranch.rows_as((SELECT nspowner FROM pg_namespace WHERE nspname = 'rowbranch'),\$" pg_rowbranch--0.2.sql ;;
   unique_index_asks_the_branches_under_the_policies_of_the_owner)
-    sed -i "s/ SET rowbranch.branch = 'main' SET row_security = off SET search_path / SET rowbranch.branch = 'main' SET row_security = on SET search_path /" pg_rowbranch--0.2.sql
-    grep -c " SET row_security = on " pg_rowbranch--0.2.sql ;;
+    perl -0pi -e 's/(refuse_values_held_twice\(tbl regclass, held_by regclass\) RETURNS void\nLANGUAGE plpgsql SET rowbranch\.branch = .main. SET row_security = )off/$places++; $1 . "on"/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   triggers_of_the_extension_stay_switched)
     sed -i 's/^\tif (of_the_extension)$/\tif (false)/' src/storage.c
     echo $((1 - $(grep -c 'if (of_the_extension)' src/storage.c))) ;;
@@ -1761,6 +1758,46 @@ case "$mutation" in
     in_function clash_sql 'CASE WHEN NOT (ROW(%1$s)::record OPERATOR(pg_catalog.*=) ROW(%2$s)::record OR' 'CASE WHEN NOT (false OR' ;;
   two_empty_values_taken_as_a_clash)
     in_function clash_sql 'ROW(%1$s)::record OPERATOR(pg_catalog.*=) ROW(%3$s)::record) THEN' 'coalesce(%1$s::text = %3$s::text, false)) THEN' ;;
+  check_alone_not_looked_at)
+    in_function bring_in_step 'OR EXISTS (SELECT 1 FROM rowbranch.checks_out_of_step(e.relid, e.layer))' '' ;;
+  checks_kept_while_the_columns_are_followed)
+    in_function bring_in_step 'PERFORM rowbranch.drop_checks_out_of_step(storage);' '' ;;
+  check_gained_not_copied)
+    in_function follow_checks 'PERFORM rowbranch.copy_check(gained, storage.layer);' '' ;;
+  check_lost_kept_on_the_layer)
+    in_function drop_checks_out_of_step 'IF drops IS NOT NULL THEN' 'IF false THEN' ;;
+  rows_of_the_branches_not_asked_for_a_check)
+    in_function follow_checks 'PERFORM rowbranch.refuse_rows_that_break_a_check(storage, gained);' '' ;;
+  check_not_validated_copied)
+    in_function checks_out_of_step ' AND c.convalidated' '' ;;
+  check_of_the_whole_row_copied)
+    in_function checks_out_of_step ' AND 0 < ALL (coalesce(c.conkey, '"'"'{}'"'"'))' '' ;;
+  check_compared_by_its_name)
+    in_function checks_out_of_step ' AND rowbranch.check_is_copied(held.oid, made.oid)' '' ;;
+  check_asks_the_tags)
+    in_function refuse_rows_that_break_a_check ' WHERE NOT b.is_tag' '' ;;
+  check_not_asked_of_the_rows_a_branch_wrote)
+    in_function refuse_rows_that_break_a_check 'branch.layer, true,' 'branch.layer, false,' ;;
+  check_evaluated_on_rows_no_branch_reads)
+    in_function refuse_rows_that_break_a_check ' OFFSET 0' '' ;;
+  check_evaluated_as_the_owner_of_the_extension)
+    in_function refuse_rows_that_break_a_check 'rowbranch.rows_as(held.relowner,' 'rowbranch.rows_as(current_user::regrole::oid,' ;;
+  check_asked_above_read_committed)
+    in_function refuse_rows_that_break_a_check 'IF current_setting('"'"'transaction_isolation'"'"') NOT IN ('"'"'read committed'"'"', '"'"'read uncommitted'"'"') THEN' 'IF false THEN' ;;
+  check_asks_the_branches_of_a_table_just_enabled)
+    in_function refuse_rows_that_break_a_check 'IF pg_relation_size(storage.layer) = 0 AND pg_relation_size(storage.history) = 0 THEN' 'IF false THEN' ;;
+  check_asked_beside_a_write_of_a_branch)
+    in_function refuse_rows_that_break_a_check 'EXECUTE format('"'"'LOCK TABLE %s IN ACCESS EXCLUSIVE MODE'"'"', storage.layer);' '' ;;
+  check_asked_beside_a_branch_being_made)
+    in_function refuse_rows_that_break_a_check 'LOCK TABLE rowbranch.branch_list IN SHARE MODE;' '' ;;
+  check_holds_for_a_dead_row)
+    OLD='list_make2(is_dead, expression)' NEW='list_make2(copyObject(expression), expression)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  check_of_the_layer_raised_as_it_is)
+    OLD='		raise_check_of_the_table(raised, holder->eref->colnames, holder->relid);
+' NEW='		(void) raise_check_of_the_table;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  check_asks_the_branches_under_the_policies_of_the_owner)
+    perl -0pi -e 's/(refuse_rows_that_break_a_check\(storage rowbranch\.enabled, held_by oid\) RETURNS void\nLANGUAGE plpgsql SET rowbranch\.branch = .main. SET row_security = )off/$places++; $1 . "on"/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

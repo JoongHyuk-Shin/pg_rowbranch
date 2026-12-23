@@ -265,6 +265,15 @@ SELECT seq_scan - :scans_before AS whole_reads_of_large FROM pg_stat_xact_user_t
 COMMIT;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['of_large', 'upper', 'lower', 'over_whole', 'whole', 'sibling', 'over_u', 'u']) AS name;
+DO $$
+DECLARE
+    left_over text;
+BEGIN
+    FOR left_over IN SELECT b.name FROM rowbranch.branch_list b ORDER BY cardinality(b.layers_under) DESC LOOP
+        PERFORM rowbranch.drop_branch(left_over);
+    END LOOP;
+END
+$$;
 DROP TABLE goods, tagged, untouched, in_one, large CASCADE;
 DROP OWNED BY regress_rb_taker;
 DROP ROLE regress_rb_taker;

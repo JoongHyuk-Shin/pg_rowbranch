@@ -3,7 +3,7 @@ OBJS = src/module.o src/pins.o src/history.o src/routing.o src/storage.o src/cal
 EXTENSION = pg_rowbranch
 DATA = pg_rowbranch--0.2.sql
 
-REGRESS = history branch merge both_ways resolve by_column columns tags
+REGRESS = history branch merge both_ways resolve by_column check_constraints columns tags
 REGRESS_OPTS = --inputdir=test --expecteddir=test
 NO_LOCALE = 1
 ENCODING = UTF8
