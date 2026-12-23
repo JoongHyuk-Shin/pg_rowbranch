@@ -394,6 +394,16 @@ SELECT * FROM on_both('INSERT INTO book VALUES (5, 1, ''z'', ''up'') ON CONFLICT
  rows_new: new                                                                 | 
 (6 rows)
 
+SELECT * FROM on_both('INSERT INTO book VALUES (5, 1, ''z'', ''up'') ON CONFLICT (id) DO UPDATE SET note = excluded.note');
+                               on_the_branch                               | on_a_plain_table 
+---------------------------------------------------------------------------+------------------
+ stated_ahead: BEFORE INSERT of book, depth 1,  ->                         | 
+ stated_ahead: BEFORE UPDATE of book, depth 1,  ->                         | 
+ said: AFTER UPDATE of book, depth 1, (5,3,v,"code v",6) -> (5,3,v,up!!,4) | 
+ rows_both: (5,3,v,"code v",6) -> (5,3,v,up!!,4)                           | 
+ rows_new: new                                                             | 
+(5 rows)
+
 SELECT * FROM on_both('INSERT INTO book VALUES (5, 1, ''z'', ''nothing'') ON CONFLICT DO NOTHING');
                    on_the_branch                    | on_a_plain_table 
 ----------------------------------------------------+------------------

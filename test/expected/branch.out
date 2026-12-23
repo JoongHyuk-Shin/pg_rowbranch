@@ -1019,7 +1019,6 @@ ON CONFLICT DO NOTHING RETURNING old.id AS old_id, new.id, new.qty, new.note;
 INSERT INTO upserted (id, qty, note) VALUES (7, 1, 'twice'), (7, 2, 'twice') ON CONFLICT ON CONSTRAINT upserted_pkey DO UPDATE SET qty = excluded.qty;
 ERROR:  ON CONFLICT DO UPDATE command cannot affect row a second time
 INSERT INTO upserted (id, code) VALUES (8, 'c1') ON CONFLICT (code) DO NOTHING;
-ERROR:  this way of writing "upserted" from a session on branch "upserts" is not supported yet
 INSERT INTO upserted (id, qty) VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET id = 9;
 ERROR:  this way of writing "upserted" from a session on branch "upserts" is not supported yet
 SET ROLE regress_rb_inserter;

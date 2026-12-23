@@ -342,6 +342,7 @@ static TupleTableSlot *
 write_as_stated(PlanState *write)
 {
 	RowbranchWriteKind write_that_reads_it = rowbranch_statement.writes;
+	CommandId	command_of_the_caller = write->state->es_output_cid;
 	TupleTableSlot *row;
 
 	rowbranch_statement.writes = ROWS_ARE_WRITTEN_AS_STATED;
@@ -351,6 +352,7 @@ write_as_stated(PlanState *write)
 	if (write->instrument)
 		InstrStopNode(write->instrument, TupIsNull(row) ? 0.0 : 1.0);
 	rowbranch_statement.writes = write_that_reads_it;
+	write->state->es_output_cid = command_of_the_caller;
 	return row;
 }
 
@@ -396,7 +398,7 @@ write_between_statement_triggers(PlanState *node)
 	bool		also_updates;
 	CmdType		command = rowbranch_command_stated(writer, &also_updates);
 	StatedWrite *write = begin_write(writer, command, command == CMD_UPDATE);
-	StatedWrite *update = also_updates ? begin_write(writer, CMD_UPDATE, false) : NULL;
+	StatedWrite *update = also_updates ? begin_write(writer, CMD_UPDATE, true) : NULL;
 	TupleTableSlot *row;
 
 	row = write_as_stated(node);

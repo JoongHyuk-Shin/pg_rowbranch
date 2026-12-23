@@ -1,0 +1,482 @@
+\set VERBOSITY terse
+SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS pg_rowbranch;
+RESET client_min_messages;
+CREATE SCHEMA plain;
+CREATE SCHEMA held;
+SELECT format('SET search_path = %s, public;', s),
+       'CREATE TABLE account (id integer PRIMARY KEY, email text UNIQUE, name text, n integer, tag text, active boolean DEFAULT false, low text GENERATED ALWAYS AS (lower(name)) STORED)',
+       'CREATE UNIQUE INDEX account_name ON account (upper(name))',
+       'CREATE UNIQUE INDEX account_tag ON account (tag) WHERE active',
+       'CREATE TABLE named (id integer PRIMARY KEY, name text, code integer, n integer DEFAULT 0, low text GENERATED ALWAYS AS (lower(name)) STORED UNIQUE, UNIQUE NULLS NOT DISTINCT (code))',
+       'CREATE UNIQUE INDEX named_id_again ON named (id)',
+       'CREATE TABLE later (id integer PRIMARY KEY, a integer, b integer, span int4range, whole integer, CONSTRAINT later_a UNIQUE (a) DEFERRABLE, CONSTRAINT later_apart EXCLUDE USING gist (span WITH &&), UNIQUE (a, b))',
+       'CREATE UNIQUE INDEX later_whole ON later ((later IS NULL), whole)',
+       'INSERT INTO named VALUES (1, ''Ann'', 1), (2, ''Bob'', NULL)',
+       'INSERT INTO later VALUES (1, 1, 1, ''[1,5)'', 1)'
+  FROM unnest(ARRAY['plain', 'held']) AS s \gexec
+SET search_path = plain, public;
+CREATE TABLE account (id integer PRIMARY KEY, email text UNIQUE, name text, n integer, tag text, active boolean DEFAULT false, low text GENERATED ALWAYS AS (lower(name)) STORED)
+CREATE UNIQUE INDEX account_name ON account (upper(name))
+CREATE UNIQUE INDEX account_tag ON account (tag) WHERE active
+CREATE TABLE named (id integer PRIMARY KEY, name text, code integer, n integer DEFAULT 0, low text GENERATED ALWAYS AS (lower(name)) STORED UNIQUE, UNIQUE NULLS NOT DISTINCT (code))
+CREATE UNIQUE INDEX named_id_again ON named (id)
+CREATE TABLE later (id integer PRIMARY KEY, a integer, b integer, span int4range, whole integer, CONSTRAINT later_a UNIQUE (a) DEFERRABLE, CONSTRAINT later_apart EXCLUDE USING gist (span WITH &&), UNIQUE (a, b))
+CREATE UNIQUE INDEX later_whole ON later ((later IS NULL), whole)
+INSERT INTO named VALUES (1, 'Ann', 1), (2, 'Bob', NULL)
+INSERT INTO later VALUES (1, 1, 1, '[1,5)', 1)
+SET search_path = held, public;
+CREATE TABLE account (id integer PRIMARY KEY, email text UNIQUE, name text, n integer, tag text, active boolean DEFAULT false, low text GENERATED ALWAYS AS (lower(name)) STORED)
+CREATE UNIQUE INDEX account_name ON account (upper(name))
+CREATE UNIQUE INDEX account_tag ON account (tag) WHERE active
+CREATE TABLE named (id integer PRIMARY KEY, name text, code integer, n integer DEFAULT 0, low text GENERATED ALWAYS AS (lower(name)) STORED UNIQUE, UNIQUE NULLS NOT DISTINCT (code))
+CREATE UNIQUE INDEX named_id_again ON named (id)
+CREATE TABLE later (id integer PRIMARY KEY, a integer, b integer, span int4range, whole integer, CONSTRAINT later_a UNIQUE (a) DEFERRABLE, CONSTRAINT later_apart EXCLUDE USING gist (span WITH &&), UNIQUE (a, b))
+CREATE UNIQUE INDEX later_whole ON later ((later IS NULL), whole)
+INSERT INTO named VALUES (1, 'Ann', 1), (2, 'Bob', NULL)
+INSERT INTO later VALUES (1, 1, 1, '[1,5)', 1)
+INSERT INTO held.account VALUES (1, 'a@x', 'Ann', 1, 'red', true), (2, 'b@x', 'Bob', 2, 'blue', false), (3, 'c@x', 'Cy', 3, NULL, false), (4, 'd@x', 'Dee', 4, 'green', false);
+INSERT INTO plain.account VALUES (1, 'a@x', 'Ann', 1, 'red', true), (2, 'b2@x', 'Bob', 20, 'blue', false), (4, 'd@x', 'Dee', 4, 'green', false), (10, 'j@x', 'Jo', 10, 'blue', true);
+SET search_path = held, public;
+SELECT rowbranch.enable('account'), rowbranch.enable('named'), rowbranch.enable('later');
+ enable | enable | enable 
+--------+--------+--------
+        |        | 
+(1 row)
+
+SELECT rowbranch.create_branch('upserting');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE account SET n = 1000 WHERE id = 4;
+SET rowbranch.branch = 'upserting';
+UPDATE account SET email = 'b2@x', n = 20 WHERE id = 2;
+DELETE FROM account WHERE id = 3;
+INSERT INTO account VALUES (10, 'j@x', 'Jo', 10, 'blue', true), (11, 'k@x', 'Kay', 11, NULL, false);
+DELETE FROM account WHERE id = 11;
+CREATE FUNCTION answers_of(schema_name text, statements text[]) RETURNS text[] LANGUAGE plpgsql AS $$
+DECLARE
+    answers text[] := '{}';
+    returned record;
+    stated text;
+BEGIN
+    PERFORM set_config('search_path', schema_name || ', public', true);
+    BEGIN
+        FOREACH stated IN ARRAY statements LOOP
+            FOR returned IN EXECUTE stated LOOP
+                answers := answers || returned::text;
+            END LOOP;
+        END LOOP;
+        FOR returned IN SELECT a.* FROM account a ORDER BY id LOOP
+            answers := answers || format('left: %s', returned);
+        END LOOP;
+        FOR returned IN SELECT n.* FROM named n ORDER BY id LOOP
+            answers := answers || format('left: %s', returned);
+        END LOOP;
+        RAISE SQLSTATE 'UNDO1';
+    EXCEPTION WHEN SQLSTATE 'UNDO1' THEN
+        NULL;
+    WHEN OTHERS THEN
+        answers := answers || format('%s: %s', SQLSTATE, SQLERRM);
+    END;
+    RETURN answers;
+END
+$$;
+CREATE FUNCTION asked(VARIADIC statements text[]) RETURNS TABLE (on_the_branch text, on_a_plain_table text) LANGUAGE sql AS $$
+    SELECT b.answer, CASE WHEN b.answer IS DISTINCT FROM p.answer THEN coalesce(p.answer, 'nothing') END
+      FROM unnest(answers_of('held', statements)) WITH ORDINALITY AS b(answer, nth)
+      FULL JOIN unnest(answers_of('plain', statements)) WITH ORDINALITY AS p(answer, nth) USING (nth)
+     WHERE b.answer NOT LIKE 'left: %' OR b.answer IS DISTINCT FROM p.answer
+     ORDER BY nth
+$$;
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'n@x', 'New', 1) ON CONFLICT (email) DO UPDATE SET n = account.n + excluded.n RETURNING old.id, new.*$$);
+     on_the_branch      | on_a_plain_table 
+------------------------+------------------
+ (,20,n@x,New,1,,f,new) | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'a@x', 'New', 100) ON CONFLICT (email) DO UPDATE SET n = account.n + excluded.n, tag = 'met ' || excluded.id RETURNING old.id, old.n, new.*$$);
+           on_the_branch            | on_a_plain_table 
+------------------------------------+------------------
+ (1,1,1,a@x,Ann,101,"met 20",t,ann) | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'j@x', 'New', 100) ON CONFLICT (email) DO UPDATE SET n = account.n + excluded.n RETURNING old.id, new.*$$,
+                    $$INSERT INTO account VALUES (21, 'b2@x', 'New', 100) ON CONFLICT (email) DO UPDATE SET n = account.n + excluded.n RETURNING old.id, new.*$$,
+                    $$INSERT INTO account VALUES (22, 'b@x', 'Newer', 100) ON CONFLICT (email) DO UPDATE SET n = account.n + excluded.n RETURNING old.id, new.*$$);
+         on_the_branch         | on_a_plain_table 
+-------------------------------+------------------
+ (10,10,j@x,Jo,110,blue,t,jo)  | 
+ (2,2,b2@x,Bob,120,blue,f,bob) | 
+ (,22,b@x,Newer,100,,f,newer)  | 
+(3 rows)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (3, 'n@x', 'New', 100) ON CONFLICT (email) DO UPDATE SET n = 0 RETURNING old.id, new.*$$,
+                    $$INSERT INTO account VALUES (11, 'c@x', 'Newer', 100) ON CONFLICT (email) DO UPDATE SET n = 0 RETURNING old.id, new.*$$);
+        on_the_branch         | on_a_plain_table 
+------------------------------+------------------
+ (,3,n@x,New,100,,f,new)      | 
+ (,11,c@x,Newer,100,,f,newer) | 
+(2 rows)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (3, 'a@x', 'New', 100) ON CONFLICT (email) DO UPDATE SET n = account.n + excluded.n RETURNING old.id, new.*$$,
+                    $$INSERT INTO account VALUES (3, 'j@x', 'New', 100) ON CONFLICT (email) DO UPDATE SET n = account.n + excluded.n RETURNING old.id, new.*$$,
+                    $$INSERT INTO account VALUES (4, 'a@x', 'New', 100) ON CONFLICT (email) DO UPDATE SET n = account.n + excluded.n RETURNING old.id, new.*$$,
+                    $$INSERT INTO account VALUES (10, 'd@x', 'New', 100) ON CONFLICT (email) DO UPDATE SET n = account.n + excluded.n RETURNING old.id, new.*$$);
+         on_the_branch         | on_a_plain_table 
+-------------------------------+------------------
+ (1,1,a@x,Ann,101,red,t,ann)   | 
+ (10,10,j@x,Jo,110,blue,t,jo)  | 
+ (1,1,a@x,Ann,201,red,t,ann)   | 
+ (4,4,d@x,Dee,104,green,f,dee) | 
+(4 rows)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (4, 'n@x', 'New', 100) ON CONFLICT (email) DO UPDATE SET n = 0 RETURNING *$$);
+                            on_the_branch                             | on_a_plain_table 
+----------------------------------------------------------------------+------------------
+ 23505: duplicate key value violates unique constraint "account_pkey" | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (10, 'n@x', 'New', 100) ON CONFLICT (email) DO UPDATE SET n = 0 RETURNING *$$);
+                            on_the_branch                             | on_a_plain_table 
+----------------------------------------------------------------------+------------------
+ 23505: duplicate key value violates unique constraint "account_pkey" | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'n@x', 'JO', 100) ON CONFLICT (email) DO UPDATE SET n = 0 RETURNING *$$);
+                            on_the_branch                             | on_a_plain_table 
+----------------------------------------------------------------------+------------------
+ 23505: duplicate key value violates unique constraint "account_name" | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'n@x', 'ANN', 100) ON CONFLICT (email) DO UPDATE SET n = 0 RETURNING *$$);
+                            on_the_branch                             | on_a_plain_table 
+----------------------------------------------------------------------+------------------
+ 23505: duplicate key value violates unique constraint "account_name" | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'a@x', 'New', 100), (21, 'b2@x', 'Newer', 100), (22, NULL, 'Null', 1), (23, NULL, 'Nil', 2)
+                      ON CONFLICT (email) DO UPDATE SET n = account.n + excluded.n WHERE account.n > 1 AND excluded.n = 100 RETURNING old.id, new.*$$);
+         on_the_branch         | on_a_plain_table 
+-------------------------------+------------------
+ (2,2,b2@x,Bob,120,blue,f,bob) | 
+ (,22,,Null,1,,f,null)         | 
+ (,23,,Nil,2,,f,nil)           | 
+(3 rows)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'n@x', 'New', 1), (21, 'n@x', 'Newer', 2) ON CONFLICT (email) DO UPDATE SET n = 0 RETURNING *$$);
+                            on_the_branch                             | on_a_plain_table 
+----------------------------------------------------------------------+------------------
+ 21000: ON CONFLICT DO UPDATE command cannot affect row a second time | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'a@x', 'New', 1) ON CONFLICT (email) DO UPDATE SET email = 'z@x' RETURNING *$$,
+                    $$INSERT INTO account VALUES (21, 'a@x', 'Again', 1) ON CONFLICT (email) DO UPDATE SET email = 'd@x' RETURNING *$$,
+                    $$INSERT INTO account VALUES (22, 'a@x', 'Once more', 1) ON CONFLICT (email) DO UPDATE SET email = 'd@x' RETURNING *$$);
+                               on_the_branch                               | on_a_plain_table 
+---------------------------------------------------------------------------+------------------
+ (1,z@x,Ann,1,red,t,ann)                                                   | 
+ (21,a@x,Again,1,,f,again)                                                 | 
+ 23505: duplicate key value violates unique constraint "account_email_key" | 
+(3 rows)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'a@x', 'New', 100), (3, 'q@x', 'Q', 5) ON CONFLICT ON CONSTRAINT account_email_key DO UPDATE SET n = account.n + excluded.n RETURNING old.id, new.*$$);
+        on_the_branch        | on_a_plain_table 
+-----------------------------+------------------
+ (1,1,a@x,Ann,101,red,t,ann) | 
+ (,3,q@x,Q,5,,f,q)           | 
+(2 rows)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'n@x', 'ANN', 100), (21, 'm@x', 'Jo', 100), (22, 'k@x', 'Zed', 1) ON CONFLICT (upper(name)) DO UPDATE SET n = account.n + excluded.n RETURNING old.id, new.*$$);
+        on_the_branch         | on_a_plain_table 
+------------------------------+------------------
+ (1,1,a@x,Ann,101,red,t,ann)  | 
+ (10,10,j@x,Jo,110,blue,t,jo) | 
+ (,22,k@x,Zed,1,,f,zed)       | 
+(3 rows)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'n@x', 'N1', 100, 'red', true), (21, 'm@x', 'N2', 100, 'blue', true), (22, 'k@x', 'N3', 100, 'red', false), (23, 'l@x', 'N4', 100, 'green', true)
+                      ON CONFLICT (tag) WHERE active DO UPDATE SET n = account.n + excluded.n RETURNING old.id, new.*$$);
+        on_the_branch         | on_a_plain_table 
+------------------------------+------------------
+ (1,1,a@x,Ann,101,red,t,ann)  | 
+ (10,10,j@x,Jo,110,blue,t,jo) | 
+ (,22,k@x,N3,100,red,f,n3)    | 
+ (,23,l@x,N4,100,green,t,n4)  | 
+(4 rows)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (1, 'n@x', 'N1', 100, 'red', false) ON CONFLICT (tag) WHERE active DO UPDATE SET n = 0 RETURNING *$$);
+                            on_the_branch                             | on_a_plain_table 
+----------------------------------------------------------------------+------------------
+ 23505: duplicate key value violates unique constraint "account_pkey" | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (1, 'n@x', 'ann', 100) ON CONFLICT (email) DO UPDATE SET n = 0 RETURNING *$$);
+                            on_the_branch                             | on_a_plain_table 
+----------------------------------------------------------------------+------------------
+ 23505: duplicate key value violates unique constraint "account_pkey" | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'a@x', 'N1'), (21, 'j@x', 'N2'), (22, 'n@x', 'N3'), (23, 'n@x', 'N4'), (3, 'c@x', 'N5'), (24, 'b@x', 'N6'), (25, NULL, 'N7') ON CONFLICT (email) DO NOTHING RETURNING *$$);
+   on_the_branch    | on_a_plain_table 
+--------------------+------------------
+ (22,n@x,N3,,,f,n3) | 
+ (3,c@x,N5,,,f,n5)  | 
+ (24,b@x,N6,,,f,n6) | 
+ (25,,N7,,,f,n7)    | 
+(4 rows)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'n@x', 'N1', 1), (20, 'm@x', 'N2', 2) ON CONFLICT (email) DO NOTHING RETURNING *$$);
+                            on_the_branch                             | on_a_plain_table 
+----------------------------------------------------------------------+------------------
+ 23505: duplicate key value violates unique constraint "account_pkey" | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (30, 'e@x', 'E1'), (31, 'e@x', 'E2'), (30, 'f@x', 'E3'), (32, 'f@x', 'E4'), (33, 'a@x', 'E5'), (34, 'g@x', 'e4'), (35, 'h@x', 'E7'), (1, 'i@x', 'E8'), (3, 'c@x', 'Cy'), (36, 'l@x', 'JO')
+                      ON CONFLICT DO NOTHING RETURNING *$$);
+   on_the_branch    | on_a_plain_table 
+--------------------+------------------
+ (30,e@x,E1,,,f,e1) | 
+ (32,f@x,E4,,,f,e4) | 
+ (35,h@x,E7,,,f,e7) | 
+ (3,c@x,Cy,,,f,cy)  | 
+(4 rows)
+
+SELECT * FROM asked($$WITH met AS (INSERT INTO account SELECT 40 + g, CASE WHEN g % 2 = 0 THEN 's@x' ELSE 'a@x' END, 'S' || g, g FROM generate_series(1, 4) g ON CONFLICT DO NOTHING RETURNING id, n)
+                      UPDATE account SET n = account.n + met.n FROM met, generate_series(1, 2) WHERE account.id = 4 RETURNING account.*$$);
+       on_the_branch       | on_a_plain_table 
+---------------------------+------------------
+ (4,d@x,Dee,6,green,f,dee) | 
+(1 row)
+
+SELECT * FROM asked($$WITH added AS (INSERT INTO account SELECT 40 + g, 'S' || g, 'S' || g, g FROM generate_series(1, 3) g ON CONFLICT DO NOTHING RETURNING id)
+                      UPDATE account SET n = account.n + 1 FROM added WHERE account.id = 4 RETURNING account.*$$);
+       on_the_branch       | on_a_plain_table 
+---------------------------+------------------
+ (4,d@x,Dee,5,green,f,dee) | 
+(1 row)
+
+SELECT * FROM asked($$WITH changed AS (UPDATE account SET n = 9 WHERE id = 4 RETURNING id, email) INSERT INTO account VALUES (50, (SELECT email FROM changed), 'Late', 1) ON CONFLICT (email) DO NOTHING RETURNING *$$);
+ on_the_branch | on_a_plain_table 
+---------------+------------------
+(0 rows)
+
+SELECT * FROM asked($$WITH added AS (INSERT INTO account VALUES (51, 'z@x', 'Z', 1) RETURNING id) INSERT INTO account VALUES ((SELECT id FROM added), 'y@x', 'Y', 1) ON CONFLICT DO NOTHING RETURNING *$$);
+ on_the_branch | on_a_plain_table 
+---------------+------------------
+(0 rows)
+
+SELECT * FROM asked($$WITH met AS (INSERT INTO named VALUES (10, 'ANN', 5), (11, 'Cy', 6), (12, 'cy', 7) ON CONFLICT (low) DO NOTHING RETURNING id),
+                           known AS (INSERT INTO account VALUES (60, 'd@x', 'D', 1), (61, 'w@x', 'W', 1) ON CONFLICT (email) DO UPDATE SET n = account.n + 7 RETURNING id, n)
+                      INSERT INTO named SELECT 20 + m.id + k.id, CASE WHEN k.id = 4 THEN 'bob' ELSE 'teal' END, k.id, k.n FROM met m, known k ON CONFLICT (low) DO UPDATE SET n = named.n + excluded.n RETURNING *$$);
+    on_the_branch    | on_a_plain_table 
+---------------------+------------------
+ (2,Bob,,11,bob)     | 
+ (92,teal,61,1,teal) | 
+(2 rows)
+
+SELECT * FROM asked($$INSERT INTO named VALUES (10, 'ANN', 10), (11, 'Cy', 11) ON CONFLICT (low) DO UPDATE SET n = named.n + 1, name = excluded.name RETURNING old.id, new.*$$,
+                    $$INSERT INTO named VALUES (12, 'Dee', NULL), (13, 'Eve', 1) ON CONFLICT (code) DO UPDATE SET n = named.n + 10 RETURNING old.id, new.*$$,
+                    $$INSERT INTO named VALUES (1, 'Fay', 14), (15, 'Gil', 15) ON CONFLICT (id) DO UPDATE SET n = named.n + 100 RETURNING old.id, new.*$$,
+                    $$INSERT INTO named VALUES (16, 'BOB', 16) ON CONFLICT (id) DO NOTHING RETURNING *$$);
+                             on_the_branch                             | on_a_plain_table 
+-----------------------------------------------------------------------+------------------
+ (1,1,ANN,1,1,ann)                                                     | 
+ (,11,Cy,11,0,cy)                                                      | 
+ (2,2,Bob,,10,bob)                                                     | 
+ (1,1,ANN,1,11,ann)                                                    | 
+ (1,1,ANN,1,111,ann)                                                   | 
+ (,15,Gil,15,0,gil)                                                    | 
+ 23505: duplicate key value violates unique constraint "named_low_key" | 
+(7 rows)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (1, 'n@x') ON CONFLICT (n) DO NOTHING RETURNING *$$);
+                                      on_the_branch                                       | on_a_plain_table 
+------------------------------------------------------------------------------------------+------------------
+ 42P10: there is no unique or exclusion constraint matching the ON CONFLICT specification | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (20, 'a@x') ON CONFLICT (email) DO UPDATE SET id = 21 RETURNING *$$);
+                                         on_the_branch                                          |         on_a_plain_table         
+------------------------------------------------------------------------------------------------+----------------------------------
+ 0A000: this way of writing "account" from a session on branch "upserting" is not supported yet | (21,a@x,Ann,1,red,t,ann)
+                                                                                                | left: (2,b2@x,Bob,20,blue,f,bob)
+                                                                                                | left: (4,d@x,Dee,4,green,f,dee)
+                                                                                                | left: (10,j@x,Jo,10,blue,t,jo)
+                                                                                                | left: (21,a@x,Ann,1,red,t,ann)
+                                                                                                | left: (1,Ann,1,0,ann)
+                                                                                                | left: (2,Bob,,0,bob)
+(7 rows)
+
+SELECT * FROM asked($$INSERT INTO later VALUES (2, 1, 2) ON CONFLICT (a) DO NOTHING RETURNING *$$);
+                                            on_the_branch                                            | on_a_plain_table 
+-----------------------------------------------------------------------------------------------------+------------------
+ 55000: ON CONFLICT does not support deferrable unique constraints/exclusion constraints as arbiters | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO later VALUES (2, 2, 2, '[2,3)') ON CONFLICT ON CONSTRAINT later_apart DO NOTHING RETURNING *$$);
+                                                     on_the_branch                                                     |         on_a_plain_table         
+-----------------------------------------------------------------------------------------------------------------------+----------------------------------
+ 0A000: INSERT ... ON CONFLICT on index "later_apart" of "later" is not supported from a session on branch "upserting" | left: (1,a@x,Ann,1,red,t,ann)
+                                                                                                                       | left: (2,b2@x,Bob,20,blue,f,bob)
+                                                                                                                       | left: (4,d@x,Dee,4,green,f,dee)
+                                                                                                                       | left: (10,j@x,Jo,10,blue,t,jo)
+                                                                                                                       | left: (1,Ann,1,0,ann)
+                                                                                                                       | left: (2,Bob,,0,bob)
+(6 rows)
+
+SELECT * FROM asked($$INSERT INTO later VALUES (2, 2, 2, '[7,8)', 1) ON CONFLICT ((later IS NULL), whole) DO NOTHING RETURNING *$$);
+                                                     on_the_branch                                                     |         on_a_plain_table         
+-----------------------------------------------------------------------------------------------------------------------+----------------------------------
+ 0A000: INSERT ... ON CONFLICT on index "later_whole" of "later" is not supported from a session on branch "upserting" | left: (1,a@x,Ann,1,red,t,ann)
+                                                                                                                       | left: (2,b2@x,Bob,20,blue,f,bob)
+                                                                                                                       | left: (4,d@x,Dee,4,green,f,dee)
+                                                                                                                       | left: (10,j@x,Jo,10,blue,t,jo)
+                                                                                                                       | left: (1,Ann,1,0,ann)
+                                                                                                                       | left: (2,Bob,,0,bob)
+(6 rows)
+
+SELECT * FROM asked($$INSERT INTO later VALUES (2, 1, 1, '[7,8)', 2) ON CONFLICT (a, b) DO UPDATE SET whole = 9 RETURNING *$$);
+   on_the_branch   | on_a_plain_table 
+-------------------+------------------
+ (1,1,1,"[1,5)",9) | 
+(1 row)
+
+SET plan_cache_mode = force_generic_plan;
+PREPARE met(integer, text) AS INSERT INTO account VALUES ($1, $2, 'P' || $1, 1) ON CONFLICT (email) DO UPDATE SET n = account.n + 1 RETURNING *;
+EXECUTE met(30, 'a@x');
+ id | email | name | n | tag | active | low 
+----+-------+------+---+-----+--------+-----
+  1 | a@x   | Ann  | 2 | red | t      | ann
+(1 row)
+
+EXECUTE met(31, 'p@x');
+ id | email | name | n | tag | active | low 
+----+-------+------+---+-----+--------+-----
+ 31 | p@x   | P31  | 1 |     | f      | p31
+(1 row)
+
+CREATE UNIQUE INDEX account_n ON account (n) WHERE n > 5000;
+EXECUTE met(32, 'p@x');
+ id | email | name | n | tag | active | low 
+----+-------+------+---+-----+--------+-----
+ 31 | p@x   | P31  | 2 |     | f      | p31
+(1 row)
+
+DROP INDEX account_n;
+EXECUTE met(33, 'p@x');
+ id | email | name | n | tag | active | low 
+----+-------+------+---+-----+--------+-----
+ 31 | p@x   | P31  | 3 |     | f      | p31
+(1 row)
+
+RESET rowbranch.branch;
+EXECUTE met(34, 'm@x');
+ id | email | name | n | tag | active | low 
+----+-------+------+---+-----+--------+-----
+ 34 | m@x   | P34  | 1 |     | f      | p34
+(1 row)
+
+SET rowbranch.branch = 'upserting';
+DEALLOCATE met;
+RESET plan_cache_mode;
+CREATE FUNCTION scans_of_the_layer(stated text) RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE
+    line text;
+    scans integer := 0;
+BEGIN
+    FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || stated LOOP
+        scans := scans + (line ~ 'Scan.* on layer_')::integer;
+    END LOOP;
+    RETURN scans;
+END
+$$;
+SELECT scans_of_the_layer($$INSERT INTO account VALUES (20, 'a@x') ON CONFLICT (id) DO NOTHING$$) AS by_the_key,
+       scans_of_the_layer($$INSERT INTO account VALUES (20, 'a@x') ON CONFLICT (email) DO NOTHING$$) AS by_a_value;
+ by_the_key | by_a_value 
+------------+------------
+         10 |         10
+(1 row)
+
+CREATE FUNCTION say_low() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE WARNING '% of %', TG_NAME, NEW.id; RETURN NULL; END $$;
+CREATE TRIGGER of_low AFTER UPDATE OF low ON named FOR EACH ROW EXECUTE FUNCTION say_low();
+CREATE TRIGGER of_name AFTER UPDATE OF name ON named FOR EACH ROW EXECUTE FUNCTION say_low();
+DELETE FROM named WHERE id = 1;
+INSERT INTO named VALUES (1, 'Zoe', 7), (2, 'Bob', 8) ON CONFLICT (id) DO UPDATE SET n = 5 RETURNING *;
+ id | name | code | n | low 
+----+------+------+---+-----
+  1 | Zoe  |    7 | 0 | zoe
+  2 | Bob  |      | 5 | bob
+(2 rows)
+
+INSERT INTO named VALUES (2, 'Bo', 8) ON CONFLICT (id) DO UPDATE SET name = excluded.name RETURNING *;
+WARNING:  of_low of 2
+WARNING:  of_name of 2
+ id | name | code | n | low 
+----+------+------+---+-----
+  2 | Bo   |      | 5 | bo
+(1 row)
+
+DROP TRIGGER of_low ON named;
+DROP TRIGGER of_name ON named;
+SELECT rowbranch.create_branch('under_upserting', 'upserting');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'under_upserting';
+INSERT INTO account VALUES (50, 'j@x', 'J1'), (51, 'a@x', 'A1'), (52, 'z@x', 'Z1'), (2, 'b2@x', 'B1') ON CONFLICT (email) DO UPDATE SET n = -1 RETURNING old.id, new.id, new.n;
+ id | id | n  
+----+----+----
+ 10 | 10 | -1
+  1 |  1 | -1
+    | 52 |   
+  2 |  2 | -1
+(4 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.merge('under_upserting');
+ merge 
+-------
+     4
+(1 row)
+
+SELECT rowbranch.merge('upserting');
+ merge 
+-------
+     8
+(1 row)
+
+SELECT id, email, n FROM account ORDER BY id;
+ id | email |  n   
+----+-------+------
+  1 | a@x   |   -1
+  2 | b2@x  |   -1
+  4 | d@x   | 1000
+ 10 | j@x   |   -1
+ 31 | p@x   |    3
+ 34 | m@x   |    1
+ 52 | z@x   |     
+(7 rows)
+
+RESET search_path;
+SELECT rowbranch.drop_branch('under_upserting'), rowbranch.drop_branch('upserting');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+SELECT rowbranch.disable('held.account'), rowbranch.disable('held.named'), rowbranch.disable('held.later');
+ disable | disable | disable 
+---------+---------+---------
+         |         | 
+(1 row)
+
+SET client_min_messages = warning;
+DROP FUNCTION held.say_low, held.answers_of, held.asked, held.scans_of_the_layer;
+DROP SCHEMA plain, held CASCADE;
+RESET client_min_messages;
+\set VERBOSITY default

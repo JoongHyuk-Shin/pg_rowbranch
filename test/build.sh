@@ -32,8 +32,7 @@ case "$mutation" in
     sed -i 's/^    IF joined IS NOT NULL THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
   marks_a_statement_can_write)
-    sed -i 's/^\treturn reference->eref != NULL \&\& strcmp(reference->eref->aliasname, mark) == 0;$/\treturn reference->eref != NULL \&\& strncmp(reference->eref->aliasname, mark, strlen(reference->eref->aliasname)) == 0;/' src/routing.c
-    grep -c 'strncmp(reference->eref->aliasname, mark, strlen(reference->eref->aliasname)) == 0;' src/routing.c ;;
+    OLD='strncmp(reference->eref->aliasname, mark, strlen(mark)) == 0;' NEW='strncmp(reference->eref->aliasname, mark, strlen(reference->eref->aliasname)) == 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   system_columns_at_the_top_level_only)
     sed -i 's/^\t\tfound = query_tree_walker((Query \*) node, system_column_walker, search, 0);$/\t\tfound = false;/' src/routing.c
     grep -c 'found = false;' src/routing.c ;;
@@ -50,22 +49,19 @@ case "$mutation" in
     grep -c '(void) write;' src/routing.c ;;
   included_columns_in_the_key_of_enable)
     sed -i '/^CREATE FUNCTION rowbranch.enable/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   included_columns_in_the_key_of_the_read)
     sed -i '/^CREATE FUNCTION rowbranch.read_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   included_columns_in_the_key_of_the_claim)
     sed -i '/^CREATE FUNCTION rowbranch.claim_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   included_columns_in_the_key_of_the_write)
     sed -i '/^CREATE FUNCTION rowbranch.layer_write_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   included_columns_in_the_key_of_the_claim_of_given_keys)
-    sed -i '/^CREATE FUNCTION rowbranch.claim_given_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
-  included_columns_in_the_key_of_the_first_given_row)
-    sed -i '/^CREATE FUNCTION rowbranch.first_given_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    sed -i '/^CREATE FUNCTION rowbranch.claim_of_given_rows_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
+    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   stored_columns_plain_beside)
     sed -i "s/WHEN 's' THEN format(' GENERATED ALWAYS AS (NULL::%s) STORED', format_type(a.atttypid, a.atttypmod))\$/WHEN 's' THEN ''/" pg_rowbranch--0.2.sql
     grep -c "WHEN 's' THEN ''\$" pg_rowbranch--0.2.sql ;;
@@ -189,26 +185,24 @@ case "$mutation" in
     sed -i "s/CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE ON rowbranch_storage.%I/CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE OR DELETE ON rowbranch_storage.%I/" pg_rowbranch--0.2.sql
     grep -c "CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE OR DELETE ON rowbranch_storage.%I" pg_rowbranch--0.2.sql ;;
   upserts_without_the_claim)
-    sed -i '/^claim_of_given_keys/,/^}/s/^\treturn with_query;$/\treturn (CommonTableExpr *) NULL;/' src/routing.c
-    grep -c 'return (CommonTableExpr \*) NULL;' src/routing.c ;;
+    OLD='		claim = claim_of_given_rows(write, table, !met.is_the_key || met.is_every_index || met.other_indexes != NIL, context);
+' NEW='		(void) claim_of_given_rows(write, table, !met.is_the_key || met.is_every_index || met.other_indexes != NIL, context);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   statement_set_over_a_tombstone)
     sed -i 's/^\t\ttaken->expr = choose_by_tombstone(tombstone_flag_of(target_index, 0, VAR_RETURNING_DEFAULT), taken->expr, of_a_row);$/\t\ttaken->expr = of_a_row;/' src/routing.c
     grep -c 'taken->expr = of_a_row;' src/routing.c ;;
   statement_condition_over_a_tombstone)
-    sed -i 's/^\tapplies->defresult = stated->onConflictWhere != NULL ? .*$/\tfolded->onConflictWhere = stated->onConflictWhere;/' src/routing.c
-    grep -c 'folded->onConflictWhere = stated->onConflictWhere;' src/routing.c ;;
+    OLD='	act_on_the_row_found(folded, stated->onConflictWhere != NULL ? (Expr *) stated->onConflictWhere : (Expr *) makeBoolConst(true, false), met, layer_write);
+' NEW='	folded->onConflictWhere = stated->onConflictWhere;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   old_row_absent_after_every_upsert)
     sed -i 's/^\t\tif (!context->only_of_a_tombstone)$/\t\tif (!context->only_of_a_tombstone || true)/' src/routing.c
     grep -c 'if (!context->only_of_a_tombstone || true)' src/routing.c ;;
   old_row_of_a_tombstone_returned)
     sed -i 's/^\t\treturn (Node \*) choose_by_tombstone(tombstone_flag_of(context->target_index, context->sublevels_up, context->side),$/\t\treturn (Node *) choose_by_tombstone((Var *) makeBoolConst(false, false),/' src/routing.c
     grep -c 'return (Node \*) choose_by_tombstone((Var \*) makeBoolConst(false, false),' src/routing.c ;;
-  every_given_row_passed_on)
-    sed -i 's/^\tif (write->onConflict->action == ONCONFLICT_NOTHING \&\& !gives_one_row)$/\tif (false \&\& !gives_one_row)/' src/routing.c
-    grep -c 'if (false && !gives_one_row)' src/routing.c ;;
   conflicts_of_any_target_routed)
-    sed -i 's/^\t\t\treturn write->onConflict == NULL || is_conflict_on_the_key(write, table);$/\t\t\treturn write->onConflict == NULL || is_conflict_on_the_key(write, table) || true;/' src/routing.c
-    grep -c 'is_conflict_on_the_key(write, table) || true;' src/routing.c ;;
+    OLD=' || !conflict_assigns_key(write->onConflict, table);' NEW=' || true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   small_layer_planned_at_its_size)
     sed -i '/^\tget_relation_info_hook = plan_small_layer_as_ten_pages;$/d' src/routing.c
     echo $((1 - $(grep -c 'get_relation_info_hook = plan_small_layer_as_ten_pages;' src/routing.c))) ;;
@@ -398,7 +392,7 @@ case "$mutation" in
     sed -i 's/^\testate->es_output_cid = estate->es_snapshot->curcid + 1;$/\testate->es_output_cid = estate->es_snapshot->curcid;/' src/routing.c
     echo $(($(grep -c '^	estate->es_output_cid = estate->es_snapshot->curcid;$' src/routing.c) - 2)) ;;
   no_command_kept_for_the_rows_put)
-    sed -i 's/^\t\tCommandCounterIncrement();$/\t\t(void) 0;/' src/routing.c
+    sed -i '/^run_claims_of(/,/^}$/s/^\t\tCommandCounterIncrement();$/\t\t(void) 0;/' src/routing.c
     grep -c '^		(void) 0;$' src/routing.c ;;
   rows_moved_again_for_each_row_returned)
     sed -i 's/ && !reader->leader->eof_cte)$/)/' src/routing.c
@@ -718,9 +712,9 @@ case "$mutation" in
     sed -i "/^CREATE FUNCTION rowbranch.claim_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
     grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
   dropped_columns_claimed_for_an_upsert)
-    sed -i "/^CREATE FUNCTION rowbranch.claim_given_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
+    sed -i "/^CREATE FUNCTION rowbranch.claim_of_given_rows_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
     grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
-  dropped_columns_of_the_first_given_rows)
+  dropped_columns_of_the_given_rows)
     sed -i '/^CREATE FUNCTION rowbranch.given_columns_sql(/,/^\$\$;/s/^     WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped$/     WHERE a.attrelid = tbl AND a.attnum > 0/' pg_rowbranch--0.2.sql
     echo $(($(grep -c '^     WHERE a.attrelid = tbl AND a.attnum > 0$' pg_rowbranch--0.2.sql) - 1)) ;;
   dropped_columns_written)
@@ -1048,7 +1042,7 @@ case "$mutation" in
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
   included_columns_in_the_key_of_the_history)
     sed -i '/^CREATE FUNCTION rowbranch.history_body/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((7 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   history_read_from_the_table_alone)
     sed -i 's/CASE WHEN %1\$s THEN (%2\$s) ELSE /CASE WHEN false THEN (%2$s) ELSE /' pg_rowbranch--0.2.sql
     grep -c 'CASE WHEN false THEN (%2\$s) ELSE ' pg_rowbranch--0.2.sql ;;
@@ -1192,7 +1186,7 @@ case "$mutation" in
     sed -i 's/rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name)$/rowbranch.as_of_sql(tbl, branch.pin), column_name)/' pg_rowbranch--0.2.sql
     grep -c 'rowbranch.as_of_sql(tbl, branch.pin), column_name)$' pg_rowbranch--0.2.sql ;;
   rows_claimed_by_a_branch_of_a_branch_from_the_table_alone)
-    sed -i "s/written.layers_under, written.pins_under), key_columns);\$/'{}', '{}'), key_columns);/" pg_rowbranch--0.2.sql
+    sed -i "/^CREATE FUNCTION rowbranch.claim_sql(/,/^\\\$\\\$;/s/written.layers_under, written.pins_under), key_columns);\$/'{}', '{}'), key_columns);/" pg_rowbranch--0.2.sql
     grep -c "'{}', '{}'), key_columns);\$" pg_rowbranch--0.2.sql ;;
   given_keys_claimed_by_a_branch_of_a_branch_from_the_table_alone)
     sed -i "s/written.layers_under, written.pins_under), key_columns, inherited_columns, same_key,\$/'{}', '{}'), key_columns, inherited_columns, same_key,/" pg_rowbranch--0.2.sql
@@ -1546,17 +1540,22 @@ case "$mutation" in
     sed -i '/^assigns_key(/,/^}$/s/^\tBitmapset  \*made_of = columns_the_key_is_made_of(table);$/\tBitmapset  *made_of = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);/' src/routing.c
     grep -c 'Bitmapset  \*made_of = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);$' src/routing.c ;;
   upsert_of_a_generated_key_asked_by_key_columns)
-    sed -i '/^is_conflict_on_the_key(/,/^}$/s/^\tBitmapset  \*made_of = columns_the_key_is_made_of(table);$/\tBitmapset  *made_of = key_attnos;/' src/routing.c
-    grep -c 'Bitmapset  \*made_of = key_attnos;$' src/routing.c ;;
+    OLD='conflict_assigns_key(OnConflictExpr *conflict, Relation table)
+{
+	Bitmapset  *made_of = columns_the_key_is_made_of(table);' NEW='conflict_assigns_key(OnConflictExpr *conflict, Relation table)
+{
+	Bitmapset  *made_of = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   only_the_first_generated_key_column_makes_the_key)
     sed -i '/^columns_the_key_is_made_of(/,/^}$/s/->attgenerated != .\\0.)$/->attgenerated != 0 \&\& bms_equal(made_of, key_attnos))/' src/routing.c
     grep -c 'bms_equal(made_of, key_attnos))$' src/routing.c ;;
   given_rows_without_their_generated_keys)
-    sed -i '/^move_given_rows_to_with_query(/,/^}$/s/^\tif (has_generated_key(table))$/\tif (false)/' src/routing.c
-    grep -c 'if (false)' src/routing.c ;;
+    OLD='	if (generated != NULL)
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   moved_rows_without_their_generated_keys)
-    sed -i '/^move_rows_to_new_keys(/,/^}$/s/^\tif (has_generated_key(table))$/\tif (false)/' src/routing.c
-    grep -c 'if (false)' src/routing.c ;;
+    OLD='	if (generated_of_the_key != NULL)
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   given_rows_with_generated_keys_one_level_down)
     sed -i 's/^\t\tlevels.levels_added = 2;$/\t\tlevels.levels_added = 1;/' src/routing.c
     grep -c 'levels.levels_added = 1;' src/routing.c ;;
@@ -2078,7 +2077,7 @@ case "$mutation" in
 ' NEW='	if (true)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   upserts_call_no_update_trigger_of_the_statement)
-    OLD='also_updates ? begin_write(writer, CMD_UPDATE, false) : NULL' NEW='false ? begin_write(writer, CMD_UPDATE, false) : NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+    OLD='also_updates ? begin_write(writer, CMD_UPDATE, true) : NULL' NEW='false ? begin_write(writer, CMD_UPDATE, true) : NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   values_a_trigger_sets_not_held)
     OLD='bool		assigns = rowbranch_trigger_may_assign(held_by->rd_index->indrelid);' NEW='bool		assigns = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_moved_by_a_trigger)
@@ -2189,6 +2188,70 @@ case "$mutation" in
     OLD='		rowbranch_ask_no_check(writer);
 ' NEW='		(void) 0;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  copies_not_asked_for_a_conflict)
+    OLD='		writer->arbiterIndexes = lappend_oid(writer->arbiterIndexes, (Oid) strtoul(copies + 1, &behind, 10));
+' NEW='		(void) strtoul(copies + 1, &behind, 10);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_of_the_layer_asked_ahead_of_the_copies)
+    OLD='		if (!index->rd_index->indisprimary)
+			continue;
+' NEW='		if (true)
+			continue;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_found_by_the_key_taken_as_met)
+    OLD='WHERE rb_new.rb_in AND rb_inherited.rb_in AND %2$s) THEN true'\''' NEW='WHERE rb_new.rb_in AND rb_inherited.rb_in) THEN true'\''' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  rows_met_outside_the_predicate)
+    OLD='WHERE rb_new.rb_in AND rb_inherited.rb_in AND %2$s) THEN true'\''' NEW='WHERE %2$s) THEN true'\''' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  indexes_not_in_the_target_taken_as_met)
+    OLD='		if (!list_member_oid(indexes, index_of_the_check(layer_write, TEMPLATE_CHECKS_AHEAD_OF_VALUES + nth - 1, &copy_name)))
+' NEW='		(void) index_of_the_check(layer_write, TEMPLATE_CHECKS_AHEAD_OF_VALUES + nth - 1, &copy_name);
+		if (indexes == NIL)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_taken_as_the_target_always)
+    OLD='	if (met->is_the_key)
+		castNode' NEW='	if (true)
+		castNode' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  given_values_not_claimed)
+    OLD='by_values_too ? CLAIM_GIVEN_VALUES : CLAIM_GIVEN' NEW='CLAIM_GIVEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  given_values_looked_up_beside_the_layer)
+    OLD='rowbranch.read_sql(tbl, written.pin, NULL, false, written.layers_under, written.pins_under), key_columns);' NEW='rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), key_columns);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  given_rows_under_one_command)
+    OLD='stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " "' NEW='" "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  command_of_a_given_row_left_to_the_statement)
+    OLD='	write->state->es_output_cid = command_of_the_caller;
+' NEW='	(void) command_of_the_caller;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  indexes_not_held_taken_as_a_target)
+    OLD='		refuse_index_not_held(&met, layer_write, table);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  deferrable_targets_refused_as_the_others)
+    OLD='		if (!index->rd_index->indimmediate)
+' NEW='		if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claims_ahead_of_the_order_of_indexes)
+    OLD='	meet_the_copies_first(query_desc->planstate, estate);
+	foreach(cell, estate->es_subplanstates)
+		meet_the_copies_first(lfirst(cell), estate);
+' NEW='	if (claims != NIL)
+		run_claim(linitial(claims), estate, claim_command);
+	meet_the_copies_first(query_desc->planstate, estate);
+	foreach(cell, estate->es_subplanstates)
+		meet_the_copies_first(lfirst(cell), estate);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  upserts_taken_as_updates_of_every_column)
+    OLD='		if (write->onConflict == NULL || write->onConflict->action != ONCONFLICT_UPDATE)
+			layer_permission' NEW='		if (true)
+			layer_permission' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  columns_of_an_upsert_not_told_to_the_statement_triggers)
+    OLD='begin_write(writer, CMD_UPDATE, true)' NEW='begin_write(writer, CMD_UPDATE, false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  generated_columns_of_a_row_put_back_left)
+    OLD='		compute_every_generated_column(written, estate);
+' NEW='		(void) 0;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  generated_columns_all_told_as_updated)
+    OLD='		if (!bms_overlap(made_of, stated))
+' NEW='		if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   triggers_run_inside_the_relay)
     OLD='is_inside_a_relay = rowbranch_set_relay_under_way(false);' NEW='is_inside_a_relay = rowbranch_set_relay_under_way(rowbranch_relay_is_under_way());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   settings_of_a_trigger_lost)

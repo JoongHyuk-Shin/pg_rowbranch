@@ -155,6 +155,7 @@ SELECT * FROM on_both('INSERT INTO book VALUES (21, 1, ''u'', ''shelf 9'')');
 SELECT * FROM on_both('UPDATE book SET note = ''code w3'' WHERE id = 5');
 SELECT * FROM on_both('UPDATE book SET note = ''code v'' WHERE id = 5');
 SELECT * FROM on_both('INSERT INTO book VALUES (5, 1, ''z'', ''up'') ON CONFLICT (id) DO UPDATE SET code = excluded.code');
+SELECT * FROM on_both('INSERT INTO book VALUES (5, 1, ''z'', ''up'') ON CONFLICT (id) DO UPDATE SET note = excluded.note');
 SELECT * FROM on_both('INSERT INTO book VALUES (5, 1, ''z'', ''nothing'') ON CONFLICT DO NOTHING');
 SELECT * FROM on_both('TRUNCATE book');
 SELECT * FROM on_both('UPDATE book SET note = ''id 500'' WHERE id = 5');
