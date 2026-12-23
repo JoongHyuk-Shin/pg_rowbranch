@@ -818,6 +818,43 @@ DROP VIEW moved_seen;
 DROP TABLE moved, paired;
 DROP SEQUENCE moved_key;
 DROP ROLE regress_rb_mover;
+CREATE TABLE doubled (id integer GENERATED ALWAYS AS (a * 2) STORED PRIMARY KEY, a integer NOT NULL, note text);
+INSERT INTO doubled (a, note) VALUES (1, 'n1'), (2, 'n2'), (3, 'n3');
+SELECT rowbranch.enable('doubled');
+SELECT rowbranch.create_branch('doubles');
+SET rowbranch.branch = 'doubles';
+UPDATE doubled SET a = 2 WHERE id = 6;
+UPDATE doubled SET a = 7 WHERE id = 6 RETURNING id;
+INSERT INTO doubled (a, note) VALUES (1, 'again') ON CONFLICT (id) DO UPDATE SET a = 5;
+INSERT INTO doubled (a, note) VALUES (1, 'taken'), (4, 'new') ON CONFLICT (id) DO UPDATE SET note = excluded.note;
+INSERT INTO doubled (a, note) VALUES (2, 'skipped'), (5, 'new'), (5, 'twice') ON CONFLICT DO NOTHING;
+SELECT * FROM doubled ORDER BY id;
+RESET rowbranch.branch;
+SELECT tbl, pk, op FROM rowbranch.diff('doubles') ORDER BY pk::text;
+SELECT rowbranch.merge('doubles');
+SELECT * FROM doubled ORDER BY id;
+SELECT rowbranch.drop_branch('doubles');
+DROP TABLE doubled;
+CREATE TABLE paired (tenant integer, a integer NOT NULL, code text COLLATE "POSIX" NOT NULL, note text,
+                     twice bigint GENERATED ALWAYS AS (a * 2) STORED, tag text COLLATE "C" GENERATED ALWAYS AS (code) STORED,
+                     PRIMARY KEY (tenant, twice, tag));
+INSERT INTO paired (tenant, a, code, note) VALUES (1, 1, 'x', 'n1'), (1, 2, 'x', 'n2'), (2, 1, 'x', 'n3');
+CREATE TABLE from_itself (id bigint GENERATED ALWAYS AS (tableoid::bigint * 0 + a) STORED PRIMARY KEY, a integer);
+SELECT rowbranch.enable('paired'), rowbranch.enable('from_itself');
+SELECT rowbranch.create_branch('pairs');
+SET rowbranch.branch = 'pairs';
+UPDATE paired p SET note = p.note || o.v FROM (VALUES (1, '+'), (1, '+'), (2, '-')) AS o(k, v) WHERE o.k = p.a;
+INSERT INTO paired (tenant, a, code, note) VALUES (1, 1, 'x', 'taken'), (3, 1, 'x', 'new')
+    ON CONFLICT (tenant, twice, tag) DO UPDATE SET note = excluded.note;
+WITH more (tenant, a, code, note) AS (VALUES (3, 1, 'x', ', then taken'), (4, 1, 'x', 'new'))
+INSERT INTO paired (tenant, a, code, note) SELECT * FROM more
+    ON CONFLICT (tenant, twice, tag) DO UPDATE SET note = paired.note || excluded.note;
+UPDATE paired SET code = 'y' WHERE tenant = 1;
+SELECT * FROM paired ORDER BY tenant, twice, tag;
+UPDATE from_itself SET a = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('pairs');
+DROP TABLE paired, from_itself;
 
 CREATE TABLE held (id integer PRIMARY KEY, email text NOT NULL UNIQUE, login text, slot integer, live boolean DEFAULT true, a integer, b integer,
                    n integer, doubled integer GENERATED ALWAYS AS (n * 2) STORED, code text UNIQUE DEFERRABLE, per integer);

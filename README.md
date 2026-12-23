@@ -11,7 +11,7 @@ pg_rowbranch adds branches to the rows of ordinary PostgreSQL 18 tables. After `
 - `enable` and `disable`, by a superuser or the table's owner
 - `create_branch`, `drop_branch` and `branches()`; a branch is made from `main` or from another branch, to any depth
 - `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `COPY ... FROM` and `INSERT ... ON CONFLICT` on the primary key, on a branch
-- `UPDATE` of a key column on a branch: the row leaves its old key and is read at the new one. `diff` and `merge` see a delete and an insert, so a row that a branch and its parent each moved to a different key is at both keys after `merge`. A key that another row of the branch holds raises `23505`; two rows can take each other's key in one statement, which on `main` the table's own key refuses
+- `UPDATE` of a key column on a branch: the row leaves its old key and is read at the new one. `diff` and `merge` see a delete and an insert, so a row that a branch and its parent each moved to a different key is at both keys after `merge`. A key that another row of the branch holds raises `23505`; two rows can take each other's key in one statement, which on `main` the table's own key refuses. Where a key column is generated, an `UPDATE` of a column its expression reads is an `UPDATE` of a key column, here and below
 - The table's unique indexes and constraints on a branch: among the rows a branch reads, its own and the ones it inherits, a write that would leave two rows with one value raises `23505` with the table's constraint name and a plain table's message. Indexes on expressions, partial indexes and `NULLS NOT DISTINCT` are held the same way. A unique index made on a table is refused, with the branch named, while a branch reads two rows with one value
 - `TRUNCATE` of an enabled table. On `main` it empties the table and every branch and tag goes on reading the rows it read. On a branch it empties the branch's view of the tables it names, and of the ones `CASCADE` reaches, and leaves `main` and the other branches as they were. Each row is kept for its readers, so the statement takes the time of deleting every row
 - `diff`, `conflicts` and `merge` of a branch into the branch it was made from
@@ -28,6 +28,7 @@ These raise an error on a branch:
 - `SELECT ... FOR UPDATE` and the other locking clauses
 - `MERGE`, `INSERT ... ON CONFLICT` on another unique key, and `WHERE CURRENT OF`
 - `UPDATE` of a key column with `RETURNING` of `old` values or of another table's columns, or with `SET (a, b) = (SELECT ...)`, or by the `DO UPDATE` of an `INSERT ... ON CONFLICT`
+- `UPDATE` of a key column and `INSERT ... ON CONFLICT` where a key column is generated from `tableoid`
 - `TABLESAMPLE`
 - A read of a system column of an enabled table, such as `ctid`, `xmin` or `tableoid`
 - `TRUNCATE` of an enabled table together with a table that is not enabled, of a table whose inheritance child is enabled, and of an enabled table with `FORCE ROW LEVEL SECURITY`

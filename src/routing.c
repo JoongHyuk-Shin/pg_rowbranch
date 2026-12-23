@@ -32,6 +32,7 @@
 #include "parser/parse_oper.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
+#include "rewrite/rewriteHandler.h"
 #include "rewrite/rewriteManip.h"
 #include "storage/bufpage.h"
 #include "storage/lmgr.h"
@@ -58,6 +59,7 @@ PG_FUNCTION_INFO_V1(rowbranch_forget_plans);
 #define CLAIM_ALIAS "rb_claim"
 #define LAYER_PAGES_PLANNED_AT_LEAST 10
 #define GIVEN_ALIAS "rb_given"
+#define MOVED_ALIAS "rb_moved"
 #define BRANCH_LIST_NAME 1
 #define BRANCH_LIST_LAYER 2
 #define BRANCH_LIST_PIN 4
@@ -167,6 +169,7 @@ static void route_writes_in_with(Query *statement, RouteContext *context);
 static bool is_routable_write(Query *write, Relation table);
 static bool is_conflict_on_the_key(Query *write, Relation table);
 static bool assigns_key(Query *write, Relation table);
+static Bitmapset *columns_the_key_is_made_of(Relation table);
 static bool assigns_from_one_subquery(Query *write);
 static bool returns_more_than_the_new_row(Query *write);
 static bool other_value_walker(Node *node, void *context_pointer);
@@ -180,9 +183,11 @@ static void claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry 
 											 RouteContext *context);
 static bool raise_cte_levels_walker(Node *node, void *context_pointer);
 static void count_reference(List *with_queries, const char *name);
-static void keep_one_row_per_key(Query *claimed_rows, Relation table);
+static void keep_one_row_per_key(Query *claimed_rows, Relation table, Index target_index);
 static CommonTableExpr *claim_of_given_keys(Query *write, Relation table, RouteContext *context);
 static void move_given_rows_to_with_query(Query *write, Relation table);
+static bool has_generated_key(Relation table);
+static Query *rows_with_generated_keys(RangeTblEntry *rows, List *row_columns, Relation table);
 static RangeTblEntry *inert_entry(void);
 static void point_at_given_rows(Query *own_text);
 static Query *move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *context);
@@ -479,6 +484,7 @@ is_conflict_on_the_key(Query *write, Relation table)
 {
 	OnConflictExpr *conflict = write->onConflict;
 	Bitmapset  *key_attnos = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+	Bitmapset  *made_of = columns_the_key_is_made_of(table);
 	Bitmapset  *named_attnos = NULL;
 	ListCell   *cell;
 
@@ -488,7 +494,7 @@ is_conflict_on_the_key(Query *write, Relation table)
 	{
 		TargetEntry *assignment = lfirst_node(TargetEntry, cell);
 
-		if (assignment->resjunk || bms_is_member(assignment->resno - FirstLowInvalidHeapAttributeNumber, key_attnos))
+		if (assignment->resjunk || bms_is_member(assignment->resno - FirstLowInvalidHeapAttributeNumber, made_of))
 			return false;
 	}
 	if (OidIsValid(conflict->constraint))
@@ -512,17 +518,33 @@ is_conflict_on_the_key(Query *write, Relation table)
 static bool
 assigns_key(Query *write, Relation table)
 {
-	Bitmapset  *key_attnos = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+	Bitmapset  *made_of = columns_the_key_is_made_of(table);
 	ListCell   *cell;
 
 	foreach(cell, write->targetList)
 	{
 		TargetEntry *assignment = lfirst_node(TargetEntry, cell);
 
-		if (!assignment->resjunk && bms_is_member(assignment->resno - FirstLowInvalidHeapAttributeNumber, key_attnos))
+		if (!assignment->resjunk && bms_is_member(assignment->resno - FirstLowInvalidHeapAttributeNumber, made_of))
 			return true;
 	}
 	return false;
+}
+
+static Bitmapset *
+columns_the_key_is_made_of(Relation table)
+{
+	Bitmapset  *key_attnos = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+	Bitmapset  *made_of = bms_copy(key_attnos);
+
+	for (int member = -1; (member = bms_next_member(key_attnos, member)) >= 0;)
+	{
+		AttrNumber	attno = member + FirstLowInvalidHeapAttributeNumber;
+
+		if (TupleDescAttr(RelationGetDescr(table), attno - 1)->attgenerated != '\0')
+			pull_varattnos(build_generation_expression(table, attno), 1, &made_of);
+	}
+	return made_of;
 }
 
 static bool
@@ -692,7 +714,7 @@ claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, 
 	ChangeVarNodes((Node *) claimed_rows->targetList, 1, target_index, 0);
 	query_tree_walker(claimed_rows, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
 	if (list_length(write->jointree->fromlist) != 1 || !IsA(linitial(write->jointree->fromlist), RangeTblRef))
-		keep_one_row_per_key(claimed_rows, table);
+		keep_one_row_per_key(claimed_rows, table, target_index);
 }
 
 static bool
@@ -744,27 +766,37 @@ count_reference(List *with_queries, const char *name)
 }
 
 static void
-keep_one_row_per_key(Query *claimed_rows, Relation table)
+keep_one_row_per_key(Query *claimed_rows, Relation table, Index target_index)
 {
+	TupleDesc	columns = RelationGetDescr(table);
 	Bitmapset  *key_attnos = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
 	Index		sort_reference = 0;
-	ListCell   *cell;
 
-	foreach(cell, claimed_rows->targetList)
+	for (int member = -1; (member = bms_next_member(key_attnos, member)) >= 0;)
 	{
-		TargetEntry *column = lfirst_node(TargetEntry, cell);
-		SortGroupClause *distinct_on;
-		Var		   *value;
+		AttrNumber	attno = member + FirstLowInvalidHeapAttributeNumber;
+		Form_pg_attribute attribute = TupleDescAttr(columns, attno - 1);
+		SortGroupClause *distinct_on = makeNode(SortGroupClause);
+		TargetEntry *key_column = NULL;
+		ListCell   *cell;
 
-		if (!IsA(column->expr, Var))
-			continue;
-		value = (Var *) column->expr;
-		if (!bms_is_member(value->varattno - FirstLowInvalidHeapAttributeNumber, key_attnos))
-			continue;
-		distinct_on = makeNode(SortGroupClause);
-		column->ressortgroupref = ++sort_reference;
+		foreach(cell, claimed_rows->targetList)
+		{
+			TargetEntry *column = lfirst_node(TargetEntry, cell);
+
+			if (IsA(column->expr, Var) && ((Var *) column->expr)->varno == target_index && ((Var *) column->expr)->varattno == attno)
+				key_column = column;
+		}
+		if (key_column == NULL)
+		{
+			Var		   *value = makeVar(target_index, attno, attribute->atttypid, attribute->atttypmod, attribute->attcollation, 0);
+
+			key_column = makeTargetEntry((Expr *) value, list_length(claimed_rows->targetList) + 1, NULL, true);
+			claimed_rows->targetList = lappend(claimed_rows->targetList, key_column);
+		}
+		key_column->ressortgroupref = ++sort_reference;
 		distinct_on->tleSortGroupRef = sort_reference;
-		get_sort_group_operators(value->vartype, true, true, false,
+		get_sort_group_operators(attribute->atttypid, true, true, false,
 								 &distinct_on->sortop, &distinct_on->eqop, NULL, &distinct_on->hashable);
 		claimed_rows->distinctClause = lappend(claimed_rows->distinctClause, distinct_on);
 	}
@@ -837,15 +869,33 @@ move_given_rows_to_with_query(Query *write, Relation table)
 		value = assigned != NULL ? assigned->expr :
 			(Expr *) makeNullConst(attribute->atttypid, attribute->atttypmod, attribute->attcollation);
 		given->targetList = lappend(given->targetList, makeTargetEntry(value, ++given_attno, name, false));
-		names = lappend(names, makeString(name));
-		with_query->ctecoltypes = lappend_oid(with_query->ctecoltypes, exprType((Node *) value));
-		with_query->ctecoltypmods = lappend_int(with_query->ctecoltypmods, exprTypmod((Node *) value));
-		with_query->ctecolcollations = lappend_oid(with_query->ctecolcollations, exprCollation((Node *) value));
 		given_value = makeVar(reference_index, given_attno, exprType((Node *) value), exprTypmod((Node *) value),
 							  exprCollation((Node *) value), 0);
 		taken = lappend(taken, makeTargetEntry((Expr *) given_value, attribute->attnum, name, false));
 	}
-	query_tree_walker(given, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
+	if (has_generated_key(table))
+	{
+		RangeTblEntry *values = makeNode(RangeTblEntry);
+
+		levels.levels_added = 2;
+		values->rtekind = RTE_SUBQUERY;
+		values->subquery = given;
+		values->eref = makeAlias(GIVEN_ALIAS, NIL);
+		values->inFromCl = true;
+		query_tree_walker(given, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
+		given = rows_with_generated_keys(values, given->targetList, table);
+	}
+	else
+		query_tree_walker(given, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
+	foreach(cell, given->targetList)
+	{
+		TargetEntry *column = lfirst_node(TargetEntry, cell);
+
+		names = lappend(names, makeString(column->resname));
+		with_query->ctecoltypes = lappend_oid(with_query->ctecoltypes, exprType((Node *) column->expr));
+		with_query->ctecoltypmods = lappend_int(with_query->ctecoltypmods, exprTypmod((Node *) column->expr));
+		with_query->ctecolcollations = lappend_oid(with_query->ctecolcollations, exprCollation((Node *) column->expr));
+	}
 	with_query->ctename = GIVEN_MARK;
 	with_query->ctecolnames = names;
 	with_query->ctematerialized = CTEMaterializeAlways;
@@ -873,6 +923,77 @@ move_given_rows_to_with_query(Query *write, Relation table)
 	write->targetList = taken;
 	write->jointree = makeFromExpr(list_make1(from_given), NULL);
 	write->cteList = lappend(write->cteList, with_query);
+}
+
+static bool
+has_generated_key(Relation table)
+{
+	TupleDesc	columns = RelationGetDescr(table);
+	Bitmapset  *key_attnos = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+
+	for (int member = -1; (member = bms_next_member(key_attnos, member)) >= 0;)
+	{
+		if (TupleDescAttr(columns, member + FirstLowInvalidHeapAttributeNumber - 1)->attgenerated != '\0')
+			return true;
+	}
+	return false;
+}
+
+static Query *
+rows_with_generated_keys(RangeTblEntry *rows, List *row_columns, Relation table)
+{
+	TupleDesc	columns = RelationGetDescr(table);
+	Bitmapset  *key_attnos = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+	AttrMap    *positions = make_attrmap(columns->natts);
+	Query	   *keyed = makeNode(Query);
+	RangeTblRef *from_rows = makeNode(RangeTblRef);
+	AttrNumber	position = 0;
+	ListCell   *cell;
+
+	keyed->commandType = CMD_SELECT;
+	keyed->canSetTag = true;
+	keyed->rtable = list_make1(rows);
+	from_rows->rtindex = 1;
+	keyed->jointree = makeFromExpr(list_make1(from_rows), NULL);
+	foreach(cell, row_columns)
+	{
+		TargetEntry *column = lfirst_node(TargetEntry, cell);
+		Var		   *value = makeVar(1, column->resno, exprType((Node *) column->expr), exprTypmod((Node *) column->expr),
+									exprCollation((Node *) column->expr), 0);
+
+		rows->eref->colnames = lappend(rows->eref->colnames, makeString(pstrdup(column->resname)));
+		keyed->targetList = lappend(keyed->targetList, makeTargetEntry((Expr *) value, column->resno, pstrdup(column->resname), false));
+	}
+	for (int column = 0; column < columns->natts; column++)
+	{
+		Form_pg_attribute attribute = TupleDescAttr(columns, column);
+
+		if (!attribute->attisdropped && attribute->attgenerated == '\0')
+			positions->attnums[column] = ++position;
+	}
+	for (int member = -1; (member = bms_next_member(key_attnos, member)) >= 0;)
+	{
+		AttrNumber	attno = member + FirstLowInvalidHeapAttributeNumber;
+		Form_pg_attribute attribute = TupleDescAttr(columns, attno - 1);
+		Bitmapset  *made_of = NULL;
+		Node	   *value;
+		bool		found_whole_row;
+
+		if (attribute->attgenerated == '\0')
+			continue;
+		value = build_generation_expression(table, attno);
+		pull_varattnos(value, 1, &made_of);
+		if (!bms_is_empty(made_of) && bms_next_member(made_of, -1) < -FirstLowInvalidHeapAttributeNumber)
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("key column \"%s\" of \"%s\" is generated from a system column, which a write on a branch cannot follow",
+							NameStr(attribute->attname), RelationGetRelationName(table))));
+		value = map_variable_attnos(value, 1, 0, positions, InvalidOid, &found_whole_row);
+		keyed->targetList = lappend(keyed->targetList,
+									makeTargetEntry((Expr *) value, list_length(keyed->targetList) + 1,
+													pstrdup(NameStr(attribute->attname)), false));
+	}
+	return keyed;
 }
 
 static RangeTblEntry *
@@ -930,6 +1051,38 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	ChangeVarNodes(own_rows, put->resultRelation, target_index, 0);
 	write->jointree->quals = make_and_qual(write->jointree->quals, own_rows);
 	write->returningList = values_at_the_new_key(write->targetList, table, target_index);
+	if (has_generated_key(table))
+	{
+		RangeTblEntry *moved = copyObject(moved_rows_read);
+		List	   *names = NIL;
+		ListCell   *cell;
+
+		moved->ctelevelsup++;
+		moved->eref = makeAlias(MOVED_ALIAS, NIL);
+		moved->coltypes = NIL;
+		moved->coltypmods = NIL;
+		moved->colcollations = NIL;
+		foreach(cell, write->returningList)
+		{
+			TargetEntry *column = lfirst_node(TargetEntry, cell);
+
+			names = lappend(names, makeString(pstrdup(column->resname)));
+			moved->coltypes = lappend_oid(moved->coltypes, exprType((Node *) column->expr));
+			moved->coltypmods = lappend_int(moved->coltypmods, exprTypmod((Node *) column->expr));
+			moved->colcollations = lappend_oid(moved->colcollations, exprCollation((Node *) column->expr));
+		}
+		moved_rows->ctecolnames = names;
+		moved_rows->ctecoltypes = moved->coltypes;
+		moved_rows->ctecoltypmods = moved->coltypmods;
+		moved_rows->ctecolcollations = moved->colcollations;
+		moved_rows_read->rtekind = RTE_SUBQUERY;
+		moved_rows_read->subquery = rows_with_generated_keys(moved, write->returningList, table);
+		moved_rows_read->ctename = NULL;
+		moved_rows_read->coltypes = NIL;
+		moved_rows_read->coltypmods = NIL;
+		moved_rows_read->colcollations = NIL;
+		moved_rows_read = moved;
+	}
 	write->targetList = list_make1(makeTargetEntry((Expr *) makeBoolConst(true, false), LAYER_DEAD_ATTNO, "rb_dead", false));
 	write->withCheckOptions = NIL;
 	write->cteList = NIL;

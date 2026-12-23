@@ -1083,6 +1083,15 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION rowbranch.given_columns_sql(tbl regclass) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY a.attgenerated <> '', a.attnum)
+      FROM pg_attribute a
+     WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped
+       AND (a.attgenerated = '' OR EXISTS (SELECT 1 FROM pg_index i
+                                            WHERE i.indrelid = tbl AND i.indisprimary AND a.attnum = ANY ((i.indkey::smallint[])[0:i.indnkeyatts - 1])))
+$$;
+
 CREATE FUNCTION rowbranch.claim_given_sql(tbl regclass, branch text) RETURNS text
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
@@ -1113,13 +1122,14 @@ BEGIN
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
      WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
-    RETURN format('WITH rb_given AS (SELECT %2$s FROM %1$s WHERE false)'
+    RETURN format('WITH rb_given AS (SELECT %8$s FROM %1$s WHERE false)'
                   ' INSERT INTO %1$s AS rb_claim (rb_layer, rb_dead, %2$s) SELECT %3$s, false, %6$s'
                   ' FROM (SELECT DISTINCT %5$s FROM rb_given) AS rb_key'
                   ' CROSS JOIN LATERAL (SELECT * FROM (%4$s) AS rb_read WHERE %7$s OFFSET 0) AS rb_inherited'
                   ' ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = rb_claim.rb_dead',
                   storage.layer, table_columns, written.layer,
-                  rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), key_columns, inherited_columns, same_key);
+                  rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), key_columns, inherited_columns, same_key,
+                  rowbranch.given_columns_sql(tbl));
 END
 $$;
 
@@ -1127,17 +1137,12 @@ CREATE FUNCTION rowbranch.first_given_sql(tbl regclass, branch text) RETURNS tex
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     storage rowbranch.enabled;
-    table_columns text;
     key_columns text;
 BEGIN
     SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'table % is not enabled for branching', tbl USING ERRCODE = '55000';
     END IF;
-    SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum)
-      INTO table_columns
-      FROM pg_attribute
-     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
     SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position)
       INTO key_columns
       FROM pg_index i
@@ -1148,7 +1153,7 @@ BEGIN
                   ' SELECT DISTINCT ON (%3$s) %2$s'
                   ' FROM (SELECT rb_given.*, row_number() OVER () AS rb_nth FROM rb_given) AS rb_numbered'
                   ' ORDER BY %3$s, rb_nth',
-                  storage.layer, table_columns, key_columns);
+                  storage.layer, rowbranch.given_columns_sql(tbl), key_columns);
 END
 $$;
 
@@ -1197,14 +1202,14 @@ BEGIN
                        THEN format('SELECT %1$s, CASE WHEN count(*) OVER (PARTITION BY %2$s) > 1 THEN rowbranch.duplicate_key(%3$L::regclass) ELSE false END, %4$s FROM rb_moved',
                                    written.layer, key_columns, tbl::oid, table_columns)
                        ELSE format('SELECT %1$s, false, %2$s', written.layer, null_columns) END;
-    RETURN format(CASE WHEN of_moved_rows THEN 'WITH rb_moved AS (SELECT %2$s FROM %1$s WHERE false) ' ELSE '' END ||
+    RETURN format(CASE WHEN of_moved_rows THEN 'WITH rb_moved AS (SELECT %11$s FROM %1$s WHERE false) ' ELSE '' END ||
                   'INSERT INTO %1$s AS rb_row (rb_layer, rb_dead, %2$s) %4$s'
                   ' ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = false, %6$s'
                   ' WHERE CASE WHEN rb_row.rb_dead THEN true ELSE rowbranch.duplicate_key(%7$L::regclass) END'
                   ' RETURNING CASE WHEN EXISTS (SELECT 1 FROM (%8$s) AS rb_inherited WHERE %9$s) THEN rowbranch.duplicate_key(%7$L::regclass) ELSE true END,'
                   ' rb_row.rb_layer = %3$s AND NOT rb_row.rb_dead%10$s',
                   storage.layer, table_columns, written.layer, given_rows, key_columns, taken_columns, tbl::oid,
-                  inherited_read, inherits_key, rowbranch.free_values_sql(tbl, inherited_read));
+                  inherited_read, inherits_key, rowbranch.free_values_sql(tbl, inherited_read), rowbranch.given_columns_sql(tbl));
 END
 $$;
 

@@ -1428,6 +1428,30 @@ case "$mutation" in
   triggers_of_the_layer_stay_switched)
     sed -i 's/^              CROSS JOIN LATERAL (VALUES (e.relid), (e.history), (e.layer), (e.layer_history)) AS kept(relid)$/              CROSS JOIN LATERAL (VALUES (e.relid)) AS kept(relid)/' pg_rowbranch--0.2.sql
     grep -c ' (VALUES (e.relid)) AS kept(relid)$' pg_rowbranch--0.2.sql ;;
+  update_of_a_generated_key_asked_by_key_columns)
+    sed -i '/^assigns_key(/,/^}$/s/^\tBitmapset  \*made_of = columns_the_key_is_made_of(table);$/\tBitmapset  *made_of = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);/' src/routing.c
+    grep -c 'Bitmapset  \*made_of = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);$' src/routing.c ;;
+  upsert_of_a_generated_key_asked_by_key_columns)
+    sed -i '/^is_conflict_on_the_key(/,/^}$/s/^\tBitmapset  \*made_of = columns_the_key_is_made_of(table);$/\tBitmapset  *made_of = key_attnos;/' src/routing.c
+    grep -c 'Bitmapset  \*made_of = key_attnos;$' src/routing.c ;;
+  only_the_first_generated_key_column_makes_the_key)
+    sed -i '/^columns_the_key_is_made_of(/,/^}$/s/->attgenerated != .\\0.)$/->attgenerated != 0 \&\& bms_equal(made_of, key_attnos))/' src/routing.c
+    grep -c 'bms_equal(made_of, key_attnos))$' src/routing.c ;;
+  given_rows_without_their_generated_keys)
+    sed -i '/^move_given_rows_to_with_query(/,/^}$/s/^\tif (has_generated_key(table))$/\tif (false)/' src/routing.c
+    grep -c 'if (false)' src/routing.c ;;
+  moved_rows_without_their_generated_keys)
+    sed -i '/^move_rows_to_new_keys(/,/^}$/s/^\tif (has_generated_key(table))$/\tif (false)/' src/routing.c
+    grep -c 'if (false)' src/routing.c ;;
+  given_rows_with_generated_keys_one_level_down)
+    sed -i 's/^\t\tlevels.levels_added = 2;$/\t\tlevels.levels_added = 1;/' src/routing.c
+    grep -c 'levels.levels_added = 1;' src/routing.c ;;
+  one_claimed_row_for_each_copied_key_column)
+    sed -i '/^keep_one_row_per_key(/,/^}$/s/^\t\tif (key_column == NULL)$/\t\tif (key_column == NULL)\n\t\t\tcontinue;\n\t\tif (false)/' src/routing.c
+    grep -c 'if (false)' src/routing.c ;;
+  key_generated_from_a_system_column_goes_on)
+    sed -i 's/^\t\tif (!bms_is_empty(made_of) \&\& bms_next_member(made_of, -1) < -FirstLowInvalidHeapAttributeNumber)$/\t\tif (false)/' src/routing.c
+    grep -c 'if (false)' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
