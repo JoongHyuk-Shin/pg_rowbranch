@@ -2177,6 +2177,11 @@ case "$mutation" in
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   virtual_columns_a_trigger_sets_shown)
     OLD=' ? returned : without_virtual_values(returned, RelationGetDescr(event->table));' NEW=' || without_virtual_values == NULL ? returned : returned;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  routed_reads_forget_their_table)
+    OLD='	reference->subquery = read;
+' NEW='	reference->subquery = read;
+	reference->relid = InvalidOid;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   triggers_run_inside_the_relay)
     OLD='is_inside_a_relay = rowbranch_set_relay_under_way(false);' NEW='is_inside_a_relay = rowbranch_set_relay_under_way(rowbranch_relay_is_under_way());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   settings_of_a_trigger_lost)

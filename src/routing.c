@@ -1931,9 +1931,6 @@ route_reference(Query *query, RangeTblEntry *reference, RouteContext *context)
 	}
 	reference->rtekind = RTE_SUBQUERY;
 	reference->subquery = read;
-	reference->relid = InvalidOid;
-	reference->relkind = 0;
-	reference->rellockmode = 0;
 	reference->perminfoindex = 0;
 	reference->inh = false;
 	reference->security_barrier = false;

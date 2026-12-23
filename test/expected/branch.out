@@ -1173,6 +1173,17 @@ UPDATE shelf s SET seen = (SELECT count(*) FROM todo) FROM taken WHERE s.id = ta
   2 |    2
 (2 rows)
 
+UPDATE shelf s SET v = s.v FROM shelf other WHERE s.id = 3 AND other.id = 1 RETURNING s.id, other, (other).v;
+ id |  other   | v  
+----+----------+----
+  3 | (1,10,2) | 10
+(1 row)
+
+DELETE FROM crate c USING shelf s WHERE c.id = -1 AND s.id = c.id RETURNING s;
+ s 
+---
+(0 rows)
+
 WITH u AS (UPDATE shelf SET v = v + 1 WHERE id = 3 RETURNING v) SELECT u.v, (SELECT v FROM shelf WHERE id = 3) AS read_by_the_statement FROM u;
  v  | read_by_the_statement 
 ----+-----------------------

@@ -427,6 +427,8 @@ EXECUTE plain_bump(3);
 SET rowbranch.branch = 'parts';
 WITH taken AS (DELETE FROM todo RETURNING id)
 UPDATE shelf s SET seen = (SELECT count(*) FROM todo) FROM taken WHERE s.id = taken.id RETURNING s.id, s.seen;
+UPDATE shelf s SET v = s.v FROM shelf other WHERE s.id = 3 AND other.id = 1 RETURNING s.id, other, (other).v;
+DELETE FROM crate c USING shelf s WHERE c.id = -1 AND s.id = c.id RETURNING s;
 WITH u AS (UPDATE shelf SET v = v + 1 WHERE id = 3 RETURNING v) SELECT u.v, (SELECT v FROM shelf WHERE id = 3) AS read_by_the_statement FROM u;
 WITH d AS (DELETE FROM shelf WHERE id = 4 RETURNING id), u AS (UPDATE crate c SET v = v + 1 FROM d WHERE c.id = d.id RETURNING c.id, c.v) SELECT * FROM u;
 WITH a AS (UPDATE shelf SET v = v + 100 WHERE id = 5 RETURNING v), b AS (UPDATE shelf SET v = v + 1000 WHERE id = 5 RETURNING v)
