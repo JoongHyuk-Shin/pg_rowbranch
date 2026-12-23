@@ -2,6 +2,10 @@
 #define ROWBRANCH_H
 
 #include "postgres.h"
+
+#include "commands/trigger.h"
+#include "nodes/execnodes.h"
+#include "tcop/dest.h"
 #include "utils/snapshot.h"
 
 #define LAYER_NUMBER_ATTNO 1
@@ -15,8 +19,32 @@ typedef enum RowbranchWriteKind
 	KEYS_ARE_MOVED
 } RowbranchWriteKind;
 
-extern RowbranchWriteKind rowbranch_write_under_way;
+typedef struct RowbranchStatement
+{
+	RowbranchWriteKind writes;
+	bool		writes_as_stated;
+	bool		is_of_a_merge;
+	EState	   *trigger_level;
+	const char *branch_written;
+	struct RowbranchStatement *caller;
+} RowbranchStatement;
+
+typedef struct RowbranchRowEvent
+{
+	Relation	layer;
+	TupleTableSlot *new_layer_row;
+	Relation	table;
+	Oid			only_constraint;
+	TupleTableSlot *old_row;
+	TupleTableSlot *new_row;
+	Bitmapset  *assigned;
+	bool		was_old_row_written_by_this_transaction;
+	bool		is_of_a_layer_left_behind;
+} RowbranchRowEvent;
+
+extern RowbranchStatement rowbranch_statement;
 extern bool rowbranch_writes_are_copies;
+extern DestReceiver *rowbranch_destination_of_a_merge;
 
 extern void rowbranch_install_shared_memory_hooks(void);
 extern void rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid);
@@ -30,6 +58,22 @@ extern void rowbranch_require_own_storage_relation(Oid beside_oid);
 extern bool rowbranch_relay_is_under_way(void);
 extern bool rowbranch_run_as_nested_in_the_relay(int *security_context);
 extern void rowbranch_go_on_with_the_relay(bool is_relayed, int security_context);
+extern bool rowbranch_set_relay_under_way(bool under_way);
+extern Oid	rowbranch_table_of_the_layer(Relation layer);
+extern bool rowbranch_is_dead(TupleTableSlot *layer_row);
+extern TupleTableSlot *rowbranch_store_row_of_the_table(TupleTableSlot *row, TupleTableSlot *layer_row);
+extern Bitmapset *rowbranch_columns_of_the_table(const Bitmapset *layer_columns);
+extern CmdType rowbranch_command_stated(ModifyTableState *writer, bool *also_updates);
+extern bool rowbranch_fires_in_the_session(Trigger *trigger);
+extern bool rowbranch_trigger_may_assign(Oid table_oid);
+extern void rowbranch_refuse_to_move_keys_under_triggers(Relation layer);
+extern void rowbranch_silence_triggers(EState *estate);
+extern bool rowbranch_call_before_row_triggers(RowbranchRowEvent *event, HeapTuple *replaced);
+extern void rowbranch_call_after_row_trigger(RowbranchRowEvent *event, Trigger *trigger);
+extern void rowbranch_hide_from_the_statement_triggers(ModifyTableState *writer);
+extern void rowbranch_free_rows_of_the_statement(void);
+extern void rowbranch_watch_write(ModifyTableState *writer, bool is_of_a_merge);
+extern void rowbranch_call_truncate_triggers(Oid table_oid, bool is_over);
 extern void rowbranch_note_key_statement_of_the_table(void);
 extern bool rowbranch_is_enabled_table(Oid table_oid);
 extern void rowbranch_refuse_snapshot_older_than_the_mark(Snapshot snapshot, Oid table_oid);

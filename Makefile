@@ -1,5 +1,5 @@
 MODULE_big = pg_rowbranch
-OBJS = src/module.o src/pins.o src/history.o src/routing.o src/storage.o src/calls.o src/changes.o src/copy.o src/columns.o src/keys.o src/relay.o
+OBJS = src/module.o src/pins.o src/history.o src/routing.o src/storage.o src/calls.o src/changes.o src/copy.o src/columns.o src/keys.o src/relay.o src/triggers.o
 EXTENSION = pg_rowbranch
 DATA = pg_rowbranch--0.2.sql
 

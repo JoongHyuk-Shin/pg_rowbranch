@@ -382,6 +382,8 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 		ereport(NOTICE,
 				(errmsg("truncate cascades to table \"%s\"", get_rel_name(lfirst_oid(cell)))));
 	rowbranch_hold_back_writers_of_the_branch();
+	foreach(cell, enabled)
+		rowbranch_call_truncate_triggers(lfirst_oid(cell), false);
 	rowbranch_writes_are_copies = true;
 	PG_TRY();
 	{
@@ -393,6 +395,8 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 		rowbranch_writes_are_copies = false;
 	}
 	PG_END_TRY();
+	foreach(cell, enabled)
+		rowbranch_call_truncate_triggers(lfirst_oid(cell), true);
 	return true;
 }
 

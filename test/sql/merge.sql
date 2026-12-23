@@ -243,16 +243,16 @@ SELECT count(*) AS conflicts FROM rowbranch.conflicts('shapes');
 SELECT rowbranch.merge('shapes');
 SELECT qty FROM line;
 SELECT k, v FROM paired ORDER BY k;
-CREATE FUNCTION keep_out() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
-CREATE TRIGGER keeps_out BEFORE UPDATE ON line FOR EACH ROW EXECUTE FUNCTION keep_out();
 SET rowbranch.branch = 'shapes';
 UPDATE line SET qty = 3;
 RESET rowbranch.branch;
+CREATE TABLE beside_line (LIKE line);
+CREATE RULE keeps_out AS ON UPDATE TO line DO INSTEAD UPDATE beside_line SET qty = NEW.qty WHERE id = OLD.id RETURNING beside_line.*;
 \set VERBOSITY terse
 SELECT rowbranch.merge('shapes');
 \set VERBOSITY default
 SELECT count(*) AS changes_left FROM rowbranch.diff('shapes');
-DROP TRIGGER keeps_out ON line;
+DROP RULE keeps_out ON line;
 SELECT rowbranch.merge('shapes');
 SELECT qty FROM line;
 SET rowbranch.branch = 'shapes';
@@ -280,8 +280,7 @@ RESET rowbranch.branch;
 SELECT rowbranch.merge('shapes');
 SELECT id, seen FROM counted ORDER BY id;
 SELECT rowbranch.drop_branch('shapes');
-DROP TABLE line, counted, numbered, paired, room;
-DROP FUNCTION keep_out();
+DROP TABLE line, beside_line, counted, numbered, paired, room;
 DROP TYPE pair;
 
 CREATE TABLE shown (id integer PRIMARY KEY);
@@ -475,13 +474,15 @@ CREATE TABLE tally (id integer PRIMARY KEY, n integer NOT NULL);
 INSERT INTO tally VALUES (1, 0);
 SELECT rowbranch.enable('pile');
 SELECT rowbranch.enable('tally');
-CREATE FUNCTION merge_inside() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION merge_inside(id integer, n integer) RETURNS boolean LANGUAGE plpgsql AS $$
 BEGIN
-    RAISE NOTICE 'a merge inside the merge wrote % row(s)', rowbranch.merge('inside');
-    RETURN NEW;
+    IF id = 1500 AND n = 1 AND current_setting('rowbranch.branch') = 'main' THEN
+        RAISE NOTICE 'a merge inside the merge wrote % row(s)', rowbranch.merge('inside');
+    END IF;
+    RETURN true;
 END
 $$;
-CREATE TRIGGER halfway BEFORE UPDATE ON pile FOR EACH ROW WHEN (NEW.id = 1500) EXECUTE FUNCTION merge_inside();
+ALTER TABLE pile ADD CONSTRAINT halfway CHECK (merge_inside(id, n));
 SELECT rowbranch.create_branch('large');
 SELECT rowbranch.create_branch('inside');
 SET rowbranch.branch = 'inside';
@@ -515,7 +516,7 @@ SELECT rowbranch.drop_branch('large');
 SELECT rowbranch.drop_branch('inside');
 SELECT rowbranch.drop_branch('redefined');
 DROP TABLE ledger, vault, guarded, book, rb_kept_1, pile, tally, priced;
-DROP FUNCTION merge_inside();
+DROP FUNCTION merge_inside(integer, integer);
 DROP FUNCTION scaled(integer);
 DROP FUNCTION which_write();
 DROP OWNED BY regress_rb_column;

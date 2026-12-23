@@ -596,14 +596,14 @@ SELECT k, v FROM paired ORDER BY k;
  (,)  | 2
 (2 rows)
 
-CREATE FUNCTION keep_out() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
-CREATE TRIGGER keeps_out BEFORE UPDATE ON line FOR EACH ROW EXECUTE FUNCTION keep_out();
 SET rowbranch.branch = 'shapes';
 UPDATE line SET qty = 3;
 RESET rowbranch.branch;
+CREATE TABLE beside_line (LIKE line);
+CREATE RULE keeps_out AS ON UPDATE TO line DO INSTEAD UPDATE beside_line SET qty = NEW.qty WHERE id = OLD.id RETURNING beside_line.*;
 \set VERBOSITY terse
 SELECT rowbranch.merge('shapes');
-ERROR:  rowbranch.merge() could not write 1 row(s) of branch "shapes": a trigger, a rule or a policy of the table kept them out
+ERROR:  rowbranch.merge() could not write 1 row(s) of branch "shapes": a rule or a policy of the table kept them out
 \set VERBOSITY default
 SELECT count(*) AS changes_left FROM rowbranch.diff('shapes');
  changes_left 
@@ -611,7 +611,7 @@ SELECT count(*) AS changes_left FROM rowbranch.diff('shapes');
             1
 (1 row)
 
-DROP TRIGGER keeps_out ON line;
+DROP RULE keeps_out ON line;
 SELECT rowbranch.merge('shapes');
  merge 
 -------
@@ -687,8 +687,7 @@ SELECT rowbranch.drop_branch('shapes');
  
 (1 row)
 
-DROP TABLE line, counted, numbered, paired, room;
-DROP FUNCTION keep_out();
+DROP TABLE line, beside_line, counted, numbered, paired, room;
 DROP TYPE pair;
 CREATE TABLE shown (id integer PRIMARY KEY);
 INSERT INTO shown VALUES (1), (2);
@@ -789,6 +788,7 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  changed_columns_noted
  disable
  enable
+ fires_triggers
  is_policed
  moves_keys
  note_changed_columns
@@ -799,7 +799,7 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  same_value
  same_value_support
  writes_as_stated
-(13 rows)
+(14 rows)
 
 SELECT rowbranch.changed_columns(row_now, row_was)
   FROM (VALUES (ROW(1, 2), ROW(1, 3)), (ROW('x'::text), ROW('y'::text))) pairs(row_now, row_was);
@@ -863,6 +863,7 @@ ERROR:  permission denied for function take_pin
 RESET ROLE;
 SET rowbranch.branch = 'mine';
 UPDATE ledger SET amount = 11 WHERE id = 1;
+NOTICE:  a trigger of ledger read the layer
 RESET rowbranch.branch;
 SET ROLE regress_rb_caller;
 SELECT tbl, pk, op, new_row ->> 'amount' AS amount FROM rowbranch.diff('mine');
@@ -903,7 +904,9 @@ SELECT rowbranch.create_branch('paid');
 
 SET rowbranch.branch = 'paid';
 UPDATE ledger SET amount = 21 WHERE id = 2;
+NOTICE:  the write of ledger ran as regress_rb_caller, and its trigger could not read the layer
 INSERT INTO ledger VALUES (3, 30, 'c');
+NOTICE:  the write of ledger ran as regress_rb_caller, and its trigger could not read the layer
 RESET rowbranch.branch;
 SET search_path = snare, pg_catalog, public;
 SELECT pk, op FROM rowbranch.diff('paid') ORDER BY op;
@@ -920,8 +923,6 @@ SELECT count(*) AS conflicts FROM rowbranch.conflicts('paid');
 (1 row)
 
 SELECT rowbranch.merge('paid');
-NOTICE:  the write of ledger ran as regress_rb_caller, and its trigger could not read the layer
-NOTICE:  the write of ledger ran as regress_rb_caller, and its trigger could not read the layer
  merge 
 -------
      2
@@ -1020,9 +1021,9 @@ SELECT rowbranch.create_branch('one_column');
 
 SET rowbranch.branch = 'one_column';
 UPDATE book SET amount = 11 WHERE id = 1;
+NOTICE:  a statement of UPDATE on book fired any_write
 RESET rowbranch.branch;
 SELECT rowbranch.merge('one_column');
-NOTICE:  a statement of UPDATE on book fired any_write
  merge 
 -------
      1
@@ -1030,11 +1031,11 @@ NOTICE:  a statement of UPDATE on book fired any_write
 
 SET rowbranch.branch = 'one_column';
 UPDATE book SET amount = 12 WHERE id = 1;
+NOTICE:  a statement of UPDATE on book fired any_write
 INSERT INTO book VALUES (3, 30, 'c');
+NOTICE:  a statement of INSERT on book fired any_write
 RESET rowbranch.branch;
 SELECT rowbranch.merge('one_column');
-NOTICE:  a statement of UPDATE on book fired any_write
-NOTICE:  a statement of INSERT on book fired any_write
  merge 
 -------
      2
@@ -1049,9 +1050,9 @@ SELECT rowbranch.create_branch('narrow');
 
 SET rowbranch.branch = 'narrow';
 UPDATE book SET amount = 21 WHERE id = 2;
+NOTICE:  a statement of UPDATE on book fired any_write
 RESET rowbranch.branch;
 SELECT rowbranch.merge('narrow');
-NOTICE:  a statement of UPDATE on book fired any_write
  merge 
 -------
      1
@@ -1114,13 +1115,15 @@ SELECT rowbranch.enable('tally');
  
 (1 row)
 
-CREATE FUNCTION merge_inside() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION merge_inside(id integer, n integer) RETURNS boolean LANGUAGE plpgsql AS $$
 BEGIN
-    RAISE NOTICE 'a merge inside the merge wrote % row(s)', rowbranch.merge('inside');
-    RETURN NEW;
+    IF id = 1500 AND n = 1 AND current_setting('rowbranch.branch') = 'main' THEN
+        RAISE NOTICE 'a merge inside the merge wrote % row(s)', rowbranch.merge('inside');
+    END IF;
+    RETURN true;
 END
 $$;
-CREATE TRIGGER halfway BEFORE UPDATE ON pile FOR EACH ROW WHEN (NEW.id = 1500) EXECUTE FUNCTION merge_inside();
+ALTER TABLE pile ADD CONSTRAINT halfway CHECK (merge_inside(id, n));
 SELECT rowbranch.create_branch('large');
  create_branch 
 ---------------
@@ -1232,7 +1235,7 @@ SELECT rowbranch.drop_branch('redefined');
 (1 row)
 
 DROP TABLE ledger, vault, guarded, book, rb_kept_1, pile, tally, priced;
-DROP FUNCTION merge_inside();
+DROP FUNCTION merge_inside(integer, integer);
 DROP FUNCTION scaled(integer);
 DROP FUNCTION which_write();
 DROP OWNED BY regress_rb_column;

@@ -3240,7 +3240,7 @@ TABLE swept ORDER BY id;
 SELECT count(*) AS truncate_triggers_fired FROM sweeping;
  truncate_triggers_fired 
 -------------------------
-                       0
+                       2
 (1 row)
 
 SELECT pk, op FROM rowbranch.diff('sweeps') ORDER BY pk;

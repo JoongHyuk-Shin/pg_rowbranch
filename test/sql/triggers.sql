@@ -1,0 +1,355 @@
+\set VERBOSITY terse
+CREATE SCHEMA plain;
+CREATE SCHEMA held;
+CREATE FUNCTION say() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO log (line) VALUES (format('%s: %s %s of %s, depth %s, %s -> %s', TG_NAME, TG_WHEN, TG_OP, TG_TABLE_NAME, pg_trigger_depth(), OLD, NEW));
+    RETURN coalesce(NEW, OLD);
+END
+$$;
+CREATE FUNCTION set_book() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('rowbranch_test.book', NEW.id::text, true);
+    CASE split_part(NEW.note, ' ', 1)
+        WHEN 'skip' THEN RETURN NULL;
+        WHEN 'id' THEN NEW.id := split_part(NEW.note, ' ', 2);
+        WHEN 'code' THEN NEW.code := split_part(NEW.note, ' ', 2);
+        WHEN 'shelf' THEN NEW.shelf_id := split_part(NEW.note, ' ', 2);
+        ELSE NEW.note := NEW.note || '!';
+    END CASE;
+    RETURN NEW;
+END
+$$;
+CREATE FUNCTION set_twofold() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.note LIKE 'a %' THEN
+        NEW.a := split_part(NEW.note, ' ', 2);
+    END IF;
+    NEW.note := NEW.note || '!';
+    INSERT INTO log (line) VALUES (NEW.note);
+    RETURN NEW;
+END
+$$;
+CREATE FUNCTION keep_book() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE shelf SET name = name || '-' WHERE id = 1;
+    INSERT INTO log (line) SELECT format('a book of %s leaves %s books', OLD.shelf_id, count(*)) FROM book WHERE shelf_id = OLD.shelf_id;
+    RETURN CASE WHEN OLD.note = 'kept' THEN NULL ELSE OLD END;
+END
+$$;
+CREATE FUNCTION count_books() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO log (line) SELECT format('%s sees %s books', TG_NAME, count(*)) FROM book WHERE shelf_id = OLD.id;
+    RETURN NULL;
+END
+$$;
+CREATE FUNCTION touch_shelf() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE shelf SET name = 'touched' WHERE id = NEW.shelf_id;
+    RETURN NULL;
+END
+$$;
+CREATE FUNCTION say_new_rows() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO log (line) SELECT format('%s: new %s', TG_NAME, string_agg(n::text, ' ' ORDER BY n.id)) FROM n;
+    RETURN NULL;
+END
+$$;
+CREATE FUNCTION say_old_rows() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO log (line) SELECT format('%s: old %s', TG_NAME, string_agg(o::text, ' ' ORDER BY o.id)) FROM o;
+    RETURN NULL;
+END
+$$;
+CREATE FUNCTION say_both_rows() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO log (line) SELECT format('%s: %s', TG_NAME, string_agg(format('%s -> %s', o, n), ' ' ORDER BY n.id)) FROM o JOIN n USING (id);
+    RETURN NULL;
+END
+$$;
+CREATE FUNCTION put_yearly() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.yearly := 99; RETURN NEW; END $$;
+SELECT format('SET search_path = %s, public;', s), 'CREATE TABLE log (seq serial, line text)',
+       'CREATE TABLE shelf (id integer PRIMARY KEY, name text)',
+       'CREATE TABLE book (id integer PRIMARY KEY, lost integer, shelf_id integer REFERENCES shelf ON DELETE CASCADE, code text UNIQUE, note text, size integer GENERATED ALWAYS AS (length(note)) STORED)',
+       'ALTER TABLE book DROP COLUMN lost',
+       'INSERT INTO shelf VALUES (1, ''one''), (2, ''two''), (3, ''three'')',
+       'INSERT INTO book VALUES (1, 1, ''a'', ''first''), (2, 1, ''b'', ''kept''), (3, 2, ''c'', ''third''), (4, 2, ''d'', ''fourth'')',
+       'CREATE TRIGGER a_ahead_of_the_key AFTER DELETE ON shelf FOR EACH ROW EXECUTE FUNCTION count_books()',
+       'CREATE TRIGGER z_behind_the_key AFTER DELETE ON shelf FOR EACH ROW EXECUTE FUNCTION count_books()',
+       'ALTER TRIGGER a_ahead_of_the_key ON shelf RENAME TO "A_ahead_of_the_key"',
+       'CREATE TRIGGER top AFTER UPDATE ON shelf FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION say()',
+       'CREATE TRIGGER top_stated BEFORE UPDATE ON shelf FOR EACH STATEMENT WHEN (pg_trigger_depth() < 1) EXECUTE FUNCTION say()',
+       'CREATE TRIGGER stated AFTER UPDATE OR DELETE ON shelf FOR EACH STATEMENT EXECUTE FUNCTION say()',
+       'CREATE TRIGGER set_book BEFORE INSERT OR UPDATE ON book FOR EACH ROW EXECUTE FUNCTION set_book()',
+       'CREATE TRIGGER keep_book BEFORE DELETE ON book FOR EACH ROW EXECUTE FUNCTION keep_book()',
+       'CREATE TRIGGER said AFTER INSERT OR UPDATE OR DELETE ON book FOR EACH ROW EXECUTE FUNCTION say()',
+       'CREATE TRIGGER said_of_code AFTER UPDATE OF code ON book FOR EACH ROW WHEN (OLD.code <> NEW.code) EXECUTE FUNCTION say()',
+       'CREATE TRIGGER stated_ahead BEFORE INSERT OR UPDATE OR DELETE ON book FOR EACH STATEMENT EXECUTE FUNCTION say()',
+       'CREATE TRIGGER stated_of_code AFTER UPDATE OF code ON book FOR EACH STATEMENT EXECUTE FUNCTION say()',
+       'CREATE TRIGGER rows_new AFTER INSERT ON book REFERENCING NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION say_new_rows()',
+       'CREATE TRIGGER rows_old AFTER DELETE ON book REFERENCING OLD TABLE AS o FOR EACH STATEMENT EXECUTE FUNCTION say_old_rows()',
+       'CREATE TRIGGER rows_both AFTER UPDATE ON book REFERENCING OLD TABLE AS o NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION say_both_rows()',
+       'CREATE TRIGGER touch_shelf AFTER INSERT ON book FOR EACH ROW WHEN (NEW.note = ''touch!'') EXECUTE FUNCTION touch_shelf()',
+       'CREATE CONSTRAINT TRIGGER later AFTER INSERT OR DELETE ON book DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION say()',
+       'CREATE TRIGGER emptied_ahead BEFORE TRUNCATE ON book FOR EACH STATEMENT EXECUTE FUNCTION say()',
+       'CREATE TRIGGER emptied AFTER TRUNCATE ON book FOR EACH STATEMENT EXECUTE FUNCTION say()',
+       'CREATE TABLE staff (id integer PRIMARY KEY, boss integer REFERENCES staff ON DELETE CASCADE, pay integer, yearly integer GENERATED ALWAYS AS (pay * 12))',
+       'INSERT INTO staff VALUES (1, NULL, 100), (2, 1, 10), (3, 2, 5)',
+       'CREATE TRIGGER rows_new AFTER INSERT ON staff REFERENCING NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION say_new_rows()',
+       'CREATE TRIGGER rows_both AFTER UPDATE ON staff REFERENCING OLD TABLE AS o NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION say_both_rows()',
+       'CREATE TRIGGER rows_old AFTER DELETE ON staff REFERENCING OLD TABLE AS o FOR EACH STATEMENT EXECUTE FUNCTION say_old_rows()',
+       'CREATE TRIGGER paid AFTER INSERT OR UPDATE ON staff FOR EACH ROW WHEN (NEW.yearly > 150) EXECUTE FUNCTION say()',
+       'CREATE TRIGGER of_the_table AFTER UPDATE ON staff FOR EACH ROW WHEN (OLD.tableoid = ''staff''::regclass AND NEW.tableoid = OLD.tableoid AND OLD.yearly < 1000) EXECUTE FUNCTION say()',
+       'CREATE TRIGGER said_ahead BEFORE UPDATE OF boss ON staff FOR EACH ROW EXECUTE FUNCTION say()',
+       'CREATE TRIGGER put_yearly BEFORE UPDATE OF boss ON staff FOR EACH ROW EXECUTE FUNCTION put_yearly()',
+       'CREATE TABLE twofold (a integer, id integer GENERATED ALWAYS AS (a * 2) STORED PRIMARY KEY, note text)',
+       'INSERT INTO twofold VALUES (1, DEFAULT, ''one''), (2, DEFAULT, ''two'')',
+       'CREATE TRIGGER set_twofold BEFORE UPDATE ON twofold FOR EACH ROW EXECUTE FUNCTION set_twofold()'
+  FROM unnest(ARRAY['plain', 'held']) AS s \gexec
+CREATE FUNCTION lines_of(schema_name text, statement text) RETURNS text[] LANGUAGE plpgsql AS $$
+DECLARE
+    lines text[];
+BEGIN
+    PERFORM set_config('search_path', schema_name || ', public', true);
+    DELETE FROM log;
+    BEGIN
+        EXECUTE statement;
+    EXCEPTION WHEN OTHERS THEN
+        INSERT INTO log (line) VALUES (format('%s: %s', SQLSTATE, SQLERRM));
+    END;
+    SELECT array_agg(line ORDER BY seq) INTO lines FROM log;
+    RETURN lines;
+END
+$$;
+CREATE FUNCTION on_both(statement text) RETURNS TABLE (on_the_branch text, on_a_plain_table text) LANGUAGE sql AS $$
+    SELECT CASE WHEN b.place IS NULL THEN NULL ELSE coalesce(b.line, '') END,
+           CASE WHEN b.place IS NULL THEN p.line WHEN p.place IS NULL THEN 'not there' WHEN p.place <> b.place THEN 'line ' || p.place END
+      FROM (SELECT line, place, row_number() OVER (PARTITION BY line ORDER BY place) AS nth FROM unnest(lines_of('held', statement)) WITH ORDINALITY AS l(line, place)) AS b
+      FULL JOIN (SELECT line, place, row_number() OVER (PARTITION BY line ORDER BY place) AS nth FROM unnest(lines_of('plain', statement)) WITH ORDINALITY AS l(line, place)) AS p USING (line, nth)
+     ORDER BY b.place, p.place
+$$;
+SET search_path = held, public;
+SELECT rowbranch.enable('shelf'), rowbranch.enable('book'), rowbranch.enable('staff'), rowbranch.enable('twofold');
+CREATE VIEW public.layer_triggers AS
+SELECT e.relid, regexp_replace(t.tgname, '_\d+$', '') AS trigger, t.tgdeferrable AS is_deferrable, t.tgenabled AS enabled
+  FROM rowbranch.enabled e
+  JOIN pg_trigger t ON t.tgrelid = e.layer
+ WHERE t.tgisinternal;
+SELECT * FROM layer_triggers WHERE relid IN ('shelf'::regclass, 'book'::regclass) ORDER BY relid::text, trigger;
+SELECT rowbranch.create_branch('fires');
+SET rowbranch.branch = 'fires';
+SELECT * FROM on_both('INSERT INTO book VALUES (5, 3, ''e'', ''new''), (6, 3, ''f'', ''skip''), (7, 3, ''g'', ''id 70''), (8, 3, ''h'', ''touch'')');
+SELECT * FROM on_both('UPDATE book SET note = ''changed'' WHERE id = 1');
+SELECT * FROM on_both('UPDATE book SET code = ''A'' WHERE id = 1');
+SELECT * FROM on_both('UPDATE book SET code = ''A'' WHERE id = 99');
+SELECT * FROM on_both('DELETE FROM book WHERE id = 2');
+SELECT * FROM on_both('DELETE FROM book WHERE id = 1');
+SELECT * FROM on_both('INSERT INTO book VALUES (1, 1, ''a'', ''again'')');
+SELECT * FROM on_both('WITH u AS (UPDATE book SET code = ''C'' WHERE id = 3 RETURNING id), d AS (DELETE FROM book WHERE id = 1 RETURNING id) INSERT INTO book SELECT 10 + id, 1, ''w'' || id, ''with'' FROM (TABLE u UNION ALL TABLE d) AS w');
+SELECT * FROM on_both('DELETE FROM shelf WHERE id = 2');
+SELECT * FROM on_both('UPDATE shelf SET name = ''top'' WHERE id = 1');
+SELECT * FROM on_both('SET CONSTRAINTS ALL IMMEDIATE');
+SELECT * FROM on_both('INSERT INTO book VALUES (20, 1, ''t'', ''checked''); SET CONSTRAINTS later IMMEDIATE');
+SELECT * FROM on_both('INSERT INTO book VALUES (21, 1, ''t'', ''the same code'')');
+SELECT * FROM on_both('INSERT INTO book VALUES (21, 1, ''u'', ''shelf 9'')');
+SELECT * FROM on_both('UPDATE book SET note = ''code w3'' WHERE id = 5');
+SELECT * FROM on_both('UPDATE book SET note = ''code v'' WHERE id = 5');
+SELECT * FROM on_both('INSERT INTO book VALUES (5, 1, ''z'', ''up'') ON CONFLICT (id) DO UPDATE SET code = excluded.code');
+SELECT * FROM on_both('INSERT INTO book VALUES (5, 1, ''z'', ''nothing'') ON CONFLICT DO NOTHING');
+SELECT * FROM on_both('TRUNCATE book');
+SELECT * FROM on_both('UPDATE book SET note = ''id 500'' WHERE id = 5');
+SELECT * FROM on_both('INSERT INTO staff VALUES (4, 1, 20)');
+SELECT * FROM on_both('UPDATE staff SET boss = 1, pay = 15 WHERE id = 3');
+SELECT * FROM on_both('WITH more AS (INSERT INTO staff VALUES (5, NULL, 1) RETURNING id) INSERT INTO staff SELECT 6, 1, 1 FROM more');
+SELECT * FROM on_both('DELETE FROM staff WHERE id = 1');
+SELECT * FROM on_both('UPDATE twofold SET note = ''first'' WHERE a = 1');
+SELECT note FROM twofold WHERE a = 1;
+UPDATE twofold SET note = 'a 5' WHERE a = 2;
+INSERT INTO staff VALUES (7, NULL, 7);
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('locks');
+SET rowbranch.branch = 'locks';
+SELECT id FROM staff WHERE id = 1 FOR UPDATE;
+BEGIN;
+DECLARE locked CURSOR FOR SELECT id FROM staff WHERE id = 2 FOR SHARE;
+FETCH locked;
+COMMIT;
+SET work_mem = '64kB';
+INSERT INTO staff SELECT g, NULL, g FROM generate_series(100, 4000) g;
+RESET work_mem;
+SELECT length(line) FROM log WHERE line LIKE 'rows_new: new (100,%';
+SET rowbranch.branch = 'fires';
+INSERT INTO book VALUES (5, 1, 'e', 'here');
+UPDATE book SET note = 'id 500' WHERE id = 5;
+UPDATE book SET id = 500 WHERE id = 5;
+BEGIN;
+INSERT INTO book VALUES (6, 1, 'f', 'here');
+SELECT current_setting('rowbranch_test.book');
+COMMIT;
+DELETE FROM log;
+SET session_replication_role = replica;
+UPDATE book SET note = 'as a replica' WHERE id = 5;
+RESET session_replication_role;
+TABLE log;
+
+BEGIN;
+INSERT INTO book VALUES (9, 1, 'i', 'deferred');
+CREATE FUNCTION say_where() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE NOTICE '% on branch %, % books', TG_NAME, current_setting('rowbranch.branch'), (SELECT count(*) FROM book);
+    RETURN NULL;
+END
+$$;
+COMMIT;
+CREATE CONSTRAINT TRIGGER where_it_was AFTER INSERT ON shelf DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION say_where();
+BEGIN;
+INSERT INTO shelf VALUES (4, 'four');
+RESET rowbranch.branch;
+COMMIT;
+DROP TRIGGER where_it_was ON shelf;
+
+SET rowbranch.branch = 'fires';
+SELECT rowbranch.create_branch('under_fires', 'fires');
+DELETE FROM log;
+BEGIN;
+INSERT INTO book VALUES (15, 1, 'o', 'behind');
+SELECT rowbranch.merge_from('main');
+DELETE FROM book WHERE id = 15;
+SAVEPOINT here;
+SELECT rowbranch.create_branch('under_fires_too', 'fires');
+SELECT rowbranch.merge_from('main');
+ROLLBACK TO here;
+COMMIT;
+SELECT line FROM log WHERE line LIKE 'later%' ORDER BY seq;
+SELECT rowbranch.create_branch('under_fires_twice', 'fires');
+DELETE FROM log;
+BEGIN;
+INSERT INTO book VALUES (17, 1, 'q', 'taken twice');
+SAVEPOINT here;
+SELECT rowbranch.merge_from('main');
+ROLLBACK TO here;
+SELECT rowbranch.merge_from('main');
+SELECT rowbranch.create_branch('under_fires_once_more', 'fires');
+SELECT rowbranch.merge_from('main');
+COMMIT;
+SELECT line FROM log WHERE line LIKE 'later%' ORDER BY seq;
+CREATE TABLE worded (word text PRIMARY KEY, n integer);
+INSERT INTO worded VALUES (repeat('ab', 1300), 1);
+CREATE FUNCTION lower_the_word() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.word := lower(NEW.word); RETURN NEW; END $$;
+CREATE TRIGGER lower_the_word BEFORE UPDATE ON worded FOR EACH ROW EXECUTE FUNCTION lower_the_word();
+SELECT rowbranch.enable('worded');
+UPDATE worded SET n = 2;
+SELECT length(word), n FROM worded;
+SELECT rowbranch.create_branch('under_fires_again', 'fires');
+UPDATE shelf SET name = rowbranch.merge_from('main')::text WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('beside');
+SELECT rowbranch.create_branch('under_beside', 'beside');
+SET rowbranch.branch = 'fires';
+UPDATE shelf SET name = rowbranch.merge('beside')::text WHERE id = 1;
+SELECT name FROM shelf WHERE id = 1;
+SELECT rowbranch.create_branch('under_beside_too', 'beside');
+DELETE FROM log;
+BEGIN;
+SET LOCAL rowbranch.branch = 'beside';
+INSERT INTO book VALUES (16, 1, 'p', 'merged');
+SET LOCAL rowbranch.branch = 'main';
+SELECT rowbranch.merge('beside');
+COMMIT;
+SELECT line FROM log WHERE line LIKE 'later%' ORDER BY seq;
+RESET rowbranch.branch;
+SELECT count(rowbranch.drop_branch(name)) FROM (VALUES ('under_beside_too'), ('under_beside'), ('beside'), ('under_fires_again'), ('under_fires_once_more'), ('under_fires_twice'), ('under_fires')) AS made(name);
+
+CREATE TABLE pin (id integer PRIMARY KEY, weight integer, held integer UNIQUE);
+INSERT INTO pin VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 4);
+SELECT rowbranch.enable('pin');
+SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass;
+SELECT rowbranch.create_branch('kept');
+SET rowbranch.branch = 'kept';
+PREPARE weigh(integer) AS UPDATE pin SET weight = weight + 1 WHERE id = $1;
+EXECUTE weigh(1);
+CREATE FUNCTION hold_weight() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.held := NEW.weight; RETURN NEW; END $$;
+CREATE TRIGGER hold_weight BEFORE UPDATE ON pin FOR EACH ROW EXECUTE FUNCTION hold_weight();
+SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass;
+EXECUTE weigh(1);
+EXECUTE weigh(4);
+ALTER TABLE pin DISABLE TRIGGER hold_weight;
+EXECUTE weigh(1);
+SELECT * FROM pin ORDER BY id;
+DROP FUNCTION hold_weight CASCADE;
+SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass;
+CREATE TABLE pinned (id integer PRIMARY KEY, pin integer REFERENCES pin ON DELETE CASCADE);
+CREATE TRIGGER inserted AFTER INSERT OR DELETE ON pin FOR EACH ROW EXECUTE FUNCTION say();
+DELETE FROM log;
+UPDATE pin SET id = 40 WHERE id = 4;
+TABLE log;
+CREATE TRIGGER rows_seen AFTER INSERT ON pin REFERENCING NEW TABLE AS n FOR EACH ROW EXECUTE FUNCTION say();
+INSERT INTO pin VALUES (6, 6, 6);
+DROP TRIGGER rows_seen ON pin;
+CREATE TRIGGER rows_new AFTER INSERT ON pin REFERENCING NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION say_new_rows();
+WITH moved AS (UPDATE pin SET id = 30 WHERE id = 3) INSERT INTO pin VALUES (7, 7, 7);
+SELECT line FROM log ORDER BY seq;
+DROP TRIGGER inserted ON pin;
+DROP TRIGGER rows_new ON pin;
+CREATE FUNCTION copy_a_pinned_row() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.weight IS NULL THEN
+        COPY pinned FROM PROGRAM 'printf "9\t9\n"';
+    END IF;
+    PERFORM set_config('rowbranch.branch', 'main', true);
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER copied AFTER INSERT ON pin FOR EACH ROW EXECUTE FUNCTION copy_a_pinned_row();
+INSERT INTO pin VALUES (9, NULL, 9);
+BEGIN;
+INSERT INTO pin VALUES (9, 9, 9);
+SELECT current_setting('rowbranch.branch');
+ROLLBACK;
+DROP FUNCTION copy_a_pinned_row CASCADE;
+SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass;
+
+RESET rowbranch.branch;
+CREATE TRIGGER said BEFORE INSERT OR UPDATE OR DELETE ON pin FOR EACH ROW EXECUTE FUNCTION say();
+CREATE TRIGGER followed AFTER INSERT OR UPDATE OR DELETE ON pin FOR EACH ROW EXECUTE FUNCTION say();
+CREATE TRIGGER stated AFTER INSERT OR UPDATE OR DELETE ON pin FOR EACH STATEMENT EXECUTE FUNCTION say();
+CREATE CONSTRAINT TRIGGER later AFTER INSERT OR UPDATE OR DELETE ON pin DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION say();
+SELECT rowbranch.create_branch('under_kept', 'kept');
+SET rowbranch.branch = 'under_kept';
+INSERT INTO pin VALUES (8, 8, 8);
+UPDATE pin SET weight = 20 WHERE id = 2;
+DELETE FROM pin WHERE id = 7;
+RESET rowbranch.branch;
+UPDATE pin SET held = 20 WHERE id = 2;
+INSERT INTO pinned VALUES (1, 1);
+CREATE TABLE unpinned (id integer PRIMARY KEY);
+SELECT rowbranch.enable('unpinned');
+CREATE FUNCTION note_unpinned() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO unpinned VALUES (OLD.id); RETURN NULL; END $$;
+CREATE TRIGGER note_unpinned AFTER DELETE ON pinned FOR EACH ROW EXECUTE FUNCTION note_unpinned();
+CREATE TRIGGER said AFTER INSERT ON unpinned FOR EACH ROW EXECUTE FUNCTION say();
+DELETE FROM log;
+SELECT rowbranch.merge('under_kept');
+SET rowbranch.branch = 'kept';
+SELECT rowbranch.merge_from('main');
+RESET rowbranch.branch;
+SELECT rowbranch.merge('kept');
+TABLE log;
+SELECT * FROM pin ORDER BY id;
+SELECT rowbranch.create_branch('drops');
+SET rowbranch.branch = 'drops';
+DELETE FROM pin WHERE id = 30;
+RESET rowbranch.branch;
+UPDATE pinned SET pin = 30;
+DELETE FROM log;
+SELECT rowbranch.merge('drops');
+SELECT line FROM log ORDER BY seq;
+
+SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name <> 'main';
+SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'held'::regnamespace);
+RESET search_path;
+SET client_min_messages = warning;
+DROP SCHEMA plain, held CASCADE;
+DROP VIEW layer_triggers;
+DROP FUNCTION say(), put_yearly(), set_book(), set_twofold(), keep_book(), count_books(), touch_shelf(), say_new_rows(), say_old_rows(), say_both_rows();
+RESET client_min_messages;
+\set VERBOSITY default

@@ -162,7 +162,7 @@ INSERT INTO added_parent VALUES (1), (2);
 INSERT INTO added_child VALUES (1, 1);
 SELECT rowbranch.enable('added_parent'), rowbranch.enable('added_child');
 CREATE VIEW key_triggers AS SELECT count(*) AS made, count(*) FILTER (WHERE tgdeferrable) AS deferrable, count(*) FILTER (WHERE tginitdeferred) AS deferred
-  FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid IN ('added_parent'::regclass, 'added_child'::regclass) AND t.tgname LIKE 'rb_keys%';
+  FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid IN ('added_parent'::regclass, 'added_child'::regclass) AND t.tgname ~ '^rb_relay_(rows|moved_keys)';
 SET rowbranch.branch = 'keys';
 INSERT INTO added_child VALUES (2, 9);
 RESET rowbranch.branch;
@@ -351,6 +351,22 @@ DELETE FROM owned_parent WHERE id = 2;
 SET rowbranch.branch = 'owned';
 SELECT rowbranch.merge_from('main');
 RESET rowbranch.branch;
+
+CREATE TABLE left_parent (id integer PRIMARY KEY);
+CREATE TABLE left_child (id integer PRIMARY KEY, pid integer REFERENCES left_parent DEFERRABLE INITIALLY DEFERRED);
+SELECT rowbranch.enable('left_parent'), rowbranch.enable('left_child');
+SELECT rowbranch.create_branch('leaving');
+SELECT rowbranch.create_branch('under_leaving', 'leaving');
+SET rowbranch.branch = 'leaving';
+BEGIN;
+INSERT INTO left_parent VALUES (1);
+INSERT INTO left_child VALUES (1, 1);
+SELECT rowbranch.merge_from('main');
+DELETE FROM left_child;
+DELETE FROM left_parent;
+COMMIT;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('under_leaving'), rowbranch.drop_branch('leaving');
 
 BEGIN;
 SET LOCAL rowbranch.branch = 'defaulting';

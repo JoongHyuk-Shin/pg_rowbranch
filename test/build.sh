@@ -1451,7 +1451,7 @@ case "$mutation" in
     echo $((1 - $(grep -c 'if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))$' src/routing.c))) ;;
   lazy_function_reads_taken_for_key_statements)
     sed -i 's/^\treturn InNoForceRLSOperation() \&\& !rowbranch_relay_is_under_way() \&\& (eflags \& EXEC_FLAG_SKIP_TRIGGERS) != 0 \&\&$/\treturn InNoForceRLSOperation() \&\& !rowbranch_relay_is_under_way() \&\& (eflags \& EXEC_FLAG_SKIP_TRIGGERS) != 0;/; /^\t\t(query_desc->dest == NULL || query_desc->dest->mydest != DestSQLFunction);$/d' src/routing.c
-    echo $(($(grep -c 'EXEC_FLAG_SKIP_TRIGGERS) != 0;$' src/routing.c) - $(grep -c 'mydest != DestSQLFunction' src/routing.c))) ;;
+    echo $(($(grep -c 'way() && (eflags & EXEC_FLAG_SKIP_TRIGGERS) != 0;$' src/routing.c) - $(grep -c 'mydest != DestSQLFunction' src/routing.c))) ;;
   refused_plans_kept)
     sed -i '/^refuse_reference_left_on_main(/,/^}$/{/^\tResetPlanCache();$/d}' src/routing.c
     echo $((3 - $(grep -c 'ResetPlanCache();$' src/routing.c))) ;;
@@ -1861,7 +1861,7 @@ case "$mutation" in
   privileges_of_a_lock_not_checked)
     OLD='permission_holder_of(locked->relid, locked->perminfoindex)' NEW='permission_holder_of(locked->relid, 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claims_of_a_cursor_run_at_its_first_fetch)
-    OLD='if (query_desc->operation == CMD_SELECT && !query_desc->plannedstmt->hasModifyingCTE &&' NEW='if (false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='claims_as_it_starts = query_desc->operation == CMD_SELECT &&' NEW='claims_as_it_starts = false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   errors_of_a_claim_name_the_layer)
     OLD='		run_claims_of(query_desc);
 	}
@@ -1907,22 +1907,22 @@ case "$mutation" in
 ' NEW='	if (false)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   copies_checked_against_keys)
-    OLD='	rowbranch_write_under_way = ROWS_ARE_COPIED;
+    OLD='	rowbranch_statement.writes = ROWS_ARE_COPIED;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   truncate_checked_against_keys)
     OLD='rowbranch_writes_are_copies = true;' NEW='rowbranch_writes_are_copies = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   rows_taken_from_the_source_checked_one_by_one)
     OLD='rowbranch_writes_are_copies = PG_GETARG_BOOL(4);' NEW='rowbranch_writes_are_copies = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   key_moves_followed_as_deletes)
-    OLD='		rowbranch_write_under_way = KEYS_ARE_MOVED;
-' NEW='		rowbranch_write_under_way = ROWS_ARE_WRITTEN_AS_STATED;
+    OLD='		rowbranch_statement.writes = KEYS_ARE_MOVED;
+' NEW='		rowbranch_statement.writes = ROWS_ARE_WRITTEN_AS_STATED;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_moves_not_followed)
-    OLD='		rowbranch_write_under_way = KEYS_ARE_MOVED;
-' NEW='		rowbranch_write_under_way = ROWS_ARE_COPIED;
+    OLD='		rowbranch_statement.writes = KEYS_ARE_MOVED;
+' NEW='		rowbranch_statement.writes = ROWS_ARE_COPIED;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   writes_left_to_the_end_not_checked)
-    OLD='ExecutorFinish_hook = finish_with_the_kind_of_write_noted;' NEW='ExecutorFinish_hook = finish_with_the_errors_of_the_table;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='ExecutorFinish_hook = finish_with_the_statement_noted;' NEW='ExecutorFinish_hook = finish_with_the_errors_of_the_table;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   actions_followed_into_plain_tables)
     OLD='call_key_function(event, trigger, false, !rowbranch_is_enabled_table(trigger->tgconstrrelid));' NEW='call_key_function(event, trigger, false, false);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   keys_moved_under_an_on_update_action)
@@ -1932,13 +1932,14 @@ case "$mutation" in
   deferrable_keys_checked_at_the_statement)
     OLD=' : trigger->tgdeferrable)' NEW=' : false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   deferrable_keys_not_checked)
-    OLD='FROM rowbranch.keys_relayed(tbl) k WHERE k.is_deferrable
-' NEW='FROM rowbranch.keys_relayed(tbl) k WHERE false
+    OLD='AS relay WHERE k.is_deferrable
+' NEW='AS relay WHERE false
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   deferred_keys_checked_on_the_branch_of_the_session)
-    OLD='	if (!enter_the_branch_of(layer, row_after))' NEW='	if (false && !enter_the_branch_of(layer, row_after))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='	if (!enter_the_branch_of(is_update ?' NEW='	if (false && !enter_the_branch_of(is_update ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   rows_replaced_since_checked_against_keys)
-    OLD='if (event->new_row != NULL && event->is_new_row_current &&' NEW='if (event->new_row != NULL &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='TRIGGER_FOR_INSERT(trigger->tgtype)) &&
+			table_tuple_satisfies_snapshot(event->layer, event->new_layer_row, SnapshotSelf))' NEW='TRIGGER_FOR_INSERT(trigger->tgtype)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   changed_key_values_not_checked)
     OLD='is_changed = event->old_row == NULL ||' NEW='is_changed = false ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   updated_key_values_not_checked)
@@ -1950,19 +1951,19 @@ case "$mutation" in
   key_values_shown_to_whoever_writes)
     OLD='may_read_the_key(event->table, key) ?' NEW='true ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   disabled_keys_checked_on_a_branch)
-    OLD='if (trigger->tgenabled == TRIGGER_DISABLED ||' NEW='if (false ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='	if (!rowbranch_fires_in_the_session(trigger))
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   triggers_of_a_deferrable_key_left_to_the_key)
-    OLD='	if (OidIsValid(key_oid))
-	{
-		ObjectAddress layer' NEW='	if (false)
-	{
-		ObjectAddress layer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='	if (OidIsValid(constraint_oid))
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   rows_that_break_an_added_key_kept)
     OLD='PERFORM rowbranch.refuse_rows_that_break_a_key(k.held_by)' NEW='PERFORM k.held_by' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_not_validated_asked_of_branches)
     OLD='c.convalidated AND (c.conrelid = tbl' NEW='true AND (c.conrelid = tbl' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_added_later_not_followed)
-    OLD='                       OR rowbranch.keys_are_out_of_step(e.relid, e.layer) LOOP' NEW='                       LOOP' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='                       OR EXISTS (SELECT 1 FROM rowbranch.layer_triggers_out_of_step(e.relid, e.layer)) LOOP' NEW='                       LOOP' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_asked_under_an_old_snapshot)
     OLD='    IF current_setting('"'"'transaction_isolation'"'"') NOT IN ('"'"'read committed'"'"', '"'"'read uncommitted'"'"') THEN
         RAISE EXCEPTION '"'"'table %, enabled for branching, cannot have a foreign key' NEW='    IF false THEN
@@ -1978,16 +1979,14 @@ case "$mutation" in
   combined_key_columns_not_asked)
     OLD='OR cardinality(c.conkey) > 1 AND c.conrelid = ANY (changed_by_the_source))' NEW='OR false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   writes_read_by_another_write_not_checked)
-    OLD='	note_writes_as_stated(query_desc);
-	if (estate' NEW='	if (estate' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  old_keys_of_a_move_taken_as_stated)
-    OLD=' && !is_write_marked(writer, estate, CMD_UPDATE, MOVED_MARK))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	rowbranch_statement.writes = ROWS_ARE_WRITTEN_AS_STATED;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   key_moves_read_by_another_write_not_followed)
-    OLD='	if (write_of_a_statement() == ROWS_ARE_WRITTEN_AS_STATED)
+    OLD='	if (rowbranch_statement.writes_as_stated)
 ' NEW='	if (write_of_the_statement == ROWS_ARE_WRITTEN_AS_STATED)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_written_twice_not_checked_at_the_commit)
-    OLD=' || (OidIsValid(event->only_key) && event->was_old_row_written_by_this_transaction)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD=' || (OidIsValid(event->only_constraint) && event->was_old_row_written_by_this_transaction)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   statements_inside_an_action_taken_for_the_action)
     OLD='	relay_under_way = false;
 	return is_relayed;' NEW='	return is_relayed;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
@@ -2011,6 +2010,189 @@ case "$mutation" in
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   owners_under_a_policy_read_keys_at_once)
     OLD=' OR rowbranch.is_policed(t.tbl, o.owner))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  keys_relayed_ahead_of_every_trigger)
+    OLD='				relay_key(event, trigger, of_a_key_move);
+		}
+		else if (calls_triggers)
+			rowbranch_call_after_row_trigger(event, trigger);
+	}
+' NEW='				relay_key(event, trigger, of_a_key_move);
+		}
+	}
+	for (int nth = 0; calls_triggers && triggers != NULL && nth < triggers->numtriggers; nth++)
+	{
+		if (RI_FKey_trigger_type(triggers->triggers[nth].tgfoid) == RI_TRIGGER_NONE)
+			rowbranch_call_after_row_trigger(event, &triggers->triggers[nth]);
+	}
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  depth_of_a_condition_read_inside_the_relay)
+    OLD='read_depth_of_the_table(expand_generated_columns_in_expr(condition, table, PRS2_NEW_VARNO), NULL)' NEW='expand_generated_columns_in_expr(condition, table, PRS2_NEW_VARNO)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  conditions_of_triggers_not_read)
+    OLD='	if (trigger->tgqual == NULL)
+' NEW='	if (true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  statement_triggers_called_as_the_write_ends)
+    OLD='	ExecASInsertTriggers(estate, door, NULL);
+' NEW='	call_statement_triggers(write, TRIGGER_TYPE_AFTER);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  key_actions_given_a_level_of_their_own)
+    OLD='leaves_its_triggers_to_the_caller ? rowbranch_statement.trigger_level : estate' NEW=estate perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  copied_rows_shown_to_statement_triggers)
+    OLD='	else if (!is_of_a_merge)
+		rowbranch_hide_from_the_statement_triggers(writer);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  writes_ended_twice)
+    OLD='	if (!TupIsNull(row) || was_over)
+' NEW='	if (!TupIsNull(row))
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  statements_ended_in_the_order_they_began)
+    OLD='lappend(list_delete_ptr(level->writes, write), write)' NEW='level->writes' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  truncate_of_a_branch_past_its_triggers)
+    OLD='		rowbranch_call_truncate_triggers(lfirst_oid(cell), false);
+' NEW='		(void) lfirst_oid(cell);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  end_of_a_truncate_past_its_triggers)
+    OLD='		rowbranch_call_truncate_triggers(lfirst_oid(cell), true);
+' NEW='		(void) lfirst_oid(cell);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  merges_into_main_fire_triggers)
+    OLD='	if (is_of_a_merge(query_desc, eflags))
+		rowbranch_silence_triggers' NEW='	if (false)
+		rowbranch_silence_triggers' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_into_a_branch_fire_triggers)
+    OLD=' && !rowbranch_statement.is_of_a_merge);
+}' NEW=');
+}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  merges_into_a_branch_fire_triggers_behind)
+    OLD='(OidIsValid(event->only_constraint) || !rowbranch_statement.is_of_a_merge)' NEW=true perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  merges_silence_the_actions_of_plain_tables)
+    OLD='		if (triggers == NULL || !rowbranch_is_enabled_table(RelationGetRelid(written->ri_RelationDesc)))
+' NEW='		if (triggers == NULL)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  actions_of_a_merge_fire_triggers)
+    OLD='	if (eflags & EXEC_FLAG_SKIP_TRIGGERS)
+		return rowbranch_statement.is_of_a_merge;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  triggers_of_other_columns_called)
+    OLD='	if (trigger->tgnattr == 0 || assigned == NULL)
+' NEW='	if (true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  upserts_call_no_update_trigger_of_the_statement)
+    OLD='also_updates ? begin_write(writer, CMD_UPDATE, false) : NULL' NEW='false ? begin_write(writer, CMD_UPDATE, false) : NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  values_a_trigger_sets_not_held)
+    OLD='bool		assigns = rowbranch_trigger_may_assign(held_by->rd_index->indrelid);' NEW='bool		assigns = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_moved_by_a_trigger)
+    OLD='		refuse_a_key_set_by_a_trigger(event, returned);
+' NEW='		(void) refuse_a_key_set_by_a_trigger;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  keys_moved_under_an_update_trigger)
+    OLD='			rowbranch_refuse_to_move_keys_under_triggers(' NEW='			(void) (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_moves_given_to_triggers)
+    OLD='calls_triggers = !of_a_key_move && ' NEW='calls_triggers = ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  transition_tables_left_out_of_row_triggers)
+    OLD='	refuse_rows_of_the_statement(event->table, trigger);
+' NEW='	(void) refuse_rows_of_the_statement;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  triggers_called_whatever_the_session_replicates)
+    OLD='	return trigger->tgenabled != TRIGGER_DISABLED &&
+' NEW='	return trigger->tgenabled != TRIGGER_DISABLED || true ||
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  constraint_triggers_called_at_once)
+    OLD=' : trigger->tgdeferrable)
+' NEW=' : false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  values_a_trigger_returns_not_written)
+    OLD='	if (is_kept && returned != NULL)
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  rows_a_trigger_skips_written)
+    OLD='	return PointerGetDatum(is_kept ? stated : NULL);
+' NEW='	return PointerGetDatum(stated);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  claims_seen_by_statement_triggers)
+    OLD='		rowbranch_hide_from_the_statement_triggers(lfirst_node(ModifyTableState, cell));
+' NEW='		(void) 0;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_claimed_for_a_lock_outside_a_level)
+    OLD='	if (claims_as_it_starts)
+		AfterTriggerBeginQuery();
+' NEW='	if (false)
+		AfterTriggerBeginQuery();
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_transition_tables_not_freed)
+    OLD='		if (rowbranch_statement.trigger_level == query_desc->estate)
+' NEW='		if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_transition_tables_freed_by_a_key_action)
+    OLD='		if (rowbranch_statement.trigger_level == query_desc->estate)
+' NEW='		if (true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  events_of_a_layer_left_behind_lost)
+    OLD='nth = list_length(layers_left_behind) - 1; nth >= 0;' NEW='nth = -1; nth >= 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  newer_layer_of_an_undone_merge)
+    OLD='left->layer != layer_number || branch_at_the_layer(layer_number) != NULL)' NEW='left->layer != layer_number)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  layer_of_a_merge_rolled_back_followed)
+    OLD='nth = list_length(layers_left_behind) - 1; nth >= 0; nth--)' NEW='nth = 0; nth < list_length(layers_left_behind); nth++)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c
+    OLD='		nth = list_length(layers_left_behind);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$ENV{NEW}/ge' src/relay.c ;;
+  a_second_layer_left_behind_not_followed)
+    OLD='		nth = list_length(layers_left_behind);
+' NEW='		break;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  keys_of_triggers_compared_as_stored)
+    OLD='!datum_image_eq(stated, set,' NEW='!datumIsEqual(stated, set,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  keys_of_a_layer_left_behind_relayed)
+    OLD='			if (!event->is_of_a_layer_left_behind)
+' NEW='			if (true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  merge_inside_a_write_to_the_branch)
+    OLD='statement->branch_written != NULL && strcmp(statement->branch_written, branch) == 0' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  merge_inside_a_write_to_another_branch_refused)
+    OLD='statement->branch_written != NULL && strcmp(statement->branch_written, branch) == 0' NEW='statement->branch_written != NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  layer_left_behind_by_merge_not_told)
+    OLD='        PERFORM rowbranch.leave_layer_behind(merged.name, merged.layer, new_layer);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  layer_left_behind_by_merge_from_not_told)
+    OLD='        PERFORM rowbranch.leave_layer_behind(taker.name, taker.layer, new_layer);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  virtual_columns_of_the_old_row_in_a_condition)
+    OLD='expand_generated_columns_in_expr(stringToNode(trigger->tgqual), table, PRS2_OLD_VARNO)' NEW='(Node *) stringToNode(trigger->tgqual)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  virtual_columns_of_the_new_row_in_a_condition)
+    OLD='expand_generated_columns_in_expr(condition, table, PRS2_NEW_VARNO)' NEW='condition' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  old_row_of_no_table)
+    OLD='		event->old_row->tts_tableOid = RelationGetRelid(event->table);
+' NEW='		(void) 0;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  new_row_of_no_table)
+    OLD='		event->new_row->tts_tableOid = RelationGetRelid(event->table);
+' NEW='		(void) 0;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  generated_key_compared_as_a_trigger_returns_it)
+    OLD='	Bitmapset  *key = stated_columns_of_the_key(event->table);
+' NEW='	Bitmapset  *key = RelationGetIndexAttrBitmap(event->table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  columns_of_a_generated_key_set_by_a_trigger)
+    OLD='			pull_varattnos(build_generation_expression(table, attno), 1, &stated);
+' NEW='			(void) 0;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  virtual_columns_a_trigger_sets_shown)
+    OLD=' ? returned : without_virtual_values(returned, RelationGetDescr(event->table));' NEW=' || without_virtual_values == NULL ? returned : returned;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  triggers_run_inside_the_relay)
+    OLD='is_inside_a_relay = rowbranch_set_relay_under_way(false);' NEW='is_inside_a_relay = rowbranch_set_relay_under_way(rowbranch_relay_is_under_way());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  settings_of_a_trigger_lost)
+    OLD='	if (branch_of_the_session != NULL && strcmp(branch_of_the_row, branch_of_the_session) == 0)
+		return true;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  layer_triggers_made_once)
+    OLD='            PERFORM rowbranch.follow_triggers(storage);
+' NEW='            NULL;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  layer_triggers_kept_without_a_use)
+    OLD='            PERFORM rowbranch.drop_layer_trigger(storage.layer, out_of_step.to_drop);
+' NEW='            NULL;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  rows_of_every_command_in_one_transition_table)
+    OLD='!was_there ? insert : is_there ? update : delete;' NEW='!was_there ? insert : update != NULL ? update : delete;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

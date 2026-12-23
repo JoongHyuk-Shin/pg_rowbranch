@@ -392,22 +392,56 @@ SELECT rowbranch.merge_from('main') AS rows_b_took;
 (1 row)
 
 RESET rowbranch.branch;
-CREATE FUNCTION keep_out() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id = 18 THEN RETURN NULL; END IF; NEW.qty := OLD.qty; RETURN NEW; END $$;
-UPDATE gear SET note = 'main' WHERE id IN (18, 19);
-SET rowbranch.branch = 'b';
-UPDATE gear SET qty = 1800 WHERE id IN (18, 19);
+CREATE TABLE axle (id integer PRIMARY KEY, note text, qty integer);
+CREATE TABLE beside_axle (LIKE axle);
+INSERT INTO axle SELECT n FROM generate_series(1, 3) n;
+INSERT INTO beside_axle SELECT * FROM axle WHERE id = 1;
+SELECT rowbranch.enable('axle');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('b_axle');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE axle SET note = 'main';
+SET rowbranch.branch = 'b_axle';
+UPDATE axle SET qty = 1800;
 RESET rowbranch.branch;
-CREATE TRIGGER keep_out BEFORE UPDATE ON gear FOR EACH ROW EXECUTE FUNCTION keep_out();
+CREATE RULE keep_out AS ON UPDATE TO axle DO INSTEAD UPDATE beside_axle SET qty = NEW.qty WHERE id = OLD.id RETURNING beside_axle.*;
 SET statement_timeout = '20s';
-SELECT rowbranch.merge_from('b');
-ERROR:  rowbranch.merge_from() could not write 3 row(s) of branch "b": a trigger, a rule or a policy of the table kept them out
+SELECT rowbranch.merge_from('b_axle');
+ERROR:  rowbranch.merge_from() could not write 3 row(s) of branch "b_axle": a rule or a policy of the table kept them out
 RESET statement_timeout;
-DROP TRIGGER keep_out ON gear;
-DROP FUNCTION keep_out();
+DROP RULE keep_out ON axle;
+SELECT rowbranch.merge_from('b_axle');
+ merge_from 
+------------
+          3
+(1 row)
+
+SELECT * FROM axle ORDER BY id;
+ id | note | qty  
+----+------+------
+  1 | main | 1800
+  2 | main | 1800
+  3 | main | 1800
+(3 rows)
+
+SELECT rowbranch.drop_branch('b_axle');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 SELECT rowbranch.merge_from('b') AS rows_main_took;
  rows_main_took 
 ----------------
-              3
+              1
 (1 row)
 
 CREATE PROCEDURE commit_once_waited_for() LANGUAGE plpgsql AS $$
@@ -475,7 +509,13 @@ SELECT rowbranch.drop_branch('b');
 (1 row)
 
 DROP PROCEDURE commit_once_waited_for(), wait_for_the_writer();
-DROP TABLE gear, rack;
+SELECT rowbranch.disable('axle');
+ disable 
+---------
+ 
+(1 row)
+
+DROP TABLE gear, rack, axle, beside_axle;
 DROP OWNED BY regress_rb_combiner;
 DROP ROLE regress_rb_combiner;
 \set VERBOSITY default

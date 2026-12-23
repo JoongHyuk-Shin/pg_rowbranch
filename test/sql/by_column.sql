@@ -133,17 +133,24 @@ RESET ROLE;
 SELECT rowbranch.merge_from('main') AS rows_b_took;
 RESET rowbranch.branch;
 
-CREATE FUNCTION keep_out() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id = 18 THEN RETURN NULL; END IF; NEW.qty := OLD.qty; RETURN NEW; END $$;
-UPDATE gear SET note = 'main' WHERE id IN (18, 19);
-SET rowbranch.branch = 'b';
-UPDATE gear SET qty = 1800 WHERE id IN (18, 19);
+CREATE TABLE axle (id integer PRIMARY KEY, note text, qty integer);
+CREATE TABLE beside_axle (LIKE axle);
+INSERT INTO axle SELECT n FROM generate_series(1, 3) n;
+INSERT INTO beside_axle SELECT * FROM axle WHERE id = 1;
+SELECT rowbranch.enable('axle');
+SELECT rowbranch.create_branch('b_axle');
+UPDATE axle SET note = 'main';
+SET rowbranch.branch = 'b_axle';
+UPDATE axle SET qty = 1800;
 RESET rowbranch.branch;
-CREATE TRIGGER keep_out BEFORE UPDATE ON gear FOR EACH ROW EXECUTE FUNCTION keep_out();
+CREATE RULE keep_out AS ON UPDATE TO axle DO INSTEAD UPDATE beside_axle SET qty = NEW.qty WHERE id = OLD.id RETURNING beside_axle.*;
 SET statement_timeout = '20s';
-SELECT rowbranch.merge_from('b');
+SELECT rowbranch.merge_from('b_axle');
 RESET statement_timeout;
-DROP TRIGGER keep_out ON gear;
-DROP FUNCTION keep_out();
+DROP RULE keep_out ON axle;
+SELECT rowbranch.merge_from('b_axle');
+SELECT * FROM axle ORDER BY id;
+SELECT rowbranch.drop_branch('b_axle');
 SELECT rowbranch.merge_from('b') AS rows_main_took;
 
 CREATE PROCEDURE commit_once_waited_for() LANGUAGE plpgsql AS $$
@@ -179,7 +186,8 @@ SELECT id, qty, price, note FROM gear WHERE id BETWEEN 20 AND 23 ORDER BY id;
 SELECT pk, columns FROM rowbranch.conflicts_from('b');
 SELECT rowbranch.drop_branch('b');
 DROP PROCEDURE commit_once_waited_for(), wait_for_the_writer();
-DROP TABLE gear, rack;
+SELECT rowbranch.disable('axle');
+DROP TABLE gear, rack, axle, beside_axle;
 DROP OWNED BY regress_rb_combiner;
 DROP ROLE regress_rb_combiner;
 \set VERBOSITY default

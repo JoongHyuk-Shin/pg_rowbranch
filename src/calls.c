@@ -47,8 +47,11 @@ typedef struct RowsReceiver
 
 static dlist_head kept_rows = DLIST_STATIC_INIT(kept_rows);
 static uint64 kept_rows_named = 0;
+static bool merge_is_under_way = false;
+DestReceiver *rowbranch_destination_of_a_merge = NULL;
 
 static char *body_name_of(FunctionCallInfo fcinfo);
+static bool merges(const char *body_name);
 static void drop_rows_kept_after(uint64 number);
 static void refuse_other_columns(TupleDesc returned, TupleDesc named);
 static KeptRows *new_kept_rows(void);
@@ -72,6 +75,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	Datum		caller_path = CStringGetTextDatum(namespace_search_path);
 	Datum		returned = (Datum) 0;
 	uint64		kept_before = kept_rows_named;
+	bool		merge_in_the_caller = merge_is_under_way;
 	Oid			caller;
 	int			caller_security_context;
 	FmgrInfo	body;
@@ -82,6 +86,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	argument_types[given + 1] = TEXTOID;
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
+	merge_is_under_way = merges(body_name_of(fcinfo));
 	PG_TRY();
 	{
 		fmgr_info(LookupFuncName(list_make2(makeString("rowbranch"), makeString(body_name_of(fcinfo))), given + 2, argument_types, false), &body);
@@ -97,6 +102,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	}
 	PG_FINALLY();
 	{
+		merge_is_under_way = merge_in_the_caller;
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
 	PG_END_TRY();
@@ -206,6 +212,12 @@ body_name_of(FunctionCallInfo fcinfo)
 	return psprintf("%s_body", get_func_name(fcinfo->flinfo->fn_oid));
 }
 
+static bool
+merges(const char *body_name)
+{
+	return strcmp(body_name, "merge_body") == 0 || strcmp(body_name, "merge_from_body") == 0;
+}
+
 static void
 drop_rows_kept_after(uint64 number)
 {
@@ -277,6 +289,7 @@ run_as(Oid running_role, const char *statement, const char *path_to_run_under, b
 	RowsReceiver receiver = {.pub = {.receiveSlot = put_row,.rStartup = note_columns,.rShutdown = nothing_to_end,.rDestroy = nothing_to_end,.mydest = DestTuplestore},
 	.into = into,.into_context = into_context};
 	SPIExecuteOptions options = {.read_only = read_only,.dest = &receiver.pub};
+	DestReceiver *destination_in_the_caller = rowbranch_destination_of_a_merge;
 	Oid			owner;
 	int			owner_security_context;
 
@@ -284,6 +297,8 @@ run_as(Oid running_role, const char *statement, const char *path_to_run_under, b
 	rowbranch_mark_next_statement_own(true, path_to_run_under, running_role);
 	if (past_forced_policies)
 		SetUserIdAndSecContext(owner, owner_security_context | SECURITY_NOFORCE_RLS);
+	if (merge_is_under_way)
+		rowbranch_destination_of_a_merge = &receiver.pub;
 	PG_TRY();
 	{
 		SPI_connect();
@@ -295,6 +310,7 @@ run_as(Oid running_role, const char *statement, const char *path_to_run_under, b
 	PG_FINALLY();
 	{
 		rowbranch_mark_next_statement_own(false, NULL, InvalidOid);
+		rowbranch_destination_of_a_merge = destination_in_the_caller;
 		SetUserIdAndSecContext(owner, owner_security_context);
 	}
 	PG_END_TRY();

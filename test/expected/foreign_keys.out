@@ -285,7 +285,7 @@ SELECT rowbranch.enable('added_parent'), rowbranch.enable('added_child');
 (1 row)
 
 CREATE VIEW key_triggers AS SELECT count(*) AS made, count(*) FILTER (WHERE tgdeferrable) AS deferrable, count(*) FILTER (WHERE tginitdeferred) AS deferred
-  FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid IN ('added_parent'::regclass, 'added_child'::regclass) AND t.tgname LIKE 'rb_keys%';
+  FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid IN ('added_parent'::regclass, 'added_child'::regclass) AND t.tgname ~ '^rb_relay_(rows|moved_keys)';
 SET rowbranch.branch = 'keys';
 INSERT INTO added_child VALUES (2, 9);
 RESET rowbranch.branch;
@@ -613,6 +613,46 @@ SET rowbranch.branch = 'owned';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "owned_child" violates foreign key constraint "owned_child_pid_fkey"
 RESET rowbranch.branch;
+CREATE TABLE left_parent (id integer PRIMARY KEY);
+CREATE TABLE left_child (id integer PRIMARY KEY, pid integer REFERENCES left_parent DEFERRABLE INITIALLY DEFERRED);
+SELECT rowbranch.enable('left_parent'), rowbranch.enable('left_child');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+SELECT rowbranch.create_branch('leaving');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('under_leaving', 'leaving');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'leaving';
+BEGIN;
+INSERT INTO left_parent VALUES (1);
+INSERT INTO left_child VALUES (1, 1);
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          0
+(1 row)
+
+DELETE FROM left_child;
+DELETE FROM left_parent;
+COMMIT;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('under_leaving'), rowbranch.drop_branch('leaving');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
 BEGIN;
 SET LOCAL rowbranch.branch = 'defaulting';
 DELETE FROM read_parent WHERE id = 7;
@@ -647,7 +687,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    31
+    33
 (1 row)
 
 RESET search_path;
