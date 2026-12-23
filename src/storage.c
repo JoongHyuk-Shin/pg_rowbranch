@@ -123,17 +123,18 @@ rowbranch_add_system_triggers(PG_FUNCTION_ARGS)
 	Oid			table_oid = PG_GETARG_OID(0);
 	ObjectAddress history = {RelationRelationId, PG_GETARG_OID(1), 0};
 	CreateTrigStmt *recording = trigger_calling("rowbranch_history", "record_history");
-	CreateTrigStmt *refusing = trigger_calling("rowbranch_no_truncate", "reject_truncate");
+	CreateTrigStmt *truncating = trigger_calling("rowbranch_truncate", "record_truncate");
 
 	recording->args = list_make2(makeString(text_to_cstring(PG_GETARG_TEXT_PP(2))), makeString(text_to_cstring(PG_GETARG_TEXT_PP(3))));
 	recording->row = true;
 	recording->timing = TRIGGER_TYPE_AFTER;
 	recording->events = TRIGGER_TYPE_INSERT | TRIGGER_TYPE_UPDATE | TRIGGER_TYPE_DELETE;
 	add_system_trigger(table_oid, recording, TRIGGER_FIRES_ALWAYS, &history);
-	refusing->row = false;
-	refusing->timing = TRIGGER_TYPE_BEFORE;
-	refusing->events = TRIGGER_TYPE_TRUNCATE;
-	add_system_trigger(table_oid, refusing, TRIGGER_FIRES_ALWAYS, &history);
+	truncating->args = copyObject(recording->args);
+	truncating->row = false;
+	truncating->timing = TRIGGER_TYPE_BEFORE;
+	truncating->events = TRIGGER_TYPE_TRUNCATE;
+	add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ALWAYS, &history);
 	note_enabled_by_this_transaction(table_oid);
 	PG_RETURN_VOID();
 }

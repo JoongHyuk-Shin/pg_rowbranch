@@ -105,7 +105,6 @@ SELECT 1 / 0;
 SELECT pins_being_taken FROM rowbranch.pin_state();
 SELECT newest_pin_seq = (SELECT max(seq) FROM rowbranch.pins) AS newest_pin_is_published FROM rowbranch.pin_state();
 
-TRUNCATE doc;
 \set VERBOSITY sqlstate
 SELECT rowbranch.enable('doc');
 CREATE TABLE no_key (id integer);
@@ -234,11 +233,14 @@ SET rowbranch.branch = 'kept';
 SELECT v AS the_branch_reads_of_key_2 FROM owned WHERE id = 2;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('kept');
-TRUNCATE owned;
 RESET ROLE;
+SELECT rowbranch.take_pin() AS pin_before_truncate \gset
 SET session_replication_role = replica;
 TRUNCATE owned;
 RESET session_replication_role;
+SELECT rowbranch.as_of_sql('owned', :pin_before_truncate) AS owned_before_truncate \gset
+SELECT * FROM (:owned_before_truncate) at_pin ORDER BY id;
+SELECT count(*) AS rows_left_after_truncate FROM owned;
 SELECT history AS owned_history, layer AS owned_layer FROM rowbranch.enabled WHERE relid = 'owned'::regclass \gset
 CREATE FUNCTION owners_beside_owned() RETURNS TABLE (relations_and_indexes_beside bigint, owner regrole) LANGUAGE sql AS $$
     SELECT count(*), c.relowner::regrole
@@ -387,3 +389,113 @@ UPDATE enabled_twice SET body = 'written after the pin';
 COMMIT;
 SELECT rowbranch.as_of_sql('enabled_twice', :pin_after_the_second) AS enabled_twice_at_pin \gset
 SELECT * FROM (:enabled_twice_at_pin) at_pin ORDER BY id;
+
+\setenv PGDATABASE :DBNAME
+CREATE ROLE regress_rb_cleaner;
+CREATE ROLE regress_rb_deleter;
+CREATE TABLE emptied (id integer PRIMARY KEY, v text);
+INSERT INTO emptied VALUES (1, 'one'), (2, 'two'), (3, 'three');
+SELECT rowbranch.enable('emptied');
+GRANT TRUNCATE ON emptied TO regress_rb_cleaner;
+GRANT DELETE ON emptied TO regress_rb_deleter;
+CREATE TABLE emptying (fired text, rows_then bigint);
+CREATE FUNCTION note_emptying() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+    INSERT INTO emptying SELECT TG_WHEN || ' ' || TG_OP, count(*) FROM emptied;
+    RETURN OLD;
+END $$;
+CREATE TRIGGER a_before BEFORE TRUNCATE ON emptied FOR EACH STATEMENT EXECUTE FUNCTION note_emptying();
+CREATE TRIGGER z_before BEFORE TRUNCATE ON emptied FOR EACH STATEMENT EXECUTE FUNCTION note_emptying();
+CREATE TRIGGER after_it AFTER TRUNCATE ON emptied FOR EACH STATEMENT EXECUTE FUNCTION note_emptying();
+CREATE TRIGGER row_deleted BEFORE DELETE ON emptied FOR EACH ROW EXECUTE FUNCTION note_emptying();
+SELECT rowbranch.create_branch('before_emptying');
+SET rowbranch.branch = 'before_emptying';
+UPDATE emptied SET v = 'three on the branch' WHERE id = 3;
+RESET rowbranch.branch;
+UPDATE emptied SET v = 'two, later' WHERE id = 2;
+BEGIN;
+TRUNCATE emptied;
+SELECT count(*) AS rows_inside_the_transaction FROM emptied;
+ROLLBACK;
+SELECT count(*) AS rows_after_the_rollback FROM emptied;
+SET ROLE regress_rb_deleter;
+TRUNCATE emptied;
+RESET ROLE;
+SET ROLE regress_rb_cleaner;
+TRUNCATE emptied;
+RESET ROLE;
+TABLE emptying;
+SELECT count(*) AS rows_on_main FROM emptied;
+SET rowbranch.branch = 'before_emptying';
+TABLE emptied ORDER BY id;
+RESET rowbranch.branch;
+SELECT pk, base_row, branch_row, parent_row FROM rowbranch.conflicts('before_emptying');
+INSERT INTO emptied VALUES (1, 'one again');
+SELECT rowbranch.create_branch('between_two');
+BEGIN;
+INSERT INTO emptied VALUES (9, 'nine');
+UPDATE emptied SET v = 'one, changed' WHERE id = 1;
+TRUNCATE emptied;
+INSERT INTO emptied VALUES (11, 'eleven');
+COMMIT;
+TABLE emptied ORDER BY id;
+SET rowbranch.branch = 'between_two';
+TABLE emptied ORDER BY id;
+SET rowbranch.branch = 'before_emptying';
+TABLE emptied ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('between_two');
+SELECT rowbranch.drop_branch('before_emptying');
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) AS rows_in_the_snapshot FROM emptied;
+\! psql -X -q -At -c "UPDATE emptied SET v = 'eleven, changed after the snapshot' WHERE id = 11" -c "INSERT INTO emptied VALUES (12, 'twelve, inserted after the snapshot')" -c "SELECT rowbranch.create_branch('made_after_the_snapshot')"
+TRUNCATE emptied;
+COMMIT;
+SELECT count(*) AS rows_on_main FROM emptied;
+SET rowbranch.branch = 'made_after_the_snapshot';
+TABLE emptied ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('made_after_the_snapshot');
+
+CREATE TABLE numbered (id serial PRIMARY KEY, v text);
+INSERT INTO numbered (v) VALUES ('a'), ('b');
+SELECT rowbranch.enable('numbered');
+TRUNCATE numbered RESTART IDENTITY;
+TRUNCATE emptied, numbered RESTART IDENTITY;
+TRUNCATE emptied RESTART IDENTITY;
+TRUNCATE numbered CONTINUE IDENTITY;
+INSERT INTO numbered (v) VALUES ('c') RETURNING id;
+
+CREATE TABLE referenced (id integer PRIMARY KEY);
+INSERT INTO referenced VALUES (1);
+CREATE TABLE referencing (id integer PRIMARY KEY, referenced_id integer REFERENCES referenced);
+INSERT INTO referencing VALUES (1, 1);
+SELECT rowbranch.enable('referencing');
+SELECT rowbranch.create_branch('with_referencing');
+TRUNCATE referenced;
+TRUNCATE referenced CASCADE;
+SELECT (SELECT count(*) FROM referenced) AS referenced_rows, (SELECT count(*) FROM referencing) AS referencing_rows;
+SET rowbranch.branch = 'with_referencing';
+TABLE referencing;
+RESET rowbranch.branch;
+
+CREATE TABLE above (id integer PRIMARY KEY, v text);
+CREATE TABLE below (PRIMARY KEY (id)) INHERITS (above);
+INSERT INTO below VALUES (1, 'one');
+SELECT rowbranch.enable('below');
+SELECT rowbranch.create_branch('with_below');
+SET rowbranch.branch = 'with_below';
+TRUNCATE above;
+RESET rowbranch.branch;
+SELECT count(*) AS rows_of_below_on_main FROM below;
+TRUNCATE above;
+SELECT count(*) AS rows_of_below_on_main FROM below;
+SET rowbranch.branch = 'with_below';
+TABLE below;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('with_below');
+SELECT rowbranch.drop_branch('with_referencing');
+DROP TABLE emptied, emptying, numbered, referencing, referenced, below, above;
+DROP FUNCTION note_emptying();
+DROP ROLE regress_rb_cleaner, regress_rb_deleter;

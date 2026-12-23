@@ -792,11 +792,12 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  note_changed_columns
  pin_state
  record_history
+ record_truncate
  same_key
  same_key_support
  same_value
  same_value_support
-(11 rows)
+(12 rows)
 
 SELECT rowbranch.changed_columns(row_now, row_was)
   FROM (VALUES (ROW(1, 2), ROW(1, 3)), (ROW('x'::text), ROW('y'::text))) pairs(row_now, row_was);

@@ -144,7 +144,7 @@ ERROR:  tag "v1" cannot be written
 COPY item FROM PROGRAM 'echo "8	80	eight"';
 ERROR:  tag "v1" cannot be written
 TRUNCATE item;
-ERROR:  TRUNCATE is not supported on a table enabled for branching
+ERROR:  tag "v1" cannot be written
 SELECT * FROM item WHERE id = 1 FOR UPDATE;
 ERROR:  rows of "item" cannot be locked from a session on branch "v1" yet
 SELECT * FROM item ORDER BY id;

@@ -3,6 +3,8 @@
 #include "access/sysattr.h"
 #include "access/table.h"
 #include "access/xact.h"
+#include "catalog/dependency.h"
+#include "catalog/heap.h"
 #include "catalog/index.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_authid.h"
@@ -25,6 +27,7 @@
 #include "tcop/utility.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
+#include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/queryenvironment.h"
 #include "utils/rel.h"
@@ -41,6 +44,9 @@ static void route_copy(PlannedStmt *statement, const char *query_string, bool re
 					   ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *query_environment,
 					   DestReceiver *dest, QueryCompletion *completion);
 static Oid	table_named_by_a_concurrent_index_statement(Node *utility);
+static bool route_truncate(TruncateStmt *truncate, const char *branch);
+static List *enabled_tables_reached(TruncateStmt *truncate, bool *reaches_plain_table, List **cascaded_to);
+static void delete_rows_of_the_branch(Oid table_oid);
 static Oid	relation_named(RangeVar *name);
 static uint64 copy_into_the_branch(CopyStmt *copy, const char *query_string);
 static void check_role_may_read_the_source(CopyStmt *copy);
@@ -66,6 +72,12 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	const char *branch = rowbranch_branch_of_the_session();
 	Oid			table_of_a_concurrent_index_statement = table_named_by_a_concurrent_index_statement(statement->utilityStmt);
 
+	if (IsA(statement->utilityStmt, TruncateStmt) && route_truncate((TruncateStmt *) statement->utilityStmt, branch))
+	{
+		if (completion)
+			SetQueryCompletion(completion, CMDTAG_TRUNCATE_TABLE, 0);
+		return;
+	}
 	if (branch != NULL && IsA(copy, CopyStmt) && copy->relation != NULL)
 	{
 		Oid			table_oid = RangeVarGetRelid(copy->relation, NoLock, true);
@@ -93,6 +105,112 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	if (OidIsValid(table_of_a_concurrent_index_statement) &&
 		rowbranch_is_enabled_table(table_of_a_concurrent_index_statement))
 		rowbranch_bring_in_copies_behind_a_concurrent_statement(table_of_a_concurrent_index_statement);
+}
+
+static bool
+route_truncate(TruncateStmt *truncate, const char *branch)
+{
+	bool		reaches_plain_table = false;
+	List	   *cascaded_to = NIL;
+	List	   *enabled = enabled_tables_reached(truncate, &reaches_plain_table, &cascaded_to);
+	ListCell   *cell;
+
+	foreach(cell, enabled)
+	{
+		if (truncate->restart_seqs && getOwnedSequences(lfirst_oid(cell)) != NIL)
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("TRUNCATE cannot restart a sequence of \"%s\", which every branch draws from", get_rel_name(lfirst_oid(cell)))));
+	}
+	if (enabled == NIL || branch == NULL)
+		return false;
+	if (reaches_plain_table)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("TRUNCATE from a session on branch \"%s\" cannot take a table that has no branches together with one that has", branch)));
+	if (truncate->behavior != DROP_CASCADE)
+	{
+		List	   *opened = NIL;
+
+		foreach(cell, enabled)
+			opened = lappend(opened, table_open(lfirst_oid(cell), RowExclusiveLock));
+		heap_truncate_check_FKs(opened, false);
+		foreach(cell, opened)
+			table_close(lfirst(cell), NoLock);
+	}
+	foreach(cell, enabled)
+	{
+		AclResult	allowed = pg_class_aclcheck(lfirst_oid(cell), GetUserId(), ACL_TRUNCATE);
+
+		if (allowed != ACLCHECK_OK)
+			aclcheck_error(allowed, OBJECT_TABLE, get_rel_name(lfirst_oid(cell)));
+	}
+	foreach(cell, cascaded_to)
+		ereport(NOTICE,
+				(errmsg("truncate cascades to table \"%s\"", get_rel_name(lfirst_oid(cell)))));
+	foreach(cell, enabled)
+		delete_rows_of_the_branch(lfirst_oid(cell));
+	return true;
+}
+
+static List *
+enabled_tables_reached(TruncateStmt *truncate, bool *reaches_plain_table, List **cascaded_to)
+{
+	List	   *reached = NIL;
+	List	   *enabled = NIL;
+	int			named_count;
+	ListCell   *cell;
+
+	foreach(cell, truncate->relations)
+	{
+		Oid			named = RangeVarGetRelid(lfirst_node(RangeVar, cell), NoLock, true);
+
+		if (!OidIsValid(named))
+			return NIL;
+		reached = list_append_unique_oid(reached, named);
+	}
+	named_count = list_length(reached);
+	while (truncate->behavior == DROP_CASCADE)
+	{
+		List	   *referencing = heap_truncate_find_FKs(reached);
+
+		if (referencing == NIL)
+			break;
+		reached = list_concat_unique_oid(reached, referencing);
+	}
+	foreach(cell, reached)
+	{
+		if (rowbranch_is_enabled_table(lfirst_oid(cell)))
+			enabled = lappend_oid(enabled, lfirst_oid(cell));
+		else
+			*reaches_plain_table = true;
+	}
+	*cascaded_to = list_copy_tail(reached, named_count);
+	return enabled;
+}
+
+static void
+delete_rows_of_the_branch(Oid table_oid)
+{
+	char	   *delete_every_row = psprintf("DELETE FROM ONLY %s",
+											quote_qualified_identifier(get_namespace_name(get_rel_namespace(table_oid)), get_rel_name(table_oid)));
+	Relation	table = table_open(table_oid, RowExclusiveLock);
+	Oid			owner = table->rd_rel->relowner;
+	Oid			caller;
+	int			caller_context;
+	int			settings = NewGUCNestLevel();
+
+	table_close(table, NoLock);
+	GetUserIdAndSecContext(&caller, &caller_context);
+	SetUserIdAndSecContext(owner, caller_context | SECURITY_LOCAL_USERID_CHANGE);
+	(void) set_config_option("row_security", "off", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	if (SPI_connect() != SPI_OK_CONNECT)
+		elog(ERROR, "SPI_connect failed");
+	if (SPI_execute(delete_every_row, false, 0) != SPI_OK_DELETE)
+		elog(ERROR, "could not delete the rows of the branch");
+	SPI_finish();
+	AtEOXact_GUC(true, settings);
+	SetUserIdAndSecContext(caller, caller_context);
 }
 
 static Oid

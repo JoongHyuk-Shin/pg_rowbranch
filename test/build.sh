@@ -553,8 +553,47 @@ case "$mutation" in
     sed -i "s/ SET default_tablespace = '' SET default_table_access_method = heap AS / SET default_tablespace = '' AS /" pg_rowbranch--0.2.sql
     grep -c "SET default_tablespace = '' AS " pg_rowbranch--0.2.sql ;;
   truncate_let_through_in_replica)
-    sed -i 's/add_system_trigger(table_oid, refusing, TRIGGER_FIRES_ALWAYS, &history);/add_system_trigger(table_oid, refusing, TRIGGER_FIRES_ON_ORIGIN, \&history);/' src/storage.c
-    grep -c 'refusing, TRIGGER_FIRES_ON_ORIGIN' src/storage.c ;;
+    sed -i 's/add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ALWAYS, &history);/add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ON_ORIGIN, \&history);/' src/storage.c
+    grep -c 'truncating, TRIGGER_FIRES_ON_ORIGIN' src/storage.c ;;
+  truncate_records_nothing)
+    sed -i 's/^\t\trecord_superseded_version(target, source, truncated, false);$/\t\t(void) target;/' src/history.c
+    grep -c '(void) target;' src/history.c ;;
+  truncate_records_the_rows_of_its_snapshot)
+    sed -i 's/rows_at_the_truncation = RegisterSnapshot(GetLatestSnapshot());/rows_at_the_truncation = RegisterSnapshot(GetTransactionSnapshot());/' src/history.c
+    grep -c 'RegisterSnapshot(GetTransactionSnapshot());' src/history.c ;;
+  truncate_records_absent_rows)
+    sed -i 's/^\t\trecord_superseded_version(target, source, truncated, false);$/\t\trecord_superseded_version(target, source, truncated, true);/' src/history.c
+    grep -c 'truncated, true);' src/history.c ;;
+  truncate_reaches_the_table_from_a_branch)
+    sed -i 's/^\tif (rowbranch_branch_of_the_session() != NULL)$/\tif (false)/' src/history.c
+    grep -c 'if (false)' src/history.c ;;
+  truncate_left_to_the_table_on_a_branch)
+    sed -i 's/^\tif (enabled == NIL || branch == NULL)$/\tif (true)/' src/copy.c
+    grep -c 'if (true)' src/copy.c ;;
+  truncate_deletes_as_the_caller)
+    sed -i 's/SetUserIdAndSecContext(owner, caller_context | SECURITY_LOCAL_USERID_CHANGE);/SetUserIdAndSecContext(caller, caller_context | SECURITY_LOCAL_USERID_CHANGE);/' src/copy.c
+    grep -c 'SetUserIdAndSecContext(caller, caller_context | SECURITY_LOCAL_USERID_CHANGE);' src/copy.c ;;
+  truncate_under_the_policies_of_the_owner)
+    sed -i 's/set_config_option("row_security", "off", /set_config_option("row_security", "on", /' src/copy.c
+    grep -c '"row_security", "on"' src/copy.c ;;
+  truncate_without_the_privilege)
+    sed -i 's/^\t\tif (allowed != ACLCHECK_OK)$/\t\tif (false)/' src/copy.c
+    grep -c 'if (false)' src/copy.c ;;
+  truncate_of_a_referenced_table_on_a_branch)
+    sed -i 's/^\tif (truncate->behavior != DROP_CASCADE)$/\tif (false)/' src/copy.c
+    grep -c 'if (false)' src/copy.c ;;
+  truncate_does_not_cascade_on_a_branch)
+    sed -i 's/^\twhile (truncate->behavior == DROP_CASCADE)$/\twhile (false)/' src/copy.c
+    grep -c 'while (false)' src/copy.c ;;
+  truncate_takes_a_plain_table_on_a_branch)
+    sed -i 's/^\tif (reaches_plain_table)$/\tif (false)/' src/copy.c
+    grep -c 'if (false)' src/copy.c ;;
+  truncate_skips_a_missing_table_on_a_branch)
+    sed -i '/^\t\tif (!OidIsValid(named))$/{n;s/return NIL;/continue;/}' src/copy.c
+    sed -n '/^\t\tif (!OidIsValid(named))$/{n;p}' src/copy.c | grep -c 'continue;' ;;
+  truncate_restarts_a_sequence)
+    sed -i 's/^\t\tif (truncate->restart_seqs \&\& getOwnedSequences(lfirst_oid(cell)) != NIL)$/\t\tif (false)/' src/copy.c
+    grep -c 'if (false)' src/copy.c ;;
   enable_without_asking_whether_the_relation_exists)
     sed -i 's/^\tif (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(table_oid)))$/\tif (false)/' src/storage.c
     grep -c 'if (false)' src/storage.c ;;

@@ -13,6 +13,7 @@ pg_rowbranch adds branches to the rows of ordinary PostgreSQL 18 tables. After `
 - `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `COPY ... FROM` and `INSERT ... ON CONFLICT` on the primary key, on a branch
 - `UPDATE` of a key column on a branch: the row leaves its old key and is read at the new one. `diff` and `merge` see a delete and an insert, so a row that a branch and its parent each moved to a different key is at both keys after `merge`. A key that another row of the branch holds raises `23505`; two rows can take each other's key in one statement, which on `main` the table's own key refuses
 - The table's unique indexes and constraints on a branch: among the rows a branch reads, its own and the ones it inherits, a write that would leave two rows with one value raises `23505` with the table's constraint name and a plain table's message. Indexes on expressions, partial indexes and `NULLS NOT DISTINCT` are held the same way. A unique index made on a table is refused, with the branch named, while a branch reads two rows with one value
+- `TRUNCATE` of an enabled table. On `main` it empties the table and every branch and tag goes on reading the rows it read. On a branch it empties the branch's view of the tables it names, and of the ones `CASCADE` reaches, and leaves `main` and the other branches as they were. Each row is kept for its readers, so the statement takes the time of deleting every row
 - `diff`, `conflicts` and `merge` of a branch into the branch it was made from
 - `create_tag`, `drop_tag` and `tags()`: a session on a tag reads every enabled table as `main` was at that moment
 - `history(table, key)`: the row as each tag saw it, and as it is now
@@ -28,12 +29,16 @@ These raise an error on a branch:
 - `MERGE`, `INSERT ... ON CONFLICT` on another unique key, and `WHERE CURRENT OF`
 - `UPDATE` of a key column with `RETURNING` of `old` values or of another table's columns, or with `SET (a, b) = (SELECT ...)`, or by the `DO UPDATE` of an `INSERT ... ON CONFLICT`
 - `TABLESAMPLE`
+- `TRUNCATE` of an enabled table together with a table that is not enabled, of a table whose inheritance child is enabled, and of an enabled table with `FORCE ROW LEVEL SECURITY`
 - `diff`, `conflicts`, `merge` and `drop_branch` for a role that a row-level security policy applies to
+
+`TRUNCATE ... RESTART IDENTITY` of an enabled table that owns a sequence raises an error on `main` and on a branch: every branch draws from the one sequence.
 
 These go through on a branch and differ from a plain table:
 
 - A write on a branch is checked against the table's primary key, its unique indexes, `NOT NULL` and the types of its columns. `CHECK` and exclusion constraints, foreign keys and the table's triggers are not applied on a branch: `merge` into `main` writes the table itself, which applies them then and takes nothing of the merge when a row breaks one
 - These unique indexes are not held on a branch either, and are applied by `merge` into `main` in the same way: a constraint that is `DEFERRABLE` or `WITHOUT OVERLAPS`; an index with an operator class, a column or an expression of a type that is not PostgreSQL's own, such as an enum or a domain; an index whose expression or predicate reads the whole row; an index of 32 columns
+- `TRUNCATE` on a branch does not fire the table's `TRUNCATE` triggers. On `main`, `TRUNCATE` of a plain table that an enabled table references is PostgreSQL's own: with `CASCADE`, or with the enabled table named beside it, it empties the enabled table on `main`, and a branch goes on reading rows that reference what is gone
 - `INSERT ... ON CONFLICT DO NOTHING` without a conflict target skips a row whose primary key is taken, and raises `23505` for a row whose value under another unique index is taken, where a plain table skips that row too
 - A unique index on an expression has no copy beside the table's history, so each row written on a branch under such an index reads the history from end to end, and the write slows as the history grows. The expression runs on the versions of rows that the history keeps for the branch, inside the index's predicate: where it raises an error on one that the branch reads, the index cannot be made, and where it raises one on a version that the branch has written over, the index is made and each write on the branch under it raises that error
 - A value under a unique index that an inherited row holds is refused at once while another transaction on the branch is changing or deleting that row; a plain table waits, and takes the write if that transaction commits

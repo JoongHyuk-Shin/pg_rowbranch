@@ -44,13 +44,8 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_take_pin';
 CREATE FUNCTION rowbranch.pin_state(OUT newest_pin_seq bigint, OUT pins_being_taken integer) RETURNS record
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_pin_state';
 
-CREATE FUNCTION rowbranch.reject_truncate() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    RAISE EXCEPTION 'TRUNCATE is not supported on a table enabled for branching'
-        USING ERRCODE = '0A000';
-END
-$$;
+CREATE FUNCTION rowbranch.record_truncate() RETURNS trigger
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_record_truncate';
 
 CREATE FUNCTION rowbranch.enable(tbl regclass) RETURNS void
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_enable';

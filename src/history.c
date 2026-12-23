@@ -27,6 +27,7 @@
 #include "rowbranch.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_record_history);
+PG_FUNCTION_INFO_V1(rowbranch_record_truncate);
 
 #define FIXED_COLUMNS 5
 #define COL_BORN_XID 0
@@ -77,6 +78,47 @@ rowbranch_record_history(PG_FUNCTION_ARGS)
 		if (!has_same_key(target, source, trigdata->tg_trigtuple, trigdata->tg_newtuple))
 			record_superseded_version(target, source, trigdata->tg_newtuple, true);
 	}
+	return PointerGetDatum(NULL);
+}
+
+Datum
+rowbranch_record_truncate(PG_FUNCTION_ARGS)
+{
+	TriggerData *trigdata = (TriggerData *) fcinfo->context;
+	Relation	source;
+	HistoryTarget *target;
+	Snapshot	rows_at_the_truncation;
+	TableScanDesc scan;
+	TupleTableSlot *row;
+
+	if (!CALLED_AS_TRIGGER(fcinfo) ||
+		!TRIGGER_FIRED_BEFORE(trigdata->tg_event) ||
+		!TRIGGER_FIRED_BY_TRUNCATE(trigdata->tg_event))
+		ereport(ERROR,
+				(errcode(ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED),
+				 errmsg("rowbranch.record_truncate() must be fired as a BEFORE TRUNCATE trigger")));
+	source = trigdata->tg_relation;
+	if (rowbranch_branch_of_the_session() != NULL)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("this TRUNCATE reaches \"%s\" itself from a session on branch \"%s\"",
+						RelationGetRelationName(source), rowbranch_branch_of_the_session())));
+	target = history_target_of(trigdata->tg_trigger);
+	rows_at_the_truncation = RegisterSnapshot(GetLatestSnapshot());
+	scan = table_beginscan(source, rows_at_the_truncation, 0, NULL);
+	row = table_slot_create(source, NULL);
+	while (table_scan_getnextslot(scan, ForwardScanDirection, row))
+	{
+		bool		is_copy;
+		HeapTuple	truncated = ExecFetchSlotHeapTuple(row, false, &is_copy);
+
+		record_superseded_version(target, source, truncated, false);
+		if (is_copy)
+			heap_freetuple(truncated);
+	}
+	ExecDropSingleTupleTableSlot(row);
+	table_endscan(scan);
+	UnregisterSnapshot(rows_at_the_truncation);
 	return PointerGetDatum(NULL);
 }
 

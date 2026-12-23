@@ -2546,3 +2546,206 @@ SELECT rowbranch.drop_branch('kept');
 \c :home :boot
 DROP DATABASE regress_rb_installed;
 DROP ROLE regress_rb_installer, regress_rb_reader;
+CREATE ROLE regress_rb_cleaner;
+CREATE ROLE regress_rb_deleter;
+CREATE ROLE regress_rb_keeper;
+CREATE TABLE swept (id integer PRIMARY KEY, v text);
+INSERT INTO swept VALUES (1, 'one'), (2, 'two'), (3, 'three');
+CREATE TABLE counted (id serial PRIMARY KEY, v text);
+INSERT INTO counted (v) VALUES ('a'), ('b');
+CREATE TABLE swept_parent (id integer PRIMARY KEY);
+INSERT INTO swept_parent VALUES (1), (2);
+CREATE TABLE swept_child (id integer PRIMARY KEY, parent_id integer REFERENCES swept_parent);
+INSERT INTO swept_child VALUES (1, 1);
+CREATE TABLE forced (id integer PRIMARY KEY, mine boolean);
+INSERT INTO forced VALUES (1, true), (2, false);
+ALTER TABLE forced OWNER TO regress_rb_keeper;
+CREATE TABLE unbranched (id integer PRIMARY KEY);
+SELECT rowbranch.enable(t) FROM unnest(ARRAY['swept', 'counted', 'swept_parent', 'swept_child', 'forced']::regclass[]) t;
+ enable 
+--------
+ 
+ 
+ 
+ 
+ 
+(5 rows)
+
+ALTER TABLE forced ENABLE ROW LEVEL SECURITY;
+ALTER TABLE forced FORCE ROW LEVEL SECURITY;
+CREATE POLICY own ON forced USING (mine);
+GRANT TRUNCATE, SELECT ON swept, forced TO regress_rb_cleaner;
+GRANT DELETE, SELECT ON swept TO regress_rb_deleter;
+CREATE TABLE sweeping (fired text);
+CREATE FUNCTION note_sweeping() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+    INSERT INTO sweeping VALUES (TG_WHEN || ' ' || TG_OP);
+    RETURN NULL;
+END $$;
+CREATE TRIGGER after_it AFTER TRUNCATE ON swept FOR EACH STATEMENT EXECUTE FUNCTION note_sweeping();
+SELECT rowbranch.create_branch('sweeps');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'sweeps';
+UPDATE swept SET v = 'two on the branch' WHERE id = 2;
+INSERT INTO swept VALUES (7, 'seven on the branch');
+SELECT rowbranch.create_branch('under_sweeps', 'sweeps');
+ create_branch 
+---------------
+ 
+(1 row)
+
+BEGIN;
+TRUNCATE swept;
+SELECT count(*) AS rows_inside_the_transaction FROM swept;
+ rows_inside_the_transaction 
+-----------------------------
+                           0
+(1 row)
+
+ROLLBACK;
+SELECT count(*) AS rows_after_the_rollback FROM swept;
+ rows_after_the_rollback 
+-------------------------
+                       4
+(1 row)
+
+SET ROLE regress_rb_deleter;
+TRUNCATE swept;
+ERROR:  permission denied for table swept
+RESET ROLE;
+SET ROLE regress_rb_cleaner;
+TRUNCATE TABLE ONLY swept;
+RESET ROLE;
+SELECT count(*) AS rows_on_the_branch FROM swept;
+ rows_on_the_branch 
+--------------------
+                  0
+(1 row)
+
+INSERT INTO swept VALUES (1, 'one, back'), (8, 'eight');
+TABLE swept ORDER BY id;
+ id |     v     
+----+-----------
+  1 | one, back
+  8 | eight
+(2 rows)
+
+SET rowbranch.branch = 'under_sweeps';
+TABLE swept ORDER BY id;
+ id |          v          
+----+---------------------
+  1 | one
+  2 | two on the branch
+  3 | three
+  7 | seven on the branch
+(4 rows)
+
+RESET rowbranch.branch;
+TABLE swept ORDER BY id;
+ id |   v   
+----+-------
+  1 | one
+  2 | two
+  3 | three
+(3 rows)
+
+SELECT count(*) AS truncate_triggers_fired FROM sweeping;
+ truncate_triggers_fired 
+-------------------------
+                       0
+(1 row)
+
+SELECT pk, op FROM rowbranch.diff('sweeps') ORDER BY pk;
+    pk     |   op   
+-----------+--------
+ {"id": 1} | update
+ {"id": 2} | delete
+ {"id": 3} | delete
+ {"id": 8} | insert
+(4 rows)
+
+SET rowbranch.branch = 'sweeps';
+TRUNCATE swept, unbranched;
+ERROR:  TRUNCATE from a session on branch "sweeps" cannot take a table that has no branches together with one that has
+TRUNCATE no_such_table, swept;
+ERROR:  relation "no_such_table" does not exist
+SELECT count(*) AS rows_after_the_refused_statements FROM swept;
+ rows_after_the_refused_statements 
+-----------------------------------
+                                 2
+(1 row)
+
+TRUNCATE counted RESTART IDENTITY;
+ERROR:  TRUNCATE cannot restart a sequence of "counted", which every branch draws from
+TRUNCATE counted;
+SELECT count(*) AS counted_rows_on_the_branch FROM counted;
+ counted_rows_on_the_branch 
+----------------------------
+                          0
+(1 row)
+
+DO $$ BEGIN TRUNCATE swept; END $$;
+SELECT count(*) AS rows_on_the_branch FROM swept;
+ rows_on_the_branch 
+--------------------
+                  0
+(1 row)
+
+TRUNCATE swept_parent;
+ERROR:  cannot truncate a table referenced in a foreign key constraint
+TRUNCATE swept_parent, swept_child;
+SELECT (SELECT count(*) FROM swept_parent) AS parent_rows, (SELECT count(*) FROM swept_child) AS child_rows;
+ parent_rows | child_rows 
+-------------+------------
+           0 |          0
+(1 row)
+
+SET rowbranch.branch = 'under_sweeps';
+TRUNCATE swept_parent CASCADE;
+NOTICE:  truncate cascades to table "swept_child"
+SELECT (SELECT count(*) FROM swept_parent) AS parent_rows, (SELECT count(*) FROM swept_child) AS child_rows;
+ parent_rows | child_rows 
+-------------+------------
+           0 |          0
+(1 row)
+
+SET ROLE regress_rb_cleaner;
+TRUNCATE forced;
+ERROR:  query would be affected by row-level security policy for table "forced"
+RESET ROLE;
+SELECT count(*) AS forced_rows_on_the_branch FROM forced;
+ forced_rows_on_the_branch 
+---------------------------
+                         2
+(1 row)
+
+SET rowbranch.branch = 'no_such_branch';
+TRUNCATE swept;
+ERROR:  branch "no_such_branch" does not exist
+RESET rowbranch.branch;
+SELECT (SELECT count(*) FROM swept) AS swept, (SELECT count(*) FROM counted) AS counted, (SELECT count(*) FROM swept_parent) AS parent_rows,
+       (SELECT count(*) FROM swept_child) AS child_rows, (SELECT count(*) FROM forced) AS forced;
+ swept | counted | parent_rows | child_rows | forced 
+-------+---------+-------------+------------+--------
+     3 |       2 |           2 |          1 |      2
+(1 row)
+
+SELECT rowbranch.drop_branch('under_sweeps');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('sweeps');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE swept, counted, swept_child, swept_parent, forced, unbranched, sweeping;
+DROP FUNCTION note_sweeping();
+DROP ROLE regress_rb_cleaner, regress_rb_deleter, regress_rb_keeper;
