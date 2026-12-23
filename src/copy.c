@@ -8,9 +8,11 @@
 #include "catalog/index.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_authid.h"
+#include "catalog/pg_class.h"
 #include "commands/copy.h"
 #include "commands/copyfrom_internal.h"
 #include "commands/defrem.h"
+#include "commands/prepare.h"
 #include "executor/executor.h"
 #include "executor/spi.h"
 #include "executor/tuptable.h"
@@ -24,15 +26,18 @@
 #include "parser/parse_expr.h"
 #include "parser/parse_node.h"
 #include "parser/parse_relation.h"
+#include "parser/parsetree.h"
 #include "tcop/utility.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
+#include "utils/plancache.h"
 #include "utils/queryenvironment.h"
 #include "utils/rel.h"
 #include "utils/rls.h"
 #include "utils/snapmgr.h"
+#include "utils/syscache.h"
 #include "utils/tuplestore.h"
 
 #include "rowbranch.h"
@@ -48,6 +53,9 @@ static void route_copy(PlannedStmt *statement, const char *query_string, bool re
 static Oid	table_named_by_a_concurrent_index_statement(Node *utility);
 static bool route_truncate(TruncateStmt *truncate, const char *branch);
 static void refuse_to_freeze(CopyStmt *copy);
+static bool is_write_run_under_the_snapshot_of_its_statement(Node *utility);
+static bool may_write_enabled_table(Node *query);
+static bool may_reach_enabled_table(Oid relation_oid);
 static List *enabled_tables_reached(TruncateStmt *truncate, bool *reaches_plain_table, List **cascaded_to);
 static void delete_rows_of_the_branch(Oid table_oid);
 static Oid	relation_named(RangeVar *name);
@@ -76,6 +84,8 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	Oid			table_of_a_concurrent_index_statement = table_named_by_a_concurrent_index_statement(statement->utilityStmt);
 
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
+	bool		takes_its_snapshot_behind_the_lock = branch != NULL && !IsolationUsesXactSnapshot() &&
+		is_write_run_under_the_snapshot_of_its_statement(statement->utilityStmt);
 
 	if (IsA(statement->utilityStmt, TruncateStmt) && route_truncate((TruncateStmt *) statement->utilityStmt, branch))
 	{
@@ -105,6 +115,11 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	}
 	if (IsA(statement->utilityStmt, TruncateStmt))
 		truncate_restarts_identity = ((TruncateStmt *) statement->utilityStmt)->restart_seqs;
+	if (takes_its_snapshot_behind_the_lock)
+	{
+		rowbranch_hold_back_writers_of_the_branch();
+		PushActiveSnapshot(GetTransactionSnapshot());
+	}
 	PG_TRY();
 	{
 		if (previous_process_utility_hook)
@@ -119,6 +134,8 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		truncate_restarts_identity = restarts_identity_in_the_caller;
 	}
 	PG_END_TRY();
+	if (takes_its_snapshot_behind_the_lock)
+		PopActiveSnapshot();
 	if (OidIsValid(table_of_a_concurrent_index_statement) &&
 		rowbranch_is_enabled_table(table_of_a_concurrent_index_statement))
 		rowbranch_bring_in_copies_behind_a_concurrent_statement(table_of_a_concurrent_index_statement);
@@ -140,6 +157,113 @@ refuse_to_freeze(CopyStmt *copy)
 					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 					 errmsg("cannot perform COPY FREEZE into \"%s\" after rowbranch.enable()", copy->relation->relname)));
 	}
+}
+
+static bool
+is_write_run_under_the_snapshot_of_its_statement(Node *utility)
+{
+	if (IsA(utility, CopyStmt))
+		return ((CopyStmt *) utility)->query != NULL && may_write_enabled_table(((CopyStmt *) utility)->query);
+	if (IsA(utility, CreateTableAsStmt))
+		return may_write_enabled_table(((CreateTableAsStmt *) utility)->query);
+	if (IsA(utility, ExplainStmt))
+	{
+		bool		runs_the_statement = false;
+
+		foreach_node(DefElem, option, ((ExplainStmt *) utility)->options)
+		{
+			if (strcmp(option->defname, "analyze") == 0)
+				runs_the_statement = defGetBoolean(option);
+		}
+		return runs_the_statement && may_write_enabled_table(((ExplainStmt *) utility)->query);
+	}
+	return false;
+}
+
+static bool
+may_write_enabled_table(Node *query)
+{
+	RangeVar   *written = NULL;
+	WithClause *with = NULL;
+
+	if (IsA(query, Query))
+	{
+		Query	   *analyzed = (Query *) query;
+
+		if (analyzed->commandType == CMD_UTILITY && IsA(analyzed->utilityStmt, CreateTableAsStmt))
+			return may_write_enabled_table(((CreateTableAsStmt *) analyzed->utilityStmt)->query);
+		if (analyzed->commandType == CMD_UTILITY && IsA(analyzed->utilityStmt, ExecuteStmt))
+		{
+			PreparedStatement *prepared = FetchPreparedStatement(((ExecuteStmt *) analyzed->utilityStmt)->name, false);
+
+			return prepared != NULL && prepared->plansource->raw_parse_tree != NULL &&
+				may_write_enabled_table(prepared->plansource->raw_parse_tree->stmt);
+		}
+		if (analyzed->commandType == CMD_UTILITY)
+			return false;
+		if (analyzed->commandType != CMD_SELECT &&
+			may_reach_enabled_table(rt_fetch(analyzed->resultRelation, analyzed->rtable)->relid))
+			return true;
+		foreach_node(CommonTableExpr, with_query, analyzed->cteList)
+		{
+			if (may_write_enabled_table(with_query->ctequery))
+				return true;
+		}
+		return false;
+	}
+	if (IsA(query, InsertStmt))
+	{
+		written = ((InsertStmt *) query)->relation;
+		with = ((InsertStmt *) query)->withClause;
+	}
+	else if (IsA(query, UpdateStmt))
+	{
+		written = ((UpdateStmt *) query)->relation;
+		with = ((UpdateStmt *) query)->withClause;
+	}
+	else if (IsA(query, DeleteStmt))
+	{
+		written = ((DeleteStmt *) query)->relation;
+		with = ((DeleteStmt *) query)->withClause;
+	}
+	else if (IsA(query, MergeStmt))
+	{
+		written = ((MergeStmt *) query)->relation;
+		with = ((MergeStmt *) query)->withClause;
+	}
+	else if (IsA(query, SelectStmt))
+		with = ((SelectStmt *) query)->withClause;
+	else
+		return true;
+	if (written != NULL && may_reach_enabled_table(RangeVarGetRelid(written, NoLock, true)))
+		return true;
+	if (with != NULL)
+	{
+		foreach_node(CommonTableExpr, with_query, with->ctes)
+		{
+			if (may_write_enabled_table(with_query->ctequery))
+				return true;
+		}
+	}
+	return false;
+}
+
+static bool
+may_reach_enabled_table(Oid relation_oid)
+{
+	HeapTuple	class_tuple;
+	bool		has_rules;
+
+	if (!OidIsValid(relation_oid))
+		return false;
+	if (rowbranch_is_enabled_table(relation_oid))
+		return true;
+	class_tuple = SearchSysCache1(RELOID, ObjectIdGetDatum(relation_oid));
+	if (!HeapTupleIsValid(class_tuple))
+		return false;
+	has_rules = ((Form_pg_class) GETSTRUCT(class_tuple))->relhasrules;
+	ReleaseSysCache(class_tuple);
+	return has_rules;
 }
 
 static bool

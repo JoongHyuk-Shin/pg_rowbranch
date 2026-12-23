@@ -427,8 +427,8 @@ case "$mutation" in
     sed -i 's/^\tcheck_as_an_inserted_row(put, write->withCheckOptions, target_index);$/\t(void) check_as_an_inserted_row;/' src/routing.c
     grep -c '^	(void) check_as_an_inserted_row;$' src/routing.c ;;
   checks_of_a_policy_kept_as_checks_of_an_update)
-    sed -i 's/^\t\tcheck->kind = WCO_RLS_INSERT_CHECK;$/\t\t(void) check;/' src/routing.c
-    grep -c '^		(void) check;$' src/routing.c ;;
+    sed -i 's/^\t\t\tcheck->kind = WCO_RLS_INSERT_CHECK;$/\t\t\t(void) check;/' src/routing.c
+    grep -c '(void) check;$' src/routing.c ;;
   rows_hidden_by_a_policy_moved)
     sed -i 's/^\ttarget->eref = makeAlias(MOVED_MARK, target->eref->colnames);$/&\n\ttarget->securityQuals = NIL;/' src/routing.c
     grep -c '^	target->securityQuals = NIL;$' src/routing.c ;;
@@ -1436,7 +1436,7 @@ case "$mutation" in
     grep -c 'if (strcmp(option->defname, "freeze") == 0)$' src/copy.c ;;
   truncate_of_a_branch_beside_its_writers)
     sed -i '/^\trowbranch_hold_back_writers_of_the_branch();$/d' src/copy.c
-    echo $((1 - $(grep -c 'rowbranch_hold_back_writers_of_the_branch();' src/copy.c))) ;;
+    echo $((2 - $(grep -c 'rowbranch_hold_back_writers_of_the_branch();' src/copy.c))) ;;
   truncate_of_a_branch_under_the_snapshot_of_the_transaction)
     sed -i 's/NULL, NULL, GetLatestSnapshot(), InvalidSnapshot,$/NULL, NULL, InvalidSnapshot, InvalidSnapshot,/' src/copy.c
     grep -c 'NULL, NULL, InvalidSnapshot, InvalidSnapshot,$' src/copy.c ;;
@@ -1485,6 +1485,60 @@ case "$mutation" in
   restart_identity_as_an_inner_truncate_left_it)
     sed -i 's/^\t\ttruncate_restarts_identity = restarts_identity_in_the_caller;$/\t\t(void) restarts_identity_in_the_caller;/' src/copy.c
     grep -c '(void) restarts_identity_in_the_caller;$' src/copy.c ;;
+  move_noted_after_its_last_put)
+    sed -i '/^\tif (TupIsNull(row))$/,/^\t\tforget_move(put);$/d' src/routing.c
+    echo $((1 - $(grep -c 'forget_move(put);$' src/routing.c))) ;;
+  move_noted_after_a_subtransaction_abort)
+    sed -i 's/^\t\tforget_moves_from(GetCurrentTransactionNestLevel());$/\t\tforget_moves_from(GetCurrentTransactionNestLevel() + 1);/' src/routing.c
+    grep -c 'forget_moves_from(GetCurrentTransactionNestLevel() + 1);$' src/routing.c ;;
+  move_noted_after_its_transaction)
+    sed -i '/^\t\tforget_moves_from(0);$/d' src/routing.c
+    echo $((1 - $(grep -c 'forget_moves_from(0);$' src/routing.c))) ;;
+  write_in_a_utility_statement_without_the_lock)
+    sed -i '/^\t\trowbranch_hold_back_writers_of_the_branch();$/d' src/copy.c
+    echo $((2 - $(grep -c 'rowbranch_hold_back_writers_of_the_branch();' src/copy.c))) ;;
+  write_in_a_utility_statement_under_its_snapshot)
+    sed -i 's/^\t\tPushActiveSnapshot(GetTransactionSnapshot());$/\t\tPushActiveSnapshot(GetActiveSnapshot());/' src/copy.c
+    grep -c 'PushActiveSnapshot(GetActiveSnapshot());$' src/copy.c ;;
+  explain_without_analyze_taken_for_a_write)
+    sed -i 's/^\t\treturn runs_the_statement \&\& may_write_enabled_table(((ExplainStmt \*) utility)->query);$/\t\treturn may_write_enabled_table(((ExplainStmt *) utility)->query);/' src/copy.c
+    echo $((1 - $(grep -c 'return runs_the_statement && may_write_enabled_table' src/copy.c))) ;;
+  write_of_a_table_without_branches_taken_for_a_write)
+    sed -i 's/^\thas_rules = ((Form_pg_class) GETSTRUCT(class_tuple))->relhasrules;$/\thas_rules = true;/' src/copy.c
+    grep -c 'has_rules = true;$' src/copy.c ;;
+  write_through_a_view_taken_for_no_write)
+    sed -i 's/^\thas_rules = ((Form_pg_class) GETSTRUCT(class_tuple))->relhasrules;$/\thas_rules = ((Form_pg_class) GETSTRUCT(class_tuple))->relhasrules \&\& ((Form_pg_class) GETSTRUCT(class_tuple))->relkind != RELKIND_VIEW;/' src/copy.c
+    grep -c 'relkind != RELKIND_VIEW;$' src/copy.c ;;
+  write_of_a_table_with_rules_taken_for_no_write)
+    sed -i 's/^\thas_rules = ((Form_pg_class) GETSTRUCT(class_tuple))->relhasrules;$/\thas_rules = ((Form_pg_class) GETSTRUCT(class_tuple))->relkind == RELKIND_VIEW;/' src/copy.c
+    grep -c 'relkind == RELKIND_VIEW;$' src/copy.c ;;
+  prepared_statement_in_a_utility_statement_taken_for_a_write)
+    sed -i 's/^\t\t\t\tmay_write_enabled_table(prepared->plansource->raw_parse_tree->stmt);$/\t\t\t\ttrue;/' src/copy.c
+    echo $((1 - $(grep -c 'may_write_enabled_table(prepared->plansource->raw_parse_tree->stmt);$' src/copy.c))) ;;
+  prepared_write_judged_by_the_tables_it_named_when_prepared)
+    sed -i 's/^\t\t\t\tmay_write_enabled_table(prepared->plansource->raw_parse_tree->stmt);$/\t\t\t\tmay_write_enabled_table((Node *) linitial(prepared->plansource->query_list));/' src/copy.c
+    grep -c 'may_write_enabled_table((Node \*) linitial(prepared->plansource->query_list));$' src/copy.c ;;
+  prepared_write_in_a_utility_statement_taken_for_no_write)
+    sed -i 's/^\t\t\t\tmay_write_enabled_table(prepared->plansource->raw_parse_tree->stmt);$/\t\t\t\tfalse;/' src/copy.c
+    echo $((1 - $(grep -c 'may_write_enabled_table(prepared->plansource->raw_parse_tree->stmt);$' src/copy.c))) ;;
+  create_table_as_under_explain_taken_for_a_write)
+    sed -i 's/^\t\t\treturn may_write_enabled_table(((CreateTableAsStmt \*) analyzed->utilityStmt)->query);$/\t\t\treturn true;/' src/copy.c
+    echo $((1 - $(grep -c 'analyzed->utilityStmt)->query);$' src/copy.c))) ;;
+  write_in_the_with_of_a_copy_taken_for_no_write)
+    sed -i '/^\tif (with != NULL)$/,/^\t}$/d' src/copy.c
+    echo $((1 - $(grep -c 'if (with != NULL)$' src/copy.c))) ;;
+  write_in_the_with_of_create_table_as_taken_for_no_write)
+    sed -i '/^\t\tforeach_node(CommonTableExpr, with_query, analyzed->cteList)$/,/^\t\t}$/d' src/copy.c
+    echo $((1 - $(grep -c 'foreach_node(CommonTableExpr, with_query, analyzed->cteList)$' src/copy.c))) ;;
+  moves_forgotten_at_any_subtransaction_abort)
+    sed -i 's/^\t\tforget_moves_from(GetCurrentTransactionNestLevel());$/\t\tforget_moves_from(0);/' src/routing.c
+    echo $(($(grep -c 'forget_moves_from(0);$' src/routing.c) - 1)) ;;
+  rows_of_branches_read_under_a_move)
+    sed -i '/^\tif (moves_under_way != NIL)$/,/^\t\trefuse_rows_of_branches_under_a_move(query_desc->plannedstmt);$/d' src/routing.c
+    echo $((1 - $(grep -c 'refuse_rows_of_branches_under_a_move(query_desc->plannedstmt);$' src/routing.c))) ;;
+  view_check_made_a_check_of_a_policy)
+    sed -i 's/^\t\tif (check->kind != WCO_VIEW_CHECK)$/\t\tif (true)/' src/routing.c
+    echo $((1 - $(grep -c 'if (check->kind != WCO_VIEW_CHECK)$' src/routing.c))) ;;
   trigger_functions_open_to_every_role)
     sed -i 's/, rowbranch.record_history(), rowbranch.record_truncate()//' pg_rowbranch--0.2.sql
     echo $((1 - $(grep -c 'rowbranch.record_history(), rowbranch.record_truncate()' pg_rowbranch--0.2.sql))) ;;

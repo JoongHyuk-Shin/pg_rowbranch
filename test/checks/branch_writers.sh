@@ -30,6 +30,7 @@ short=0
 moves_off=0
 upserts_short=0
 values_off=0
+passed_by=0
 failed=0
 for round in $(seq "$rounds"); do
   q -c "select rowbranch.create_branch('r$round')" > /dev/null
@@ -44,6 +45,12 @@ for round in $(seq "$rounds"); do
   done
   wait
   [ "$(on_branch "r$round" "select count(*) from u where code = 'r$round'")" = 1 ] || values_off=$((values_off + 1))
+  on_branch "r$round" "BEGIN; UPDATE t SET id = id + 5000 WHERE id IN (40, 41); SELECT pg_sleep(0.5); COMMIT" > /dev/null &
+  sleep 0.2
+  on_branch "r$round" "COPY (UPDATE t SET touched = touched + 1 WHERE id % 5000 = 40 RETURNING id) TO STDOUT" > /dev/null &
+  on_branch "r$round" "EXPLAIN (ANALYZE) UPDATE t SET touched = touched + 1 WHERE id % 5000 = 41" > /dev/null &
+  wait
+  [ "$(on_branch "r$round" "select string_agg(touched::text, ',' order by id) from t where id in (5040, 5041)")" = "1,1" ] || passed_by=$((passed_by + 1))
 done
 
 q -c "select rowbranch.create_branch('moving')" > /dev/null
@@ -64,8 +71,8 @@ errors=$(sed -n 's/^number of failed transactions: \([0-9]*\).*/\1/p' "$w/hot.lo
 value=$(on_branch hot "select v from t where id = 1")
 main_sum=$(q -c "select sum(v) from t")
 
-echo "branch_writers: first writes of one inherited row by $writers sessions: rounds=$rounds rounds_short_of_$writers=$short; upserts of an inherited key, a new key and a key for DO NOTHING by $writers sessions: rounds_with_another_value=$upserts_short; ${secs}s of $writers sessions on one row: transactions=${processed:-none} value=$value errors=${errors:-none}; pgbench_failures=$failed main_sum=$main_sum; one inherited row moved to another key by $writers sessions: rounds_with_the_row_elsewhere=$moves_off; ${secs}s of $writers sessions moving 20 rows between two keys: $moved errors=${move_errors:-none}, beside 4 sessions that find one of those rows by its key modulo 1000: writes=${touches:-none} rows_written=$touched errors=${touch_errors:-none}; one value of a unique column given to $writers new rows by $writers sessions: rounds_with_other_than_one_row=$values_off"
-if [ "$short" != 0 ] || [ "$upserts_short" != 0 ] || [ "$failed" != 0 ] || [ -z "$processed" ] || [ "$processed" != "$value" ] || [ "${errors:-1}" != 0 ] || [ "$main_sum" != 0 ] || [ "$moves_off" != 0 ] || [ "${move_errors:-1}" != 0 ] || [ -z "$touches" ] || [ "$touches" != "$touched" ] || [ "${touch_errors:-1}" != 0 ] || [ "$values_off" != 0 ] ||
+echo "branch_writers: first writes of one inherited row by $writers sessions: rounds=$rounds rounds_short_of_$writers=$short; upserts of an inherited key, a new key and a key for DO NOTHING by $writers sessions: rounds_with_another_value=$upserts_short; ${secs}s of $writers sessions on one row: transactions=${processed:-none} value=$value errors=${errors:-none}; pgbench_failures=$failed main_sum=$main_sum; one inherited row moved to another key by $writers sessions: rounds_with_the_row_elsewhere=$moves_off; ${secs}s of $writers sessions moving 20 rows between two keys: $moved errors=${move_errors:-none}, beside 4 sessions that find one of those rows by its key modulo 1000: writes=${touches:-none} rows_written=$touched errors=${touch_errors:-none}; one value of a unique column given to $writers new rows by $writers sessions: rounds_with_other_than_one_row=$values_off; writes through COPY and EXPLAIN ANALYZE beside an open update of a key: rounds_with_a_row_passed_by=$passed_by"
+if [ "$short" != 0 ] || [ "$passed_by" != 0 ] || [ "$upserts_short" != 0 ] || [ "$failed" != 0 ] || [ -z "$processed" ] || [ "$processed" != "$value" ] || [ "${errors:-1}" != 0 ] || [ "$main_sum" != 0 ] || [ "$moves_off" != 0 ] || [ "${move_errors:-1}" != 0 ] || [ -z "$touches" ] || [ "$touches" != "$touched" ] || [ "${touch_errors:-1}" != 0 ] || [ "$values_off" != 0 ] ||
    ! [[ "$moved" =~ ^rows=20\ keys=20\ moves=[1-9][0-9]*\ rows_at_a_key_their_count_of_moves_does_not_give=0$ ]]; then
   tail -n 5 "$w/round.log" "$w/hot.log" "$w/move_once.log" "$w/moving.log" "$w/touching.log"
   echo "branch_writers: FAIL"

@@ -143,6 +143,15 @@ typedef struct CteLevelContext
 	List	   *outer_with_queries;
 } CteLevelContext;
 
+typedef struct MoveUnderWay
+{
+	PlanState  *put;
+	Oid			table_oid;
+	int			nest_level;
+} MoveUnderWay;
+
+static List *moves_under_way = NIL;
+
 static const char *const template_functions[] = {"branch_sql", "claim_sql", "write_sql", "claim_given_sql", "first_given_sql", "move_sql"};
 
 static post_parse_analyze_hook_type previous_post_parse_analyze_hook = NULL;
@@ -249,6 +258,11 @@ static char *without_leading_values(const char *detail, const char *opening, int
 static List *claims_not_run(EState *estate);
 static List *puts_not_prepared(QueryDesc *query_desc);
 static bool is_stopped_with_rows_to_put(QueryDesc *query_desc);
+static void note_move_under_way(PlanState *put);
+static void forget_moves_from(int nest_level);
+static bool is_being_moved(Oid table_oid);
+static void refuse_rows_of_branches_under_a_move(PlannedStmt *statement);
+static void forget_move(PlanState *put);
 static TupleTableSlot *put_after_the_move(PlanState *put);
 static bool move_walker(PlanState *node, void *context);
 static bool is_write_marked(PlanState *node, EState *estate, CmdType operation, const char *mark);
@@ -1152,7 +1166,8 @@ check_as_an_inserted_row(Query *put, List *checks_of_the_update, Index target_in
 		WithCheckOption *check = lfirst_node(WithCheckOption, cell);
 
 		ChangeVarNodes(check->qual, target_index, put->resultRelation, 0);
-		check->kind = WCO_RLS_INSERT_CHECK;
+		if (check->kind != WCO_VIEW_CHECK)
+			check->kind = WCO_RLS_INSERT_CHECK;
 		put->withCheckOptions = lappend(put->withCheckOptions, check);
 	}
 }
@@ -1721,7 +1736,10 @@ forget_at_transaction_end(XactEvent event, void *arg)
 	if (is_undone && rowbranch_pins_taken_by_this_session() != pins_taken_before_this_transaction)
 		forget_an_undone_branch();
 	if (is_ended)
+	{
 		pins_taken_before_this_transaction = rowbranch_pins_taken_by_this_session();
+		forget_moves_from(0);
+	}
 }
 
 static void
@@ -1729,6 +1747,8 @@ forget_on_subtransaction_abort(SubXactEvent event, SubTransactionId subtransacti
 {
 	if (event == SUBXACT_EVENT_ABORT_SUB && rowbranch_pins_taken_by_this_session() != pins_taken_before_this_transaction)
 		forget_an_undone_branch();
+	if (event == SUBXACT_EVENT_ABORT_SUB)
+		forget_moves_from(GetCurrentTransactionNestLevel());
 }
 
 static void
@@ -1897,6 +1917,8 @@ keeps_sql_function_whole(Oid function_oid)
 static void
 refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 {
+	if (moves_under_way != NIL)
+		refuse_rows_of_branches_under_a_move(query_desc->plannedstmt);
 	if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))
 	{
 		PlannedStmt *statement = query_desc->plannedstmt;
@@ -1972,6 +1994,31 @@ refuse_reference_left_on_main(RangeTblEntry *reference, bool is_written)
 			(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 			 errmsg("statement would read \"%s\" of main from a session on branch \"%s\"",
 					get_rel_name(reference->relid), session_branch)));
+}
+
+static void
+refuse_rows_of_branches_under_a_move(PlannedStmt *statement)
+{
+	Oid			storage_schema = get_namespace_oid("rowbranch_storage", true);
+	ListCell   *cell;
+
+	foreach(cell, statement->rtable)
+	{
+		RangeTblEntry *reference = lfirst_node(RangeTblEntry, cell);
+		char	   *relation_name;
+
+		if (reference->rtekind != RTE_RELATION || get_rel_namespace(reference->relid) != storage_schema)
+			continue;
+		relation_name = get_rel_name(reference->relid);
+		if (relation_name == NULL ||
+			(strncmp(relation_name, "layer_", strlen("layer_")) != 0 && strncmp(relation_name, "lhist_", strlen("lhist_")) != 0))
+			continue;
+		if (is_being_moved(atooid(relation_name + strlen("layer_"))))
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("the rows of \"%s\" on its branches cannot be read or written inside an UPDATE of its key columns",
+							get_rel_name(atooid(relation_name + strlen("layer_"))))));
+	}
 }
 
 static bool
@@ -2260,6 +2307,7 @@ put_after_the_move(PlanState *put)
 	CommandId	command_of_the_caller = estate->es_output_cid;
 	TupleTableSlot *row;
 
+	note_move_under_way(put);
 	estate->es_output_cid = estate->es_snapshot->curcid;
 	(void) move_walker(outerPlanState(put), NULL);
 	estate->es_output_cid = estate->es_snapshot->curcid + 1;
@@ -2269,7 +2317,67 @@ put_after_the_move(PlanState *put)
 	if (put->instrument)
 		InstrStopNode(put->instrument, TupIsNull(row) ? 0.0 : 1.0);
 	estate->es_output_cid = command_of_the_caller;
+	if (TupIsNull(row))
+		forget_move(put);
 	return row;
+}
+
+static void
+note_move_under_way(PlanState *put)
+{
+	MemoryContext caller_context;
+	MoveUnderWay *move;
+	ListCell   *cell;
+
+	foreach(cell, moves_under_way)
+	{
+		if (((MoveUnderWay *) lfirst(cell))->put == put)
+			return;
+	}
+	caller_context = MemoryContextSwitchTo(TopMemoryContext);
+	move = palloc(sizeof(MoveUnderWay));
+	move->put = put;
+	move->table_oid = atooid(RelationGetRelationName(castNode(ModifyTableState, put)->resultRelInfo->ri_RelationDesc) + strlen("layer_"));
+	move->nest_level = GetCurrentTransactionNestLevel();
+	moves_under_way = lappend(moves_under_way, move);
+	MemoryContextSwitchTo(caller_context);
+}
+
+static void
+forget_move(PlanState *put)
+{
+	ListCell   *cell;
+
+	foreach(cell, moves_under_way)
+	{
+		if (((MoveUnderWay *) lfirst(cell))->put == put)
+			moves_under_way = foreach_delete_current(moves_under_way, cell);
+	}
+}
+
+static void
+forget_moves_from(int nest_level)
+{
+	ListCell   *cell;
+
+	foreach(cell, moves_under_way)
+	{
+		if (((MoveUnderWay *) lfirst(cell))->nest_level >= nest_level)
+			moves_under_way = foreach_delete_current(moves_under_way, cell);
+	}
+}
+
+static bool
+is_being_moved(Oid table_oid)
+{
+	ListCell   *cell;
+
+	foreach(cell, moves_under_way)
+	{
+		if (((MoveUnderWay *) lfirst(cell))->table_oid == table_oid)
+			return true;
+	}
+	return false;
 }
 
 static bool
