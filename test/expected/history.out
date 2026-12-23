@@ -521,11 +521,23 @@ SELECT rowbranch.create_branch('beside_switched_triggers');
  
 (1 row)
 
+SET event_triggers = off;
 BEGIN;
 ALTER TABLE owned DISABLE TRIGGER ALL;
 UPDATE owned SET v = 12 WHERE id = 1;
 ALTER TABLE owned ENABLE TRIGGER ALL;
 COMMIT;
+RESET event_triggers;
+ALTER TABLE owned ALTER COLUMN v SET STATISTICS 10, DISABLE TRIGGER ALL;
+ALTER TABLE IF EXISTS no_such_table DISABLE TRIGGER ALL;
+NOTICE:  relation "no_such_table" does not exist, skipping
+SELECT count(*) AS triggers_of_the_extension_not_firing_always FROM pg_trigger WHERE tgrelid = 'owned'::regclass AND tgisinternal AND tgenabled <> 'A';
+ triggers_of_the_extension_not_firing_always 
+---------------------------------------------
+                                           0
+(1 row)
+
+ALTER TABLE owned ENABLE TRIGGER USER;
 SET session_replication_role = replica;
 UPDATE owned SET v = 22 WHERE id = 2;
 RESET session_replication_role;
@@ -545,7 +557,19 @@ SELECT rowbranch.create_branch('of_a_branch', 'beside_switched_triggers');
  
 (1 row)
 
-\set ECHO none
+DO $$
+DECLARE
+    switch text;
+BEGIN
+    FOREACH switch IN ARRAY ARRAY['ENABLE REPLICA TRIGGER rowbranch_history', 'ENABLE TRIGGER rowbranch_history', 'ENABLE TRIGGER USER',
+                                  'ENABLE TRIGGER ALL', 'DISABLE TRIGGER USER', 'DISABLE TRIGGER rowbranch_history', 'DISABLE TRIGGER ALL'] LOOP
+        EXECUTE format('ALTER TABLE %s %s', (SELECT layer FROM rowbranch.enabled WHERE relid = 'owned'::regclass), switch);
+        IF EXISTS (SELECT 1 FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid = 'owned'::regclass AND t.tgenabled <> 'A') THEN
+            RAISE EXCEPTION '% switched the trigger of the layer', switch;
+        END IF;
+    END LOOP;
+END
+$$;
 SET rowbranch.branch = 'beside_switched_triggers';
 UPDATE owned SET v = 14 WHERE id = 1;
 SET rowbranch.branch = 'of_a_branch';
@@ -1027,6 +1051,57 @@ INSERT INTO numbered (v) VALUES ('c') RETURNING id;
   3
 (1 row)
 
+CREATE TABLE listed (v text);
+CREATE TABLE numbered_below (id serial PRIMARY KEY) INHERITS (listed);
+INSERT INTO numbered_below (v) VALUES ('a'), ('b');
+SELECT rowbranch.enable('numbered_below');
+ enable 
+--------
+ 
+(1 row)
+
+TRUNCATE listed RESTART IDENTITY;
+ERROR:  TRUNCATE cannot restart a sequence of "numbered_below", which every branch draws from
+INSERT INTO numbered_below (v) VALUES ('c') RETURNING id;
+ id 
+----
+  3
+(1 row)
+
+CREATE TABLE emptied_first (id integer);
+CREATE TABLE emptied_inside (id integer);
+CREATE FUNCTION empty_another() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN TRUNCATE emptied_inside; RETURN NULL; END $$;
+CREATE TRIGGER empties_another BEFORE TRUNCATE ON emptied_first FOR EACH STATEMENT EXECUTE FUNCTION empty_another();
+TRUNCATE emptied_first, numbered RESTART IDENTITY;
+ERROR:  TRUNCATE cannot restart a sequence of "numbered", which every branch draws from
+INSERT INTO numbered (v) VALUES ('d') RETURNING id;
+ id 
+----
+  4
+(1 row)
+
+CREATE OR REPLACE FUNCTION empty_another() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN TRUNCATE numbered_below RESTART IDENTITY; RETURN NULL; EXCEPTION WHEN feature_not_supported THEN RETURN NULL; END $$;
+TRUNCATE emptied_first, numbered;
+SELECT count(*) AS rows_after_an_inner_restart_was_refused_and_caught FROM numbered;
+ rows_after_an_inner_restart_was_refused_and_caught 
+----------------------------------------------------
+                                                  0
+(1 row)
+
+COPY numbered TO STDOUT (FREEZE);
+ERROR:  COPY FREEZE cannot be used with COPY TO
+BEGIN;
+TRUNCATE numbered;
+COPY numbered (v) FROM PROGRAM 'echo frozen' (FREEZE);
+ERROR:  cannot perform COPY FREEZE into "numbered" after rowbranch.enable()
+ROLLBACK;
+COPY numbered (v) FROM PROGRAM 'echo not frozen' (FREEZE false);
+SELECT v FROM numbered ORDER BY id;
+     v      
+------------
+ not frozen
+(1 row)
+
 CREATE TABLE referenced (id integer PRIMARY KEY);
 INSERT INTO referenced VALUES (1);
 CREATE TABLE referencing (id integer PRIMARY KEY, referenced_id integer REFERENCES referenced);
@@ -1115,4 +1190,6 @@ SELECT rowbranch.drop_branch('with_referencing');
 
 DROP TABLE emptied, emptying, numbered, referencing, referenced, below, above;
 DROP FUNCTION note_emptying();
+DROP TABLE numbered_below, listed, emptied_first, emptied_inside;
+DROP FUNCTION empty_another();
 DROP ROLE regress_rb_cleaner, regress_rb_deleter;

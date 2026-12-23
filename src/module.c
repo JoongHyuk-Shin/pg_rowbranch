@@ -16,4 +16,5 @@ _PG_init(void)
 		rowbranch_install_shared_memory_hooks();
 	rowbranch_install_routing();
 	rowbranch_install_copy_routing();
+	rowbranch_follow_catalog_changes();
 }

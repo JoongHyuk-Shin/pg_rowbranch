@@ -1,6 +1,8 @@
 #include "postgres.h"
 
 #include "access/attmap.h"
+#include "access/relation.h"
+#include "access/sysattr.h"
 #include "access/genam.h"
 #include "access/htup_details.h"
 #include "access/table.h"
@@ -18,6 +20,9 @@
 #include "catalog/indexing.h"
 #include "catalog/namespace.h"
 #include "catalog/objectaddress.h"
+#include "catalog/objectaccess.h"
+#include "catalog/pg_proc.h"
+#include "commands/extension.h"
 #include "catalog/pg_am.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_trigger.h"
@@ -28,6 +33,8 @@
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
+#include "nodes/readfuncs.h"
+#include "optimizer/optimizer.h"
 #include "parser/parse_func.h"
 #include "parser/parse_utilcmd.h"
 #include "utils/acl.h"
@@ -46,13 +53,13 @@ PG_FUNCTION_INFO_V1(rowbranch_disable);
 PG_FUNCTION_INFO_V1(rowbranch_bind_to_table);
 PG_FUNCTION_INFO_V1(rowbranch_unbind_from_table);
 PG_FUNCTION_INFO_V1(rowbranch_add_system_triggers);
-PG_FUNCTION_INFO_V1(rowbranch_fire_always);
 PG_FUNCTION_INFO_V1(rowbranch_copy_missing_value);
 PG_FUNCTION_INFO_V1(rowbranch_copy_generation_expression);
 PG_FUNCTION_INFO_V1(rowbranch_generation_expression_is_copied);
 PG_FUNCTION_INFO_V1(rowbranch_copy_index);
 PG_FUNCTION_INFO_V1(rowbranch_drop_copy);
 PG_FUNCTION_INFO_V1(rowbranch_table_is_held);
+PG_FUNCTION_INFO_V1(rowbranch_has_column_made_from_tableoid);
 
 typedef struct CopyOutOfStep
 {
@@ -79,6 +86,9 @@ static CreateTrigStmt *trigger_calling(char *trigger_name, char *function_name);
 static void add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ObjectAddress *history);
 static void require_own_storage_relation(Oid beside_oid);
 static void require_owner(Oid relation_oid);
+static void refuse_stored_expression_that_reads_tableoid(Oid table_oid, int attnum);
+static bool reads_system_column(char *stored_expression);
+static void keep_trigger_firing(Oid trigger_oid);
 static List *copies_out_of_step(Oid table_oid, MemoryContext kept_in);
 static void start_the_next_transaction(MemoryContext of_the_portal);
 static void drop_concurrently(Oid copy_oid);
@@ -143,34 +153,113 @@ rowbranch_add_system_triggers(PG_FUNCTION_ARGS)
 	PG_RETURN_VOID();
 }
 
-Datum
-rowbranch_fire_always(PG_FUNCTION_ARGS)
+static object_access_hook_type previous_object_access_hook = NULL;
+
+static void
+follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, int sub_id, void *argument)
 {
-	Oid			relation_oid = PG_GETARG_OID(0);
-	Oid			schema = get_namespace_oid("rowbranch", false);
-	Relation	triggers = table_open(TriggerRelationId, RowExclusiveLock);
-	ScanKeyData key;
+	if (previous_object_access_hook)
+		previous_object_access_hook(access, class_oid, object_oid, sub_id, argument);
+	if (access == OAT_POST_CREATE && class_oid == AttrDefaultRelationId)
+		refuse_stored_expression_that_reads_tableoid(object_oid, sub_id);
+	if (access == OAT_POST_ALTER && class_oid == TriggerRelationId)
+		keep_trigger_firing(object_oid);
+}
+
+static void
+refuse_stored_expression_that_reads_tableoid(Oid table_oid, int attnum)
+{
+	Relation	expressions;
+	ScanKeyData keys[2];
 	SysScanDesc scan;
 	HeapTuple	tuple;
 
-	ScanKeyInit(&key, Anum_pg_trigger_tgrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(relation_oid));
-	scan = systable_beginscan(triggers, TriggerRelidNameIndexId, true, NULL, 1, &key);
+	if (!rowbranch_is_enabled_table(table_oid))
+		return;
+	expressions = table_open(AttrDefaultRelationId, AccessShareLock);
+	ScanKeyInit(&keys[0], Anum_pg_attrdef_adrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(table_oid));
+	ScanKeyInit(&keys[1], Anum_pg_attrdef_adnum, BTEqualStrategyNumber, F_INT2EQ, Int16GetDatum(attnum));
+	scan = systable_beginscan(expressions, AttrDefaultIndexId, true, SnapshotSelf, 2, keys);
 	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
 	{
-		Form_pg_trigger trigger = (Form_pg_trigger) GETSTRUCT(tuple);
-		HeapTuple	always;
+		bool		is_null;
+		Datum		stored = heap_getattr(tuple, Anum_pg_attrdef_adbin, RelationGetDescr(expressions), &is_null);
 
-		if (trigger->tgenabled == TRIGGER_FIRES_ALWAYS || get_func_namespace(trigger->tgfoid) != schema)
-			continue;
-		always = heap_copytuple(tuple);
-		((Form_pg_trigger) GETSTRUCT(always))->tgenabled = TRIGGER_FIRES_ALWAYS;
-		CatalogTupleUpdate(triggers, &always->t_self, always);
-		heap_freetuple(always);
+		if (!is_null && reads_system_column(TextDatumGetCString(stored)))
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("table %s, enabled for branching, cannot have a generated column that reads tableoid",
+							quote_qualified_identifier(get_namespace_name(get_rel_namespace(table_oid)), get_rel_name(table_oid)))));
 	}
 	systable_endscan(scan);
+	table_close(expressions, AccessShareLock);
+}
+
+Datum
+rowbranch_has_column_made_from_tableoid(PG_FUNCTION_ARGS)
+{
+	Relation	table = relation_open(PG_GETARG_OID(0), ShareRowExclusiveLock);
+	TupleConstr *constraints = RelationGetDescr(table)->constr;
+	bool		is_found = false;
+
+	for (int i = 0; constraints != NULL && i < constraints->num_defval && !is_found; i++)
+		is_found = reads_system_column(constraints->defval[i].adbin);
+	relation_close(table, NoLock);
+	PG_RETURN_BOOL(is_found);
+}
+
+static bool
+reads_system_column(char *stored_expression)
+{
+	Bitmapset  *columns_read = NULL;
+
+	pull_varattnos(stringToNode(stored_expression), 1, &columns_read);
+	return !bms_is_empty(columns_read) && bms_next_member(columns_read, -1) < -FirstLowInvalidHeapAttributeNumber;
+}
+
+static void
+keep_trigger_firing(Oid trigger_oid)
+{
+	Oid			extension;
+	Relation	triggers;
+	ScanKeyData key;
+	SysScanDesc scan;
+	HeapTuple	tuple;
+	bool		of_the_extension;
+
+	extension = get_extension_oid("pg_rowbranch", true);
+	if (!OidIsValid(extension))
+		return;
+	triggers = table_open(TriggerRelationId, RowExclusiveLock);
+	ScanKeyInit(&key, Anum_pg_trigger_oid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(trigger_oid));
+	scan = systable_beginscan(triggers, TriggerOidIndexId, true, NULL, 1, &key);
+	tuple = systable_getnext(scan);
+	of_the_extension = HeapTupleIsValid(tuple) &&
+		getExtensionOfObject(ProcedureRelationId, ((Form_pg_trigger) GETSTRUCT(tuple))->tgfoid) == extension;
+	systable_endscan(scan);
+	if (of_the_extension)
+	{
+		CommandCounterIncrement();
+		scan = systable_beginscan(triggers, TriggerOidIndexId, true, NULL, 1, &key);
+		tuple = systable_getnext(scan);
+		if (HeapTupleIsValid(tuple) && ((Form_pg_trigger) GETSTRUCT(tuple))->tgenabled != TRIGGER_FIRES_ALWAYS)
+		{
+			HeapTuple	always = heap_copytuple(tuple);
+
+			((Form_pg_trigger) GETSTRUCT(always))->tgenabled = TRIGGER_FIRES_ALWAYS;
+			CatalogTupleUpdate(triggers, &always->t_self, always);
+			heap_freetuple(always);
+		}
+		systable_endscan(scan);
+	}
 	table_close(triggers, RowExclusiveLock);
-	CacheInvalidateRelcacheByRelid(relation_oid);
-	PG_RETURN_VOID();
+}
+
+void
+rowbranch_follow_catalog_changes(void)
+{
+	previous_object_access_hook = object_access_hook;
+	object_access_hook = follow_catalog_change;
 }
 
 bool

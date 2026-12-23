@@ -235,11 +235,17 @@ RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('kept');
 RESET ROLE;
 SELECT rowbranch.create_branch('beside_switched_triggers');
+SET event_triggers = off;
 BEGIN;
 ALTER TABLE owned DISABLE TRIGGER ALL;
 UPDATE owned SET v = 12 WHERE id = 1;
 ALTER TABLE owned ENABLE TRIGGER ALL;
 COMMIT;
+RESET event_triggers;
+ALTER TABLE owned ALTER COLUMN v SET STATISTICS 10, DISABLE TRIGGER ALL;
+ALTER TABLE IF EXISTS no_such_table DISABLE TRIGGER ALL;
+SELECT count(*) AS triggers_of_the_extension_not_firing_always FROM pg_trigger WHERE tgrelid = 'owned'::regclass AND tgisinternal AND tgenabled <> 'A';
+ALTER TABLE owned ENABLE TRIGGER USER;
 SET session_replication_role = replica;
 UPDATE owned SET v = 22 WHERE id = 2;
 RESET session_replication_role;
@@ -248,9 +254,19 @@ TABLE owned ORDER BY id;
 UPDATE owned SET v = 13 WHERE id = 1;
 RESET rowbranch.branch;
 SELECT rowbranch.create_branch('of_a_branch', 'beside_switched_triggers');
-\set ECHO none
-SELECT format('ALTER TABLE %s DISABLE TRIGGER ALL', layer) FROM rowbranch.enabled WHERE relid = 'owned'::regclass \gexec
-\set ECHO all
+DO $$
+DECLARE
+    switch text;
+BEGIN
+    FOREACH switch IN ARRAY ARRAY['ENABLE REPLICA TRIGGER rowbranch_history', 'ENABLE TRIGGER rowbranch_history', 'ENABLE TRIGGER USER',
+                                  'ENABLE TRIGGER ALL', 'DISABLE TRIGGER USER', 'DISABLE TRIGGER rowbranch_history', 'DISABLE TRIGGER ALL'] LOOP
+        EXECUTE format('ALTER TABLE %s %s', (SELECT layer FROM rowbranch.enabled WHERE relid = 'owned'::regclass), switch);
+        IF EXISTS (SELECT 1 FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid = 'owned'::regclass AND t.tgenabled <> 'A') THEN
+            RAISE EXCEPTION '% switched the trigger of the layer', switch;
+        END IF;
+    END LOOP;
+END
+$$;
 SET rowbranch.branch = 'beside_switched_triggers';
 UPDATE owned SET v = 14 WHERE id = 1;
 SET rowbranch.branch = 'of_a_branch';
@@ -490,6 +506,28 @@ TRUNCATE emptied, numbered RESTART IDENTITY;
 TRUNCATE emptied RESTART IDENTITY;
 TRUNCATE numbered CONTINUE IDENTITY;
 INSERT INTO numbered (v) VALUES ('c') RETURNING id;
+CREATE TABLE listed (v text);
+CREATE TABLE numbered_below (id serial PRIMARY KEY) INHERITS (listed);
+INSERT INTO numbered_below (v) VALUES ('a'), ('b');
+SELECT rowbranch.enable('numbered_below');
+TRUNCATE listed RESTART IDENTITY;
+INSERT INTO numbered_below (v) VALUES ('c') RETURNING id;
+CREATE TABLE emptied_first (id integer);
+CREATE TABLE emptied_inside (id integer);
+CREATE FUNCTION empty_another() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN TRUNCATE emptied_inside; RETURN NULL; END $$;
+CREATE TRIGGER empties_another BEFORE TRUNCATE ON emptied_first FOR EACH STATEMENT EXECUTE FUNCTION empty_another();
+TRUNCATE emptied_first, numbered RESTART IDENTITY;
+INSERT INTO numbered (v) VALUES ('d') RETURNING id;
+CREATE OR REPLACE FUNCTION empty_another() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN TRUNCATE numbered_below RESTART IDENTITY; RETURN NULL; EXCEPTION WHEN feature_not_supported THEN RETURN NULL; END $$;
+TRUNCATE emptied_first, numbered;
+SELECT count(*) AS rows_after_an_inner_restart_was_refused_and_caught FROM numbered;
+COPY numbered TO STDOUT (FREEZE);
+BEGIN;
+TRUNCATE numbered;
+COPY numbered (v) FROM PROGRAM 'echo frozen' (FREEZE);
+ROLLBACK;
+COPY numbered (v) FROM PROGRAM 'echo not frozen' (FREEZE false);
+SELECT v FROM numbered ORDER BY id;
 
 CREATE TABLE referenced (id integer PRIMARY KEY);
 INSERT INTO referenced VALUES (1);
@@ -522,4 +560,6 @@ SELECT rowbranch.drop_branch('with_below');
 SELECT rowbranch.drop_branch('with_referencing');
 DROP TABLE emptied, emptying, numbered, referencing, referenced, below, above;
 DROP FUNCTION note_emptying();
+DROP TABLE numbered_below, listed, emptied_first, emptied_inside;
+DROP FUNCTION empty_another();
 DROP ROLE regress_rb_cleaner, regress_rb_deleter;

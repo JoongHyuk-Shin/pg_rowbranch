@@ -42,9 +42,6 @@ case "$mutation" in
   route_foreign_key_checks)
     sed -i '/^route_planner(/,/^}$/s/^\tif (is_on_branch() \&\& !InNoForceRLSOperation())$/\tif (is_on_branch() \&\& true)/' src/routing.c
     grep -c 'if (is_on_branch() && true)' src/routing.c ;;
-  guard_foreign_key_checks)
-    sed -i '/^refuse_what_is_not_routed(/,/^}$/s/^\tif (is_on_branch() \&\& !InNoForceRLSOperation())$/\tif (is_on_branch() \&\& true)/' src/routing.c
-    grep -c 'if (is_on_branch() && true)' src/routing.c ;;
   delete_returns_a_new_row)
     sed -i 's/^\t\t\treturn_null_for(write, VAR_RETURNING_NEW, false);$/\t\t\t(void) write;/' src/routing.c
     grep -c '(void) write;' src/routing.c ;;
@@ -104,7 +101,7 @@ case "$mutation" in
     grep -c "^                         || ''\$" pg_rowbranch--0.2.sql ;;
   dropped_places_left_out_beside)
     sed -i '/^CREATE FUNCTION rowbranch.columns_like(/,/^\$\$;/s/^     WHERE a.attrelid = tbl AND a.attnum > 0$/     WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped/' pg_rowbranch--0.2.sql
-    grep -c '^     WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped$' pg_rowbranch--0.2.sql ;;
+    echo $((1 - $(grep -c '^     WHERE a.attrelid = tbl AND a.attnum > 0$' pg_rowbranch--0.2.sql))) ;;
   dropped_places_kept_as_columns)
     sed -i "s/^        EXECUTE format('ALTER TABLE %s DROP COLUMN %I', placeholder.beside, placeholder.attname);\$/        NULL;/" pg_rowbranch--0.2.sql
     grep -c '^        NULL;$' pg_rowbranch--0.2.sql ;;
@@ -481,7 +478,7 @@ case "$mutation" in
     sed -i 's/^\t\testate->es_snapshot->curcid = estate->es_output_cid;$/\t\t(void) estate;/' src/routing.c
     grep -c '(void) estate;' src/routing.c ;;
   claim_rows_twice)
-    sed -i 's/^\t\tkeep_one_row_per_key(claimed_rows, table);$/\t\t(void) table;/' src/routing.c
+    sed -i 's/^\t\tkeep_one_row_per_key(claimed_rows, table, target_index);$/\t\t(void) table;/' src/routing.c
     grep -c '(void) table;' src/routing.c ;;
   claim_through_volatile)
     sed -i 's/if (!reaches_through_volatile_function(write))/if (true)/' src/routing.c
@@ -505,7 +502,7 @@ case "$mutation" in
     sed -i 's/^\t*!rowbranch_is_enabled_table(reference->relid))$/true)/' src/routing.c
     grep -c '^true)$' src/routing.c ;;
   copy_not_routed)
-    sed -i 's/^\tif (branch != NULL && IsA(copy, CopyStmt) && copy->relation != NULL)$/\tif (false)/' src/copy.c
+    sed -i 's/^\t\tif (branch != NULL \&\& OidIsValid(table_oid) \&\& rowbranch_is_enabled_table(table_oid))$/\t\tif (false)/' src/copy.c
     grep -c 'if (false)' src/copy.c ;;
   rows_copied_without_their_condition)
     sed -i 's/if (keeps_row == NULL || ExecQual(keeps_row, row_context))/if (true)/' src/copy.c
@@ -568,7 +565,7 @@ case "$mutation" in
     sed -i 's/^\tif (rowbranch_branch_of_the_session() != NULL)$/\tif (false)/' src/history.c
     grep -c 'if (false)' src/history.c ;;
   truncate_left_to_the_table_on_a_branch)
-    sed -i 's/^\tif (enabled == NIL || branch == NULL)$/\tif (true)/' src/copy.c
+    sed -i '/^route_truncate(/,/^}$/s/^\tif (branch == NULL)$/\tif (true)/' src/copy.c
     grep -c 'if (true)' src/copy.c ;;
   truncate_deletes_as_the_caller)
     sed -i 's/SetUserIdAndSecContext(owner, caller_context | SECURITY_LOCAL_USERID_CHANGE);/SetUserIdAndSecContext(caller, caller_context | SECURITY_LOCAL_USERID_CHANGE);/' src/copy.c
@@ -733,8 +730,8 @@ case "$mutation" in
     sed -i "/^CREATE FUNCTION rowbranch.claim_given_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
     grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
   dropped_columns_of_the_first_given_rows)
-    sed -i "/^CREATE FUNCTION rowbranch.first_given_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
-    grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
+    sed -i '/^CREATE FUNCTION rowbranch.given_columns_sql(/,/^\$\$;/s/^     WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped$/     WHERE a.attrelid = tbl AND a.attnum > 0/' pg_rowbranch--0.2.sql
+    echo $(($(grep -c '^     WHERE a.attrelid = tbl AND a.attnum > 0$' pg_rowbranch--0.2.sql) - 1)) ;;
   dropped_columns_written)
     sed -i "/^CREATE FUNCTION rowbranch.layer_write_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
     grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
@@ -1213,8 +1210,8 @@ case "$mutation" in
     sed -i "s/written.layers_under, written.pins_under), key_columns);\$/'{}', '{}'), key_columns);/" pg_rowbranch--0.2.sql
     grep -c "'{}', '{}'), key_columns);\$" pg_rowbranch--0.2.sql ;;
   given_keys_claimed_by_a_branch_of_a_branch_from_the_table_alone)
-    sed -i "s/written.layers_under, written.pins_under), key_columns, inherited_columns, same_key);\$/'{}', '{}'), key_columns, inherited_columns, same_key);/" pg_rowbranch--0.2.sql
-    grep -c "'{}', '{}'), key_columns, inherited_columns, same_key);\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/written.layers_under, written.pins_under), key_columns, inherited_columns, same_key,\$/'{}', '{}'), key_columns, inherited_columns, same_key,/" pg_rowbranch--0.2.sql
+    grep -c "'{}', '{}'), key_columns, inherited_columns, same_key,\$" pg_rowbranch--0.2.sql ;;
   duplicate_of_a_key_of_the_parent_taken_by_a_branch_of_a_branch)
     sed -i "s/^    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under);\$/    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, '{}', '{}');/" pg_rowbranch--0.2.sql
     grep -c "^    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, '{}', '{}');\$" pg_rowbranch--0.2.sql ;;
@@ -1416,18 +1413,81 @@ case "$mutation" in
   unique_index_asks_the_branches_under_the_policies_of_the_owner)
     sed -i "s/ SET rowbranch.branch = 'main' SET row_security = off SET search_path / SET rowbranch.branch = 'main' SET row_security = on SET search_path /" pg_rowbranch--0.2.sql
     grep -c " SET row_security = on " pg_rowbranch--0.2.sql ;;
-  switched_triggers_stay_switched)
-    sed -i "s/^              WHERE p.pronamespace = 'rowbranch'::regnamespace AND t.tgenabled <> 'A') switched;\$/              WHERE p.pronamespace = 'rowbranch'::regnamespace AND false) switched;/" pg_rowbranch--0.2.sql
-    grep -c "::regnamespace AND false) switched;\$" pg_rowbranch--0.2.sql ;;
-  triggers_left_at_origin_stay)
-    sed -i 's/^\t\tif (trigger->tgenabled == TRIGGER_FIRES_ALWAYS || get_func_namespace(trigger->tgfoid) != schema)$/\t\tif (trigger->tgenabled != TRIGGER_DISABLED || get_func_namespace(trigger->tgfoid) != schema)/' src/storage.c
-    grep -c 'if (trigger->tgenabled != TRIGGER_DISABLED || ' src/storage.c ;;
-  triggers_put_back_without_invalidation)
-    sed -i 's/^\tCacheInvalidateRelcacheByRelid(relation_oid);$/\t(void) relation_oid;/' src/storage.c
-    grep -c '(void) relation_oid;' src/storage.c ;;
-  triggers_of_the_layer_stay_switched)
-    sed -i 's/^              CROSS JOIN LATERAL (VALUES (e.relid), (e.history), (e.layer), (e.layer_history)) AS kept(relid)$/              CROSS JOIN LATERAL (VALUES (e.relid)) AS kept(relid)/' pg_rowbranch--0.2.sql
-    grep -c ' (VALUES (e.relid)) AS kept(relid)$' pg_rowbranch--0.2.sql ;;
+  triggers_of_the_extension_stay_switched)
+    sed -i 's/^\tif (of_the_extension)$/\tif (false)/' src/storage.c
+    echo $((1 - $(grep -c 'if (of_the_extension)' src/storage.c))) ;;
+  only_disabled_triggers_put_back)
+    sed -i 's/->tgenabled != TRIGGER_FIRES_ALWAYS)$/->tgenabled == TRIGGER_DISABLED)/' src/storage.c
+    grep -c -- '->tgenabled == TRIGGER_DISABLED)$' src/storage.c ;;
+  triggers_kept_by_the_name_of_their_schema)
+    sed -i 's/^\textension = get_extension_oid("pg_rowbranch", true);$/\textension = get_namespace_oid("rowbranch", true);/; s/getExtensionOfObject(ProcedureRelationId, ((Form_pg_trigger) GETSTRUCT(tuple))->tgfoid) == extension;$/get_func_namespace(((Form_pg_trigger) GETSTRUCT(tuple))->tgfoid) == extension;/' src/storage.c
+    echo $(($(grep -c 'extension = get_namespace_oid("rowbranch", true);' src/storage.c) + $(grep -c 'get_func_namespace(((Form_pg_trigger) GETSTRUCT(tuple))->tgfoid) == extension;' src/storage.c) - 1)) ;;
+  stopped_key_update_goes_on)
+    sed -i 's/^\t\tif (count != 0 \&\& is_stopped_with_rows_to_put(query_desc))$/\t\tif (false)/' src/routing.c
+    echo $((1 - $(grep -c ' is_stopped_with_rows_to_put(query_desc))$' src/routing.c))) ;;
+  stopped_key_update_refused_at_its_last_row)
+    sed -i 's/^\treturn !TupIsNull(next_row);$/\treturn true;/' src/routing.c
+    echo $((1 - $(grep -c 'return !TupIsNull(next_row);' src/routing.c))) ;;
+  copy_freeze_taken_on_main)
+    sed -i 's/^\t\tif (OidIsValid(table_oid) \&\& rowbranch_is_enabled_table(table_oid) \&\& copy->is_from)$/\t\tif (branch != NULL \&\& OidIsValid(table_oid) \&\& rowbranch_is_enabled_table(table_oid) \&\& copy->is_from)/' src/copy.c
+    grep -c 'if (branch != NULL && OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid) && copy->is_from)' src/copy.c ;;
+  copy_refused_whatever_freeze_says)
+    sed -i 's/^\t\tif (strcmp(option->defname, "freeze") == 0 \&\& defGetBoolean(option))$/\t\tif (strcmp(option->defname, "freeze") == 0)/' src/copy.c
+    grep -c 'if (strcmp(option->defname, "freeze") == 0)$' src/copy.c ;;
+  truncate_of_a_branch_beside_its_writers)
+    sed -i '/^\trowbranch_hold_back_writers_of_the_branch();$/d' src/copy.c
+    echo $((1 - $(grep -c 'rowbranch_hold_back_writers_of_the_branch();' src/copy.c))) ;;
+  truncate_of_a_branch_under_the_snapshot_of_the_transaction)
+    sed -i 's/NULL, NULL, GetLatestSnapshot(), InvalidSnapshot,$/NULL, NULL, InvalidSnapshot, InvalidSnapshot,/' src/copy.c
+    grep -c 'NULL, NULL, InvalidSnapshot, InvalidSnapshot,$' src/copy.c ;;
+  truncate_of_a_branch_leaves_the_rows_its_transaction_reads)
+    sed -i 's/^\tif (IsolationUsesXactSnapshot() && SPI_execute_plan(delete_of_every_row, /\tif (false \&\& SPI_execute_plan(delete_of_every_row, /' src/copy.c
+    grep -c 'if (false && SPI_execute_plan(delete_of_every_row, ' src/copy.c ;;
+  statements_inside_a_key_action_not_checked)
+    sed -i '/^refuse_what_is_not_routed(/,/^}$/s/^\tif (is_on_branch() \&\& !is_key_statement_of_postgres(query_desc, eflags))$/\tif (is_on_branch() \&\& !InNoForceRLSOperation())/' src/routing.c
+    echo $((1 - $(grep -c 'if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))$' src/routing.c))) ;;
+  key_statements_of_postgres_checked)
+    sed -i 's/^\tif (is_on_branch() \&\& !is_key_statement_of_postgres(query_desc, eflags))$/\tif (is_on_branch())/' src/routing.c
+    echo $((1 - $(grep -c 'if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))$' src/routing.c))) ;;
+  lazy_function_reads_taken_for_key_statements)
+    sed -i 's/^\treturn InNoForceRLSOperation() \&\& (eflags \& EXEC_FLAG_SKIP_TRIGGERS) != 0 \&\&$/\treturn InNoForceRLSOperation() \&\& (eflags \& EXEC_FLAG_SKIP_TRIGGERS) != 0;/; /^\t\t(query_desc->dest == NULL || query_desc->dest->mydest != DestSQLFunction);$/d' src/routing.c
+    echo $(($(grep -c 'EXEC_FLAG_SKIP_TRIGGERS) != 0;$' src/routing.c) - $(grep -c 'mydest != DestSQLFunction' src/routing.c))) ;;
+  refused_plans_kept)
+    sed -i '/^refuse_reference_left_on_main(/,/^}$/{/^\tResetPlanCache();$/d}' src/routing.c
+    echo $((3 - $(grep -c 'ResetPlanCache();$' src/routing.c))) ;;
+  rule_statements_on_enabled_tables_run_inside_a_key_action)
+    sed -i '/^\tif (is_rule_statement_of_key_action)$/{N;/refuse_rule_statement_on_enabled_table(plan);$/d}' src/routing.c
+    echo $((1 - $(grep -c 'refuse_rule_statement_on_enabled_table(plan);$' src/routing.c))) ;;
+  actions_of_conditional_rules_run_inside_a_key_action)
+    sed -i 's/^\tbool\t\tis_rule_statement_of_key_action = is_on_branch() \&\& InNoForceRLSOperation() \&\& parse->querySource != QSRC_ORIGINAL;$/\tbool\t\tis_rule_statement_of_key_action = is_on_branch() \&\& InNoForceRLSOperation() \&\& (parse->querySource == QSRC_INSTEAD_RULE || parse->querySource == QSRC_NON_INSTEAD_RULE);/' src/routing.c
+    grep -c 'parse->querySource == QSRC_INSTEAD_RULE || parse->querySource == QSRC_NON_INSTEAD_RULE);$' src/routing.c ;;
+  rule_statements_that_only_read_run_inside_a_key_action)
+    sed -i '/^refuse_rule_statement_on_enabled_table(/,/^}$/s/^\t\tif (reference->rtekind == RTE_RELATION \&\& rowbranch_is_enabled_table(reference->relid))$/\t\tif (reference->rtekind == RTE_RELATION \&\& reference->rellockmode == RowExclusiveLock \&\& rowbranch_is_enabled_table(reference->relid))/' src/routing.c
+    grep -c 'reference->rellockmode == RowExclusiveLock && rowbranch_is_enabled_table(reference->relid))$' src/routing.c ;;
+  rule_statements_refused_inside_a_key_action_on_main)
+    sed -i 's/^\tbool\t\tis_rule_statement_of_key_action = is_on_branch() \&\& InNoForceRLSOperation() \&\& parse->querySource != QSRC_ORIGINAL;$/\tbool\t\tis_rule_statement_of_key_action = InNoForceRLSOperation() \&\& parse->querySource != QSRC_ORIGINAL;/' src/routing.c
+    grep -c 'is_rule_statement_of_key_action = InNoForceRLSOperation() && parse->querySource != QSRC_ORIGINAL;$' src/routing.c ;;
+  rule_statements_refused_outside_key_actions)
+    sed -i 's/^\tbool\t\tis_rule_statement_of_key_action = is_on_branch() \&\& InNoForceRLSOperation() \&\& parse->querySource != QSRC_ORIGINAL;$/\tbool\t\tis_rule_statement_of_key_action = is_on_branch() \&\& parse->querySource != QSRC_ORIGINAL;/' src/routing.c
+    grep -c 'is_rule_statement_of_key_action = is_on_branch() && parse->querySource != QSRC_ORIGINAL;$' src/routing.c ;;
+  rule_conditions_left_on_main_inside_a_key_action)
+    sed -i '/^\t\trefuse_reads_of_key_statement(query_desc->plannedstmt);$/d; /^\telse if (is_on_branch() \&\& query_desc->operation != CMD_SELECT)$/d' src/routing.c
+    echo $((1 - $(grep -c 'refuse_reads_of_key_statement(query_desc->plannedstmt);$' src/routing.c))) ;;
+  key_statement_refused_for_its_own_table)
+    sed -i 's/^\t\t\t!list_member_int(key_statement->resultRelations, range_table_index))$/\t\t\ttrue)/' src/routing.c
+    echo $((1 - $(grep -c '!list_member_int(key_statement->resultRelations, range_table_index))$' src/routing.c))) ;;
+  truncate_on_main_restarts_identity)
+    sed -i 's/^\tif (rowbranch_truncate_restarts_identity() \&\& getOwnedSequences(RelationGetRelid(source)) != NIL)$/\tif (false)/' src/history.c
+    echo $((1 - $(grep -c 'if (rowbranch_truncate_restarts_identity() && ' src/history.c))) ;;
+  truncate_on_a_branch_restarts_identity)
+    sed -i 's/^\t\tif (truncate->restart_seqs \&\& getOwnedSequences(lfirst_oid(cell)) != NIL)$/\t\tif (false)/' src/copy.c
+    echo $((1 - $(grep -c 'if (truncate->restart_seqs && ' src/copy.c))) ;;
+  restart_identity_as_an_inner_truncate_left_it)
+    sed -i 's/^\t\ttruncate_restarts_identity = restarts_identity_in_the_caller;$/\t\t(void) restarts_identity_in_the_caller;/' src/copy.c
+    grep -c '(void) restarts_identity_in_the_caller;$' src/copy.c ;;
+  trigger_functions_open_to_every_role)
+    sed -i 's/, rowbranch.record_history(), rowbranch.record_truncate()//' pg_rowbranch--0.2.sql
+    echo $((1 - $(grep -c 'rowbranch.record_history(), rowbranch.record_truncate()' pg_rowbranch--0.2.sql))) ;;
   update_of_a_generated_key_asked_by_key_columns)
     sed -i '/^assigns_key(/,/^}$/s/^\tBitmapset  \*made_of = columns_the_key_is_made_of(table);$/\tBitmapset  *made_of = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);/' src/routing.c
     grep -c 'Bitmapset  \*made_of = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);$' src/routing.c ;;
@@ -1449,9 +1509,27 @@ case "$mutation" in
   one_claimed_row_for_each_copied_key_column)
     sed -i '/^keep_one_row_per_key(/,/^}$/s/^\t\tif (key_column == NULL)$/\t\tif (key_column == NULL)\n\t\t\tcontinue;\n\t\tif (false)/' src/routing.c
     grep -c 'if (false)' src/routing.c ;;
-  key_generated_from_a_system_column_goes_on)
-    sed -i 's/^\t\tif (!bms_is_empty(made_of) \&\& bms_next_member(made_of, -1) < -FirstLowInvalidHeapAttributeNumber)$/\t\tif (false)/' src/routing.c
-    grep -c 'if (false)' src/routing.c ;;
+  enable_takes_a_column_made_from_tableoid)
+    sed -i 's/^    IF rowbranch.has_column_made_from_tableoid(tbl) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
+    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  enabled_table_takes_a_column_made_from_tableoid)
+    sed -i 's/^\tif (access == OAT_POST_CREATE \&\& class_oid == AttrDefaultRelationId)$/\tif (false)/' src/storage.c
+    echo $((1 - $(grep -c 'if (access == OAT_POST_CREATE && class_oid == AttrDefaultRelationId)$' src/storage.c))) ;;
+  restart_identity_as_a_failed_inner_truncate_left_it)
+    sed -i '/^\tPG_FINALLY();$/,/^\tPG_END_TRY();$/c\\tPG_CATCH();\n\t{\n\t\tPG_RE_THROW();\n\t}\n\tPG_END_TRY();\n\ttruncate_restarts_identity = restarts_identity_in_the_caller;' src/copy.c
+    echo $((1 - $(grep -c 'PG_FINALLY();$' src/copy.c))) ;;
+  copy_to_refused_for_freeze)
+    sed -i 's/ rowbranch_is_enabled_table(table_oid) \&\& copy->is_from)$/ rowbranch_is_enabled_table(table_oid))/' src/copy.c
+    echo $((2 - $(grep -c 'copy->is_from)$' src/copy.c))) ;;
+  truncate_on_a_branch_refused_with_no_sequence_to_restart)
+    sed -i 's/^\t\tif (truncate->restart_seqs \&\& getOwnedSequences(lfirst_oid(cell)) != NIL)$/\t\tif (truncate->restart_seqs)/' src/copy.c
+    grep -c 'if (truncate->restart_seqs)$' src/copy.c ;;
+  key_update_in_with_says_it_sets_the_tag)
+    sed -i '/^\tput->canSetTag = write->canSetTag;$/d' src/routing.c
+    echo $((1 - $(grep -c 'put->canSetTag = write->canSetTag;' src/routing.c))) ;;
+  truncate_of_a_branch_under_the_path_of_the_caller)
+    sed -i '/^\tRestrictSearchPath();$/d' src/copy.c
+    echo $((1 - $(grep -c 'RestrictSearchPath();' src/copy.c))) ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
@@ -1463,4 +1541,5 @@ fi
 [ -z "${MUTATE_ONLY:-}" ] || exit 0
 make 2>&1 | grep -E ': (warning|error): ' || true
 make install > /dev/null
+make -C test/helper install > /dev/null
 echo "built mutation=$mutation"

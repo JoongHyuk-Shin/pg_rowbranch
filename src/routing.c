@@ -231,6 +231,10 @@ static bool names_system_column(Query *query, Index range_table_index);
 static bool system_column_walker(Node *node, void *context_pointer);
 static bool keeps_sql_function_whole(Oid function_oid);
 static void refuse_what_is_not_routed(QueryDesc *query_desc, int eflags);
+static void refuse_rule_statement_on_enabled_table(PlannedStmt *rule_statement);
+static void refuse_reads_of_key_statement(PlannedStmt *key_statement);
+static void refuse_reference_left_on_main(RangeTblEntry *reference, bool is_written);
+static bool is_key_statement_of_postgres(QueryDesc *query_desc, int eflags);
 static bool is_table_arm(RangeTblEntry *reference, int64 *planned_pin);
 static bool snapshot_shows_pin(Snapshot snapshot, int64 pin);
 static bool read_listed_branch(Snapshot snapshot, int64 *listed_pin, int32 *listed_layer, bool *is_tag);
@@ -244,6 +248,7 @@ static void raise_unique_of_the_table(ErrorData *raised, List *names);
 static char *without_leading_values(const char *detail, const char *opening, int values);
 static List *claims_not_run(EState *estate);
 static List *puts_not_prepared(QueryDesc *query_desc);
+static bool is_stopped_with_rows_to_put(QueryDesc *query_desc);
 static TupleTableSlot *put_after_the_move(PlanState *put);
 static bool move_walker(PlanState *node, void *context);
 static bool is_write_marked(PlanState *node, EState *estate, CmdType operation, const char *mark);
@@ -355,6 +360,7 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 {
 	CmdType		reported_command = CMD_UNKNOWN;
 	PlannedStmt *plan;
+	bool		is_rule_statement_of_key_action = is_on_branch() && InNoForceRLSOperation() && parse->querySource != QSRC_ORIGINAL;
 
 	if (is_on_branch() && !InNoForceRLSOperation())
 	{
@@ -368,9 +374,28 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 		plan = previous_planner_hook(parse, query_string, cursor_options, bound_params);
 	else
 		plan = standard_planner(parse, query_string, cursor_options, bound_params);
+	if (is_rule_statement_of_key_action)
+		refuse_rule_statement_on_enabled_table(plan);
 	if (reported_command != CMD_UNKNOWN)
 		plan->commandType = reported_command;
 	return plan;
+}
+
+static void
+refuse_rule_statement_on_enabled_table(PlannedStmt *rule_statement)
+{
+	ListCell   *cell;
+
+	foreach(cell, rule_statement->rtable)
+	{
+		RangeTblEntry *reference = lfirst_node(RangeTblEntry, cell);
+
+		if (reference->rtekind == RTE_RELATION && rowbranch_is_enabled_table(reference->relid))
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("a rule's statement that names \"%s\" cannot run inside a foreign key's action from a session on branch \"%s\"",
+							get_rel_name(reference->relid), session_branch)));
+	}
 }
 
 static Query *
@@ -622,6 +647,12 @@ lock_branch_for_write(LOCKMODE mode)
 			return lock_oid;
 		UnlockRelationOid(lock_oid, mode);
 	}
+}
+
+void
+rowbranch_hold_back_writers_of_the_branch(void)
+{
+	(void) lock_branch_for_write(ShareRowExclusiveLock);
 }
 
 static Oid
@@ -975,19 +1006,12 @@ rows_with_generated_keys(RangeTblEntry *rows, List *row_columns, Relation table)
 	{
 		AttrNumber	attno = member + FirstLowInvalidHeapAttributeNumber;
 		Form_pg_attribute attribute = TupleDescAttr(columns, attno - 1);
-		Bitmapset  *made_of = NULL;
 		Node	   *value;
 		bool		found_whole_row;
 
 		if (attribute->attgenerated == '\0')
 			continue;
 		value = build_generation_expression(table, attno);
-		pull_varattnos(value, 1, &made_of);
-		if (!bms_is_empty(made_of) && bms_next_member(made_of, -1) < -FirstLowInvalidHeapAttributeNumber)
-			ereport(ERROR,
-					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-					 errmsg("key column \"%s\" of \"%s\" is generated from a system column, which a write on a branch cannot follow",
-							NameStr(attribute->attname), RelationGetRelationName(table))));
 		value = map_variable_attnos(value, 1, 0, positions, InvalidOid, &found_whole_row);
 		keyed->targetList = lappend(keyed->targetList,
 									makeTargetEntry((Expr *) value, list_length(keyed->targetList) + 1,
@@ -1043,6 +1067,7 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	ChangeVarNodes((Node *) put->returningList, target_index, put->resultRelation, 0);
 	put->cteList = list_concat(write->cteList, put->cteList);
 	put->hasModifyingCTE = true;
+	put->canSetTag = write->canSetTag;
 	put->queryId = write->queryId;
 	put->stmt_location = write->stmt_location;
 	put->stmt_len = write->stmt_len;
@@ -1872,7 +1897,7 @@ keeps_sql_function_whole(Oid function_oid)
 static void
 refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 {
-	if (is_on_branch() && !InNoForceRLSOperation())
+	if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))
 	{
 		PlannedStmt *statement = query_desc->plannedstmt;
 		ListCell   *cell;
@@ -1896,16 +1921,8 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 			if (list_member_int(statement->resultRelations, range_table_index) && !IsParallelWorker() &&
 				read_listed_branch(query_desc->snapshot, &listed_pin, &listed_layer, &is_tag) && is_tag)
 				refuse_write_on_a_tag();
-			if (list_member_int(statement->resultRelations, range_table_index))
-				ereport(ERROR,
-						(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-						 errmsg("this way of writing \"%s\" from a session on branch \"%s\" is not supported yet",
-								get_rel_name(reference->relid), session_branch)));
-			if (!is_table_arm(reference, &planned_pin))
-				ereport(ERROR,
-						(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-						 errmsg("statement would read \"%s\" of main from a session on branch \"%s\"",
-								get_rel_name(reference->relid), session_branch)));
+			if (list_member_int(statement->resultRelations, range_table_index) || !is_table_arm(reference, &planned_pin))
+				refuse_reference_left_on_main(reference, list_member_int(statement->resultRelations, range_table_index));
 			if (planned_pin != shown_pin && !IsParallelWorker() && !snapshot_shows_pin(query_desc->snapshot, planned_pin))
 			{
 				AcceptInvalidationMessages();
@@ -1917,10 +1934,51 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 			shown_pin = planned_pin;
 		}
 	}
+	else if (is_on_branch() && query_desc->operation != CMD_SELECT)
+		refuse_reads_of_key_statement(query_desc->plannedstmt);
 	if (previous_executor_start_hook)
 		previous_executor_start_hook(query_desc, eflags);
 	else
 		standard_ExecutorStart(query_desc, eflags);
+}
+
+static void
+refuse_reads_of_key_statement(PlannedStmt *key_statement)
+{
+	ListCell   *cell;
+	int			range_table_index = 0;
+
+	foreach(cell, key_statement->rtable)
+	{
+		RangeTblEntry *reference = lfirst_node(RangeTblEntry, cell);
+
+		range_table_index++;
+		if (reference->rtekind == RTE_RELATION && rowbranch_is_enabled_table(reference->relid) &&
+			!list_member_int(key_statement->resultRelations, range_table_index))
+			refuse_reference_left_on_main(reference, false);
+	}
+}
+
+static void
+refuse_reference_left_on_main(RangeTblEntry *reference, bool is_written)
+{
+	ResetPlanCache();
+	if (is_written)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("this way of writing \"%s\" from a session on branch \"%s\" is not supported yet",
+						get_rel_name(reference->relid), session_branch)));
+	ereport(ERROR,
+			(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+			 errmsg("statement would read \"%s\" of main from a session on branch \"%s\"",
+					get_rel_name(reference->relid), session_branch)));
+}
+
+static bool
+is_key_statement_of_postgres(QueryDesc *query_desc, int eflags)
+{
+	return InNoForceRLSOperation() && (eflags & EXEC_FLAG_SKIP_TRIGGERS) != 0 &&
+		(query_desc->dest == NULL || query_desc->dest->mydest != DestSQLFunction);
 }
 
 static bool
@@ -2046,6 +2104,11 @@ claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 			previous_executor_run_hook(query_desc, direction, count);
 		else
 			standard_ExecutorRun(query_desc, direction, count);
+		if (count != 0 && is_stopped_with_rows_to_put(query_desc))
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("UPDATE of a key column from a session on branch \"%s\" cannot be stopped after " UINT64_FORMAT " rows",
+							session_branch, count)));
 	}
 	PG_CATCH();
 	{
@@ -2053,6 +2116,21 @@ claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+}
+
+static bool
+is_stopped_with_rows_to_put(QueryDesc *query_desc)
+{
+	EState	   *estate = query_desc->estate;
+	MemoryContext caller_context;
+	TupleTableSlot *next_row;
+
+	if (!is_write_marked(query_desc->planstate, estate, CMD_INSERT, NEW_KEYS_MARK))
+		return false;
+	caller_context = MemoryContextSwitchTo(estate->es_query_cxt);
+	next_row = ExecProcNode(query_desc->planstate);
+	MemoryContextSwitchTo(caller_context);
+	return !TupIsNull(next_row);
 }
 
 static void

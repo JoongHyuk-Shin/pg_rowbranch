@@ -32,6 +32,7 @@
 #include "utils/queryenvironment.h"
 #include "utils/rel.h"
 #include "utils/rls.h"
+#include "utils/snapmgr.h"
 #include "utils/tuplestore.h"
 
 #include "rowbranch.h"
@@ -39,12 +40,14 @@
 #define COPIED_ROWS_NAME "rb_copied"
 
 static ProcessUtility_hook_type previous_process_utility_hook = NULL;
+static bool truncate_restarts_identity = false;
 
 static void route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree,
 					   ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *query_environment,
 					   DestReceiver *dest, QueryCompletion *completion);
 static Oid	table_named_by_a_concurrent_index_statement(Node *utility);
 static bool route_truncate(TruncateStmt *truncate, const char *branch);
+static void refuse_to_freeze(CopyStmt *copy);
 static List *enabled_tables_reached(TruncateStmt *truncate, bool *reaches_plain_table, List **cascaded_to);
 static void delete_rows_of_the_branch(Oid table_oid);
 static Oid	relation_named(RangeVar *name);
@@ -72,17 +75,21 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	const char *branch = rowbranch_branch_of_the_session();
 	Oid			table_of_a_concurrent_index_statement = table_named_by_a_concurrent_index_statement(statement->utilityStmt);
 
+	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
+
 	if (IsA(statement->utilityStmt, TruncateStmt) && route_truncate((TruncateStmt *) statement->utilityStmt, branch))
 	{
 		if (completion)
 			SetQueryCompletion(completion, CMDTAG_TRUNCATE_TABLE, 0);
 		return;
 	}
-	if (branch != NULL && IsA(copy, CopyStmt) && copy->relation != NULL)
+	if (IsA(copy, CopyStmt) && copy->relation != NULL)
 	{
 		Oid			table_oid = RangeVarGetRelid(copy->relation, NoLock, true);
 
-		if (OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid))
+		if (OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid) && copy->is_from)
+			refuse_to_freeze(copy);
+		if (branch != NULL && OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid))
 		{
 			if (copy->is_from)
 			{
@@ -96,15 +103,43 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 			statement->utilityStmt = (Node *) copy_of_the_branch_read(copy, table_oid);
 		}
 	}
-	if (previous_process_utility_hook)
-		previous_process_utility_hook(statement, query_string, read_only_tree, context, params, query_environment,
-									  dest, completion);
-	else
-		standard_ProcessUtility(statement, query_string, read_only_tree, context, params, query_environment,
-								dest, completion);
+	if (IsA(statement->utilityStmt, TruncateStmt))
+		truncate_restarts_identity = ((TruncateStmt *) statement->utilityStmt)->restart_seqs;
+	PG_TRY();
+	{
+		if (previous_process_utility_hook)
+			previous_process_utility_hook(statement, query_string, read_only_tree, context, params, query_environment,
+										  dest, completion);
+		else
+			standard_ProcessUtility(statement, query_string, read_only_tree, context, params, query_environment,
+									dest, completion);
+	}
+	PG_FINALLY();
+	{
+		truncate_restarts_identity = restarts_identity_in_the_caller;
+	}
+	PG_END_TRY();
 	if (OidIsValid(table_of_a_concurrent_index_statement) &&
 		rowbranch_is_enabled_table(table_of_a_concurrent_index_statement))
 		rowbranch_bring_in_copies_behind_a_concurrent_statement(table_of_a_concurrent_index_statement);
+}
+
+bool
+rowbranch_truncate_restarts_identity(void)
+{
+	return truncate_restarts_identity;
+}
+
+static void
+refuse_to_freeze(CopyStmt *copy)
+{
+	foreach_node(DefElem, option, copy->options)
+	{
+		if (strcmp(option->defname, "freeze") == 0 && defGetBoolean(option))
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("cannot perform COPY FREEZE into \"%s\" after rowbranch.enable()", copy->relation->relname)));
+	}
 }
 
 static bool
@@ -112,9 +147,14 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 {
 	bool		reaches_plain_table = false;
 	List	   *cascaded_to = NIL;
-	List	   *enabled = enabled_tables_reached(truncate, &reaches_plain_table, &cascaded_to);
+	List	   *enabled;
 	ListCell   *cell;
 
+	if (branch == NULL)
+		return false;
+	enabled = enabled_tables_reached(truncate, &reaches_plain_table, &cascaded_to);
+	if (enabled == NIL)
+		return false;
 	foreach(cell, enabled)
 	{
 		if (truncate->restart_seqs && getOwnedSequences(lfirst_oid(cell)) != NIL)
@@ -122,8 +162,6 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 					 errmsg("TRUNCATE cannot restart a sequence of \"%s\", which every branch draws from", get_rel_name(lfirst_oid(cell)))));
 	}
-	if (enabled == NIL || branch == NULL)
-		return false;
 	if (reaches_plain_table)
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -148,6 +186,7 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 	foreach(cell, cascaded_to)
 		ereport(NOTICE,
 				(errmsg("truncate cascades to table \"%s\"", get_rel_name(lfirst_oid(cell)))));
+	rowbranch_hold_back_writers_of_the_branch();
 	foreach(cell, enabled)
 		delete_rows_of_the_branch(lfirst_oid(cell));
 	return true;
@@ -199,15 +238,21 @@ delete_rows_of_the_branch(Oid table_oid)
 	Oid			caller;
 	int			caller_context;
 	int			settings = NewGUCNestLevel();
+	SPIPlanPtr	delete_of_every_row;
 
 	table_close(table, NoLock);
 	GetUserIdAndSecContext(&caller, &caller_context);
 	SetUserIdAndSecContext(owner, caller_context | SECURITY_LOCAL_USERID_CHANGE);
+	RestrictSearchPath();
 	(void) set_config_option("row_security", "off", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 	if (SPI_connect() != SPI_OK_CONNECT)
 		elog(ERROR, "SPI_connect failed");
-	if (SPI_execute(delete_every_row, false, 0) != SPI_OK_DELETE)
+	delete_of_every_row = SPI_prepare(delete_every_row, 0, NULL);
+	if (SPI_execute_snapshot(delete_of_every_row, NULL, NULL, GetLatestSnapshot(), InvalidSnapshot,
+							 false, true, 0) != SPI_OK_DELETE)
 		elog(ERROR, "could not delete the rows of the branch");
+	if (IsolationUsesXactSnapshot() && SPI_execute_plan(delete_of_every_row, NULL, NULL, false, 0) != SPI_OK_DELETE)
+		elog(ERROR, "could not delete the rows of the branch that the transaction reads");
 	SPI_finish();
 	AtEOXact_GUC(true, settings);
 	SetUserIdAndSecContext(caller, caller_context);
@@ -257,13 +302,6 @@ copy_into_the_branch(CopyStmt *copy, const char *query_string)
 	uint64		rows_copied;
 
 	parse_state->p_sourcetext = query_string;
-	foreach_node(DefElem, option, copy->options)
-	{
-		if (strcmp(option->defname, "freeze") == 0 && defGetBoolean(option))
-			ereport(ERROR,
-					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-					 errmsg("cannot perform COPY FREEZE from a session on a branch")));
-	}
 	check_role_may_read_the_source(copy);
 	table = table_openrv(copy->relation, RowExclusiveLock);
 	table_item = addRangeTableEntryForRelation(parse_state, table, RowExclusiveLock, NULL, false, false);

@@ -17,5 +17,8 @@ extern bool rowbranch_this_transaction_pinned_after(int64 seq);
 extern uint64 rowbranch_pins_taken_by_this_session(void);
 extern bool rowbranch_this_transaction_left_rows_without_history(void);
 extern bool rowbranch_this_transaction_enabled_after(Oid table_oid, CommandId command);
+extern void rowbranch_follow_catalog_changes(void);
+extern void rowbranch_hold_back_writers_of_the_branch(void);
+extern bool rowbranch_truncate_restarts_identity(void);
 
 #endif

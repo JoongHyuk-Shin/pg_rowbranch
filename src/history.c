@@ -7,6 +7,7 @@
 #include "access/tableam.h"
 #include "access/transam.h"
 #include "access/xact.h"
+#include "catalog/dependency.h"
 #include "catalog/namespace.h"
 #include "commands/sequence.h"
 #include "commands/trigger.h"
@@ -103,6 +104,11 @@ rowbranch_record_truncate(PG_FUNCTION_ARGS)
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("this TRUNCATE reaches \"%s\" itself from a session on branch \"%s\"",
 						RelationGetRelationName(source), rowbranch_branch_of_the_session())));
+	if (rowbranch_truncate_restarts_identity() && getOwnedSequences(RelationGetRelid(source)) != NIL)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("TRUNCATE cannot restart a sequence of \"%s\", which every branch draws from",
+						RelationGetRelationName(source))));
 	target = history_target_of(trigdata->tg_trigger);
 	rows_at_the_truncation = RegisterSnapshot(GetLatestSnapshot());
 	scan = table_beginscan(source, rows_at_the_truncation, 0, NULL);

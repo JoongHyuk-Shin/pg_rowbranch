@@ -17,6 +17,7 @@ trap stop EXIT
 cp -r "$tree" "$run/src"
 rm -rf "$run/src/test/results"
 make -s -C "$run/src" install DESTDIR="$run/ext" PG_CONFIG="$pg_config" 2>&1 | grep -E ': (warning|error): ' || true
+make -s -C "$run/src/test/helper" install DESTDIR="$run/ext" PG_CONFIG="$pg_config" 2>&1 | grep -E ': (warning|error): ' || true
 test -e "$run/ext$lib/pg_rowbranch.so" || { echo "build failed, nothing was checked"; echo "status=1"; exit 1; }
 "$bin/initdb" -D "$run/data" -E UTF8 --no-locale -A trust --no-sync > /dev/null
 cat >> "$run/data/postgresql.conf" <<CONF
