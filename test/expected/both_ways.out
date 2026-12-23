@@ -655,6 +655,56 @@ SELECT * FROM in_one ORDER BY id;
   3 | main
 (2 rows)
 
+SELECT rowbranch.create_branch('lower');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('upper', 'lower');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'lower';
+SELECT rowbranch.merge_from('main') AS nothing_yet;
+ nothing_yet 
+-------------
+           0
+(1 row)
+
+SET rowbranch.branch = 'upper';
+UPDATE in_one SET v = 'upper' WHERE id = 3;
+SET rowbranch.branch = 'lower';
+SELECT rowbranch.merge_from('upper') AS rows_lower_took;
+ rows_lower_took 
+-----------------
+               1
+(1 row)
+
+UPDATE in_one SET v = 'main' WHERE id = 3;
+SELECT rowbranch.merge_from('main') AS nothing_again;
+ nothing_again 
+---------------
+             0
+(1 row)
+
+SET rowbranch.branch = 'upper';
+SELECT rowbranch.merge_from('lower') AS rows_upper_took;
+ rows_upper_took 
+-----------------
+               1
+(1 row)
+
+SELECT * FROM in_one ORDER BY id;
+ id |   v    
+----+--------
+  1 | second
+  3 | main
+(2 rows)
+
+RESET rowbranch.branch;
 CREATE TABLE large (id integer PRIMARY KEY, v integer);
 INSERT INTO large SELECT n, n FROM generate_series(1, 20000) AS n;
 SELECT rowbranch.enable('large');
@@ -688,7 +738,7 @@ SELECT seq_scan - :scans_before AS whole_reads_of_large FROM pg_stat_xact_user_t
 
 COMMIT;
 RESET rowbranch.branch;
-SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['of_large', 'over_whole', 'whole', 'sibling', 'over_u', 'u']) AS name;
+SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['of_large', 'upper', 'lower', 'over_whole', 'whole', 'sibling', 'over_u', 'u']) AS name;
  drop_branch 
 -------------
  
@@ -697,7 +747,9 @@ SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['of_large', 'over_whole', '
  
  
  
-(6 rows)
+ 
+ 
+(8 rows)
 
 DROP TABLE goods, tagged, untouched, in_one, large CASCADE;
 DROP OWNED BY regress_rb_taker;

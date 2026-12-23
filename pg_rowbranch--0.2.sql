@@ -1528,6 +1528,9 @@ DECLARE
     changed_keys text[] := '{}';
 BEGIN
     SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
+    IF taker.common_pin IS NOT NULL THEN
+        changed_keys := changed_keys || format('SELECT %s FROM %s u WHERE u.rb_layer = %s', rowbranch.key_list(tbl, 'u.%I', ', '), storage.layer, taker.layer);
+    END IF;
     FOR level IN 1 .. levels LOOP
         IF taker.layers_under[level] <> new_layers[level] THEN
             changed_keys := changed_keys || format('SELECT %s FROM %s u WHERE u.rb_layer IN (%s, %s)',

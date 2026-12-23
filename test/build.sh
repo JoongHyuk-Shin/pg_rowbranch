@@ -1651,6 +1651,8 @@ case "$mutation" in
     in_function take_from_source 'EXECUTE format('"'"'DELETE FROM %s WHERE rb_layer = %s AND rb_died_xid <> pg_current_xact_id()'"'"', storage.layer_history, taker.layer);' 'NULL;' ;;
   history_of_the_own_transaction_dropped_when_the_branch_takes)
     in_function take_from_source ' AND rb_died_xid <> pg_current_xact_id()' '' ;;
+  rows_the_source_took_and_gave_up_not_looked_at)
+    in_function keys_changed_under_sql 'IF taker.common_pin IS NOT NULL THEN' 'IF false THEN' ;;
   what_the_branch_read_kept_when_it_takes)
     in_function take_from_source 'array_remove(taker.common_pin || (taker.pin || taker.pins_under), NULL)' ''"'"'{}'"'"'' ;;
   policies_passed_over_when_the_branch_takes)
