@@ -29,10 +29,13 @@ These raise an error on a branch:
 - `MERGE`, `INSERT ... ON CONFLICT` on another unique key, and `WHERE CURRENT OF`
 - `UPDATE` of a key column with `RETURNING` of `old` values or of another table's columns, or with `SET (a, b) = (SELECT ...)`, or by the `DO UPDATE` of an `INSERT ... ON CONFLICT`
 - `TABLESAMPLE`
+- A read of a system column of an enabled table, such as `ctid`, `xmin` or `tableoid`
 - `TRUNCATE` of an enabled table together with a table that is not enabled, of a table whose inheritance child is enabled, and of an enabled table with `FORCE ROW LEVEL SECURITY`
 - `diff`, `conflicts`, `merge` and `drop_branch` for a role that a row-level security policy applies to
 
 `TRUNCATE ... RESTART IDENTITY` of an enabled table that owns a sequence raises an error on `main` and on a branch: every branch draws from the one sequence.
+
+The extension keeps column names that start with `rb_` for itself: `enable` refuses a table that has such a column, and `ADD COLUMN` and `RENAME COLUMN` on an enabled table refuse such a name.
 
 These go through on a branch and differ from a plain table:
 
