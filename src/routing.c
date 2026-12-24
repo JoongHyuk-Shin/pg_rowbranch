@@ -1893,6 +1893,11 @@ fold_stated_conflict(Query *write, OnConflictExpr *stated, Relation table, Confl
 	ChangeVarNodes((Node *) stated->onConflictSet, stated->exclRelIndex, folded->exclRelIndex, 0);
 	ChangeVarNodes(stated->onConflictWhere, stated->exclRelIndex, folded->exclRelIndex, 0);
 	list_nth_cell(write->rtable, stated->exclRelIndex - 1)->ptr_value = inert_entry();
+	foreach_node(WithCheckOption, check, write->withCheckOptions)
+	{
+		if (check->kind == WCO_RLS_CONFLICT_CHECK)
+			check->qual = (Node *) make_orclause(list_make2(tombstone_flag_of(target_index, 0, VAR_RETURNING_DEFAULT), check->qual));
+	}
 	act_on_the_row_found(folded, stated->onConflictWhere != NULL ? (Expr *) stated->onConflictWhere : (Expr *) makeBoolConst(true, false), met, layer_write);
 	foreach(cell, folded->onConflictSet)
 	{

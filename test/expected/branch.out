@@ -638,6 +638,17 @@ SELECT * FROM secret ORDER BY id;
   4 | alice | a4
 (4 rows)
 
+DELETE FROM secret WHERE id = 1;
+SET ROLE regress_rb_bob;
+INSERT INTO secret VALUES (1, 'bob', 'key 1 is free') ON CONFLICT (id) DO UPDATE SET note = excluded.note RETURNING *;
+ id | owner |     note      
+----+-------+---------------
+  1 | bob   | key 1 is free
+(1 row)
+
+INSERT INTO secret VALUES (4, 'bob', 'key 4 is a row that bob cannot see') ON CONFLICT (id) DO UPDATE SET note = excluded.note;
+ERROR:  new row violates row-level security policy (USING expression) for table "secret"
+RESET ROLE;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('policed');
  drop_branch 

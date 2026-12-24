@@ -371,12 +371,17 @@ DELETE FROM taken_parent WHERE (a, b) = (4, 1);
 INSERT INTO taken_parent VALUES (6, 1);
 INSERT INTO taken_child VALUES (11, 5, 1);
 UPDATE taken_child SET a = 6 WHERE id = 2;
+\set VERBOSITY default
+\set SHOW_CONTEXT never
 SET rowbranch.branch = 'taking_1';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
+DETAIL:  Key (a, b)=(4, 1) is not present in table "taken_parent" on branch "taking_1".
 SET rowbranch.branch = 'taking_2';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
+DETAIL:  Key (a, b)=(5, 1) is not present in table "taken_parent" on branch "taking_2".
+\set VERBOSITY terse
 SET rowbranch.branch = 'taking_4';
 SELECT rowbranch.merge_from('main');
  merge_from 

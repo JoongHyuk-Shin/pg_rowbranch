@@ -2562,6 +2562,15 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	if (is_not_matched)
 ' NEW='	if (is_not_matched)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  deleted_row_asked_the_update_policies)
+    sed -i 's/^\t\tif (check->kind == WCO_RLS_CONFLICT_CHECK)$/\t\tif (false)/' src/routing.c
+    grep -c '^		if (false)$' src/routing.c ;;
+  row_met_asked_no_policy)
+    sed -i 's/make_orclause(list_make2(tombstone_flag_of(target_index, 0, VAR_RETURNING_DEFAULT), check->qual))/makeBoolConst(true, false)/' src/routing.c
+    grep -c 'check->qual = (Node \*) makeBoolConst(true, false);' src/routing.c ;;
+  key_of_a_refused_merge_not_shown)
+    sed -i 's/^\( *DETAIL = CASE WHEN \)shows_values AND /\1false AND /' pg_rowbranch--0.2.sql
+    grep -c 'DETAIL = CASE WHEN false AND ' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

@@ -213,10 +213,13 @@ DELETE FROM taken_parent WHERE (a, b) = (4, 1);
 INSERT INTO taken_parent VALUES (6, 1);
 INSERT INTO taken_child VALUES (11, 5, 1);
 UPDATE taken_child SET a = 6 WHERE id = 2;
+\set VERBOSITY default
+\set SHOW_CONTEXT never
 SET rowbranch.branch = 'taking_1';
 SELECT rowbranch.merge_from('main');
 SET rowbranch.branch = 'taking_2';
 SELECT rowbranch.merge_from('main');
+\set VERBOSITY terse
 SET rowbranch.branch = 'taking_4';
 SELECT rowbranch.merge_from('main');
 SELECT * FROM taken_child WHERE id = 2;
