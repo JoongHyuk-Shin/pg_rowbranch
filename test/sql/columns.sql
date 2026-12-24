@@ -830,6 +830,27 @@ DROP TABLE :shaped_history, :shaped_layer, :shaped_layer_history CASCADE;
 ALTER TABLE :shaped_layer_history SET SCHEMA public;
 CREATE TABLE rowbranch_storage.hist_1 (id integer);
 DROP TABLE rowbranch_storage.hist_1;
+CREATE TABLE every_width (id integer PRIMARY KEY, a text, b float8[], c boolean, d smallint, e integer, f bigint, g uuid, h interval, i timetz, j name, k macaddr, l macaddr8, m tid, n circle, o box, last text);
+INSERT INTO every_width (id, last) VALUES (1, 'one'), (2, 'two');
+DO $$ BEGIN EXECUTE (SELECT 'ALTER TABLE every_width ' || string_agg(format('DROP COLUMN %I', name), ', ') FROM unnest(string_to_array('abcdefghijklmno', NULL)) AS name); END $$;
+CREATE FUNCTION is_not_two(checked every_width) RETURNS boolean STABLE LANGUAGE plpgsql AS $$ BEGIN RETURN checked.last <> 'two'; END $$;
+CREATE VIEW all_but_two WITH (security_barrier) AS SELECT * FROM every_width e WHERE is_not_two(e);
+SELECT rowbranch.enable('every_width');
+SELECT rowbranch.create_branch('above_the_widths');
+SET rowbranch.branch = 'above_the_widths';
+INSERT INTO every_width VALUES (3, 'three');
+SELECT rowbranch.create_branch('of_every_width', 'above_the_widths');
+SET rowbranch.branch = 'of_every_width';
+UPDATE all_but_two SET last = last || ' changed';
+UPDATE every_width e SET last = last || ' again' WHERE e IS NOT NULL AND id <> 2;
+SELECT * FROM all_but_two ORDER BY id FOR UPDATE;
+DELETE FROM all_but_two;
+TABLE every_width;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('of_every_width'), rowbranch.drop_branch('above_the_widths');
+SELECT rowbranch.disable('every_width');
+DROP TABLE every_width CASCADE;
+
 INSERT INTO shaped (id, b) VALUES (-1, 77);
 \c -
 SET rowbranch.branch = 'gone_with_the_extension';

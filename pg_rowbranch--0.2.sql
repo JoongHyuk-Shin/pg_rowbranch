@@ -989,6 +989,15 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_forget_plans';
 CREATE FUNCTION rowbranch.raise_check_of_view(view_name text) RETURNS boolean
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_raise_check_of_view';
 
+CREATE FUNCTION rowbranch.in_place_of_a_dropped_column(attlen smallint, attalign "char", attnum smallint) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
+    SELECT coalesce((SELECT filler FROM (VALUES (-1, 'i', $f$''::text$f$), (-1, 'd', $f$'{}'::bigint[]$f$), (1, 'c', 'false'), (2, 's', '0::smallint'), (4, 'i', '0'), (8, 'd', '0::bigint'),
+                                                (16, 'c', $f$'00000000000000000000000000000000'::uuid$f$), (16, 'd', $f$'0'::interval$f$), (12, 'd', $f$'0:0+0'::timetz$f$), (64, 'c', $f$''::name$f$),
+                                                (6, 'i', $f$'00:00:00:00:00:00'::macaddr$f$), (8, 'i', $f$'00:00:00:00:00:00:00:00'::macaddr8$f$), (6, 's', $f$'(0,0)'::tid$f$), (24, 'd', $f$'<(0,0),0>'::circle$f$),
+                                                (32, 'd', $f$'(0,0),(0,0)'::box$f$)) AS fillers(width, alignment, filler)
+                      WHERE width = attlen AND alignment = attalign::text), '0') || format(' AS rb_gone_%s', attnum);
+$$;
+
 CREATE FUNCTION rowbranch.read_sql(tbl regclass, pin bigint, layer_id integer, with_own_rows boolean DEFAULT true,
                                    layers_under integer[] DEFAULT '{}', pins_under bigint[] DEFAULT '{}') RETURNS text
 LANGUAGE plpgsql STABLE AS $$
@@ -1016,11 +1025,11 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'table % is not enabled for branching', tbl USING ERRCODE = '55000';
     END IF;
-    SELECT string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('rb_main.%I', attname) END, ', ' ORDER BY attnum),
-           string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('h.%I', attname) END, ', ' ORDER BY attnum),
-           string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('l.%I', attname) END, ', ' ORDER BY attnum),
-           string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('u.%I', attname) END, ', ' ORDER BY attnum),
-           string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('uh.%I', attname) END, ', ' ORDER BY attnum)
+    SELECT string_agg(CASE WHEN attisdropped THEN rowbranch.in_place_of_a_dropped_column(attlen, attalign, attnum) ELSE format('rb_main.%I', attname) END, ', ' ORDER BY attnum),
+           string_agg(CASE WHEN attisdropped THEN rowbranch.in_place_of_a_dropped_column(attlen, attalign, attnum) ELSE format('h.%I', attname) END, ', ' ORDER BY attnum),
+           string_agg(CASE WHEN attisdropped THEN rowbranch.in_place_of_a_dropped_column(attlen, attalign, attnum) ELSE format('l.%I', attname) END, ', ' ORDER BY attnum),
+           string_agg(CASE WHEN attisdropped THEN rowbranch.in_place_of_a_dropped_column(attlen, attalign, attnum) ELSE format('u.%I', attname) END, ', ' ORDER BY attnum),
+           string_agg(CASE WHEN attisdropped THEN rowbranch.in_place_of_a_dropped_column(attlen, attalign, attnum) ELSE format('uh.%I', attname) END, ', ' ORDER BY attnum)
       INTO table_columns, history_columns, layer_columns, under_columns, under_history_columns
       FROM pg_attribute
      WHERE attrelid = tbl AND attnum > 0;
@@ -1049,7 +1058,7 @@ BEGIN
                       layer_rows, table_columns, tbl, storage.history, same_key, died_after_pin, table_key_not_in_layer,
                       history_columns, storage.history, died_after_pin, born_after_pin, history_key_not_in_layer);
     END IF;
-    SELECT string_agg(CASE WHEN attisdropped THEN format('0 AS rb_gone_%s', attnum) ELSE format('rb_under.%I', attname) END, ', ' ORDER BY attnum)
+    SELECT string_agg(CASE WHEN attisdropped THEN rowbranch.in_place_of_a_dropped_column(attlen, attalign, attnum) ELSE format('rb_under.%I', attname) END, ', ' ORDER BY attnum)
       INTO read_under_columns
       FROM pg_attribute
      WHERE attrelid = tbl AND attnum > 0;

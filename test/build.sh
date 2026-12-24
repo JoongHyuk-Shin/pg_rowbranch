@@ -107,9 +107,6 @@ case "$mutation" in
   dropped_places_left_out_of_the_read_from_below)
     sed -i '/^      INTO read_under_columns$/,/^     WHERE attrelid = tbl AND attnum > 0;$/s/^     WHERE attrelid = tbl AND attnum > 0;$/     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped;/' pg_rowbranch--0.2.sql
     grep -c '^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped;$' pg_rowbranch--0.2.sql ;;
-  null_at_a_dropped_place_of_the_read)
-    sed -i "s/format('0 AS rb_gone_%s', attnum)/format('NULL::integer AS rb_gone_%s', attnum)/" pg_rowbranch--0.2.sql
-    echo $(($(grep -c "format('NULL::integer AS rb_gone_%s', attnum)" pg_rowbranch--0.2.sql) - 5)) ;;
   leave_relations_of_a_dropped_table)
     OLD='	recordDependencyOn(&beside, &table, getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false) ?
 					   DEPENDENCY_INTERNAL : DEPENDENCY_AUTO);
@@ -2739,6 +2736,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
                    AND (c.conrelid = ANY (changed_by_the_taker)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   row_broken_before_the_taking_refused)
     OLD='IF NOT held.convalidated THEN' NEW='IF false THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  dropped_column_filled_with_an_integer)
+    OLD='WHERE width = attlen AND alignment = attalign::text' NEW='WHERE false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  dropped_column_filled_with_a_null)
+    OLD='SELECT coalesce((SELECT filler FROM' NEW='SELECT coalesce((SELECT '\''NULL::integer'\'' FROM' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   branch_not_reset_to_the_new_extension)
     OLD='setting->kind == VAR_RESET || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   branch_not_discarded_to_the_new_extension)
