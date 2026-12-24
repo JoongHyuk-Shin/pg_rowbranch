@@ -2001,18 +2001,17 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   writes_left_to_the_end_not_checked)
     OLD='ExecutorFinish_hook = finish_with_the_statement_noted;' NEW='ExecutorFinish_hook = finish_with_the_errors_of_the_table;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   actions_followed_into_plain_tables)
-    OLD='call_key_function(event, trigger, false, !rowbranch_is_enabled_table(trigger->tgconstrrelid));' NEW='call_key_function(event, trigger, false, false);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='of_a_key_move || !rowbranch_is_enabled_table(trigger->tgconstrrelid));' NEW='of_a_key_move);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   deferrable_keys_checked_at_the_statement)
-    OLD=' : trigger->tgdeferrable)' NEW=' : false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='SELECT '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable THEN' NEW='SELECT '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable AND NOT t.tgisinternal THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   deferrable_keys_not_checked)
-    OLD='AS relay WHERE k.is_deferrable
-' NEW='AS relay WHERE false
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='FROM of_the_table t WHERE t.is_for_rows AND NOT t.is_before' NEW='FROM of_the_table t WHERE t.is_for_rows AND NOT t.is_before AND NOT (t.tgisinternal AND t.tgdeferrable)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   deferred_keys_checked_on_the_branch_of_the_session)
-    OLD='	if (!enter_the_branch_of(event.new_layer_row,' NEW='	if (false && !enter_the_branch_of(event.new_layer_row,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD=' || !enter_the_branch_of(event.new_layer_row,' NEW=' || false && !enter_the_branch_of(event.new_layer_row,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   rows_replaced_since_checked_against_keys)
-    OLD='TRIGGER_FOR_INSERT(trigger->tgtype)) &&
-			table_tuple_satisfies_snapshot(event->layer, event->new_layer_row, SnapshotSelf))' NEW='TRIGGER_FOR_INSERT(trigger->tgtype)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='		if (table_tuple_satisfies_snapshot(event->layer, event->new_layer_row, SnapshotSelf))
+' NEW='		if (true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   changed_key_values_not_checked)
     OLD='is_changed = event->old_row == NULL ||' NEW='is_changed = false ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   updated_key_values_not_checked)
@@ -2024,9 +2023,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   key_values_shown_to_whoever_writes)
     OLD='may_read_the_key(event->table, key) ?' NEW='true ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   disabled_keys_checked_on_a_branch)
-    OLD='	if (!rowbranch_fires_in_the_session(trigger))
-' NEW='	if (false)
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='timing, written) && rowbranch_fires_in_the_session(trigger) &&' NEW='timing, written) && (trigger->tgisinternal || rowbranch_fires_in_the_session(trigger)) &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   triggers_of_a_deferrable_key_left_to_the_key)
     OLD='	if (OidIsValid(constraint_oid))
 ' NEW='	if (false)
@@ -2084,22 +2081,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   owners_under_a_policy_read_keys_at_once)
     OLD=' OR rowbranch.is_policed(t.tbl, o.owner))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_relayed_ahead_of_every_trigger)
-    OLD='				relay_key(event, trigger, of_a_key_move);
-		}
-		else if (calls_triggers)
-			rowbranch_call_after_row_trigger(event, trigger);
-	}
-' NEW='				relay_key(event, trigger, of_a_key_move);
-		}
-	}
-	for (int nth = 0; calls_triggers && triggers != NULL && nth < triggers->numtriggers; nth++)
-	{
-		if (RI_FKey_trigger_type(triggers->triggers[nth].tgfoid) == RI_TRIGGER_NONE)
-			rowbranch_call_after_row_trigger(event, &triggers->triggers[nth]);
-	}
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='CASE WHEN t.tgdeferrable THEN t.tgconstraint ELSE 0 END, t.tgname, t.tginitdeferred' NEW='CASE WHEN t.tgdeferrable THEN t.tgconstraint ELSE 0 END, (CASE WHEN t.tgisinternal THEN '"'"'0'"'"' ELSE '"'"''"'"' END || t.tgname)::name, t.tginitdeferred' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   depth_of_a_condition_read_inside_the_relay)
-    OLD='read_depth_of_the_table(expand_generated_columns_in_expr(condition, table, PRS2_NEW_VARNO), NULL)' NEW='expand_generated_columns_in_expr(condition, table, PRS2_NEW_VARNO)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+    OLD='(Expr *) read_depth_of_the_table(condition_of(trigger, table), NULL)' NEW='(Expr *) condition_of(trigger, table)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   conditions_of_triggers_not_read)
     OLD='	if (trigger->tgqual == NULL)
 ' NEW='	if (true)
@@ -2132,7 +2116,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 }' NEW=');
 }' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   merges_into_a_branch_fire_triggers_behind)
-    OLD='(OidIsValid(event->only_constraint) || !rowbranch_statement.is_of_a_merge)' NEW=true perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='	if (rowbranch_statement.is_of_a_merge)
+		return false;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   merges_silence_the_actions_of_plain_tables)
     OLD='		if (triggers == NULL || !rowbranch_is_enabled_table(RelationGetRelid(written->ri_RelationDesc)))
 ' NEW='		if (triggers == NULL)
@@ -2158,7 +2144,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   keys_moved_under_an_update_trigger)
     OLD='			rowbranch_refuse_to_move_keys_under_triggers(' NEW='			(void) (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_moves_given_to_triggers)
-    OLD='calls_triggers = !of_a_key_move && ' NEW='calls_triggers = ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='FROM of_the_table t WHERE t.held_by IS NOT NULL AND t.tgtype & 8 = 0' NEW='FROM of_the_table t WHERE t.is_for_rows AND NOT t.is_before' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   transition_tables_left_out_of_row_triggers)
     OLD='	refuse_rows_of_the_statement(event->table, trigger);
 ' NEW='	(void) refuse_rows_of_the_statement;
@@ -2168,9 +2154,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='	return trigger->tgenabled != TRIGGER_DISABLED || true ||
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   constraint_triggers_called_at_once)
-    OLD=' : trigger->tgdeferrable)
-' NEW=' : false)
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+    OLD='SELECT '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable THEN' NEW='SELECT '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable AND t.tgisinternal THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   values_a_trigger_returns_not_written)
     OLD='	if (is_kept && returned != NULL)
 ' NEW='	if (false)
@@ -2200,8 +2184,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   keys_of_triggers_compared_as_stored)
     OLD='!datum_image_eq(stated, set,' NEW='!datumIsEqual(stated, set,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   keys_of_a_layer_left_behind_relayed)
-    OLD='			if (!event->is_of_a_layer_left_behind)
-' NEW='			if (true)
+    OLD='		else if (!event.is_of_a_layer_left_behind)
+' NEW='		else
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   merge_inside_a_write_to_the_branch)
     OLD='statement->branch_written != NULL && strcmp(statement->branch_written, branch) == 0' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
@@ -2217,14 +2201,6 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='expand_generated_columns_in_expr(stringToNode(trigger->tgqual), table, PRS2_OLD_VARNO)' NEW='(Node *) stringToNode(trigger->tgqual)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   virtual_columns_of_the_new_row_in_a_condition)
     OLD='expand_generated_columns_in_expr(condition, table, PRS2_NEW_VARNO)' NEW='condition' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
-  old_row_of_no_table)
-    OLD='		event->old_row->tts_tableOid = RelationGetRelid(event->table);
-' NEW='		(void) 0;
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
-  new_row_of_no_table)
-    OLD='		event->new_row->tts_tableOid = RelationGetRelid(event->table);
-' NEW='		(void) 0;
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   generated_key_compared_as_a_trigger_returns_it)
     OLD='	Bitmapset  *key = stated_columns_of_the_key(event->table);
 ' NEW='	Bitmapset  *key = RelationGetIndexAttrBitmap(event->table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
@@ -2442,7 +2418,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='            NULL;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   layer_triggers_kept_without_a_use)
-    OLD='            PERFORM rowbranch.drop_layer_trigger(storage.layer, out_of_step.made);
+    OLD='            PERFORM rowbranch.drop_layer_trigger(storage.layer, t.made);
 ' NEW='            NULL;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   rows_of_every_command_in_one_transition_table)
@@ -2539,18 +2515,19 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/^\( *DETAIL = CASE WHEN \)shows_values AND /\1false AND /' pg_rowbranch--0.2.sql
     grep -c 'DETAIL = CASE WHEN false AND ' pg_rowbranch--0.2.sql ;;
   checks_left_to_the_commit_lost_with_their_trigger)
-    OLD='            PERFORM rowbranch.defer_layer_trigger(storage.layer, out_of_step.made, out_of_step.is_deferred);
-' NEW='            PERFORM rowbranch.drop_layer_trigger(storage.layer, out_of_step.made);
-            PERFORM rowbranch.add_layer_trigger(storage.layer, rowbranch.layer_trigger_sql(storage.layer, out_of_step.relay, out_of_step.held_by,
-                                                                                         out_of_step.is_deferred, out_of_step.keys_asked), out_of_step.held_by);
+    OLD='            PERFORM rowbranch.change_layer_trigger(storage.layer, t.made, t.named, t.is_deferred, convert_to(t.followed || '"'"' '"'"' || t.key_asked, '"'"'UTF8'"'"') || '"'"'\x00'"'"');
+' NEW='            PERFORM rowbranch.drop_layer_trigger(storage.layer, t.made);
+            PERFORM rowbranch.add_layer_trigger(storage.layer, rowbranch.layer_trigger_sql(storage.layer, t.relay, t.followed, t.held_by, t.named, t.is_deferred, t.key_asked), t.held_by);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   checks_left_to_the_commit_lost_as_a_key_stops_waiting)
-    OLD='            IF out_of_step.held_by <> 0 AND' NEW='            IF false AND' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='            IF t.held_by <> 0 AND' NEW='            IF false AND' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   triggers_not_dropped_beside_checks_left_to_the_commit)
-    OLD='            IF out_of_step.held_by <> 0 AND' NEW='            IF' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='            IF t.held_by <> 0 AND' NEW='            IF' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   deferral_of_a_key_not_followed)
     OLD='		CatalogTupleUpdate(triggers, &changed->t_self, changed);
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+' NEW='		if (column_count == 1)
+			CatalogTupleUpdate(triggers, &changed->t_self, changed);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   deferral_of_a_key_not_told_to_the_session)
     OLD='	CacheInvalidateRelcacheByRelid(layer_oid);
 	CommandCounterIncrement();
@@ -2778,9 +2755,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   library_not_loaded_at_start_not_told)
     OLD='	if (shared_state == NULL)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   null_key_deleted_on_a_branch_asked)
-    OLD=' || !RI_FKey_pk_upd_check_required(trigger, event->table, event->old_row, event->new_row))
-		return;' NEW=')
-		return;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='is_asked = RI_FKey_pk_upd_check_required(followed->trigger, table, old_row, new_row);' NEW='is_asked = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   keys_of_a_take_checked_over_whole_tables)
     OLD='        has_index_beside := NOT EXISTS (' NEW='        has_index_beside := false AND NOT EXISTS (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_of_whole_tables_looked_up_one_by_one)
@@ -2999,15 +2974,13 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   null_looked_for_at_branches_alone)
     OLD='WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false' NEW='WHERE NOT b.is_tag' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   rows_of_a_statement_kept_from_its_triggers)
-    OLD='u.is_for_rows OR u.reads_the_rows' NEW='u.is_for_rows' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
-  rows_put_in_the_transition_tables_again_by_a_deferred_check)
-    OLD='	if (!of_a_key_move && !OidIsValid(event.only_constraint) && !rowbranch_statement' NEW='	if (!of_a_key_move && !rowbranch_statement' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='WHERE num_nonnulls(tgoldtable, tgnewtable) > 0' NEW='WHERE is_for_rows AND num_nonnulls(tgoldtable, tgnewtable) > 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   moved_keys_put_in_the_transition_tables)
-    OLD='	if (!of_a_key_move && !OidIsValid(event.only_constraint) && !rowbranch_statement' NEW='	if (!OidIsValid(event.only_constraint) && !rowbranch_statement' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='	PG_RETURN_BOOL(rowbranch_statement.writes == ROWS_ARE_WRITTEN_AS_STATED && !rowbranch' NEW='	PG_RETURN_BOOL(rowbranch_statement.writes != ROWS_ARE_COPIED && !rowbranch' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   rows_of_a_dropped_branch_kept_from_the_transition_tables)
-    OLD='	if (!of_a_key_move && !OidIsValid(event.only_constraint) && !rowbranch_statement.is_of_a_merge)
-' NEW='	if (!of_a_key_move && !OidIsValid(event.only_constraint) && !rowbranch_statement.is_of_a_merge &&
-		enter_the_branch_of(event.new_layer_row, &settings_level, &event.is_of_a_layer_left_behind))
+    OLD='	rowbranch_put_in_transition_tables(&event);
+' NEW='	if (branch_at_the_layer(DatumGetInt32(slot_getattr(event.new_layer_row, LAYER_NUMBER_ATTNO, &(bool) {false}))) != NULL)
+		rowbranch_put_in_transition_tables(&event);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   truncate_of_the_table_recorded_from_a_branch)
     OLD='			truncated->ri_TrigDesc->triggers[nth].tgenabled = TRIGGER_DISABLED;
@@ -3021,8 +2994,6 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='        CONTINUE WHEN call <> '"'"'drop_branch'"'"' AND NOT rowbranch.hold(storage.relid, call IN ('"'"'merge'"'"', '"'"'merge_from'"'"'));
 ' NEW='        PERFORM rowbranch.hold(storage.relid, call IN ('"'"'merge'"'"', '"'"'merge_from'"'"')) WHERE call <> '"'"'drop_branch'"'"';
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
-  deferrable_key_asked_ahead_of_the_actions)
-    OLD="WHEN 'relay_rows' THEN 'relay_to_key'" NEW="WHEN 'relay_rows' THEN 'relay_ahead'" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   key_given_again_not_compared)
     OLD='if (!datum_image_eq(' NEW='if (false && !datum_image_eq(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_given_again_looked_up_as_the_role)
@@ -3088,6 +3059,43 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 
 	estate = memcpy(palloc(sizeof(EState)), estate, sizeof(EState));
 	estate->es_query_cxt = TopMemoryContext;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  conditions_read_as_the_triggers_are_called)
+    OLD='	return ExecQual(followed->condition, followed->rows);
+' NEW='	return true;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c
+    OLD='	refuse_rows_of_the_statement(event->table, trigger);
+' NEW='	if (!condition_holds(event->table, trigger, event->old_row, event->new_row))
+		return;
+	refuse_rows_of_the_statement(event->table, trigger);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$ENV{NEW}/ge' src/triggers.c ;;
+  replication_role_read_as_the_triggers_are_called)
+    OLD='	refuse_rows_of_the_statement(event->table, trigger);
+' NEW='	if (!rowbranch_fires_in_the_session(trigger))
+		return;
+	refuse_rows_of_the_statement(event->table, trigger);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  replication_role_read_as_the_keys_are_asked)
+    OLD='		else if (!event.is_of_a_layer_left_behind)
+' NEW='		else if (!event.is_of_a_layer_left_behind && SessionReplicationRole != SESSION_REPLICATION_ROLE_REPLICA)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  deferrable_triggers_called_behind_the_others)
+    OLD='ELSE 0 END, t.tgname, t.tginitdeferred' NEW='ELSE 0 END, (CASE WHEN t.tgdeferrable THEN '"'"'zz_'"'"' ELSE '"'"''"'"' END || t.tgname)::name, t.tginitdeferred' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  keys_of_partitions_asked)
+    OLD="c.contype = 'f' AND c.conparentid = 0 AND NOT c.conperiod" NEW="c.contype = 'f' AND NOT c.conperiod" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  names_changed_between_triggers_not_followed)
+    OLD="('rb_renamed_' || o.made)::name" NEW='o.named' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  names_of_renamed_triggers_not_followed)
+    OLD='WHERE (m.named, m.is_deferred, m.key_asked) IS DISTINCT FROM (w.named, w.is_deferred,' NEW='WHERE (m.relay, m.is_deferred, m.key_asked) IS DISTINCT FROM (w.relay, w.is_deferred,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  rows_of_a_direct_call_not_looked_at)
+    OLD='	if (!is_row_of(writer->resultRelInfo->ri_RelationDesc, written_rows->ecxt_outertuple))
+		return false;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  trigger_of_an_ended_statement_followed)
+    OLD=' || asked->flinfo->fn_mcxt != writer->ps.state->es_query_cxt' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  rows_of_no_table)
+    OLD='	row->tts_tableOid = RelationGetRelid(table);
+' NEW='	(void) table;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac

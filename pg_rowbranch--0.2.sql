@@ -571,11 +571,11 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.writes_as_stated() RETURNS boolean
-LANGUAGE c VOLATILE AS 'MODULE_PATHNAME', 'rowbranch_writes_as_stated';
+CREATE FUNCTION rowbranch.is_fired(followed oid) RETURNS boolean
+LANGUAGE c VOLATILE STRICT AS 'MODULE_PATHNAME', 'rowbranch_is_fired';
 
-CREATE FUNCTION rowbranch.moves_keys() RETURNS boolean
-LANGUAGE c VOLATILE AS 'MODULE_PATHNAME', 'rowbranch_moves_keys';
+CREATE FUNCTION rowbranch.is_fired_by_a_key_move(followed oid) RETURNS boolean
+LANGUAGE c VOLATILE STRICT AS 'MODULE_PATHNAME', 'rowbranch_is_fired_by_a_key_move';
 
 CREATE FUNCTION rowbranch.fires_triggers() RETURNS boolean
 LANGUAGE c VOLATILE AS 'MODULE_PATHNAME', 'rowbranch_fires_triggers';
@@ -583,14 +583,14 @@ LANGUAGE c VOLATILE AS 'MODULE_PATHNAME', 'rowbranch_fires_triggers';
 CREATE FUNCTION rowbranch.relay_before() RETURNS trigger
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_relay_before';
 
-CREATE FUNCTION rowbranch.relay_rows() RETURNS trigger
-LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_relay_rows';
+CREATE FUNCTION rowbranch.relay_to_transition_tables() RETURNS trigger
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_relay_to_transition_tables';
 
-CREATE FUNCTION rowbranch.relay_to_constraint_trigger() RETURNS trigger
-LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_relay_rows';
+CREATE FUNCTION rowbranch.relay_row() RETURNS trigger
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_relay_row';
 
-CREATE FUNCTION rowbranch.relay_moved_keys() RETURNS trigger
-LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_relay_moved_keys';
+CREATE FUNCTION rowbranch.relay_moved_key() RETURNS trigger
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_relay_moved_key';
 
 CREATE FUNCTION rowbranch.add_layer_trigger(layer regclass, definition text, held_by oid) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_add_layer_trigger';
@@ -598,87 +598,89 @@ LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_add_layer_trigger';
 CREATE FUNCTION rowbranch.drop_layer_trigger(layer regclass, layer_trigger oid) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_drop_layer_trigger';
 
-CREATE FUNCTION rowbranch.defer_layer_trigger(layer regclass, layer_trigger oid, is_deferred boolean) RETURNS void
-LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_defer_layer_trigger';
+CREATE FUNCTION rowbranch.change_layer_trigger(layer regclass, layer_trigger oid, named name, is_deferred boolean, arguments bytea) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_change_layer_trigger';
 
-CREATE FUNCTION rowbranch.keys_relayed(tbl regclass) RETURNS TABLE (held_by oid, is_deferrable boolean, is_deferred boolean, is_asked_of_branches boolean)
+CREATE FUNCTION rowbranch.keys_relayed(tbl regclass) RETURNS TABLE (held_by oid, is_asked_of_branches boolean)
 LANGUAGE sql STABLE AS $$
-    SELECT c.oid, bool_or(t.tgdeferrable), bool_or(t.tginitdeferred),
-           c.convalidated AND (c.conrelid = tbl OR NOT EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = c.conrelid))
-      FROM pg_trigger t
-      JOIN pg_constraint c ON c.oid = t.tgconstraint
-     WHERE t.tgrelid = tbl AND c.contype = 'f' AND NOT c.conperiod
-     GROUP BY c.oid
+    SELECT c.oid, c.convalidated AND (c.conrelid = tbl OR NOT EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = c.conrelid))
+      FROM pg_constraint c
+     WHERE tbl IN (c.conrelid, c.confrelid) AND c.contype = 'f' AND c.conparentid = 0 AND NOT c.conperiod
 $$;
 
-CREATE FUNCTION rowbranch.layer_triggers_wanted(tbl regclass) RETURNS TABLE (relay text, held_by oid, is_deferred boolean, keys_asked text)
+CREATE FUNCTION rowbranch.layer_triggers_wanted(tbl regclass)
+RETURNS TABLE (relay text, followed oid, held_by oid, named name, is_deferred boolean, key_asked oid)
 LANGUAGE sql STABLE AS $$
-    WITH keys AS (SELECT * FROM rowbranch.keys_relayed(tbl)),
-         of_the_user AS (
-           SELECT t.tgconstraint, t.tgdeferrable, t.tginitdeferred, t.tgtype & 1 <> 0 AS is_for_rows, t.tgtype & 2 <> 0 AS is_before,
-                  num_nonnulls(t.tgoldtable, t.tgnewtable) > 0 AS reads_the_rows
+    WITH of_the_table AS (
+           SELECT t.*, k.held_by, CASE WHEN k.is_asked_of_branches THEN k.held_by ELSE 0 END AS key_asked,
+                  t.tgtype & 1 <> 0 AS is_for_rows, t.tgtype & 2 <> 0 AS is_before
              FROM pg_trigger t
-            WHERE t.tgrelid = tbl AND NOT t.tgisinternal)
-    SELECT 'relay_before', 0::oid, false, '' WHERE EXISTS (SELECT 1 FROM of_the_user u WHERE u.is_for_rows AND u.is_before)
+             LEFT JOIN rowbranch.keys_relayed(tbl) k ON k.held_by = t.tgconstraint
+            WHERE t.tgrelid = tbl AND (k.held_by IS NOT NULL OR NOT t.tgisinternal))
+    SELECT 'relay_before', 0::oid, 0::oid, ('rb_relay_before_' || tbl::oid)::name, false, 0::oid WHERE EXISTS (SELECT 1 FROM of_the_table WHERE is_for_rows AND is_before)
     UNION ALL
-    SELECT 'relay_rows', 0, false, coalesce((SELECT string_agg(k.held_by::text, ' ' ORDER BY k.held_by) FROM keys k WHERE k.is_asked_of_branches), '')
-     WHERE EXISTS (SELECT 1 FROM keys) OR EXISTS (SELECT 1 FROM of_the_user u WHERE (u.is_for_rows OR u.reads_the_rows) AND NOT u.is_before AND NOT u.tgdeferrable)
+    SELECT 'relay_to_transition_tables', 0, 0, ('rb_relay_to_transition_tables_' || tbl::oid)::name, false, 0
+     WHERE EXISTS (SELECT 1 FROM of_the_table WHERE num_nonnulls(tgoldtable, tgnewtable) > 0)
     UNION ALL
-    SELECT 'relay_moved_keys', 0, false, '' WHERE EXISTS (SELECT 1 FROM keys)
+    SELECT 'relay_row', t.oid, CASE WHEN t.tgdeferrable THEN t.tgconstraint ELSE 0 END, t.tgname, t.tginitdeferred, t.key_asked
+      FROM of_the_table t WHERE t.is_for_rows AND NOT t.is_before
     UNION ALL
-    SELECT relay, k.held_by, k.is_deferred, '' FROM keys k CROSS JOIN unnest(ARRAY['relay_rows', 'relay_moved_keys']) AS relay WHERE k.is_deferrable
-    UNION ALL
-    SELECT 'relay_to_constraint_trigger', u.tgconstraint, u.tginitdeferred, '' FROM of_the_user u WHERE u.tgdeferrable
+    SELECT 'relay_moved_key', t.oid, CASE WHEN t.tgdeferrable THEN t.tgconstraint ELSE 0 END, ('rb_moved_' || t.tgname)::name, t.tginitdeferred, t.key_asked
+      FROM of_the_table t WHERE t.held_by IS NOT NULL AND t.tgtype & 8 = 0 AND t.tgfoid <> '"RI_FKey_check_upd"'::regproc
 $$;
 
-CREATE FUNCTION rowbranch.layer_triggers_made(layer regclass) RETURNS TABLE (made oid, relay text, held_by oid, is_deferred boolean, keys_asked text)
+CREATE FUNCTION rowbranch.layer_triggers_made(layer regclass)
+RETURNS TABLE (made oid, relay text, followed oid, held_by oid, named name, is_deferred boolean, key_asked oid)
 LANGUAGE sql STABLE AS $$
-    SELECT t.oid, p.proname::text, t.tgconstraint, t.tginitdeferred, encode(substring(t.tgargs FOR octet_length(t.tgargs) - 1), 'escape')
+    SELECT t.oid, p.proname::text, argument.words[1]::oid, t.tgconstraint, t.tgname, t.tginitdeferred, argument.words[2]::oid
       FROM pg_trigger t
       JOIN pg_proc p ON p.oid = t.tgfoid
+     CROSS JOIN LATERAL string_to_array(encode(substring(t.tgargs FOR octet_length(t.tgargs) - 1), 'escape'), ' ') AS argument(words)
      WHERE t.tgrelid = layer AND t.tgisinternal
 $$;
 
-CREATE FUNCTION rowbranch.layer_triggers_out_of_step(tbl regclass, layer regclass) RETURNS TABLE (made oid, relay text, held_by oid, is_deferred boolean, keys_asked text)
+CREATE FUNCTION rowbranch.layer_triggers_out_of_step(tbl regclass, layer regclass)
+RETURNS TABLE (made oid, relay text, followed oid, held_by oid, named name, is_deferred boolean, key_asked oid)
 LANGUAGE sql STABLE AS $$
-    SELECT m.made, w.relay, held_by, w.is_deferred, w.keys_asked
+    SELECT m.made, w.relay, followed, held_by, w.named, w.is_deferred, w.key_asked
       FROM rowbranch.layer_triggers_wanted(tbl) w
-      FULL JOIN rowbranch.layer_triggers_made(layer) m USING (relay, held_by, keys_asked)
-     WHERE m.made IS NULL OR w.relay IS NULL OR m.is_deferred <> w.is_deferred
+      FULL JOIN rowbranch.layer_triggers_made(layer) m USING (relay, followed, held_by)
+     WHERE (m.named, m.is_deferred, m.key_asked) IS DISTINCT FROM (w.named, w.is_deferred, w.key_asked)
 $$;
 
-CREATE FUNCTION rowbranch.layer_trigger_sql(layer regclass, relay text, held_by oid, is_deferred boolean, keys_asked text) RETURNS text
+CREATE FUNCTION rowbranch.layer_trigger_sql(layer regclass, relay text, followed oid, held_by oid, named name, is_deferred boolean, key_asked oid) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT format('CREATE %sTRIGGER rb_%s %s ON %s %s FOR EACH ROW WHEN (rowbranch.%s()) EXECUTE FUNCTION rowbranch.%I(%L)', CASE WHEN held_by <> 0 THEN 'CONSTRAINT ' END,
-                  CASE WHEN held_by <> 0 THEN CASE relay WHEN 'relay_rows' THEN 'relay_to_key' WHEN 'relay_moved_keys' THEN 'relay_to_moved_key' ELSE relay END ELSE relay END,
-                  CASE relay WHEN 'relay_before' THEN 'BEFORE INSERT OR UPDATE' ELSE 'AFTER INSERT OR UPDATE' END,
-                  layer,
+    SELECT format('CREATE %sTRIGGER %I %s INSERT OR UPDATE ON %s %s FOR EACH ROW WHEN (rowbranch.%s) EXECUTE FUNCTION rowbranch.%I(%L)', CASE WHEN held_by <> 0 THEN 'CONSTRAINT ' END,
+                  named, CASE relay WHEN 'relay_before' THEN 'BEFORE' ELSE 'AFTER' END, layer,
                   CASE WHEN held_by <> 0 THEN 'DEFERRABLE INITIALLY ' || CASE WHEN is_deferred THEN 'DEFERRED' ELSE 'IMMEDIATE' END END,
-                  CASE relay WHEN 'relay_rows' THEN 'writes_as_stated' WHEN 'relay_moved_keys' THEN 'moves_keys' ELSE 'fires_triggers' END,
-                  relay, keys_asked)
+                  CASE relay WHEN 'relay_row' THEN format('is_fired(%s)', followed)
+                             WHEN 'relay_moved_key' THEN format('is_fired_by_a_key_move(%s)', followed)
+                             ELSE 'fires_triggers()' END,
+                  relay, followed || ' ' || key_asked)
 $$;
 
 CREATE FUNCTION rowbranch.follow_triggers(storage rowbranch.enabled) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-    out_of_step record;
+    t record;
 BEGIN
     PERFORM rowbranch.refuse_rows_that_break_a_key(k.held_by)
        FROM rowbranch.keys_relayed(storage.relid) k
-      WHERE k.is_asked_of_branches
-        AND NOT EXISTS (SELECT 1 FROM rowbranch.layer_triggers_made(storage.layer) m WHERE k.held_by::text = ANY (string_to_array(m.keys_asked, ' ')));
-    FOR out_of_step IN SELECT * FROM rowbranch.layer_triggers_out_of_step(storage.relid, storage.layer) LOOP
-        IF out_of_step.relay IS NULL THEN
-            IF out_of_step.held_by <> 0 AND rowbranch.has_pending_trigger_events(storage.layer) THEN
+      WHERE k.is_asked_of_branches AND NOT EXISTS (SELECT 1 FROM rowbranch.layer_triggers_made(storage.layer) m WHERE m.key_asked = k.held_by);
+    PERFORM rowbranch.change_layer_trigger(storage.layer, o.made, ('rb_renamed_' || o.made)::name, o.is_deferred, convert_to(o.followed || ' ' || o.key_asked, 'UTF8') || '\x00')
+       FROM rowbranch.layer_triggers_out_of_step(storage.relid, storage.layer) o
+      WHERE o.relay IS NOT NULL AND o.made IS NOT NULL;
+    FOR t IN SELECT * FROM rowbranch.layer_triggers_out_of_step(storage.relid, storage.layer) o ORDER BY o.relay IS NOT NULL, o.made IS NULL LOOP
+        IF t.relay IS NULL THEN
+            IF t.held_by <> 0 AND rowbranch.has_pending_trigger_events(storage.layer) THEN
                 RAISE EXCEPTION 'cannot ALTER TABLE "%" because it has pending trigger events', (SELECT c.relname FROM pg_class c WHERE c.oid = storage.relid)
                     USING ERRCODE = '55006';
             END IF;
-            PERFORM rowbranch.drop_layer_trigger(storage.layer, out_of_step.made);
-        ELSIF out_of_step.made IS NOT NULL THEN
-            PERFORM rowbranch.defer_layer_trigger(storage.layer, out_of_step.made, out_of_step.is_deferred);
+            PERFORM rowbranch.drop_layer_trigger(storage.layer, t.made);
+        ELSIF t.made IS NOT NULL THEN
+            PERFORM rowbranch.change_layer_trigger(storage.layer, t.made, t.named, t.is_deferred, convert_to(t.followed || ' ' || t.key_asked, 'UTF8') || '\x00');
         ELSE
-            PERFORM rowbranch.add_layer_trigger(storage.layer, rowbranch.layer_trigger_sql(storage.layer, out_of_step.relay, out_of_step.held_by,
-                                                                                         out_of_step.is_deferred, out_of_step.keys_asked), out_of_step.held_by);
+            PERFORM rowbranch.add_layer_trigger(storage.layer, rowbranch.layer_trigger_sql(storage.layer, t.relay, t.followed, t.held_by, t.named, t.is_deferred, t.key_asked), t.held_by);
         END IF;
     END LOOP;
 END
@@ -2642,7 +2644,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean) FROM PU
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_row(regclass, tid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.defer_layer_trigger(regclass, oid, boolean), rowbranch.relay_before(), rowbranch.relay_rows(), rowbranch.relay_to_constraint_trigger(), rowbranch.relay_moved_keys(), rowbranch.follow_triggers(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[]), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[]), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(regclass, regclass), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.key_out_of_step(regclass, regclass), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(regclass),rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass),rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass),rowbranch.refuse_beside_a_branch(regclass, text), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
 

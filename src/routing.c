@@ -3898,11 +3898,13 @@ put_after_the_move(PlanState *put)
 	EState	   *estate = put->state;
 	CommandId	command_of_the_caller = estate->es_output_cid;
 	RowbranchWriteKind write_of_the_statement = rowbranch_statement.writes;
+	ModifyTableState *write_that_reads_it = rowbranch_statement.writer;
 	TupleTableSlot *row;
 
 	note_move_under_way(put);
 	if (rowbranch_statement.writes_as_stated)
 		rowbranch_statement.writes = KEYS_ARE_MOVED;
+	rowbranch_statement.writer = castNode(ModifyTableState, put);
 	estate->es_output_cid = estate->es_snapshot->curcid;
 	(void) move_walker(outerPlanState(put), NULL);
 	estate->es_output_cid = estate->es_snapshot->curcid + 1;
@@ -3913,6 +3915,7 @@ put_after_the_move(PlanState *put)
 		InstrStopNode(put->instrument, TupIsNull(row) ? 0.0 : 1.0);
 	estate->es_output_cid = command_of_the_caller;
 	rowbranch_statement.writes = write_of_the_statement;
+	rowbranch_statement.writer = write_that_reads_it;
 	if (TupIsNull(row))
 		forget_move(put);
 	return row;

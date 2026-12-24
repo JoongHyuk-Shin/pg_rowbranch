@@ -163,7 +163,7 @@ INSERT INTO added_parent VALUES (1), (2);
 INSERT INTO added_child VALUES (1, 1);
 SELECT rowbranch.enable('added_parent'), rowbranch.enable('added_child');
 CREATE VIEW key_triggers AS SELECT count(*) AS made, count(*) FILTER (WHERE tgdeferrable) AS deferrable, count(*) FILTER (WHERE tginitdeferred) AS deferred
-  FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid IN ('added_parent'::regclass, 'added_child'::regclass) AND t.tgname ~ '^rb_relay_(rows|moved_keys|to_key|to_moved_key)';
+  FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid IN ('added_parent'::regclass, 'added_child'::regclass) AND t.tgname ~ 'RI_ConstraintTrigger';
 SET rowbranch.branch = 'keys';
 INSERT INTO added_child VALUES (2, 9);
 RESET rowbranch.branch;
@@ -210,14 +210,31 @@ ALTER TABLE added_child ALTER CONSTRAINT added NOT DEFERRABLE;
 ROLLBACK;
 BEGIN;
 INSERT INTO added_child VALUES (5, 99);
-SELECT count(rowbranch.defer_layer_trigger(e.layer, t.oid, false))
+SELECT count(rowbranch.change_layer_trigger(e.layer, t.oid, t.tgname, false, t.tgargs))
   FROM rowbranch.enabled e JOIN pg_trigger t ON t.tgrelid = e.layer WHERE e.relid = 'added_child'::regclass AND t.tginitdeferred;
 INSERT INTO added_child VALUES (6, 99);
 ROLLBACK;
 RESET rowbranch.branch;
 DROP FUNCTION keep_row() CASCADE;
+CREATE FUNCTION go_on_as_a_replica() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE 'a replica from this % on', TG_OP; SET LOCAL session_replication_role = replica; RETURN NULL; END $$;
+CREATE TRIGGER z_behind_the_key AFTER INSERT ON added_child FOR EACH ROW EXECUTE FUNCTION go_on_as_a_replica();
+SET rowbranch.branch = 'keys';
+BEGIN;
+INSERT INTO added_child VALUES (5, 99);
+ALTER TABLE added_child DISABLE TRIGGER ALL;
+COMMIT;
+RESET rowbranch.branch;
 ALTER TABLE added_child DROP CONSTRAINT added;
 TABLE key_triggers;
+ALTER TABLE added_child ADD CONSTRAINT added FOREIGN KEY (pid) REFERENCES added_parent ON DELETE CASCADE;
+CREATE TRIGGER z_behind_the_key AFTER DELETE ON added_parent FOR EACH ROW EXECUTE FUNCTION go_on_as_a_replica();
+SET rowbranch.branch = 'keys';
+INSERT INTO added_child VALUES (7, 2);
+DELETE FROM added_parent;
+SELECT * FROM added_child;
+RESET rowbranch.branch;
+DROP FUNCTION go_on_as_a_replica CASCADE;
+ALTER TABLE added_child DROP CONSTRAINT added;
 
 CREATE TABLE taken_parent (a integer, b integer, note text, PRIMARY KEY (a, b));
 CREATE TABLE taken_child (id integer PRIMARY KEY, a integer, b integer, note text, FOREIGN KEY (a, b) REFERENCES taken_parent);
@@ -710,6 +727,23 @@ ALTER TABLE many_children ADD CONSTRAINT held_again FOREIGN KEY (parent) REFEREN
 SELECT lookups - :before_lookups > 100 AS looks_up_every_child_for_a_key_added FROM reads_of_many();
 COMMIT;
 SELECT rowbranch.drop_branch('beside_many');
+
+CREATE TABLE in_parts (id integer PRIMARY KEY) PARTITION BY RANGE (id);
+CREATE TABLE in_parts_low PARTITION OF in_parts FOR VALUES FROM (0) TO (100);
+CREATE TABLE in_parts_high PARTITION OF in_parts FOR VALUES FROM (100) TO (200);
+CREATE TABLE of_parts (id integer PRIMARY KEY, part integer REFERENCES in_parts);
+CREATE TABLE whole (id integer PRIMARY KEY);
+CREATE TABLE of_whole (id integer, whole integer REFERENCES whole) PARTITION BY RANGE (id);
+CREATE TABLE of_whole_low PARTITION OF of_whole FOR VALUES FROM (0) TO (100);
+INSERT INTO in_parts VALUES (1), (101);
+INSERT INTO of_parts VALUES (1, 1), (2, 101);
+SELECT rowbranch.enable('of_parts'), rowbranch.enable('whole'), rowbranch.create_branch('beside_parts');
+UPDATE of_parts SET part = part WHERE id = 1;
+ALTER TABLE of_parts ADD COLUMN added integer;
+INSERT INTO whole VALUES (50);
+INSERT INTO of_whole VALUES (2, 50);
+ALTER TABLE whole ADD COLUMN added integer;
+SELECT rowbranch.drop_branch('beside_parts');
 
 BEGIN;
 SET LOCAL rowbranch.branch = 'defaulting';

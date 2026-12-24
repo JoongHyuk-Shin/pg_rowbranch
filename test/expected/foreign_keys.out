@@ -291,7 +291,7 @@ SELECT rowbranch.enable('added_parent'), rowbranch.enable('added_child');
 (1 row)
 
 CREATE VIEW key_triggers AS SELECT count(*) AS made, count(*) FILTER (WHERE tgdeferrable) AS deferrable, count(*) FILTER (WHERE tginitdeferred) AS deferred
-  FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid IN ('added_parent'::regclass, 'added_child'::regclass) AND t.tgname ~ '^rb_relay_(rows|moved_keys|to_key|to_moved_key)';
+  FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid IN ('added_parent'::regclass, 'added_child'::regclass) AND t.tgname ~ 'RI_ConstraintTrigger';
 SET rowbranch.branch = 'keys';
 INSERT INTO added_child VALUES (2, 9);
 RESET rowbranch.branch;
@@ -317,14 +317,14 @@ ALTER TABLE added_child VALIDATE CONSTRAINT added;
 TABLE key_triggers;
  made | deferrable | deferred 
 ------+------------+----------
-    4 |          0 |        0
+    6 |          0 |        0
 (1 row)
 
 ALTER TABLE added_child ALTER CONSTRAINT added DEFERRABLE INITIALLY DEFERRED;
 TABLE key_triggers;
  made | deferrable | deferred 
 ------+------------+----------
-    8 |          4 |        4
+    6 |          6 |        6
 (1 row)
 
 CREATE TABLE added_pair (id integer PRIMARY KEY, a integer, b integer);
@@ -362,11 +362,11 @@ ERROR:  cannot ALTER TABLE "added_child" because it has pending trigger events
 ROLLBACK;
 BEGIN;
 INSERT INTO added_child VALUES (5, 99);
-SELECT count(rowbranch.defer_layer_trigger(e.layer, t.oid, false))
+SELECT count(rowbranch.change_layer_trigger(e.layer, t.oid, t.tgname, false, t.tgargs))
   FROM rowbranch.enabled e JOIN pg_trigger t ON t.tgrelid = e.layer WHERE e.relid = 'added_child'::regclass AND t.tginitdeferred;
  count 
 -------
-     2
+     3
 (1 row)
 
 INSERT INTO added_child VALUES (6, 99);
@@ -375,6 +375,16 @@ ROLLBACK;
 RESET rowbranch.branch;
 DROP FUNCTION keep_row() CASCADE;
 NOTICE:  drop cascades to trigger kept on table added_child
+CREATE FUNCTION go_on_as_a_replica() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE 'a replica from this % on', TG_OP; SET LOCAL session_replication_role = replica; RETURN NULL; END $$;
+CREATE TRIGGER z_behind_the_key AFTER INSERT ON added_child FOR EACH ROW EXECUTE FUNCTION go_on_as_a_replica();
+SET rowbranch.branch = 'keys';
+BEGIN;
+INSERT INTO added_child VALUES (5, 99);
+NOTICE:  a replica from this INSERT on
+ALTER TABLE added_child DISABLE TRIGGER ALL;
+COMMIT;
+ERROR:  insert or update on table "added_child" violates foreign key constraint "added"
+RESET rowbranch.branch;
 ALTER TABLE added_child DROP CONSTRAINT added;
 TABLE key_triggers;
  made | deferrable | deferred 
@@ -382,6 +392,23 @@ TABLE key_triggers;
     0 |          0 |        0
 (1 row)
 
+ALTER TABLE added_child ADD CONSTRAINT added FOREIGN KEY (pid) REFERENCES added_parent ON DELETE CASCADE;
+CREATE TRIGGER z_behind_the_key AFTER DELETE ON added_parent FOR EACH ROW EXECUTE FUNCTION go_on_as_a_replica();
+SET rowbranch.branch = 'keys';
+INSERT INTO added_child VALUES (7, 2);
+NOTICE:  a replica from this INSERT on
+DELETE FROM added_parent;
+NOTICE:  a replica from this DELETE on
+NOTICE:  a replica from this DELETE on
+SELECT * FROM added_child;
+ id | pid 
+----+-----
+(0 rows)
+
+RESET rowbranch.branch;
+DROP FUNCTION go_on_as_a_replica CASCADE;
+NOTICE:  drop cascades to 2 other objects
+ALTER TABLE added_child DROP CONSTRAINT added;
 CREATE TABLE taken_parent (a integer, b integer, note text, PRIMARY KEY (a, b));
 CREATE TABLE taken_child (id integer PRIMARY KEY, a integer, b integer, note text, FOREIGN KEY (a, b) REFERENCES taken_parent);
 INSERT INTO taken_parent SELECT a, b FROM generate_series(1, 5) a, generate_series(1, 2) b WHERE (a, b) <> (2, 2);
@@ -1356,6 +1383,32 @@ SELECT rowbranch.drop_branch('beside_many');
  
 (1 row)
 
+CREATE TABLE in_parts (id integer PRIMARY KEY) PARTITION BY RANGE (id);
+CREATE TABLE in_parts_low PARTITION OF in_parts FOR VALUES FROM (0) TO (100);
+CREATE TABLE in_parts_high PARTITION OF in_parts FOR VALUES FROM (100) TO (200);
+CREATE TABLE of_parts (id integer PRIMARY KEY, part integer REFERENCES in_parts);
+CREATE TABLE whole (id integer PRIMARY KEY);
+CREATE TABLE of_whole (id integer, whole integer REFERENCES whole) PARTITION BY RANGE (id);
+CREATE TABLE of_whole_low PARTITION OF of_whole FOR VALUES FROM (0) TO (100);
+INSERT INTO in_parts VALUES (1), (101);
+INSERT INTO of_parts VALUES (1, 1), (2, 101);
+SELECT rowbranch.enable('of_parts'), rowbranch.enable('whole'), rowbranch.create_branch('beside_parts');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
+(1 row)
+
+UPDATE of_parts SET part = part WHERE id = 1;
+ALTER TABLE of_parts ADD COLUMN added integer;
+INSERT INTO whole VALUES (50);
+INSERT INTO of_whole VALUES (2, 50);
+ALTER TABLE whole ADD COLUMN added integer;
+SELECT rowbranch.drop_branch('beside_parts');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 BEGIN;
 SET LOCAL rowbranch.branch = 'defaulting';
 DELETE FROM read_parent WHERE id = 7;
@@ -1417,7 +1470,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    52
+    54
 (1 row)
 
 RESET search_path;

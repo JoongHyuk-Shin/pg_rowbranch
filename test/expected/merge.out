@@ -789,9 +789,10 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  disable
  enable
  fires_triggers
+ is_fired
+ is_fired_by_a_key_move
  is_policed
  kept_key
- moves_keys
  note_changed_columns
  pin_state
  raise_check_of_view
@@ -799,7 +800,6 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  same_key_support
  same_value
  same_value_support
- writes_as_stated
 (15 rows)
 
 SELECT rowbranch.changed_columns(row_now, row_was)

@@ -24,6 +24,7 @@ typedef struct RowbranchStatement
 {
 	RowbranchWriteKind writes;
 	bool		writes_as_stated;
+	ModifyTableState *writer;
 	bool		is_of_a_merge;
 	const char *branch_written;
 	struct RowbranchStatement *caller;
@@ -68,6 +69,7 @@ extern void rowbranch_go_on_with_the_relay(bool is_relayed, int security_context
 extern bool rowbranch_set_relay_under_way(bool under_way);
 extern Oid	rowbranch_table_of_the_layer(Relation layer);
 extern bool rowbranch_is_dead(TupleTableSlot *layer_row);
+extern TupleTableSlot *rowbranch_empty_row_of(Relation table, TupleDesc columns);
 extern TupleTableSlot *rowbranch_store_row_of_the_table(TupleTableSlot *row, TupleTableSlot *layer_row);
 extern Bitmapset *rowbranch_columns_of_the_table(const Bitmapset *layer_columns);
 extern bool rowbranch_is_key_still_there(Relation table, TupleTableSlot *old_row, Oid key_oid);
@@ -77,6 +79,7 @@ extern void rowbranch_call_key_action(TriggerData *fired, Oid function_oid);
 extern void rowbranch_ask_no_check(ModifyTableState *writer);
 extern int	rowbranch_commands_stated(ModifyTableState *writer);
 extern bool rowbranch_fires_in_the_session(Trigger *trigger);
+extern Trigger *rowbranch_copy_trigger(Relation table, Oid trigger_oid);
 extern bool rowbranch_trigger_may_assign(Oid table_oid);
 extern void rowbranch_refuse_to_move_keys_under_triggers(Oid table_oid);
 extern void rowbranch_silence_triggers(EState *estate);

@@ -67,6 +67,13 @@ BEGIN
     RETURN NULL;
 END
 $$;
+CREATE FUNCTION hush() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO log (line) VALUES (format('hushed by %s', NEW));
+    PERFORM set_config('rowbranch_test.hushed', 'yes', true);
+    RETURN NULL;
+END
+$$;
 CREATE FUNCTION put_yearly() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.yearly := 99; RETURN NEW; END $$;
 SELECT format('SET search_path = %s, public;', s), 'CREATE TABLE log (seq serial, line text)',
        'CREATE TABLE shelf (id integer PRIMARY KEY, name text)',
@@ -111,6 +118,11 @@ SELECT format('SET search_path = %s, public;', s), 'CREATE TABLE log (seq serial
        'INSERT INTO lamp VALUES (1, 1, NULL), (2, NULL, 1)',
        'CREATE TRIGGER rows_old AFTER DELETE ON room REFERENCING OLD TABLE AS o FOR EACH STATEMENT EXECUTE FUNCTION say_old_rows()',
        'CREATE TRIGGER rows_old AFTER DELETE ON lamp REFERENCING OLD TABLE AS o FOR EACH STATEMENT EXECUTE FUNCTION say_old_rows()',
+       'CREATE TRIGGER lamp_out BEFORE DELETE ON lamp FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION say()',
+       'CREATE TRIGGER lamp_out_with_the_room AFTER DELETE ON lamp FOR EACH ROW WHEN (pg_trigger_depth() = 1 AND OLD.id = 1) EXECUTE FUNCTION say()',
+       'CREATE TABLE bell (id integer PRIMARY KEY)',
+       'CREATE CONSTRAINT TRIGGER ahead AFTER INSERT ON bell DEFERRABLE FOR EACH ROW WHEN (current_setting(''rowbranch_test.hushed'', true) IS DISTINCT FROM ''yes'') EXECUTE FUNCTION say()',
+       'CREATE TRIGGER hush AFTER INSERT ON bell FOR EACH ROW WHEN (current_setting(''rowbranch_test.hushed'', true) IS DISTINCT FROM ''yes'') EXECUTE FUNCTION hush()',
        'CREATE TABLE twofold (a integer, id integer GENERATED ALWAYS AS (a * 2) STORED PRIMARY KEY, note text)',
        'INSERT INTO twofold VALUES (1, DEFAULT, ''one''), (2, DEFAULT, ''two'')',
        'CREATE TRIGGER set_twofold BEFORE UPDATE ON twofold FOR EACH ROW EXECUTE FUNCTION set_twofold()',
@@ -120,7 +132,7 @@ CREATE FUNCTION lines_of(schema_name text, statement text) RETURNS text[] LANGUA
 DECLARE
     lines text[];
 BEGIN
-    PERFORM set_config('search_path', schema_name || ', public', true);
+    PERFORM set_config('search_path', schema_name || ', public', true), set_config('rowbranch_test.hushed', 'no', true);
     DELETE FROM log;
     BEGIN
         EXECUTE statement;
@@ -139,7 +151,7 @@ CREATE FUNCTION on_both(statement text) RETURNS TABLE (on_the_branch text, on_a_
      ORDER BY b.place, p.place
 $$;
 SET search_path = held, public;
-SELECT rowbranch.enable('shelf'), rowbranch.enable('book'), rowbranch.enable('staff'), rowbranch.enable('twofold'), count(rowbranch.enable(tbl)) FROM unnest(ARRAY['room', 'lamp', 'desk']::regclass[]) AS tbl;
+SELECT rowbranch.enable('shelf'), rowbranch.enable('book'), rowbranch.enable('staff'), rowbranch.enable('twofold'), count(rowbranch.enable(tbl)) FROM unnest(ARRAY['room', 'lamp', 'desk', 'bell']::regclass[]) AS tbl;
 CREATE VIEW public.layer_triggers AS
 SELECT e.relid, regexp_replace(t.tgname, '_\d+$', '') AS trigger, t.tgdeferrable AS is_deferrable, t.tgenabled AS enabled
   FROM rowbranch.enabled e
@@ -175,8 +187,34 @@ SELECT * FROM on_both('UPDATE staff SET boss = 1, pay = 15 WHERE id = 3');
 SELECT * FROM on_both('WITH more AS (INSERT INTO staff VALUES (5, NULL, 1) RETURNING id) INSERT INTO staff SELECT 6, 1, 1 FROM more');
 SELECT * FROM on_both('DELETE FROM staff WHERE id = 1');
 SELECT * FROM on_both('DELETE FROM room WHERE id = 1');
+SELECT * FROM on_both('INSERT INTO lamp VALUES (3); DELETE FROM lamp');
+SELECT * FROM on_both('INSERT INTO bell VALUES (1), (2)');
+SELECT * FROM on_both('ALTER TRIGGER ahead ON bell RENAME TO last; INSERT INTO bell VALUES (3)');
+SET event_triggers = off;
+ALTER TRIGGER hush ON plain.bell RENAME TO aside;
+ALTER TRIGGER last ON plain.bell RENAME TO hush;
+ALTER TRIGGER aside ON plain.bell RENAME TO last;
+ALTER TRIGGER hush ON held.bell RENAME TO aside;
+ALTER TRIGGER last ON held.bell RENAME TO hush;
+ALTER TRIGGER aside ON held.bell RENAME TO last;
+RESET event_triggers;
+SELECT * FROM on_both('ALTER TABLE bell ADD COLUMN swapped integer; INSERT INTO bell VALUES (8)');
 SELECT * FROM on_both('UPDATE twofold SET note = ''first'' WHERE a = 1');
 SELECT * FROM on_both('INSERT INTO twofold VALUES (3, DEFAULT, ''three'')');
+BEGIN;
+CREATE FUNCTION ask_directly() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    asked oid := (SELECT oid FROM pg_trigger WHERE tgrelid = TG_RELID AND tgname = TG_NAME);
+BEGIN
+    RAISE NOTICE 'fired: %', rowbranch.is_fired(asked);
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER ask_directly BEFORE INSERT ON bell FOR EACH ROW EXECUTE FUNCTION ask_directly();
+INSERT INTO bell SELECT n + rowbranch.is_fired(oid)::integer FROM pg_trigger, generate_series(4, 5) AS n WHERE tgname = 'ask_directly';
+INSERT INTO bell VALUES (6), (7);
+SELECT id FROM bell WHERE id > 3 ORDER BY id;
+ROLLBACK;
 SELECT note FROM twofold WHERE a = 1;
 UPDATE twofold SET note = 'a 5' WHERE a = 2;
 INSERT INTO staff VALUES (7, NULL, 7);
@@ -391,6 +429,6 @@ RESET search_path;
 SET client_min_messages = warning;
 DROP SCHEMA plain, held CASCADE;
 DROP VIEW layer_triggers;
-DROP FUNCTION say(), put_yearly(), set_book(), set_twofold(), keep_book(), count_books(), touch_shelf(), say_new_rows(), say_old_rows(), say_both_rows();
+DROP FUNCTION say(), put_yearly(), set_book(), set_twofold(), keep_book(), count_books(), touch_shelf(), say_new_rows(), say_old_rows(), say_both_rows(), hush();
 RESET client_min_messages;
 \set VERBOSITY default

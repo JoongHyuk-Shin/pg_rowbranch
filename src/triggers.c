@@ -22,11 +22,27 @@
 #include "rowbranch.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_fires_triggers);
+PG_FUNCTION_INFO_V1(rowbranch_is_fired);
+PG_FUNCTION_INFO_V1(rowbranch_is_fired_by_a_key_move);
 
-static bool is_to_be_called(Relation table, Trigger *trigger, int16 timing, int16 written, Bitmapset *assigned, TupleTableSlot *old_row,
-							TupleTableSlot *new_row);
+typedef struct FollowedTrigger
+{
+	Oid			table_oid;
+	Trigger    *trigger;
+	ExprState  *condition;
+	ExprContext *rows;
+	TupleTableSlot *old_row;
+	TupleTableSlot *new_row;
+} FollowedTrigger;
+
+static bool is_fired_by_the_row(FunctionCallInfo asked);
+static bool is_row_of(Relation layer, TupleTableSlot *row);
+static FollowedTrigger *follow_trigger(Oid trigger_oid, ModifyTableState *writer);
+static bool is_asked_for_the_key(FollowedTrigger *followed, TupleTableSlot *old_row, TupleTableSlot *new_row);
+static bool is_of_the_write(Trigger *trigger, int16 timing, int16 written, Bitmapset *assigned);
 static bool names_an_assigned_column(Trigger *trigger, Bitmapset *assigned);
 static bool condition_holds(Relation table, Trigger *trigger, TupleTableSlot *old_row, TupleTableSlot *new_row);
+static Node *condition_of(Trigger *trigger, Relation table);
 static Node *read_depth_of_the_table(Node *node, void *context);
 static void refuse_rows_of_the_statement(Relation table, Trigger *trigger);
 static HeapTuple without_virtual_values(HeapTuple returned, TupleDesc columns);
@@ -45,11 +61,128 @@ rowbranch_fires_triggers(PG_FUNCTION_ARGS)
 	PG_RETURN_BOOL(rowbranch_statement.writes == ROWS_ARE_WRITTEN_AS_STATED && !rowbranch_statement.is_of_a_merge);
 }
 
+Datum
+rowbranch_is_fired(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_BOOL(rowbranch_statement.writes == ROWS_ARE_WRITTEN_AS_STATED && is_fired_by_the_row(fcinfo));
+}
+
+Datum
+rowbranch_is_fired_by_a_key_move(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_BOOL(rowbranch_statement.writes == KEYS_ARE_MOVED && is_fired_by_the_row(fcinfo));
+}
+
+static bool
+is_fired_by_the_row(FunctionCallInfo asked)
+{
+	ModifyTableState *writer = rowbranch_statement.writer;
+	FollowedTrigger *followed = asked->flinfo->fn_extra;
+	ExprContext *written_rows;
+	TupleTableSlot *old_row = NULL;
+	TupleTableSlot *new_row = NULL;
+	Bitmapset  *assigned = NULL;
+	int16		written;
+
+	if (writer == NULL || asked->flinfo->fn_mcxt != writer->ps.state->es_query_cxt)
+		return false;
+	written_rows = GetPerTupleExprContext(writer->ps.state);
+	if (!is_row_of(writer->resultRelInfo->ri_RelationDesc, written_rows->ecxt_outertuple))
+		return false;
+	if (followed == NULL)
+		asked->flinfo->fn_extra = followed = follow_trigger(DatumGetObjectId(asked->args[0].value), writer);
+	if (followed->trigger == NULL)
+		return false;
+	if (is_row_of(writer->resultRelInfo->ri_RelationDesc, written_rows->ecxt_innertuple) && !rowbranch_is_dead(written_rows->ecxt_innertuple))
+		old_row = followed->old_row;
+	if (!rowbranch_is_dead(written_rows->ecxt_outertuple))
+		new_row = followed->new_row;
+	if (old_row == NULL && new_row == NULL)
+		return false;
+	written = old_row == NULL ? TRIGGER_TYPE_INSERT : new_row != NULL || rowbranch_statement.writes == KEYS_ARE_MOVED ? TRIGGER_TYPE_UPDATE : TRIGGER_TYPE_DELETE;
+	if (written == TRIGGER_TYPE_UPDATE && followed->trigger->tgnattr > 0)
+		assigned = rowbranch_columns_of_the_table(ExecGetAllUpdatedCols(writer->resultRelInfo, writer->ps.state));
+	if (!is_of_the_write(followed->trigger, TRIGGER_TYPE_AFTER, written, assigned))
+		return false;
+	if (old_row != NULL)
+		(void) rowbranch_store_row_of_the_table(old_row, written_rows->ecxt_innertuple);
+	if (new_row != NULL)
+		(void) rowbranch_store_row_of_the_table(new_row, written_rows->ecxt_outertuple);
+	if (RI_FKey_trigger_type(followed->trigger->tgfoid) != RI_TRIGGER_NONE)
+		return is_asked_for_the_key(followed, old_row, new_row);
+	if (rowbranch_statement.is_of_a_merge)
+		return false;
+	ResetExprContext(followed->rows);
+	followed->rows->ecxt_innertuple = old_row;
+	followed->rows->ecxt_outertuple = new_row;
+	return ExecQual(followed->condition, followed->rows);
+}
+
+static bool
+is_row_of(Relation layer, TupleTableSlot *row)
+{
+	return !TupIsNull(row) && row->tts_tupleDescriptor->tdtypeid == layer->rd_rel->reltype;
+}
+
+static FollowedTrigger *
+follow_trigger(Oid trigger_oid, ModifyTableState *writer)
+{
+	EState	   *estate = writer->ps.state;
+	MemoryContext caller_context = MemoryContextSwitchTo(estate->es_query_cxt);
+	Relation	table = table_open(rowbranch_table_of_the_layer(writer->resultRelInfo->ri_RelationDesc), AccessShareLock);
+	FollowedTrigger *followed = palloc0(sizeof(FollowedTrigger));
+
+	followed->table_oid = RelationGetRelid(table);
+	followed->trigger = rowbranch_copy_trigger(table, trigger_oid);
+	followed->rows = CreateExprContext(estate);
+	followed->old_row = rowbranch_empty_row_of(table, CreateTupleDescCopy(RelationGetDescr(table)));
+	followed->new_row = rowbranch_empty_row_of(table, CreateTupleDescCopy(RelationGetDescr(table)));
+	if (followed->trigger != NULL && followed->trigger->tgqual != NULL)
+		followed->condition = ExecPrepareQual(make_ands_implicit((Expr *) condition_of(followed->trigger, table)), estate);
+	table_close(table, NoLock);
+	MemoryContextSwitchTo(caller_context);
+	return followed;
+}
+
+static bool
+is_asked_for_the_key(FollowedTrigger *followed, TupleTableSlot *old_row, TupleTableSlot *new_row)
+{
+	Relation	table;
+	bool		is_asked;
+
+	if (RI_FKey_trigger_type(followed->trigger->tgfoid) != RI_TRIGGER_PK)
+		return true;
+	table = table_open(followed->table_oid, NoLock);
+	is_asked = RI_FKey_pk_upd_check_required(followed->trigger, table, old_row, new_row);
+	table_close(table, NoLock);
+	return is_asked;
+}
+
+static bool
+is_of_the_write(Trigger *trigger, int16 timing, int16 written, Bitmapset *assigned)
+{
+	return TRIGGER_TYPE_MATCHES(trigger->tgtype, TRIGGER_TYPE_ROW, timing, written) && rowbranch_fires_in_the_session(trigger) &&
+		(written != TRIGGER_TYPE_UPDATE || names_an_assigned_column(trigger, assigned));
+}
+
 bool
 rowbranch_fires_in_the_session(Trigger *trigger)
 {
 	return trigger->tgenabled != TRIGGER_DISABLED &&
 		trigger->tgenabled != (SessionReplicationRole == SESSION_REPLICATION_ROLE_REPLICA ? TRIGGER_FIRES_ON_ORIGIN : TRIGGER_FIRES_ON_REPLICA);
+}
+
+Trigger *
+rowbranch_copy_trigger(Relation table, Oid trigger_oid)
+{
+	for (int nth = 0; table->trigdesc != NULL && nth < table->trigdesc->numtriggers; nth++)
+	{
+		TriggerDesc it_alone = {.triggers = &table->trigdesc->triggers[nth], .numtriggers = 1};
+
+		if (it_alone.triggers->tgoid == trigger_oid)
+			return CopyTriggerDesc(&it_alone)->triggers;
+	}
+	return NULL;
 }
 
 bool
@@ -129,7 +262,7 @@ rowbranch_call_before_row_triggers(RowbranchRowEvent *event, HeapTuple *replaced
 
 		if (new_row != NULL)
 			ExecForceStoreHeapTuple(new_tuple, new_row, false);
-		if (!is_to_be_called(event->table, trigger, TRIGGER_TYPE_BEFORE, written, event->assigned, event->old_row, new_row))
+		if (!is_of_the_write(trigger, TRIGGER_TYPE_BEFORE, written, event->assigned) || !condition_holds(event->table, trigger, event->old_row, new_row))
 			continue;
 		given.tg_event = TRIGGER_EVENT_ROW | TRIGGER_EVENT_BEFORE |
 			(written == TRIGGER_TYPE_INSERT ? TRIGGER_EVENT_INSERT : written == TRIGGER_TYPE_DELETE ? TRIGGER_EVENT_DELETE : TRIGGER_EVENT_UPDATE);
@@ -168,10 +301,6 @@ rowbranch_call_after_row_trigger(RowbranchRowEvent *event, Trigger *trigger)
 	int16		written = event->old_row == NULL ? TRIGGER_TYPE_INSERT : event->new_row == NULL ? TRIGGER_TYPE_DELETE : TRIGGER_TYPE_UPDATE;
 	TriggerData given = {.tg_relation = event->table,.tg_updatedcols = event->assigned};
 
-	if (OidIsValid(event->only_constraint) ? trigger->tgconstraint != event->only_constraint : trigger->tgdeferrable)
-		return;
-	if (!is_to_be_called(event->table, trigger, TRIGGER_TYPE_AFTER, written, event->assigned, event->old_row, event->new_row))
-		return;
 	refuse_rows_of_the_statement(event->table, trigger);
 	given.tg_event = TRIGGER_EVENT_ROW | TRIGGER_EVENT_AFTER |
 		(written == TRIGGER_TYPE_INSERT ? TRIGGER_EVENT_INSERT : written == TRIGGER_TYPE_DELETE ? TRIGGER_EVENT_DELETE : TRIGGER_EVENT_UPDATE);
@@ -180,14 +309,6 @@ rowbranch_call_after_row_trigger(RowbranchRowEvent *event, Trigger *trigger)
 	given.tg_trigtuple = tuple_of(event->table, given.tg_trigslot);
 	given.tg_newtuple = tuple_of(event->table, given.tg_newslot);
 	(void) call_function_of(trigger, &given);
-}
-
-static bool
-is_to_be_called(Relation table, Trigger *trigger, int16 timing, int16 written, Bitmapset *assigned, TupleTableSlot *old_row, TupleTableSlot *new_row)
-{
-	return !trigger->tgisinternal && TRIGGER_TYPE_MATCHES(trigger->tgtype, TRIGGER_TYPE_ROW, timing, written) &&
-		rowbranch_fires_in_the_session(trigger) && (written != TRIGGER_TYPE_UPDATE || names_an_assigned_column(trigger, assigned)) &&
-		condition_holds(table, trigger, old_row, new_row);
 }
 
 static bool
@@ -208,22 +329,28 @@ condition_holds(Relation table, Trigger *trigger, TupleTableSlot *old_row, Tuple
 {
 	EState	   *estate;
 	ExprContext *rows;
-	Node	   *condition;
 	bool		holds;
 
 	if (trigger->tgqual == NULL)
 		return true;
 	estate = CreateExecutorState();
 	rows = GetPerTupleExprContext(estate);
-	condition = expand_generated_columns_in_expr(stringToNode(trigger->tgqual), table, PRS2_OLD_VARNO);
-	condition = read_depth_of_the_table(expand_generated_columns_in_expr(condition, table, PRS2_NEW_VARNO), NULL);
-	ChangeVarNodes(condition, PRS2_OLD_VARNO, INNER_VAR, 0);
-	ChangeVarNodes(condition, PRS2_NEW_VARNO, OUTER_VAR, 0);
 	rows->ecxt_innertuple = old_row;
 	rows->ecxt_outertuple = new_row;
-	holds = ExecQual(ExecPrepareQual(make_ands_implicit((Expr *) condition), estate), rows);
+	holds = ExecQual(ExecPrepareQual(make_ands_implicit((Expr *) read_depth_of_the_table(condition_of(trigger, table), NULL)), estate), rows);
 	FreeExecutorState(estate);
 	return holds;
+}
+
+static Node *
+condition_of(Trigger *trigger, Relation table)
+{
+	Node	   *condition = expand_generated_columns_in_expr(stringToNode(trigger->tgqual), table, PRS2_OLD_VARNO);
+
+	condition = expand_generated_columns_in_expr(condition, table, PRS2_NEW_VARNO);
+	ChangeVarNodes(condition, PRS2_OLD_VARNO, INNER_VAR, 0);
+	ChangeVarNodes(condition, PRS2_NEW_VARNO, OUTER_VAR, 0);
+	return condition;
 }
 
 static Node *
@@ -305,16 +432,19 @@ static TupleTableSlot *
 write_as_stated(PlanState *write)
 {
 	RowbranchWriteKind write_that_reads_it = rowbranch_statement.writes;
+	ModifyTableState *writer_that_reads_it = rowbranch_statement.writer;
 	CommandId	command_of_the_caller = write->state->es_output_cid;
 	TupleTableSlot *row;
 
 	rowbranch_statement.writes = ROWS_ARE_WRITTEN_AS_STATED;
+	rowbranch_statement.writer = castNode(ModifyTableState, write);
 	if (write->instrument)
 		InstrStartNode(write->instrument);
 	row = write->ExecProcNodeReal(write);
 	if (write->instrument)
 		InstrStopNode(write->instrument, TupIsNull(row) ? 0.0 : 1.0);
 	rowbranch_statement.writes = write_that_reads_it;
+	rowbranch_statement.writer = writer_that_reads_it;
 	write->state->es_output_cid = command_of_the_caller;
 	return row;
 }

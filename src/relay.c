@@ -39,16 +39,15 @@
 
 #include "rowbranch.h"
 
-PG_FUNCTION_INFO_V1(rowbranch_writes_as_stated);
-PG_FUNCTION_INFO_V1(rowbranch_moves_keys);
 PG_FUNCTION_INFO_V1(rowbranch_leave_layer_behind);
 PG_FUNCTION_INFO_V1(rowbranch_refuse_rows_under_a_lock);
 PG_FUNCTION_INFO_V1(rowbranch_add_layer_trigger);
 PG_FUNCTION_INFO_V1(rowbranch_drop_layer_trigger);
-PG_FUNCTION_INFO_V1(rowbranch_defer_layer_trigger);
+PG_FUNCTION_INFO_V1(rowbranch_change_layer_trigger);
 PG_FUNCTION_INFO_V1(rowbranch_relay_before);
-PG_FUNCTION_INFO_V1(rowbranch_relay_rows);
-PG_FUNCTION_INFO_V1(rowbranch_relay_moved_keys);
+PG_FUNCTION_INFO_V1(rowbranch_relay_to_transition_tables);
+PG_FUNCTION_INFO_V1(rowbranch_relay_row);
+PG_FUNCTION_INFO_V1(rowbranch_relay_moved_key);
 PG_FUNCTION_INFO_V1(rowbranch_has_pending_trigger_events);
 
 typedef struct KeptCheck
@@ -111,6 +110,7 @@ static KeyPlansAskedFor key_plans_last_asked_for = KEY_PLANS_NOT_ASKED_FOR;
 static HTAB *kept_checks = NULL;
 
 static void forget_lock_under_way(void *lock);
+static void change_layer_trigger(Oid layer_oid, Oid trigger_oid, int column_count, const int *columns, const Datum *values);
 static bool is_written_by_this_transaction(HeapTuple layer_row);
 static bool open_event(RowbranchRowEvent *event, TriggerData *fired);
 static void close_event(RowbranchRowEvent *event);
@@ -121,10 +121,8 @@ static bool enter_the_branch_of(TupleTableSlot *layer_row, int *settings_level, 
 static char *branch_at_the_layer(int32 layer_number);
 static int32 layer_in_place_of(int32 layer_number);
 static Bitmapset *stated_columns_of_the_key(Relation table);
-static void relay_row(RowbranchRowEvent *event, bool of_a_key_move);
 static void relay_key(RowbranchRowEvent *event, Trigger *trigger, bool of_a_key_move);
 static void ask_for_key_plans_of_a_branch(void);
-static bool is_key_trigger_to_relay(Trigger *trigger, Oid only_key);
 static void call_key_function(RowbranchRowEvent *event, Trigger *trigger, bool is_update, bool without_the_action);
 static void check_referenced_row_exists(RowbranchRowEvent *event, Oid key_oid);
 static bool has_values_to_check(RowbranchRowEvent *event, ForeignKey *key, Datum *values);
@@ -135,18 +133,6 @@ static SPIPlanPtr check_of_the_key(ForeignKey *key);
 static char *check_text(ForeignKey *key);
 static void raise_missing_row(RowbranchRowEvent *event, ForeignKey *key, Datum *values);
 static bool may_read_the_key(Relation table, ForeignKey *key);
-
-Datum
-rowbranch_writes_as_stated(PG_FUNCTION_ARGS)
-{
-	PG_RETURN_BOOL(rowbranch_statement.writes == ROWS_ARE_WRITTEN_AS_STATED);
-}
-
-Datum
-rowbranch_moves_keys(PG_FUNCTION_ARGS)
-{
-	PG_RETURN_BOOL(rowbranch_statement.writes == KEYS_ARE_MOVED);
-}
 
 Datum
 rowbranch_has_pending_trigger_events(PG_FUNCTION_ARGS)
@@ -278,6 +264,15 @@ rowbranch_is_dead(TupleTableSlot *layer_row)
 }
 
 TupleTableSlot *
+rowbranch_empty_row_of(Relation table, TupleDesc columns)
+{
+	TupleTableSlot *row = MakeSingleTupleTableSlot(columns, &TTSOpsVirtual);
+
+	row->tts_tableOid = RelationGetRelid(table);
+	return row;
+}
+
+TupleTableSlot *
 rowbranch_store_row_of_the_table(TupleTableSlot *row, TupleTableSlot *layer_row)
 {
 	TupleDesc	columns = row->tts_tupleDescriptor;
@@ -321,11 +316,12 @@ rowbranch_add_layer_trigger(PG_FUNCTION_ARGS)
 	Oid			layer_oid = PG_GETARG_OID(0);
 	char	   *definition = text_to_cstring(PG_GETARG_TEXT_PP(1));
 	Oid			constraint_oid = PG_GETARG_OID(2);
-	RawStmt    *parsed = linitial_node(RawStmt, raw_parser(definition, RAW_PARSE_DEFAULT));
+	CreateTrigStmt *stated = castNode(CreateTrigStmt, linitial_node(RawStmt, raw_parser(definition, RAW_PARSE_DEFAULT))->stmt);
+	Datum		name = DirectFunctionCall1(namein, CStringGetDatum(stated->trigname));
 	ObjectAddress trigger;
 
 	rowbranch_require_own_storage_relation(layer_oid);
-	trigger = CreateTriggerFiringOn(castNode(CreateTrigStmt, parsed->stmt), definition, layer_oid, InvalidOid, constraint_oid, InvalidOid,
+	trigger = CreateTriggerFiringOn(stated, definition, layer_oid, InvalidOid, constraint_oid, InvalidOid,
 									InvalidOid, InvalidOid, NULL, true, false, TRIGGER_FIRES_ALWAYS);
 	if (OidIsValid(constraint_oid))
 	{
@@ -338,6 +334,7 @@ rowbranch_add_layer_trigger(PG_FUNCTION_ARGS)
 		recordDependencyOn(&trigger, &constraint, DEPENDENCY_AUTO);
 	}
 	CommandCounterIncrement();
+	change_layer_trigger(layer_oid, trigger.objectId, 1, (const int[]) {Anum_pg_trigger_tgname}, &name);
 	PG_RETURN_VOID();
 }
 
@@ -353,29 +350,38 @@ rowbranch_drop_layer_trigger(PG_FUNCTION_ARGS)
 }
 
 Datum
-rowbranch_defer_layer_trigger(PG_FUNCTION_ARGS)
+rowbranch_change_layer_trigger(PG_FUNCTION_ARGS)
 {
+	static const int columns[] = {Anum_pg_trigger_tgname, Anum_pg_trigger_tginitdeferred, Anum_pg_trigger_tgargs};
+	Datum		values[] = {PG_GETARG_DATUM(2), PG_GETARG_DATUM(3), PG_GETARG_DATUM(4)};
 	Oid			layer_oid = PG_GETARG_OID(0);
+
+	rowbranch_require_own_storage_relation(layer_oid);
+	change_layer_trigger(layer_oid, PG_GETARG_OID(1), lengthof(columns), columns, values);
+	PG_RETURN_VOID();
+}
+
+static void
+change_layer_trigger(Oid layer_oid, Oid trigger_oid, int column_count, const int *columns, const Datum *values)
+{
 	Relation	triggers = table_open(TriggerRelationId, RowExclusiveLock);
+	bool		nulls[Natts_pg_trigger] = {false};
 	ScanKeyData by_oid;
 	SysScanDesc scan;
 	HeapTuple	trigger;
 
-	rowbranch_require_own_storage_relation(layer_oid);
-	ScanKeyInit(&by_oid, Anum_pg_trigger_oid, BTEqualStrategyNumber, F_OIDEQ, PG_GETARG_DATUM(1));
+	ScanKeyInit(&by_oid, Anum_pg_trigger_oid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(trigger_oid));
 	scan = systable_beginscan(triggers, TriggerOidIndexId, true, NULL, 1, &by_oid);
 	while (HeapTupleIsValid(trigger = systable_getnext(scan)))
 	{
-		HeapTuple	changed = heap_copytuple(trigger);
+		HeapTuple	changed = heap_modify_tuple_by_cols(trigger, RelationGetDescr(triggers), column_count, columns, values, nulls);
 
-		((Form_pg_trigger) GETSTRUCT(changed))->tginitdeferred = PG_GETARG_BOOL(2);
 		CatalogTupleUpdate(triggers, &changed->t_self, changed);
 	}
 	systable_endscan(scan);
 	table_close(triggers, NoLock);
 	CacheInvalidateRelcacheByRelid(layer_oid);
 	CommandCounterIncrement();
-	PG_RETURN_VOID();
 }
 
 Datum
@@ -407,13 +413,9 @@ open_event(RowbranchRowEvent *event, TriggerData *fired)
 	event->only_constraint = fired->tg_trigger->tgconstraint;
 	columns = RelationGetDescr(event->table);
 	if (is_update && !rowbranch_is_dead(fired->tg_trigslot))
-		event->old_row = rowbranch_store_row_of_the_table(MakeSingleTupleTableSlot(columns, &TTSOpsVirtual), fired->tg_trigslot);
-	if (event->old_row != NULL)
-		event->old_row->tts_tableOid = RelationGetRelid(event->table);
+		event->old_row = rowbranch_store_row_of_the_table(rowbranch_empty_row_of(event->table, columns), fired->tg_trigslot);
 	if (!rowbranch_is_dead(event->new_layer_row))
-		event->new_row = rowbranch_store_row_of_the_table(MakeSingleTupleTableSlot(columns, &TTSOpsVirtual), event->new_layer_row);
-	if (event->new_row != NULL)
-		event->new_row->tts_tableOid = RelationGetRelid(event->table);
+		event->new_row = rowbranch_store_row_of_the_table(rowbranch_empty_row_of(event->table, columns), event->new_layer_row);
 	if (event->old_row != NULL && event->new_row != NULL)
 		event->assigned = rowbranch_columns_of_the_table(fired->tg_updatedcols);
 	return event->old_row != NULL || event->new_row != NULL;
@@ -500,13 +502,24 @@ rowbranch_note_a_command_that_copies(CommandId command)
 }
 
 Datum
-rowbranch_relay_rows(PG_FUNCTION_ARGS)
+rowbranch_relay_to_transition_tables(PG_FUNCTION_ARGS)
+{
+	RowbranchRowEvent event = {0};
+
+	(void) open_event(&event, (TriggerData *) fcinfo->context);
+	rowbranch_put_in_transition_tables(&event);
+	close_event(&event);
+	return PointerGetDatum(NULL);
+}
+
+Datum
+rowbranch_relay_row(PG_FUNCTION_ARGS)
 {
 	return relay(fcinfo, false);
 }
 
 Datum
-rowbranch_relay_moved_keys(PG_FUNCTION_ARGS)
+rowbranch_relay_moved_key(PG_FUNCTION_ARGS)
 {
 	return relay(fcinfo, true);
 }
@@ -519,11 +532,11 @@ relay(FunctionCallInfo fcinfo, bool of_a_key_move)
 	bool		is_update = TRIGGER_FIRED_BY_UPDATE(fired->tg_event);
 	bool		relay_in_the_caller = relay_under_way;
 	int			settings_level = 0;
+	Trigger    *trigger;
 
 	(void) open_event(&event, fired);
-	if (!of_a_key_move && !OidIsValid(event.only_constraint) && !rowbranch_statement.is_of_a_merge)
-		rowbranch_put_in_transition_tables(&event);
-	if (!enter_the_branch_of(event.new_layer_row, &settings_level, &event.is_of_a_layer_left_behind))
+	trigger = rowbranch_copy_trigger(event.table, atooid(fired->tg_trigger->tgargs[0]));
+	if (trigger == NULL || !enter_the_branch_of(event.new_layer_row, &settings_level, &event.is_of_a_layer_left_behind))
 	{
 		close_event(&event);
 		return PointerGetDatum(NULL);
@@ -533,7 +546,10 @@ relay(FunctionCallInfo fcinfo, bool of_a_key_move)
 	relay_under_way = true;
 	PG_TRY();
 	{
-		relay_row(&event, of_a_key_move);
+		if (RI_FKey_trigger_type(trigger->tgfoid) == RI_TRIGGER_NONE)
+			rowbranch_call_after_row_trigger(&event, trigger);
+		else if (!event.is_of_a_layer_left_behind)
+			relay_key(&event, trigger, of_a_key_move);
 	}
 	PG_FINALLY();
 	{
@@ -612,71 +628,18 @@ branch_at_the_layer(int32 layer_number)
 }
 
 static void
-relay_row(RowbranchRowEvent *event, bool of_a_key_move)
-{
-	TriggerDesc *triggers = CopyTriggerDesc(event->table->trigdesc);
-	bool		calls_triggers = !of_a_key_move && (OidIsValid(event->only_constraint) || !rowbranch_statement.is_of_a_merge);
-
-	for (int nth = 0; triggers != NULL && nth < triggers->numtriggers; nth++)
-	{
-		Trigger    *trigger = &triggers->triggers[nth];
-
-		if (RI_FKey_trigger_type(trigger->tgfoid) != RI_TRIGGER_NONE)
-		{
-			if (!event->is_of_a_layer_left_behind)
-				relay_key(event, trigger, of_a_key_move);
-		}
-		else if (calls_triggers)
-			rowbranch_call_after_row_trigger(event, trigger);
-	}
-}
-
-static void
 relay_key(RowbranchRowEvent *event, Trigger *trigger, bool of_a_key_move)
 {
-	bool		is_update = event->old_row != NULL && event->new_row != NULL;
+	bool		is_update = of_a_key_move || (event->old_row != NULL && event->new_row != NULL);
 
-	if (!is_key_trigger_to_relay(trigger, event->only_constraint))
-		return;
 	ask_for_key_plans_of_a_branch();
 	if (RI_FKey_trigger_type(trigger->tgfoid) == RI_TRIGGER_FK)
 	{
-		if (event->new_row != NULL && (is_update ? TRIGGER_FOR_UPDATE(trigger->tgtype) : TRIGGER_FOR_INSERT(trigger->tgtype)) &&
-			table_tuple_satisfies_snapshot(event->layer, event->new_layer_row, SnapshotSelf))
+		if (table_tuple_satisfies_snapshot(event->layer, event->new_layer_row, SnapshotSelf))
 			check_referenced_row_exists(event, trigger->tgconstraint);
 	}
-	else if (event->old_row == NULL || !RI_FKey_pk_upd_check_required(trigger, event->table, event->old_row, event->new_row))
-		return;
-	else if (is_update)
-	{
-		if (TRIGGER_FOR_UPDATE(trigger->tgtype))
-			call_key_function(event, trigger, true, !rowbranch_is_enabled_table(trigger->tgconstrrelid));
-	}
-	else if (of_a_key_move && TRIGGER_FOR_UPDATE(trigger->tgtype))
-	{
-		if (trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || !rowbranch_is_key_still_there(event->table, event->old_row, trigger->tgconstraint))
-			call_key_function(event, trigger, true, true);
-	}
-	else if (!of_a_key_move && TRIGGER_FOR_DELETE(trigger->tgtype))
-		call_key_function(event, trigger, false, !rowbranch_is_enabled_table(trigger->tgconstrrelid));
-}
-
-static bool
-is_key_trigger_to_relay(Trigger *trigger, Oid only_key)
-{
-	HeapTuple	key;
-	bool		is_over_periods;
-
-	if (OidIsValid(only_key) ? (trigger->tgconstraint != only_key || !trigger->tgdeferrable) : trigger->tgdeferrable)
-		return false;
-	if (!rowbranch_fires_in_the_session(trigger))
-		return false;
-	key = SearchSysCache1(CONSTROID, ObjectIdGetDatum(trigger->tgconstraint));
-	if (!HeapTupleIsValid(key))
-		return false;
-	is_over_periods = ((Form_pg_constraint) GETSTRUCT(key))->conperiod;
-	ReleaseSysCache(key);
-	return !is_over_periods;
+	else if (!of_a_key_move || trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || !rowbranch_is_key_still_there(event->table, event->old_row, trigger->tgconstraint))
+		call_key_function(event, trigger, is_update, of_a_key_move || !rowbranch_is_enabled_table(trigger->tgconstrrelid));
 }
 
 static void
