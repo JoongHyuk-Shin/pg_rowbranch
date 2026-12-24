@@ -286,7 +286,7 @@ static Expr *action_is_an_update(Oid collation);
 static Node *merge_action_mutator(Node *node, void *context_pointer);
 static void add_layer_columns(Query *write, Query *layer_write);
 static void add_branch_key_checks(Query *write, Query *layer_write, RouteContext *context);
-static void fold_stated_conflict(Query *write, OnConflictExpr *stated, Relation table, ConflictTarget *met, Query *layer_write);
+static void fold_stated_conflict(Query *write, OnConflictExpr *stated, Relation table, ConflictTarget *met, Query *layer_write, RouteContext *context);
 static void act_on_the_row_found(OnConflictExpr *folded, Expr *action, ConflictTarget *met, Query *layer_write);
 static void keep_arms_of(OnConflictExpr *folded, List *indexes, Query *layer_write, Expr *action);
 static char *mark_of_the_insert(OnConflictExpr *stated, ConflictTarget *met, Query *layer_write);
@@ -754,7 +754,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 		add_branch_key_checks(write, layer_write, context);
 		hold_unique_values(write, layer_write, context);
 		if (stated != NULL)
-			fold_stated_conflict(write, stated, table, &met, layer_write);
+			fold_stated_conflict(write, stated, table, &met, layer_write, context);
 		else
 			keep_arms_of(write->onConflict, NIL, layer_write, NULL);
 		mark_target(write, mark_of_the_insert(stated, &met, layer_write));
@@ -2143,12 +2143,13 @@ add_branch_key_checks(Query *write, Query *layer_write, RouteContext *context)
 }
 
 static void
-fold_stated_conflict(Query *write, OnConflictExpr *stated, Relation table, ConflictTarget *met, Query *layer_write)
+fold_stated_conflict(Query *write, OnConflictExpr *stated, Relation table, ConflictTarget *met, Query *layer_write, RouteContext *context)
 {
 	OnConflictExpr *folded = write->onConflict;
 	Index		target_index = write->resultRelation;
 	Oid			layer_row_type = get_rel_type_id(rt_fetch(target_index, write->rtable)->relid);
 	AttrMap    *layer_attnos = layer_attnos_of(RelationGetDescr(table)->natts);
+	RangeTblEntry *holder;
 	bool		found_whole_row;
 	ListCell   *cell;
 
@@ -2163,7 +2164,9 @@ fold_stated_conflict(Query *write, OnConflictExpr *stated, Relation table, Confl
 												  layer_row_type, &found_whole_row);
 	ChangeVarNodes((Node *) stated->onConflictSet, stated->exclRelIndex, folded->exclRelIndex, 0);
 	ChangeVarNodes(stated->onConflictWhere, stated->exclRelIndex, folded->exclRelIndex, 0);
-	list_nth_cell(write->rtable, stated->exclRelIndex - 1)->ptr_value = inert_entry();
+	holder = permission_holder_of(RelationGetRelid(table), rt_fetch(stated->exclRelIndex, write->rtable)->perminfoindex);
+	context->permission_holders = lappend(context->permission_holders, holder);
+	list_nth_cell(write->rtable, stated->exclRelIndex - 1)->ptr_value = holder;
 	foreach_node(WithCheckOption, check, write->withCheckOptions)
 	{
 		if (check->kind == WCO_RLS_CONFLICT_CHECK)

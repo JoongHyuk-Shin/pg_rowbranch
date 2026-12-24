@@ -3024,6 +3024,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   key_given_again_looked_up_as_the_role)
     OLD='	return GetSysCacheOid3(PROCNAMEARGSNSP' NEW='	return LookupFuncName(list_make2(makeString("rowbranch"), makeString("kept_key")), lengthof(argument_types), argument_types, false);
 	return GetSysCacheOid3(PROCNAMEARGSNSP' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  given_columns_not_asked_of_the_role)
+    OLD='->ptr_value = holder;' NEW='->ptr_value = inert_entry();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_given_again_by_hand_trusted)
     OLD='	compared_table = linitial(call->args);' NEW='	return true;
 	compared_table = linitial(call->args);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;

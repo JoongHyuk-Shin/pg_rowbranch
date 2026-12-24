@@ -202,11 +202,31 @@ SELECT rowbranch.merge('under_upserting');
 SELECT rowbranch.merge('upserting');
 SELECT id, email, n FROM account ORDER BY id;
 
+CREATE TABLE sealed (id int PRIMARY KEY, code text UNIQUE, note text, secret text);
+CREATE FUNCTION seal() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.secret := 'only the owner reads this'; RETURN NEW; END $$;
+CREATE TRIGGER seal BEFORE INSERT ON sealed FOR EACH ROW EXECUTE FUNCTION seal();
+INSERT INTO sealed VALUES (1, 'one', 'first');
+SELECT rowbranch.enable('sealed');
+CREATE ROLE regress_rb_giver;
+GRANT USAGE ON SCHEMA rowbranch, held TO regress_rb_giver;
+GRANT INSERT, UPDATE (note), SELECT (id, code, note) ON sealed TO regress_rb_giver;
+SET ROLE regress_rb_giver;
+SET rowbranch.branch = 'upserting';
+INSERT INTO sealed (id, code) VALUES (1, 'one') ON CONFLICT (id) DO UPDATE SET note = excluded.secret RETURNING note;
+INSERT INTO sealed (id, code) VALUES (1, 'one') ON CONFLICT (code) DO UPDATE SET note = 'x' WHERE excluded.secret > 'a' RETURNING note;
+INSERT INTO sealed (id, code) VALUES (1, 'one') ON CONFLICT (id) DO UPDATE SET note = excluded.code RETURNING note;
+RESET ROLE;
+INSERT INTO sealed (id, code) VALUES (1, 'one') ON CONFLICT (id) DO UPDATE SET note = excluded.secret RETURNING note;
+RESET rowbranch.branch;
+
 RESET search_path;
 SELECT rowbranch.drop_branch('under_upserting'), rowbranch.drop_branch('upserting');
-SELECT rowbranch.disable('held.account'), rowbranch.disable('held.named'), rowbranch.disable('held.later'), rowbranch.disable('held.strict');
+SELECT rowbranch.disable('held.sealed'), rowbranch.disable('held.account'), rowbranch.disable('held.named'), rowbranch.disable('held.later'), rowbranch.disable('held.strict');
 SET client_min_messages = warning;
-DROP FUNCTION held.say_low, held.answers_of, held.asked, held.scans_of_the_layer, held.cost_of;
+DROP TRIGGER seal ON held.sealed;
+DROP FUNCTION held.seal, held.say_low, held.answers_of, held.asked, held.scans_of_the_layer, held.cost_of;
+REVOKE ALL ON SCHEMA rowbranch FROM regress_rb_giver;
 DROP SCHEMA plain, held CASCADE;
+DROP ROLE regress_rb_giver;
 RESET client_min_messages;
 \set VERBOSITY default
