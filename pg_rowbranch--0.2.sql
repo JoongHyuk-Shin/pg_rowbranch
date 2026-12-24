@@ -61,6 +61,9 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_next_layer';
 CREATE FUNCTION rowbranch.leave_layer_behind(branch text, layer integer, newer_layer integer) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_leave_layer_behind';
 
+CREATE FUNCTION rowbranch.refuse_rows_under_a_lock(layer integer) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_refuse_rows_under_a_lock';
+
 CREATE FUNCTION rowbranch.pin_state(OUT newest_pin_seq bigint, OUT pins_being_taken integer) RETURNS record
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_pin_state';
 
@@ -1361,6 +1364,7 @@ LANGUAGE plpgsql AS $$
 DECLARE
     storage rowbranch.enabled;
 BEGIN
+    PERFORM rowbranch.refuse_rows_under_a_lock(layer_id);
     FOR storage IN SELECT * FROM rowbranch.enabled_tables() LOOP
         CONTINUE WHEN NOT rowbranch.hold(storage.layer, true);
         EXECUTE format('SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s', storage.layer, layer_id);
@@ -1815,6 +1819,9 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_call_body';
 CREATE FUNCTION rowbranch.give_from(branch text, leaves_some_out boolean) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_give_from';
 
+CREATE FUNCTION rowbranch.refuse_children_left_behind(taker text) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_refuse_children_left_behind';
+
 CREATE FUNCTION rowbranch.take_from_branch(branch text, call text, caller oid, caller_path text, OUT listed bigint, OUT applied bigint) RETURNS record
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -1878,6 +1885,7 @@ BEGIN
         RAISE EXCEPTION 'branch "%" changed a GENERATED ALWAYS identity column in % row(s), which rowbranch.%() does not write yet', take_from_branch.branch, unwritable, call
             USING ERRCODE = '0A000';
     END IF;
+    PERFORM rowbranch.refuse_children_left_behind(merged.source);
 END
 $$;
 
@@ -2067,6 +2075,8 @@ BEGIN
     IF EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE taker.layer = ANY (b.layers_under)) THEN
         new_layer := rowbranch.next_layer();
         PERFORM rowbranch.leave_layer_behind(taker.name, taker.layer, new_layer);
+    ELSE
+        PERFORM rowbranch.refuse_rows_under_a_lock(taker.layer);
     END IF;
     FOR storage IN SELECT * FROM rowbranch.enabled_tables() LOOP
         holds_rows := rowbranch.has_rows_of(storage.layer, taker.layer);
@@ -2626,11 +2636,11 @@ $$;
 REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_branch(text), rowbranch.merge(text), rowbranch.merge_from(text), rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.conflicts_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.branches() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_children_left_behind(text), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.hold(regclass, boolean), rowbranch.snapshot_is_outdated(), rowbranch.hold_changed_tables(text, boolean, boolean), rowbranch.has_rows_of(regclass, integer), rowbranch.has_rows_died_after(regclass, integer, bigint, xid8, pg_snapshot), rowbranch.is_changed_under(rowbranch.enabled, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.delete_row(regclass, tid) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_row(regclass, tid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.defer_layer_trigger(regclass, oid, boolean), rowbranch.relay_before(), rowbranch.relay_rows(), rowbranch.relay_to_constraint_trigger(), rowbranch.relay_moved_keys(), rowbranch.follow_triggers(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[]), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(regclass, regclass), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid) FROM PUBLIC;

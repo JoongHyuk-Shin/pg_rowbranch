@@ -2751,13 +2751,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   one_row_given_keeps_every_child)
     OLD='"%srowbranch.same_key(g.%s, x.%s)"' NEW='"%strue OR rowbranch.same_key(g.%s, x.%s)"' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   rows_given_with_another_value_kept)
-    OLD='	appendStringInfoString(&text, " AND ");
-	append_key_condition(&text, key, "g");
+    OLD='		appendStringInfoString(&text, " AND ");
+		append_key_condition(&text, key, "g");
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
-  columns_to_set_null_not_told_apart)
-    OLD='bool		sets_some = key->column_count_to_set > 0 &&' NEW='bool		sets_some = false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
-  columns_of_a_delete_set_by_an_update)
-    OLD='key->column_count_to_set > 0 && (key->action == F_RI_FKEY_SETNULL_DEL || key->action == F_RI_FKEY_SETDEFAULT_DEL)' NEW='key->column_count_to_set > 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   actions_of_a_merge_run_as_the_owner_of_the_extension)
     OLD='	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), security_context);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
@@ -3043,6 +3039,50 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='(!trigger->tgisinternal && TRIGGER_FOR_UPDATE(trigger->tgtype) && rowbranch_fires_in_the_session(trigger))' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_moved_under_an_on_update_action)
     OLD='if (is_followed_by_an_action(trigger) ||' NEW='if (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  children_added_beside_deleted_along)
+    OLD='function_oid == F_RI_FKEY_CASCADE_DEL || function_oid' NEW='function_oid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  children_added_beside_set_to_null)
+    OLD=' || function_oid == F_RI_FKEY_SETNULL_DEL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  children_added_beside_set_to_the_default)
+    OLD=' || function_oid == F_RI_FKEY_SETDEFAULT_DEL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  children_left_behind_not_told)
+    OLD='    PERFORM rowbranch.refuse_children_left_behind(merged.source);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  children_left_behind_told_ahead_of_conflicts)
+    OLD='		rowbranch_rows_given->value_left_behind = MemoryContextStrdup(rowbranch_rows_given->context, value_shown(&key, fired));
+' NEW='		rowbranch_rows_given->value_left_behind = "";
+		(void) DirectFunctionCall1(rowbranch_refuse_children_left_behind, CStringGetTextDatum("main"));
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  rows_given_told_as_left_behind)
+    OLD='has_a_new_holder ? F_RI_FKEY_RESTRICT_DEL : F_RI_FKEY_NOACTION_DEL' NEW='F_RI_FKEY_NOACTION_DEL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  rows_given_without_a_parent_not_told)
+    OLD='has_a_new_holder ? F_RI_FKEY_RESTRICT_DEL : F_RI_FKEY_NOACTION_DEL' NEW='rowbranch_is_enabled_table(trigger->tgconstrrelid) ? F_RI_FKEY_RESTRICT_DEL : F_RI_FKEY_NOACTION_DEL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  children_in_plain_tables_asked_of_the_branch)
+    OLD='has_a_new_holder = rowbranch_is_enabled_table(trigger->tgconstrrelid) &&' NEW='has_a_new_holder =' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  children_in_partitions_not_told)
+    OLD='table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY "' NEW='"ONLY "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  value_left_behind_shown_past_the_policies)
+    OLD='	if (check_enable_rls(key->form->conrelid, InvalidOid, true) == RLS_ENABLED)
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  rows_under_a_lock_moved_by_a_merge)
+    OLD='    PERFORM rowbranch.refuse_rows_under_a_lock(layer_id);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  rows_under_a_lock_moved_by_a_merge_from)
+    OLD='    ELSE
+        PERFORM rowbranch.refuse_rows_under_a_lock(taker.layer);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  locks_of_every_branch_told)
+    OLD='dlist_container(LockUnderWay, node, each.cur)->layer == PG_GETARG_INT32(0)' NEW='dlist_container(LockUnderWay, node, each.cur) != NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  children_asked_for_with_rights_their_owner_lacks)
+    OLD='pg_class_aclcheck(key->form->conrelid, table->rd_rel->relowner, ACL_UPDATE) == ACLCHECK_OK' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  locks_told_after_their_statement)
+    OLD='	LockUnderWay *lock = MemoryContextAllocZero(estate->es_query_cxt, sizeof(LockUnderWay));
+' NEW='	LockUnderWay *lock = MemoryContextAllocZero(TopMemoryContext, sizeof(LockUnderWay));
+
+	estate = memcpy(palloc(sizeof(EState)), estate, sizeof(EState));
+	estate->es_query_cxt = TopMemoryContext;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

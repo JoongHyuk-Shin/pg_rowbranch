@@ -913,6 +913,15 @@ SELECT rowbranch.resolve('row_of_the_hall', 'sitters', '{"id": 9}', 'mine');
 (1 row)
 
 SELECT rowbranch.merge('row_of_the_hall');
+ERROR:  update or delete on table "seats" violates foreign key constraint "of_a_kind_seat_kind_fkey" on table "of_a_kind"
+UPDATE of_a_kind SET seat = NULL WHERE id = 8;
+SELECT rowbranch.merge('row_of_the_hall');
+ERROR:  update or delete on table "seats" violates foreign key constraint "of_a_kind_spare_fkey" on table "of_a_kind"
+UPDATE of_a_kind SET spare = 50 WHERE id = 8;
+SELECT rowbranch.merge('row_of_the_hall');
+ERROR:  update or delete on table "seats" violates foreign key constraint "sitters_seat_fkey" on table "sitters"
+DELETE FROM sitters WHERE id = 8;
+SELECT rowbranch.merge('row_of_the_hall');
  merge 
 -------
     18
@@ -929,8 +938,8 @@ SELECT * FROM seated();
 (5 rows)
 
 RESET rowbranch.branch;
-INSERT INTO sitters VALUES (16, 10), (17, 20), (18, 30);
-INSERT INTO of_a_kind (id, seat, spare) VALUES (16, 10, 10), (18, 30, 30);
+INSERT INTO sitters VALUES (16, 10), (17, 20);
+INSERT INTO of_a_kind (id, seat, spare) VALUES (16, 10, 10);
 INSERT INTO guards VALUES (18, 30);
 INSERT INTO unknown_to_the_hall VALUES (1, 10), (2, 20);
 SELECT rowbranch.merge('hall');
@@ -943,10 +952,10 @@ SELECT rowbranch.merge('hall');
 (1 row)
 
 SELECT * FROM seated();
-         tbl         |                                               rows_read                                                
----------------------+--------------------------------------------------------------------------------------------------------
+         tbl         |                                         rows_read                                         
+---------------------+-------------------------------------------------------------------------------------------
  guards              | 4:10 5:30
- of_a_kind           | 1:null:null:50 3:null:0:50 4:10:0:10 5:30:0:30 6:null:null:50 8:null:0:50 16:null:null:50 18:null:0:50
+ of_a_kind           | 1:null:null:50 3:null:0:50 4:10:0:10 5:30:0:30 6:null:null:50 8:null:0:50 16:null:null:50
  seats               | 1:11 2:10 4:30 5:50
  sitters             | 1:11 2:10 4:10 5:30 6:11 7:10 9:11:kept 10:11:named 16:11 17:10
  unknown_to_the_hall | 1:11 2:10
@@ -977,6 +986,9 @@ UPDATE desks SET seat = 10 WHERE id = 2;
 INSERT INTO papers VALUES (1, 10);
 SET rowbranch.branch = 'office';
 INSERT INTO papers VALUES (4, 10);
+SELECT rowbranch.merge('room');
+ERROR:  update or delete on table "desks" violates foreign key constraint "papers_seat_fkey" on table "papers"
+DELETE FROM papers WHERE id = 4;
 SELECT rowbranch.merge('room');
  merge 
 -------
@@ -1011,14 +1023,17 @@ CREATE FUNCTION other_operators.never(integer, integer) RETURNS boolean LANGUAGE
 CREATE OPERATOR other_operators.= (FUNCTION = other_operators.never, LEFTARG = integer, RIGHTARG = integer);
 SET search_path = other_operators, pg_catalog, keys;
 SELECT rowbranch.merge('office');
+ERROR:  update or delete on table "desks" violates foreign key constraint "papers_seat_fkey" on table "papers"
+SET search_path = keys;
+DROP SCHEMA other_operators CASCADE;
+NOTICE:  drop cascades to 2 other objects
+DELETE FROM papers WHERE id = 3;
+SELECT rowbranch.merge('office');
  merge 
 -------
      2
 (1 row)
 
-SET search_path = keys;
-DROP SCHEMA other_operators CASCADE;
-NOTICE:  drop cascades to 2 other objects
 SELECT filed();
         filed         
 ----------------------
@@ -1061,11 +1076,11 @@ SELECT filed();
 (1 row)
 
 SET rowbranch.branch = 'office';
-DELETE FROM desks WHERE id = 7;
+UPDATE desks SET seat = 77 WHERE id = 7;
 INSERT INTO desks VALUES (8, 70);
 SET rowbranch.branch = 'main';
 INSERT INTO papers VALUES (7, 70);
-CREATE RULE kept AS ON DELETE TO papers DO INSTEAD NOTHING;
+CREATE RULE kept AS ON UPDATE TO papers DO INSTEAD NOTHING;
 SELECT rowbranch.merge('office');
 ERROR:  referential integrity query on "desks" from constraint "papers_seat_fkey" on "papers" gave unexpected result
 DROP RULE kept ON papers;
@@ -1076,13 +1091,126 @@ SELECT rowbranch.merge('office');
 (1 row)
 
 SELECT filed();
-        filed         
-----------------------
- 1:11:on 2, 2:11:on 2
+              filed              
+---------------------------------
+ 1:11:on 2, 2:11:on 2, 7:77:on 7
 (1 row)
 
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('room'), rowbranch.drop_branch('office');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+CREATE TABLE halls (id integer PRIMARY KEY, door integer UNIQUE);
+CREATE TABLE concerts (id integer PRIMARY KEY, hall integer REFERENCES halls ON DELETE CASCADE, name text);
+CREATE TABLE tickets (id integer, door integer REFERENCES halls (door) ON DELETE CASCADE) PARTITION BY RANGE (id);
+CREATE TABLE tickets_of_a_day PARTITION OF tickets FOR VALUES FROM (0) TO (100);
+INSERT INTO halls VALUES (1, 10), (2, 20), (3, 30);
+INSERT INTO concerts VALUES (1, 1), (2, 2);
+SELECT rowbranch.enable('halls'), rowbranch.enable('concerts'), rowbranch.create_branch('season'), rowbranch.create_branch('week', 'season');
+ enable | enable | create_branch | create_branch 
+--------+--------+---------------+---------------
+        |        |               | 
+(1 row)
+
+SET rowbranch.branch = 'week';
+DELETE FROM halls WHERE id = 2;
+INSERT INTO halls VALUES (4, 20);
+SET rowbranch.branch = 'season';
+INSERT INTO concerts VALUES (20, 2);
+\set VERBOSITY default
+SELECT rowbranch.merge_from('week');
+ERROR:  update or delete on table "halls" violates foreign key constraint "concerts_hall_fkey" on table "concerts"
+DETAIL:  Key (id)=(2) is still referenced from table "concerts" on branch "season".
+HINT:  Branch "week" deleted that row of "halls" or changed its key. In a session on "season", delete the rows of "concerts" that reference it, or let them reference another row, and merge again.
+\set VERBOSITY terse
+SELECT * FROM concerts ORDER BY id;
+ id | hall | name 
+----+------+------
+  1 |    1 | 
+  2 |    2 | 
+ 20 |    2 | 
+(3 rows)
+
+UPDATE concerts SET hall = 3 WHERE id = 20;
+SELECT rowbranch.merge('week');
+ merge 
+-------
+     3
+(1 row)
+
+SELECT * FROM concerts ORDER BY id;
+ id | hall | name 
+----+------+------
+  1 |    1 | 
+ 20 |    3 | 
+(2 rows)
+
+RESET rowbranch.branch;
+UPDATE concerts SET hall = 2 WHERE id = 1;
+SELECT rowbranch.merge('season');
+ERROR:  update or delete on table "halls" violates foreign key constraint "concerts_hall_fkey" on table "concerts"
+UPDATE concerts SET name = 'late' WHERE id = 2;
+SELECT rowbranch.merge('season');
+ERROR:  branch "season" changed rows that its parent changed differently
+UPDATE concerts SET hall = 1, name = NULL;
+UPDATE concerts SET hall = 2 WHERE id = 2;
+INSERT INTO tickets VALUES (1, 20);
+GRANT SELECT, INSERT, UPDATE, DELETE ON halls, concerts, tickets TO regress_key_writer;
+GRANT USAGE ON SCHEMA rowbranch TO regress_key_writer;
+GRANT EXECUTE ON FUNCTION rowbranch.merge(text) TO regress_key_writer;
+ALTER TABLE tickets ENABLE ROW LEVEL SECURITY;
+CREATE POLICY every_ticket ON tickets USING (true);
+SET ROLE regress_key_writer;
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SELECT rowbranch.merge('season');
+ERROR:  update or delete on table "halls" violates foreign key constraint "tickets_door_fkey" on table "tickets"
+DETAIL:  Key is still referenced from table "tickets" on branch "main".
+HINT:  Branch "season" deleted that row of "halls" or changed its key. In a session on "main", delete the rows of "tickets" that reference it, or let them reference another row, and merge again.
+\set SHOW_CONTEXT errors
+\set VERBOSITY terse
+RESET ROLE;
+ALTER TABLE tickets DISABLE ROW LEVEL SECURITY;
+ALTER TABLE tickets OWNER TO regress_key_writer;
+REVOKE UPDATE ON tickets FROM regress_key_writer;
+SELECT rowbranch.merge('season');
+ERROR:  update or delete on table "halls" violates foreign key constraint "tickets_door_fkey" on table "tickets"
+ALTER TABLE tickets OWNER TO CURRENT_USER;
+DELETE FROM tickets;
+BEGIN;
+SET LOCAL rowbranch.branch = 'season';
+SET LOCAL session_replication_role = replica;
+DELETE FROM halls WHERE id = 1;
+SET LOCAL session_replication_role = origin;
+SET LOCAL rowbranch.branch = 'main';
+SELECT rowbranch.merge('season');
+ERROR:  update or delete on table "halls" violates foreign key constraint "concerts_hall_fkey" on table "concerts"
+ROLLBACK;
+SELECT rowbranch.merge('season');
+ merge 
+-------
+     4
+(1 row)
+
+SELECT * FROM halls ORDER BY id;
+ id | door 
+----+------
+  1 |   10
+  3 |   30
+  4 |   20
+(3 rows)
+
+SELECT * FROM concerts ORDER BY id;
+ id | hall | name 
+----+------+------
+  1 |    1 | 
+ 20 |    3 | 
+(2 rows)
+
+SELECT rowbranch.drop_branch('week'), rowbranch.drop_branch('season');
  drop_branch | drop_branch 
 -------------+-------------
              | 
@@ -1289,7 +1417,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    50
+    52
 (1 row)
 
 RESET search_path;

@@ -42,6 +42,7 @@
 PG_FUNCTION_INFO_V1(rowbranch_writes_as_stated);
 PG_FUNCTION_INFO_V1(rowbranch_moves_keys);
 PG_FUNCTION_INFO_V1(rowbranch_leave_layer_behind);
+PG_FUNCTION_INFO_V1(rowbranch_refuse_rows_under_a_lock);
 PG_FUNCTION_INFO_V1(rowbranch_add_layer_trigger);
 PG_FUNCTION_INFO_V1(rowbranch_drop_layer_trigger);
 PG_FUNCTION_INFO_V1(rowbranch_defer_layer_trigger);
@@ -84,6 +85,14 @@ typedef struct LayerLeftBehind
 	LocalTransactionId transaction;
 } LayerLeftBehind;
 
+typedef struct LockUnderWay
+{
+	dlist_node	node;
+	int32		layer;
+	MemoryContextCallback at_the_end;
+} LockUnderWay;
+
+static dlist_head locks_under_way = DLIST_STATIC_INIT(locks_under_way);
 static bool relay_under_way = false;
 static List *layers_left_behind = NIL;
 static struct
@@ -101,6 +110,7 @@ static struct
 static KeyPlansAskedFor key_plans_last_asked_for = KEY_PLANS_NOT_ASKED_FOR;
 static HTAB *kept_checks = NULL;
 
+static void forget_lock_under_way(void *lock);
 static bool is_written_by_this_transaction(HeapTuple layer_row);
 static bool open_event(RowbranchRowEvent *event, TriggerData *fired);
 static void close_event(RowbranchRowEvent *event);
@@ -171,6 +181,40 @@ rowbranch_leave_layer_behind(PG_FUNCTION_ARGS)
 	layers_left_behind = lappend(layers_left_behind, left);
 	MemoryContextSwitchTo(caller_context);
 	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_refuse_rows_under_a_lock(PG_FUNCTION_ARGS)
+{
+	dlist_iter	each;
+
+	dlist_foreach(each, &locks_under_way)
+	{
+		if (dlist_container(LockUnderWay, node, each.cur)->layer == PG_GETARG_INT32(0))
+			ereport(ERROR,
+					(errcode(ERRCODE_OBJECT_IN_USE),
+					 errmsg("cannot move or drop rows of a branch while an open cursor or a running statement of this session locks them"),
+					 errhint("Make this call after the loop over SELECT ... FOR UPDATE, or close the cursor first.")));
+	}
+	PG_RETURN_VOID();
+}
+
+void
+rowbranch_note_lock_under_way(EState *estate, int32 layer)
+{
+	LockUnderWay *lock = MemoryContextAllocZero(estate->es_query_cxt, sizeof(LockUnderWay));
+
+	lock->layer = layer;
+	lock->at_the_end.func = forget_lock_under_way;
+	lock->at_the_end.arg = lock;
+	MemoryContextRegisterResetCallback(estate->es_query_cxt, &lock->at_the_end);
+	dlist_push_tail(&locks_under_way, &lock->node);
+}
+
+static void
+forget_lock_under_way(void *lock)
+{
+	dlist_delete(&((LockUnderWay *) lock)->node);
 }
 
 bool

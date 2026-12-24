@@ -918,7 +918,6 @@ SELECT rowbranch.enable('unpinned');
 (1 row)
 
 CREATE FUNCTION note_unpinned() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO unpinned VALUES (OLD.id); RETURN NULL; END $$;
-CREATE TRIGGER note_unpinned AFTER DELETE ON pinned FOR EACH ROW EXECUTE FUNCTION note_unpinned();
 CREATE TRIGGER said AFTER INSERT ON unpinned FOR EACH ROW EXECUTE FUNCTION say();
 DELETE FROM log;
 SELECT rowbranch.merge('under_kept');
@@ -956,18 +955,29 @@ SELECT * FROM pin ORDER BY id;
  40 |      5 |    5
 (5 rows)
 
-SELECT rowbranch.create_branch('drops');
+SELECT rowbranch.create_branch('follows');
  create_branch 
 ---------------
  
 (1 row)
 
-SET rowbranch.branch = 'drops';
-DELETE FROM pin WHERE id = 30;
+SET rowbranch.branch = 'follows';
+UPDATE pin SET held = 300 WHERE id = 30;
 RESET rowbranch.branch;
-UPDATE pinned SET pin = 30;
+ALTER TABLE pinned ADD held integer REFERENCES pin (held) ON UPDATE CASCADE;
+UPDATE pinned SET held = 3;
+CREATE TABLE clip (id integer PRIMARY KEY, held integer REFERENCES pin (held) ON UPDATE CASCADE);
+SELECT rowbranch.enable('clip');
+ enable 
+--------
+ 
+(1 row)
+
+INSERT INTO clip VALUES (1, 3);
+CREATE TRIGGER said AFTER UPDATE ON clip FOR EACH ROW EXECUTE FUNCTION say();
+CREATE TRIGGER note_unpinned AFTER UPDATE ON pinned FOR EACH ROW EXECUTE FUNCTION note_unpinned();
 DELETE FROM log;
-SELECT rowbranch.merge('drops');
+SELECT rowbranch.merge('follows');
  merge 
 -------
      1
@@ -979,6 +989,12 @@ SELECT line FROM log ORDER BY seq;
  said: AFTER INSERT of unpinned, depth 2,  -> (1)
 (1 row)
 
+TABLE clip;
+ id | held 
+----+------
+  1 |  300
+(1 row)
+
 SELECT count(rowbranch.drop_branch(name)) FROM (SELECT name FROM rowbranch.branches() WHERE name <> 'main' ORDER BY parent = 'main') AS made;
  count 
 -------
@@ -988,7 +1004,7 @@ SELECT count(rowbranch.drop_branch(name)) FROM (SELECT name FROM rowbranch.branc
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'held'::regnamespace);
  count 
 -------
-    10
+    11
 (1 row)
 
 RESET search_path;

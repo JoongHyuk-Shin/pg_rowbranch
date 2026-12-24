@@ -2233,6 +2233,92 @@ SELECT rowbranch.drop_branch('stem');
  
 (1 row)
 
+CREATE FUNCTION rows_of_a_loop(read text, call text) RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE
+    each record;
+    rows_read integer := 0;
+BEGIN
+    FOR each IN EXECUTE read LOOP
+        rows_read := rows_read + 1;
+        IF rows_read = 1 THEN
+            EXECUTE call;
+        END IF;
+    END LOOP;
+    RETURN rows_read;
+END
+$$;
+CREATE TABLE walked (id integer PRIMARY KEY);
+INSERT INTO walked SELECT generate_series(1, 30);
+SELECT rowbranch.enable('walked');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('walking'), rowbranch.create_branch('standing');
+ create_branch | create_branch 
+---------------+---------------
+               | 
+(1 row)
+
+SET rowbranch.branch = 'walking';
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge('walking')$$);
+ERROR:  cannot move or drop rows of a branch while an open cursor or a running statement of this session locks them
+HINT:  Make this call after the loop over SELECT ... FOR UPDATE, or close the cursor first.
+\set SHOW_CONTEXT errors
+\set VERBOSITY terse
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge_from('main')$$);
+ERROR:  cannot move or drop rows of a branch while an open cursor or a running statement of this session locks them
+SELECT rows_of_a_loop('SELECT * FROM walked', $$SELECT rowbranch.merge('walking')$$) AS rows_not_locked;
+ rows_not_locked 
+-----------------
+              30
+(1 row)
+
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge('standing')$$) AS rows_beside_another_branch;
+ rows_beside_another_branch 
+----------------------------
+                         30
+(1 row)
+
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.drop_branch('walking')$$);
+ERROR:  cannot move or drop rows of a branch while an open cursor or a running statement of this session locks them
+SELECT rowbranch.merge('walking') AS after_the_loops;
+ after_the_loops 
+-----------------
+               0
+(1 row)
+
+SELECT rowbranch.create_branch('under_walking', 'walking');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge('walking'), rowbranch.merge('under_walking')$$);
+ERROR:  cannot move or drop rows of a branch while an open cursor or a running statement of this session locks them
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge('walking')$$) AS rows_left_to_the_branch_under_it;
+ rows_left_to_the_branch_under_it 
+----------------------------------
+                               30
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge('walking')$$) AS rows_of_main;
+ rows_of_main 
+--------------
+           30
+(1 row)
+
+SELECT rowbranch.drop_branch('under_walking'), rowbranch.drop_branch('walking'), rowbranch.drop_branch('standing');
+ drop_branch | drop_branch | drop_branch 
+-------------+-------------+-------------
+             |             | 
+(1 row)
+
+DROP FUNCTION rows_of_a_loop(text, text);
 DROP FUNCTION waiters(text);
 \set VERBOSITY default
 \! rm -f $ROWBRANCH_SCRATCH.*

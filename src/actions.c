@@ -11,6 +11,7 @@
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "parser/parse_func.h"
+#include "utils/acl.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/guc.h"
@@ -20,6 +21,7 @@
 #include "utils/plancache.h"
 #include "utils/rel.h"
 #include "utils/relcache.h"
+#include "utils/rls.h"
 #include "utils/ruleutils.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
@@ -27,6 +29,7 @@
 #include "rowbranch.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_give_from);
+PG_FUNCTION_INFO_V1(rowbranch_refuse_children_left_behind);
 
 typedef struct KeptAction
 {
@@ -41,6 +44,8 @@ struct RowsGiven
 	bool		leaves_some_out;
 	HTAB	   *actions;
 	List	   *set_aside;
+	Oid			key_left_behind;
+	char	   *value_left_behind;
 };
 
 typedef struct ActingKey
@@ -52,8 +57,6 @@ typedef struct ActingKey
 	AttrNumber	referenced[INDEX_MAX_KEYS];
 	Oid			equality[INDEX_MAX_KEYS];
 	Oid			types[INDEX_MAX_KEYS + INDEX_MAX_KEYS];
-	int			column_count_to_set;
-	AttrNumber	to_set[INDEX_MAX_KEYS];
 } ActingKey;
 
 RowsGiven  *rowbranch_rows_given = NULL;
@@ -61,6 +64,10 @@ RowsGiven  *rowbranch_rows_given = NULL;
 static bool is_action(Oid function_oid);
 static Datum act_on_the_children_there_were(PG_FUNCTION_ARGS);
 static void call_trigger_function(TriggerData *fired, Oid function_oid);
+static bool takes_children_along(Oid function_oid);
+static void note_children_left_behind(TriggerData *fired);
+static char *value_shown(ActingKey *key, TriggerData *fired);
+static HeapTuple open_key(ActingKey *key, Oid constraint_oid);
 static bool act_past_the_rows_given(TriggerData *fired);
 static uint64 run_action(ActingKey *key, TriggerData *fired);
 static bool only_asks(ActingKey *key);
@@ -85,9 +92,35 @@ rowbranch_give_from(PG_FUNCTION_ARGS)
 	given->branch = MemoryContextStrdup(context, text_to_cstring(PG_GETARG_TEXT_PP(0)));
 	given->leaves_some_out = PG_GETARG_BOOL(1);
 	given->set_aside = NIL;
+	given->key_left_behind = InvalidOid;
+	given->value_left_behind = NULL;
 	given->actions = hash_create("pg_rowbranch foreign key actions", 32, &shape, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	rowbranch_end_giving(given);
 	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_refuse_children_left_behind(PG_FUNCTION_ARGS)
+{
+	char	   *taker = text_to_cstring(PG_GETARG_TEXT_PP(0));
+	RowsGiven  *given = rowbranch_rows_given;
+	ActingKey	key;
+	Relation	referencing;
+	char	   *referencing_name;
+
+	if (given == NULL || !OidIsValid(given->key_left_behind))
+		PG_RETURN_VOID();
+	(void) open_key(&key, given->key_left_behind);
+	referencing = table_open(key.form->conrelid, AccessShareLock);
+	referencing_name = RelationGetRelationName(referencing);
+	ereport(ERROR,
+			(errcode(ERRCODE_FOREIGN_KEY_VIOLATION),
+			 errmsg("update or delete on table \"%s\" violates foreign key constraint \"%s\" on table \"%s\"",
+					get_rel_name(key.form->confrelid), NameStr(key.form->conname), referencing_name),
+			 errdetail("Key%s is still referenced from table \"%s\" on branch \"%s\".", given->value_left_behind, referencing_name, taker),
+			 errhint("Branch \"%s\" deleted that row of \"%s\" or changed its key. In a session on \"%s\", delete the rows of \"%s\" that reference it, or let them reference another row, and merge again.",
+					 given->branch, get_rel_name(key.form->confrelid), taker, referencing_name),
+			 errtableconstraint(referencing, NameStr(key.form->conname))));
 }
 
 void
@@ -160,7 +193,9 @@ act_on_the_children_there_were(PG_FUNCTION_ARGS)
 void
 rowbranch_call_key_action(TriggerData *fired, Oid function_oid)
 {
-	if (!is_action(function_oid) || !act_past_the_rows_given(fired))
+	if (rowbranch_rows_given != NULL && takes_children_along(fired->tg_trigger->tgfoid))
+		note_children_left_behind(fired);
+	else if (!is_action(function_oid) || !act_past_the_rows_given(fired))
 		call_trigger_function(fired, function_oid);
 }
 
@@ -173,6 +208,65 @@ call_trigger_function(TriggerData *fired, Oid function_oid)
 	fmgr_info(function_oid, &function);
 	InitFunctionCallInfoData(*call, &function, 0, InvalidOid, (Node *) fired, NULL);
 	FunctionCallInvoke(call);
+}
+
+static bool
+takes_children_along(Oid function_oid)
+{
+	return function_oid == F_RI_FKEY_CASCADE_DEL || function_oid == F_RI_FKEY_SETNULL_DEL || function_oid == F_RI_FKEY_SETDEFAULT_DEL;
+}
+
+static void
+note_children_left_behind(TriggerData *fired)
+{
+	Trigger    *trigger = fired->tg_trigger;
+	bool		has_a_new_holder = rowbranch_is_enabled_table(trigger->tgconstrrelid) &&
+		rowbranch_is_key_still_there(fired->tg_relation, fired->tg_trigslot, trigger->tgconstraint);
+	ActingKey	key = {.action = has_a_new_holder ? F_RI_FKEY_RESTRICT_DEL : F_RI_FKEY_NOACTION_DEL};
+	HeapTuple	constraint = open_key(&key, trigger->tgconstraint);
+
+	if (run_action(&key, fired) > 0)
+	{
+		rowbranch_rows_given->key_left_behind = trigger->tgconstraint;
+		rowbranch_rows_given->value_left_behind = MemoryContextStrdup(rowbranch_rows_given->context, value_shown(&key, fired));
+	}
+	ReleaseSysCache(constraint);
+}
+
+static char *
+value_shown(ActingKey *key, TriggerData *fired)
+{
+	StringInfoData names;
+	StringInfoData values;
+
+	if (check_enable_rls(key->form->conrelid, InvalidOid, true) == RLS_ENABLED)
+		return "";
+	initStringInfo(&names);
+	initStringInfo(&values);
+	for (int nth = 0; nth < key->column_count; nth++)
+	{
+		bool		is_null;
+		Datum		value = slot_getattr(fired->tg_trigslot, key->referenced[nth], &is_null);
+		Oid			output;
+		bool		is_varlena;
+
+		getTypeOutputInfo(key->types[nth], &output, &is_varlena);
+		appendStringInfo(&names, "%s%s", nth > 0 ? ", " : "", get_attname(key->form->confrelid, key->referenced[nth], false));
+		appendStringInfo(&values, "%s%s", nth > 0 ? ", " : "", OidOutputFunctionCall(output, value));
+	}
+	return psprintf(" (%s)=(%s)", names.data, values.data);
+}
+
+static HeapTuple
+open_key(ActingKey *key, Oid constraint_oid)
+{
+	HeapTuple	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(constraint_oid));
+
+	if (!HeapTupleIsValid(constraint))
+		elog(ERROR, "cache lookup failed for constraint %u", constraint_oid);
+	key->form = (Form_pg_constraint) GETSTRUCT(constraint);
+	DeconstructFkConstraintRow(constraint, &key->column_count, key->referencing, key->referenced, key->equality, NULL, NULL, NULL, NULL);
+	return constraint;
 }
 
 static bool
@@ -189,12 +283,7 @@ act_past_the_rows_given(TriggerData *fired)
 	is_key_there = rowbranch_is_key_still_there(fired->tg_relation, fired->tg_trigslot, trigger->tgconstraint);
 	if (!is_key_there && !rowbranch_rows_given->leaves_some_out)
 		return false;
-	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(trigger->tgconstraint));
-	if (!HeapTupleIsValid(constraint))
-		elog(ERROR, "cache lookup failed for constraint %u", trigger->tgconstraint);
-	key.form = (Form_pg_constraint) GETSTRUCT(constraint);
-	DeconstructFkConstraintRow(constraint, &key.column_count, key.referencing, key.referenced, key.equality, NULL, NULL,
-							   &key.column_count_to_set, key.to_set);
+	constraint = open_key(&key, trigger->tgconstraint);
 	is_done = run_action(&key, fired) == 0 || !only_asks(&key);
 	ReleaseSysCache(constraint);
 	if (is_done && !is_key_there)
@@ -209,7 +298,7 @@ run_action(ActingKey *key, TriggerData *fired)
 	char		nulls[INDEX_MAX_KEYS + INDEX_MAX_KEYS];
 	Oid			caller;
 	int			caller_context;
-	int			expected = only_asks(key) ? SPI_OK_SELECT : key->action == F_RI_FKEY_CASCADE_DEL ? SPI_OK_DELETE : SPI_OK_UPDATE;
+	int			expected = only_asks(key) ? SPI_OK_SELECT : SPI_OK_UPDATE;
 	uint64		rows_found;
 
 	for (int nth = 0; nth < key->column_count; nth++)
@@ -242,7 +331,7 @@ run_action(ActingKey *key, TriggerData *fired)
 static bool
 only_asks(ActingKey *key)
 {
-	return key->action == F_RI_FKEY_RESTRICT_DEL || key->action == F_RI_FKEY_RESTRICT_UPD;
+	return key->action == F_RI_FKEY_RESTRICT_DEL || key->action == F_RI_FKEY_RESTRICT_UPD || key->action == F_RI_FKEY_NOACTION_DEL;
 }
 
 static SPIPlanPtr
@@ -326,9 +415,7 @@ action_text(ActingKey *key)
 
 	initStringInfo(&text);
 	if (only_asks(key))
-		appendStringInfo(&text, "SELECT 1 FROM ONLY %s x", table_name);
-	else if (key->action == F_RI_FKEY_CASCADE_DEL)
-		appendStringInfo(&text, "DELETE FROM ONLY %s x", table_name);
+		appendStringInfo(&text, "SELECT 1 FROM %s%s x", table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY ", table_name);
 	else
 	{
 		appendStringInfo(&text, "UPDATE ONLY %s x SET ", table_name);
@@ -336,11 +423,16 @@ action_text(ActingKey *key)
 	}
 	appendStringInfoString(&text, " WHERE ");
 	append_key_condition(&text, key, "x");
-	appendStringInfo(&text, " AND NOT EXISTS (SELECT 1 FROM (%s) g WHERE ", rows_the_giver_reads(RelationGetRelid(table)));
-	append_same_row_condition(&text, table);
-	appendStringInfoString(&text, " AND ");
-	append_key_condition(&text, key, "g");
-	appendStringInfoString(&text, only_asks(key) ? " OFFSET 0) FOR KEY SHARE OF x" : " OFFSET 0)");
+	if (key->action != F_RI_FKEY_NOACTION_DEL)
+	{
+		appendStringInfo(&text, " AND NOT EXISTS (SELECT 1 FROM (%s) g WHERE ", rows_the_giver_reads(RelationGetRelid(table)));
+		append_same_row_condition(&text, table);
+		appendStringInfoString(&text, " AND ");
+		append_key_condition(&text, key, "g");
+		appendStringInfoString(&text, " OFFSET 0)");
+	}
+	if (only_asks(key) && pg_class_aclcheck(key->form->conrelid, table->rd_rel->relowner, ACL_UPDATE) == ACLCHECK_OK)
+		appendStringInfoString(&text, " FOR KEY SHARE OF x");
 	table_close(table, NoLock);
 	return text.data;
 }
@@ -361,17 +453,14 @@ rows_the_giver_reads(Oid table_oid)
 static void
 append_assignments(StringInfo text, ActingKey *key)
 {
-	bool		sets_some = key->column_count_to_set > 0 && (key->action == F_RI_FKEY_SETNULL_DEL || key->action == F_RI_FKEY_SETDEFAULT_DEL);
-	int			column_count = sets_some ? key->column_count_to_set : key->column_count;
-
-	for (int nth = 0; nth < column_count; nth++)
+	for (int nth = 0; nth < key->column_count; nth++)
 	{
 		appendStringInfo(text, "%s%s = ", nth > 0 ? ", " : "",
-						 quote_identifier(get_attname(key->form->conrelid, sets_some ? key->to_set[nth] : key->referencing[nth], false)));
+						 quote_identifier(get_attname(key->form->conrelid, key->referencing[nth], false)));
 		if (key->action == F_RI_FKEY_CASCADE_UPD)
 			appendStringInfo(text, "$%d", key->column_count + nth + 1);
 		else
-			appendStringInfoString(text, key->action == F_RI_FKEY_SETNULL_DEL || key->action == F_RI_FKEY_SETNULL_UPD ? "NULL" : "DEFAULT");
+			appendStringInfoString(text, key->action == F_RI_FKEY_SETNULL_UPD ? "NULL" : "DEFAULT");
 	}
 }
 

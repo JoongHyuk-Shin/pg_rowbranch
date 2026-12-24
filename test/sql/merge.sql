@@ -852,6 +852,42 @@ SELECT (SELECT count(*) - :pins_before_stem FROM rowbranch.pins) AS pins_kept,
        (SELECT count(*) FROM :kept_layer l WHERE NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.layer = l.rb_layer OR l.rb_layer = ANY (b.layers_under))) AS rows_no_branch_reads,
        (SELECT count(*) FROM :kept_layer_history l WHERE NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.layer = l.rb_layer OR l.rb_layer = ANY (b.layers_under))) AS records_no_branch_reads;
 SELECT rowbranch.drop_branch('stem');
+CREATE FUNCTION rows_of_a_loop(read text, call text) RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE
+    each record;
+    rows_read integer := 0;
+BEGIN
+    FOR each IN EXECUTE read LOOP
+        rows_read := rows_read + 1;
+        IF rows_read = 1 THEN
+            EXECUTE call;
+        END IF;
+    END LOOP;
+    RETURN rows_read;
+END
+$$;
+CREATE TABLE walked (id integer PRIMARY KEY);
+INSERT INTO walked SELECT generate_series(1, 30);
+SELECT rowbranch.enable('walked');
+SELECT rowbranch.create_branch('walking'), rowbranch.create_branch('standing');
+SET rowbranch.branch = 'walking';
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge('walking')$$);
+\set SHOW_CONTEXT errors
+\set VERBOSITY terse
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge_from('main')$$);
+SELECT rows_of_a_loop('SELECT * FROM walked', $$SELECT rowbranch.merge('walking')$$) AS rows_not_locked;
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge('standing')$$) AS rows_beside_another_branch;
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.drop_branch('walking')$$);
+SELECT rowbranch.merge('walking') AS after_the_loops;
+SELECT rowbranch.create_branch('under_walking', 'walking');
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge('walking'), rowbranch.merge('under_walking')$$);
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge('walking')$$) AS rows_left_to_the_branch_under_it;
+RESET rowbranch.branch;
+SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge('walking')$$) AS rows_of_main;
+SELECT rowbranch.drop_branch('under_walking'), rowbranch.drop_branch('walking'), rowbranch.drop_branch('standing');
+DROP FUNCTION rows_of_a_loop(text, text);
 DROP FUNCTION waiters(text);
 \set VERBOSITY default
 \! rm -f $ROWBRANCH_SCRATCH.*

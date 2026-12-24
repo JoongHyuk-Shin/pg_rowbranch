@@ -244,6 +244,7 @@ static Bitmapset *columns_the_key_is_made_of(Relation table);
 static bool assigns_from_one_subquery(Query *write);
 static bool current_of_walker(Node *node, void *context);
 static Oid	lock_branch_for_write(LOCKMODE mode);
+static int32 layer_of_the_branch_now(void);
 static Oid	lock_relation_of_the_branch_now(void);
 static RangeTblEntry *branch_lock_holder_of(Oid lock_oid, LOCKMODE mode);
 static CommonTableExpr *claim_of(Query *write, Relation table, bool reach_can_be_read, RouteContext *context);
@@ -1093,6 +1094,19 @@ void
 rowbranch_wait_for_whoever_holds_back_writers(void)
 {
 	(void) lock_branch_for_write(RowExclusiveLock);
+}
+
+static int32
+layer_of_the_branch_now(void)
+{
+	int64		listed_pin;
+	int32		listed_layer = 0;
+	bool		is_tag;
+
+	PushActiveSnapshot(snapshot_of_the_branch_list());
+	(void) read_listed_branch(GetActiveSnapshot(), &listed_pin, &listed_layer, &is_tag);
+	PopActiveSnapshot();
+	return listed_layer;
 }
 
 static Oid
@@ -3603,8 +3617,10 @@ run_claims_of(QueryDesc *query_desc)
 		AfterTriggerBeginQuery();
 	for (int nth = list_length(claims) - 1; nth >= 0; nth--)
 	{
-		if (is_claim_ahead_of_lock(list_nth(claims, nth), estate))
-			run_claim(list_nth(claims, nth), estate, *command_now = next_claim_command++);
+		if (!is_claim_ahead_of_lock(list_nth(claims, nth), estate))
+			continue;
+		rowbranch_note_lock_under_way(estate, layer_of_the_branch_now());
+		run_claim(list_nth(claims, nth), estate, *command_now = next_claim_command++);
 	}
 	foreach(cell, claims)
 	{
