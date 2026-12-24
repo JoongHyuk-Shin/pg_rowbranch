@@ -204,7 +204,7 @@ case "$mutation" in
     sed -i 's/^\t\treturn (Node \*) choose_by_tombstone(tombstone_flag_of(context->target_index, context->sublevels_up, context->side),$/\t\treturn (Node *) choose_by_tombstone((Var *) makeBoolConst(false, false),/' src/routing.c
     grep -c 'return (Node \*) choose_by_tombstone((Var \*) makeBoolConst(false, false),' src/routing.c ;;
   conflicts_of_any_target_routed)
-    OLD=' || !conflict_assigns_key(write->onConflict, table);' NEW=' || true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD=' || !assigns_key(write->onConflict->onConflictSet, table);' NEW=' || true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   small_layer_planned_at_its_size)
     sed -i '/^\tget_relation_info_hook = plan_small_layer_as_ten_pages;$/d' src/routing.c
     echo $((1 - $(grep -c 'get_relation_info_hook = plan_small_layer_as_ten_pages;' src/routing.c))) ;;
@@ -1545,12 +1545,6 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   update_of_a_generated_key_asked_by_key_columns)
     sed -i '/^assigns_key(/,/^}$/s/^\tBitmapset  \*made_of = columns_the_key_is_made_of(table);$/\tBitmapset  *made_of = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);/' src/routing.c
     grep -c 'Bitmapset  \*made_of = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);$' src/routing.c ;;
-  upsert_of_a_generated_key_asked_by_key_columns)
-    OLD='conflict_assigns_key(OnConflictExpr *conflict, Relation table)
-{
-	Bitmapset  *made_of = columns_the_key_is_made_of(table);' NEW='conflict_assigns_key(OnConflictExpr *conflict, Relation table)
-{
-	Bitmapset  *made_of = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   only_the_first_generated_key_column_makes_the_key)
     sed -i '/^columns_the_key_is_made_of(/,/^}$/s/->attgenerated != .\\0.)$/->attgenerated != 0 \&\& bms_equal(made_of, key_attnos))/' src/routing.c
     grep -c 'bms_equal(made_of, key_attnos))$' src/routing.c ;;
@@ -2625,6 +2619,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false)' NEW='OidIsValid(getExtensionOfObject(RelationRelationId, table.objectId))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   write_of_a_branch_that_went_with_the_extension)
     OLD='is_on_branch() && table_oid >= FirstNormalObjectId' NEW='false && table_oid >= FirstNormalObjectId' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  subquery_of_an_upsert_run_for_a_deleted_key)
+    OLD='(Node *) make_notclause((Expr *) tombstone_flag_of(target_index, 1, VAR_RETURNING_DEFAULT)));
+	expandRTE(source' NEW='NULL);
+	expandRTE(source' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   database_entry_taken_by_a_new_extension)
     OLD='slot_of_this_database(false)' NEW='slot_of_this_database(true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   inherited_key_not_shown_in_the_error)
@@ -2641,6 +2639,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='CASE WHEN num_nulls(%1$s) = 0 THEN concat(%1$s) END' NEW='concat(%1$s)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   excluded_value_shown_by_its_cast)
     OLD='concat(rb_new.rb_v%s)' NEW='rb_new.rb_v%s::text' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  subquery_of_an_upsert_run_for_every_row)
+    OLD='if (contain_vars_of_level(read->subselect, 1))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

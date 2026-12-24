@@ -120,6 +120,12 @@ SELECT * FROM asked($$WITH added AS (INSERT INTO account VALUES (70, 'r@x', 'R1'
 SELECT * FROM asked($$WITH gone AS (DELETE FROM account WHERE id IN (1, 4, 10) RETURNING *) INSERT INTO account SELECT id, email, name || ' again', n + 1 FROM gone ORDER BY id RETURNING *$$,
                     $$WITH changed AS (UPDATE account SET n = n + 1 WHERE id IN (1, 4, 10) RETURNING *) SELECT * FROM changed ORDER BY id$$);
 SELECT * FROM asked($$WITH changed AS (UPDATE account SET n = 8 WHERE id = 2 RETURNING id) INSERT INTO account SELECT id, 'r@x', 'R1', 1 FROM changed RETURNING *$$);
+SELECT * FROM asked($$INSERT INTO account VALUES (1, 'n1@x', 'N1', 100), (3, 'n3@x', 'N3', 300) ON CONFLICT (id) DO UPDATE SET (n, tag) = (SELECT excluded.n + o.n, o.email FROM account o WHERE o.id = account.id) RETURNING id, email, n, tag$$);
+SELECT * FROM asked($$INSERT INTO account VALUES (3, 'n3@x', 'N3', 300) ON CONFLICT (id) DO UPDATE SET (n, tag) = (SELECT g, 'two rows' FROM generate_series(1, 2) g) RETURNING id, email, n, tag$$);
+SELECT * FROM asked($$INSERT INTO account VALUES (3, 'n3@x', 'N3', 300) ON CONFLICT (id) DO UPDATE SET (n, tag) = (SELECT g, 'two rows for ' || excluded.id FROM generate_series(1, 2) g) RETURNING id, email, n, tag$$);
+SELECT * FROM asked($$WITH met AS (INSERT INTO account VALUES (1, 'n1@x'), (2, 'n2@x'), (4, 'n4@x') ON CONFLICT (id) DO UPDATE SET (n, tag) = (SELECT (random() * 1000000000)::integer, 'drawn once') RETURNING n)
+                      SELECT count(*), count(DISTINCT n) FROM met$$,
+                    $$WITH cleared AS (UPDATE account SET n = 0 WHERE tag = 'drawn once' RETURNING id) SELECT count(*) FROM cleared$$);
 COPY account (id, email, name) FROM stdin;
 70	r@x	R1
 70	s@x	R2

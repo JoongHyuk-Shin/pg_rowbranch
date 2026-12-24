@@ -45,7 +45,6 @@ These raise an error on a branch:
 - `WHERE CURRENT OF`
 - `MERGE` with an `UPDATE` action that sets a key column, and `MERGE` with both `UPDATE` and `DELETE` actions by a role whose row-level security policies differ between the two commands; a policy `FOR ALL` is the same for both
 - `UPDATE` of a key column with `RETURNING` of `old` values or of another table's columns, or with `SET (a, b) = (SELECT ...)`, or by the `DO UPDATE` of an `INSERT ... ON CONFLICT`
-- `INSERT ... ON CONFLICT ... DO UPDATE SET (a, b) = (SELECT ...)`, also where it sets no key column; `SET a = ..., b = ...` works there
 - `UPDATE ... RETURNING` of a key column that its caller stops after a number of rows while more rows remain, as the row count of `SPI_execute` does. PL/pgSQL's `RETURNING ... INTO` gets this error, and not `too_many_rows`, when three rows or more match
 - A statement that reads or writes a table's rows on a branch, the session's or another, from inside an `UPDATE` of that table's key columns on a branch, such as a function in its `SET`, `WHERE` or `RETURNING`, or `merge`, `merge_from`, `resolve`, `diff`, `conflicts` and `conflicts_from` called there. A function there that sets `rowbranch.branch` to `main` reads and writes the table on `main`, one that sets it to a tag reads the tag, and `history` runs
 - `TABLESAMPLE`

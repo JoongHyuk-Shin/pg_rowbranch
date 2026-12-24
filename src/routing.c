@@ -214,7 +214,6 @@ static bool branch_row_lock_walker(Node *node, void *context);
 static void refuse_to_move_keys_an_action_follows(Relation table);
 static void route_writes_in_with(Query *statement, RouteContext *context);
 static bool is_routable_write(Query *write, Relation table);
-static bool conflict_assigns_key(OnConflictExpr *conflict, Relation table);
 static bool merge_assigns_key(Query *merge, Relation table);
 static bool has_action(Query *merge, CmdType command);
 static bool policies_do_not_tell_actions_apart(Query *merge);
@@ -268,6 +267,7 @@ static void act_on_the_row_found(OnConflictExpr *folded, Expr *action, ConflictT
 static void keep_arms_of(OnConflictExpr *folded, List *indexes, Query *layer_write, Expr *action);
 static char *mark_of_the_insert(OnConflictExpr *stated, ConflictTarget *met, Query *layer_write);
 static AttrMap *layer_attnos_of(int table_columns);
+static Query *only_where_a_row_is(Query *rows, Index target_index);
 static Expr *choose_by_tombstone(Var *tombstone_flag, Expr *of_a_tombstone, Expr *of_a_row);
 static Var *tombstone_flag_of(Index target_index, Index sublevels_up, VarReturningType side);
 static void keep_to_own_rows(Query *write, Query *layer_write);
@@ -789,7 +789,7 @@ is_routable_write(Query *write, Relation table)
 	switch (write->commandType)
 	{
 		case CMD_INSERT:
-			return write->onConflict == NULL || !conflict_assigns_key(write->onConflict, table);
+			return write->onConflict == NULL || !assigns_key(write->onConflict->onConflictSet, table);
 		case CMD_UPDATE:
 			return !current_of_walker(write->jointree->quals, NULL) &&
 				!(assigns_key(write->targetList, table) && (assigns_from_one_subquery(write) || returns_more_than_the_new_row(write)));
@@ -842,22 +842,6 @@ policy_checks_of(Query *merge, WCOKind kind)
 			checks = lappend(checks, list_make2(check->qual, makeString(check->polname != NULL ? check->polname : "")));
 	}
 	return checks;
-}
-
-static bool
-conflict_assigns_key(OnConflictExpr *conflict, Relation table)
-{
-	Bitmapset  *made_of = columns_the_key_is_made_of(table);
-	ListCell   *cell;
-
-	foreach(cell, conflict->onConflictSet)
-	{
-		TargetEntry *assignment = lfirst_node(TargetEntry, cell);
-
-		if (assignment->resjunk || bms_is_member(assignment->resno - FirstLowInvalidHeapAttributeNumber, made_of))
-			return true;
-	}
-	return false;
 }
 
 static bool
@@ -1946,6 +1930,41 @@ fold_stated_conflict(Query *write, OnConflictExpr *stated, Relation table, Confl
 							 exprCollation((Node *) taken->expr), 0);
 		taken->expr = choose_by_tombstone(tombstone_flag_of(target_index, 0, VAR_RETURNING_DEFAULT), taken->expr, of_a_row);
 	}
+	foreach_node(TargetEntry, several_columns, stated->onConflictSet)
+	{
+		SubLink    *read;
+
+		if (!several_columns->resjunk)
+			continue;
+		read = castNode(SubLink, several_columns->expr);
+		if (contain_vars_of_level(read->subselect, 1))
+			read->subselect = (Node *) only_where_a_row_is(castNode(Query, read->subselect), target_index);
+		several_columns->resno = list_length(folded->onConflictSet) + 1;
+		folded->onConflictSet = lappend(folded->onConflictSet, several_columns);
+	}
+}
+
+static Query *
+only_where_a_row_is(Query *rows, Index target_index)
+{
+	Query	   *guarded = makeNode(Query);
+	RangeTblEntry *source = addRangeTableEntryForSubquery(make_parsestate(NULL), rows, makeAlias("rb_rows", NIL), false, true)->p_rte;
+	RangeTblRef *from = makeNode(RangeTblRef);
+	List	   *names;
+	List	   *columns;
+	ListCell   *name;
+	ListCell   *column;
+
+	IncrementVarSublevelsUp((Node *) rows, 1, 1);
+	from->rtindex = 1;
+	guarded->commandType = CMD_SELECT;
+	guarded->canSetTag = true;
+	guarded->rtable = list_make1(source);
+	guarded->jointree = makeFromExpr(list_make1(from), (Node *) make_notclause((Expr *) tombstone_flag_of(target_index, 1, VAR_RETURNING_DEFAULT)));
+	expandRTE(source, 1, 0, VAR_RETURNING_DEFAULT, -1, false, &names, &columns);
+	forboth(name, names, column, columns)
+		guarded->targetList = lappend(guarded->targetList, makeTargetEntry(lfirst(column), list_length(guarded->targetList) + 1, strVal(lfirst(name)), false));
+	return guarded;
 }
 
 static void
