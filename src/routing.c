@@ -357,8 +357,10 @@ static bool is_of_a_merge(QueryDesc *query_desc, int eflags);
 static void watch_writes_of(QueryDesc *query_desc);
 static void claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void run_claims_of(QueryDesc *query_desc);
-static void meet_the_copies_first(PlanState *node, EState *estate);
+static void prepare_to_write(PlanState *node, EState *estate);
+static void meet_the_copies_first(ModifyTableState *writer, EState *estate);
 static void compute_every_generated_column(ResultRelInfo *written, EState *estate);
+static void tell_triggers_the_columns_changed(ResultRelInfo *written, EState *estate);
 static TupleTableSlot *each_row_under_its_own_command(PlanState *rows);
 static TupleTableSlot *each_added_row_under_its_own_command(PlanState *rows);
 static void finish_with_the_errors_of_the_table(QueryDesc *query_desc);
@@ -3475,15 +3477,25 @@ claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 }
 
 static void
-meet_the_copies_first(PlanState *node, EState *estate)
+prepare_to_write(PlanState *node, EState *estate)
 {
 	ModifyTableState *writer = (ModifyTableState *) node;
+
+	if (node == NULL || !IsA(node, ModifyTableState))
+		return;
+	meet_the_copies_first(writer, estate);
+	if (rowbranch_commands_stated(writer) & 1 << CMD_UPDATE)
+		tell_triggers_the_columns_changed(writer->resultRelInfo, estate);
+}
+
+static void
+meet_the_copies_first(ModifyTableState *writer, EState *estate)
+{
+	PlanState  *node = &writer->ps;
 	ResultRelInfo *written;
 	RangeTblEntry *target;
 	bool		rows_meet_each_other;
 
-	if (node == NULL || !IsA(node, ModifyTableState))
-		return;
 	if (writer->operation == CMD_MERGE && ((ModifyTable *) node->plan)->onConflictAction == ONCONFLICT_UPDATE)
 	{
 		compute_every_generated_column(writer->resultRelInfo, estate);
@@ -3520,24 +3532,31 @@ meet_the_copies_first(PlanState *node, EState *estate)
 static void
 compute_every_generated_column(ResultRelInfo *written, EState *estate)
 {
-	Relation	layer = written->ri_RelationDesc;
-	TupleDesc	columns = RelationGetDescr(layer);
 	List	   *permissions = estate->es_rteperminfos;
-	Bitmapset  *stated;
 
-	if (written->ri_extraUpdatedCols_valid || columns->constr == NULL ||
-		!(columns->constr->has_generated_stored || columns->constr->has_generated_virtual))
+	if (written->ri_extraUpdatedCols_valid)
 		return;
 	estate->es_rteperminfos = copyObject(permissions);
-	stated = ExecGetUpdatedCols(written, estate);
 	getRTEPermissionInfo(estate->es_rteperminfos, exec_rt_fetch(written->ri_RangeTableIndex, estate))->updatedCols = NULL;
 	ExecInitGenerated(written, estate, CMD_UPDATE);
 	estate->es_rteperminfos = permissions;
-	for (int column = 0; column < columns->natts; column++)
+}
+
+static void
+tell_triggers_the_columns_changed(ResultRelInfo *written, EState *estate)
+{
+	Relation	layer = written->ri_RelationDesc;
+	Relation	table = table_open(rowbranch_table_of_the_layer(layer), NoLock);
+	bool		may_change_any = table->trigdesc != NULL && table->trigdesc->trig_update_before_row;
+	Bitmapset  *stated = ExecGetUpdatedCols(written, estate);
+
+	table_close(table, NoLock);
+	(void) ExecGetAllUpdatedCols(written, estate);
+	for (int column = 0; !may_change_any && column < RelationGetDescr(layer)->natts; column++)
 	{
 		Bitmapset  *made_of = NULL;
 
-		if (TupleDescAttr(columns, column)->attgenerated == '\0' || (layer->trigdesc != NULL && layer->trigdesc->trig_update_before_row))
+		if (TupleDescAttr(RelationGetDescr(layer), column)->attgenerated == '\0')
 			continue;
 		pull_varattnos(build_column_default(layer, column + 1), 1, &made_of);
 		if (!bms_overlap(made_of, stated))
@@ -3588,9 +3607,9 @@ run_claims_of(QueryDesc *query_desc)
 	CommandId  *command_now = NULL;
 	ListCell   *cell;
 
-	meet_the_copies_first(query_desc->planstate, estate);
+	prepare_to_write(query_desc->planstate, estate);
 	foreach(cell, estate->es_subplanstates)
-		meet_the_copies_first(lfirst(cell), estate);
+		prepare_to_write(lfirst(cell), estate);
 	if (claims == NIL && puts == NIL)
 		return;
 	next_claim_command = GetCurrentCommandId(true);

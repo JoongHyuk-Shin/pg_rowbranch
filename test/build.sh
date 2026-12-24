@@ -2264,14 +2264,14 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='		if (false)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claims_ahead_of_the_order_of_indexes)
-    OLD='	meet_the_copies_first(query_desc->planstate, estate);
+    OLD='	prepare_to_write(query_desc->planstate, estate);
 	foreach(cell, estate->es_subplanstates)
-		meet_the_copies_first(lfirst(cell), estate);
+		prepare_to_write(lfirst(cell), estate);
 ' NEW='	if (claims != NIL)
-		run_claim(linitial(claims), estate, claim_command);
-	meet_the_copies_first(query_desc->planstate, estate);
+		run_claim(linitial(claims), estate, GetCurrentCommandId(true));
+	prepare_to_write(query_desc->planstate, estate);
 	foreach(cell, estate->es_subplanstates)
-		meet_the_copies_first(lfirst(cell), estate);
+		prepare_to_write(lfirst(cell), estate);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   upserts_taken_as_updates_of_every_column)
     OLD='		if (write->commandType == CMD_INSERT && (write->onConflict == NULL || write->onConflict->action != ONCONFLICT_UPDATE))
@@ -2285,6 +2285,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='		compute_every_generated_column(written, estate);
 ' NEW='		(void) 0;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  generated_columns_a_trigger_can_change_not_told_as_updated)
+    OLD='may_change_any = table->trigdesc != NULL && table->trigdesc->trig_update_before_row;' NEW='may_change_any = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  generated_columns_told_as_updated_beside_any_row_trigger)
+    OLD='Relation	table = table_open(rowbranch_table_of_the_layer(layer), NoLock);' NEW='Relation	table = table_open(RelationGetRelid(layer), NoLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   generated_columns_all_told_as_updated)
     OLD='		if (!bms_overlap(made_of, stated))
 ' NEW='		if (false)
@@ -2491,10 +2495,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_of_an_insert_under_one_command)
     OLD='stated == NULL || stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " "' NEW='stated != NULL && stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_meet_only_beside_a_claim)
-    OLD='	meet_the_copies_first(query_desc->planstate, estate);
+    OLD='	prepare_to_write(query_desc->planstate, estate);
 ' NEW='	if (claims == NIL && puts == NIL)
 		return;
-	meet_the_copies_first(query_desc->planstate, estate);
+	prepare_to_write(query_desc->planstate, estate);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_a_merge_adds_under_one_command)
     OLD='		outerPlanState(writer)->ExecProcNode = each_added_row_under_its_own_command;

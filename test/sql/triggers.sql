@@ -123,9 +123,15 @@ SELECT format('SET search_path = %s, public;', s), 'CREATE TABLE log (seq serial
        'CREATE TABLE bell (id integer PRIMARY KEY)',
        'CREATE CONSTRAINT TRIGGER ahead AFTER INSERT ON bell DEFERRABLE FOR EACH ROW WHEN (current_setting(''rowbranch_test.hushed'', true) IS DISTINCT FROM ''yes'') EXECUTE FUNCTION say()',
        'CREATE TRIGGER hush AFTER INSERT ON bell FOR EACH ROW WHEN (current_setting(''rowbranch_test.hushed'', true) IS DISTINCT FROM ''yes'') EXECUTE FUNCTION hush()',
+       'CREATE TABLE chime (id integer PRIMARY KEY, pay integer, note text, twice integer GENERATED ALWAYS AS (pay * 2) STORED)',
+       'INSERT INTO chime VALUES (1, 5, ''one'')',
+       'CREATE TRIGGER ahead BEFORE INSERT ON chime FOR EACH ROW EXECUTE FUNCTION say()',
+       'CREATE TRIGGER of_twice AFTER UPDATE OF twice ON chime FOR EACH ROW EXECUTE FUNCTION say()',
+       'CREATE TRIGGER stated_of_twice AFTER UPDATE OF twice ON chime FOR EACH STATEMENT EXECUTE FUNCTION say()',
        'CREATE TABLE twofold (a integer, id integer GENERATED ALWAYS AS (a * 2) STORED PRIMARY KEY, note text)',
        'INSERT INTO twofold VALUES (1, DEFAULT, ''one''), (2, DEFAULT, ''two'')',
        'CREATE TRIGGER set_twofold BEFORE UPDATE ON twofold FOR EACH ROW EXECUTE FUNCTION set_twofold()',
+       'CREATE TRIGGER of_id AFTER UPDATE OF id ON twofold FOR EACH ROW EXECUTE FUNCTION say()',
        'CREATE TRIGGER rows_new AFTER INSERT ON twofold REFERENCING NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION say_new_rows()'
   FROM unnest(ARRAY['plain', 'held']) AS s \gexec
 CREATE FUNCTION lines_of(schema_name text, statement text) RETURNS text[] LANGUAGE plpgsql AS $$
@@ -151,7 +157,7 @@ CREATE FUNCTION on_both(statement text) RETURNS TABLE (on_the_branch text, on_a_
      ORDER BY b.place, p.place
 $$;
 SET search_path = held, public;
-SELECT rowbranch.enable('shelf'), rowbranch.enable('book'), rowbranch.enable('staff'), rowbranch.enable('twofold'), count(rowbranch.enable(tbl)) FROM unnest(ARRAY['room', 'lamp', 'desk', 'bell']::regclass[]) AS tbl;
+SELECT rowbranch.enable('shelf'), rowbranch.enable('book'), rowbranch.enable('staff'), rowbranch.enable('twofold'), count(rowbranch.enable(tbl)) FROM unnest(ARRAY['room', 'lamp', 'desk', 'bell', 'chime']::regclass[]) AS tbl;
 CREATE VIEW public.layer_triggers AS
 SELECT e.relid, regexp_replace(t.tgname, '_\d+$', '') AS trigger, t.tgdeferrable AS is_deferrable, t.tgenabled AS enabled
   FROM rowbranch.enabled e
@@ -199,6 +205,8 @@ ALTER TRIGGER last ON held.bell RENAME TO hush;
 ALTER TRIGGER aside ON held.bell RENAME TO last;
 RESET event_triggers;
 SELECT * FROM on_both('ALTER TABLE bell ADD COLUMN swapped integer; INSERT INTO bell VALUES (8)');
+SELECT * FROM on_both('UPDATE chime SET note = ''first''');
+SELECT * FROM on_both('UPDATE chime SET pay = 6');
 SELECT * FROM on_both('UPDATE twofold SET note = ''first'' WHERE a = 1');
 SELECT * FROM on_both('INSERT INTO twofold VALUES (3, DEFAULT, ''three'')');
 BEGIN;
