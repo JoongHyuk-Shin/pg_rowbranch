@@ -314,7 +314,7 @@ RETURNS TABLE (indexrelid oid, beside oid, named name, unique_among_live_rows bo
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     SELECT i.indexrelid, relation_beside.oid,
            (relation_beside.relname || '_copy_' ||
-            substr(encode(sha256(convert_to(concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption, c.reloptions, i.indexprs::text,
+            substr(encode(sha256(convert_to(concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,
                                                       CASE WHEN held.on_a_branch AND relation_beside.oid = layer
                                                            THEN concat_ws('/', coalesce(held.excludes_by, 'unique'), i.indnullsnotdistinct, i.indpred::text, held.operators) END),
                                             'UTF8')), 'hex'), 1, 32))::name,

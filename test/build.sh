@@ -889,18 +889,18 @@ case "$mutation" in
     grep -c ' < INDEX_MAX_KEYS + 1)$' src/storage.c ;;
   column_numbers_left_out_of_the_name_of_a_copy)
     sed -i "s/concat_ws('\/', i.indkey, i.indclass, /concat_ws('\/', i.indclass, /" pg_rowbranch--0.2.sql
-    grep -c "concat_ws('/', i.indclass, i.indcollation, i.indoption, c.reloptions, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
+    grep -c "concat_ws('/', i.indclass, i.indcollation, i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
   operator_classes_left_out_of_the_name_of_a_copy)
     sed -i "s/i.indkey, i.indclass, i.indcollation, /i.indkey, i.indcollation, /" pg_rowbranch--0.2.sql
-    grep -c "concat_ws('/', i.indkey, i.indcollation, i.indoption, c.reloptions, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
+    grep -c "concat_ws('/', i.indkey, i.indcollation, i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
   collations_left_out_of_the_name_of_a_copy)
     sed -i "s/i.indclass, i.indcollation, i.indoption, /i.indclass, i.indoption, /" pg_rowbranch--0.2.sql
-    grep -c "concat_ws('/', i.indkey, i.indclass, i.indoption, c.reloptions, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
+    grep -c "concat_ws('/', i.indkey, i.indclass, i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
   directions_left_out_of_the_name_of_a_copy)
-    sed -i "s/i.indcollation, i.indoption, c.reloptions, i.indexprs::text,\$/i.indcollation, c.reloptions, i.indexprs::text,/" pg_rowbranch--0.2.sql
-    grep -c "concat_ws('/', i.indkey, i.indclass, i.indcollation, c.reloptions, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/i.indcollation, i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,\$/i.indcollation, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,/" pg_rowbranch--0.2.sql
+    grep -c "concat_ws('/', i.indkey, i.indclass, i.indcollation, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
   storage_parameters_left_out_of_the_name_of_a_copy)
-    sed -i "s/i.indoption, c.reloptions, i.indexprs::text,\$/i.indoption, i.indexprs::text,/" pg_rowbranch--0.2.sql
+    sed -i "s/i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,\$/i.indoption, i.indexprs::text,/" pg_rowbranch--0.2.sql
     grep -c "concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
   oid_of_the_index_in_the_name_of_a_copy)
     sed -i "s/concat_ws('\/', i.indkey, /concat_ws('\/', i.indexrelid, i.indkey, /" pg_rowbranch--0.2.sql
@@ -1389,8 +1389,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='                                AND true,
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   copies_named_without_their_expressions)
-    sed -i 's/i.indoption, c.reloptions, i.indexprs::text,$/i.indoption, c.reloptions,/' pg_rowbranch--0.2.sql
-    grep -c 'i.indoption, c.reloptions,$' pg_rowbranch--0.2.sql ;;
+    sed -i 's/i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,$/i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END,/' pg_rowbranch--0.2.sql
+    grep -c 'i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END,$' pg_rowbranch--0.2.sql ;;
   unique_copies_named_without_their_predicate)
     OLD='i.indnullsnotdistinct, i.indpred::text, held.operators)' NEW='i.indnullsnotdistinct, held.operators)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   unique_index_made_without_asking_the_branches)
@@ -2607,6 +2607,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   other_tables_not_asked_after_an_enable)
     OLD='		change(table_oid);
 		bring_in_step(false);' NEW='		change(table_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  held_copy_named_by_its_settings)
+    OLD='CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END' NEW='c.reloptions' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   database_entry_taken_by_a_new_extension)
     OLD='slot_of_this_database(false)' NEW='slot_of_this_database(true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;

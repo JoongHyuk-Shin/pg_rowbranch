@@ -483,6 +483,39 @@ SELECT rowbranch.drop_branch('behind');
 
 DROP TABLE hidden, plain_hidden;
 REVOKE USAGE ON SCHEMA rowbranch FROM regress_rb_booking;
+CREATE TABLE packed (id integer PRIMARY KEY, code integer CONSTRAINT packed_code UNIQUE, during int4range, CONSTRAINT packed_apart EXCLUDE USING gist (during WITH &&));
+INSERT INTO packed VALUES (1, 1, '[1,2)');
+SELECT rowbranch.enable('packed'), rowbranch.create_branch('packing');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+SET rowbranch.branch = 'packing';
+INSERT INTO packed VALUES (6, 6, '[6,7)');
+ALTER INDEX packed_code SET (fillfactor = 60);
+ALTER INDEX packed_apart SET (fillfactor = 60);
+INSERT INTO packed VALUES (7, 6, '[8,9)') ON CONFLICT (code) DO UPDATE SET during = '[4,5)' RETURNING *;
+ id | code | during 
+----+------+--------
+  6 |    6 | [4,5)
+(1 row)
+
+INSERT INTO packed VALUES (7, 7, '[1,9)') ON CONFLICT ON CONSTRAINT packed_apart DO NOTHING;
+INSERT INTO packed VALUES (7, 6, '[8,9)');
+ERROR:  duplicate key value violates unique constraint "packed_code"
+DETAIL:  Key (code)=(6) already exists.
+INSERT INTO packed VALUES (7, 7, '[4,9)');
+ERROR:  conflicting key value violates exclusion constraint "packed_apart"
+DETAIL:  Key (during)=([4,9)) conflicts with existing key (during)=([4,5)).
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('packing');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE packed;
 DROP TABLE booked, plain_booked, late, wide, half, moods;
 DROP TYPE mood;
 DROP FUNCTION tried, on_both, held_beside, reads_the_index;
