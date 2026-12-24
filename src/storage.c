@@ -87,6 +87,7 @@ typedef struct EnabledHere
 static HTAB *tables_enabled_here = NULL;
 
 static void note_enabled_by_this_transaction(Oid table_oid);
+static void make_storage(Oid table_oid);
 static void call_body_for_the_owner_of(Oid table_oid, char *body_name);
 static CreateTrigStmt *trigger_calling(char *trigger_name, char *function_name);
 static void add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ObjectAddress *history);
@@ -107,8 +108,14 @@ static Node *check_expression(Oid constraint_oid, Oid *relation_oid);
 Datum
 rowbranch_enable(PG_FUNCTION_ARGS)
 {
-	call_body_for_the_owner_of(PG_GETARG_OID(0), "enable_body");
+	rowbranch_change_behind_the_gate(make_storage, PG_GETARG_OID(0));
 	PG_RETURN_VOID();
+}
+
+static void
+make_storage(Oid table_oid)
+{
+	call_body_for_the_owner_of(table_oid, "enable_body");
 }
 
 Datum

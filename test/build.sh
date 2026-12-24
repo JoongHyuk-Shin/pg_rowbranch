@@ -827,8 +827,11 @@ case "$mutation" in
   view_of_a_dropped_branch_dropped_through_the_gate)
     sed -i "s/^    PERFORM rowbranch.drop_view_of_a_branch(dropped.layer);\$/    EXECUTE format('DROP VIEW rowbranch.branch_%s', dropped.layer);/" pg_rowbranch--0.2.sql
     grep -c "^    EXECUTE format('DROP VIEW rowbranch.branch_%s', dropped.layer);\$" pg_rowbranch--0.2.sql ;;
+  gate_left_off_after_a_table_is_enabled)
+    sed -i '/^rowbranch_change_behind_the_gate(/,/^}$/s/keeping_in_step = was_keeping_in_step;/keeping_in_step = was_keeping_in_step || true;/' src/columns.c
+    grep -c 'keeping_in_step = was_keeping_in_step || true;' src/columns.c ;;
   gate_left_off_after_a_branch_is_dropped)
-    sed -i 's/keeping_in_step = was_keeping_in_step;/keeping_in_step = was_keeping_in_step || true;/' src/columns.c
+    sed -i '/^run_past_the_gate(/,/^}$/s/keeping_in_step = was_keeping_in_step;/keeping_in_step = was_keeping_in_step || true;/' src/columns.c
     grep -c 'keeping_in_step = was_keeping_in_step || true;' src/columns.c ;;
   gate_left_off_after_a_dropped_branch_ends_in_an_error)
     sed -i -z 's/PG_FINALLY();\n\t{\n\t\tkeeping_in_step = was_keeping_in_step;\n\t}\n\tPG_END_TRY();/PG_CATCH();\n\t{\n\t\tPG_RE_THROW();\n\t}\n\tPG_END_TRY();\n\tkeeping_in_step = was_keeping_in_step;/' src/columns.c
@@ -2601,6 +2604,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='		return query_tree_walker(query, refuse_unpermitted_write_walker, context, 0);' NEW='		return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   statistics_of_a_closed_table_read)
     OLD='reference->securityQuals != NIL || is_closed' NEW='reference->securityQuals != NIL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  other_tables_not_asked_after_an_enable)
+    OLD='		change(table_oid);
+		bring_in_step(false);' NEW='		change(table_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
   database_entry_taken_by_a_new_extension)
     OLD='slot_of_this_database(false)' NEW='slot_of_this_database(true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;

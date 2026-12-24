@@ -463,6 +463,23 @@ SET rowbranch.branch = 'weighing';
 INSERT INTO weighed_holed VALUES (1, 10) RETURNING *;
 RESET rowbranch.branch;
 RESET ROLE;
+CREATE TABLE limited (id integer PRIMARY KEY, v integer);
+SELECT rowbranch.enable('limited');
+CREATE FUNCTION limit_the_other() RETURNS event_trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'below_fifty') THEN
+        ALTER TABLE public.limited ADD CONSTRAINT below_fifty CHECK (v < 50);
+    END IF;
+END
+$$;
+CREATE TABLE enabled_later (id integer PRIMARY KEY);
+CREATE EVENT TRIGGER as_a_table_is_made ON ddl_command_end WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION limit_the_other();
+SELECT rowbranch.enable('enabled_later');
+SET rowbranch.branch = 'weighing';
+INSERT INTO limited VALUES (1, 99);
+RESET rowbranch.branch;
+DROP EVENT TRIGGER as_a_table_is_made;
+DROP FUNCTION limit_the_other;
 CREATE TABLE swapped (id integer PRIMARY KEY, a text, v integer);
 INSERT INTO swapped VALUES (1, 'x', 0);
 SELECT rowbranch.enable('swapped');

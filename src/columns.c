@@ -30,6 +30,7 @@ static bool keeping_in_step = false;
 static TransactionId rows_without_history_since = InvalidTransactionId;
 
 static void run_the_gate(bool ahead_of_a_branch);
+static void bring_in_step(bool ahead_of_a_branch);
 static void run_past_the_gate(char *statement);
 static bool is_kept_beside_a_table(Oid relation_oid);
 
@@ -99,21 +100,45 @@ rowbranch_this_transaction_left_rows_without_history(void)
 static void
 run_the_gate(bool ahead_of_a_branch)
 {
-	Oid			argument_types[1] = {BOOLOID};
-	Datum		arguments[1] = {BoolGetDatum(ahead_of_a_branch)};
-
 	if (keeping_in_step)
 		return;
 	keeping_in_step = true;
 	PG_TRY();
 	{
-		rowbranch_call_as_the_owner_of_the_schema("bring_in_step", 1, argument_types, arguments);
+		bring_in_step(ahead_of_a_branch);
 	}
 	PG_FINALLY();
 	{
 		keeping_in_step = false;
 	}
 	PG_END_TRY();
+}
+
+void
+rowbranch_change_behind_the_gate(void (*change) (Oid table_oid), Oid table_oid)
+{
+	bool		was_keeping_in_step = keeping_in_step;
+
+	keeping_in_step = true;
+	PG_TRY();
+	{
+		change(table_oid);
+		bring_in_step(false);
+	}
+	PG_FINALLY();
+	{
+		keeping_in_step = was_keeping_in_step;
+	}
+	PG_END_TRY();
+}
+
+static void
+bring_in_step(bool ahead_of_a_branch)
+{
+	Oid			argument_types[1] = {BOOLOID};
+	Datum		arguments[1] = {BoolGetDatum(ahead_of_a_branch)};
+
+	rowbranch_call_as_the_owner_of_the_schema("bring_in_step", 1, argument_types, arguments);
 }
 
 static void
