@@ -297,8 +297,11 @@ LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_copy_missing_value';
 CREATE FUNCTION rowbranch.copy_generation_expression(tbl regclass, table_attnum integer, beside regclass, fixed integer) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_copy_generation_expression';
 
-CREATE FUNCTION rowbranch.copy_index(of_the_table regclass, beside regclass, named name, unique_among_live_rows boolean) RETURNS void
-LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_copy_index';
+CREATE FUNCTION rowbranch.copy_index(of_the_table regclass, beside regclass, named name, unique_among_live_rows boolean, excludes_by name) RETURNS void
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_copy_index';
+
+CREATE FUNCTION rowbranch.method_that_excludes(held_by regclass) RETURNS name
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_method_that_excludes';
 
 CREATE FUNCTION rowbranch.drop_copy(tbl regclass, copy regclass) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_drop_copy';
@@ -307,21 +310,25 @@ CREATE FUNCTION rowbranch.table_is_held(tbl regclass) RETURNS boolean
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_table_is_held';
 
 CREATE FUNCTION rowbranch.copies_wanted(tbl regclass, history regclass, layer regclass, layer_history regclass)
-RETURNS TABLE (indexrelid oid, beside oid, named name, unique_among_live_rows boolean)
+RETURNS TABLE (indexrelid oid, beside oid, named name, unique_among_live_rows boolean, excludes_by name)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     SELECT i.indexrelid, relation_beside.oid,
            (relation_beside.relname || '_copy_' ||
             substr(encode(sha256(convert_to(concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption, c.reloptions, i.indexprs::text,
                                                       CASE WHEN held.on_a_branch AND relation_beside.oid = layer
-                                                           THEN concat_ws('/', 'unique', i.indnullsnotdistinct, i.indpred::text) END),
+                                                           THEN concat_ws('/', coalesce(held.excludes_by, 'unique'), i.indnullsnotdistinct, i.indpred::text, held.operators) END),
                                             'UTF8')), 'hex'), 1, 32))::name,
-           held.on_a_branch AND relation_beside.oid = layer
+           held.on_a_branch AND relation_beside.oid = layer,
+           CASE WHEN held.on_a_branch AND relation_beside.oid = layer THEN held.excludes_by END
       FROM pg_index i
       JOIN pg_class c ON c.oid = i.indexrelid
       JOIN pg_class relation_beside ON relation_beside.oid IN (history, layer, layer_history)
-     CROSS JOIN LATERAL (SELECT i.indisunique AND i.indimmediate AND NOT i.indisexclusion
+      LEFT JOIN LATERAL (SELECT rowbranch.method_that_excludes(i.indexrelid), k.conexclop::text
+                           FROM pg_constraint k WHERE k.conrelid = tbl AND k.conindid = i.indexrelid AND k.contype = 'x') AS excluding(excludes_by, operators) ON i.indisexclusion
+     CROSS JOIN LATERAL (SELECT (i.indisunique AND NOT i.indisexclusion OR excluding.excludes_by IS NOT NULL) AND i.indimmediate
                                 AND i.indnatts < current_setting('max_index_keys')::integer
-                                AND concat(i.indexprs::text, i.indpred::text) !~ ':varattno 0 ') AS held(on_a_branch)
+                                AND concat(i.indexprs::text, i.indpred::text) !~ ':varattno 0 ',
+                                excluding.excludes_by, excluding.operators) AS held(on_a_branch, excludes_by, operators)
      WHERE i.indrelid = tbl AND NOT i.indisprimary AND i.indisvalid
        AND (i.indexprs IS NULL OR (held.on_a_branch AND relation_beside.oid = layer))
        AND (i.indpred IS NULL OR held.on_a_branch)
@@ -331,7 +338,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 CREATE FUNCTION rowbranch.copies_out_of_step(tbl regclass, history regclass, layer regclass, layer_history regclass)
-RETURNS TABLE (to_copy regclass, beside regclass, named name, to_drop regclass, unique_among_live_rows boolean)
+RETURNS TABLE (to_copy regclass, beside regclass, named name, to_drop regclass, unique_among_live_rows boolean, excludes_by name)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     WITH wanted AS (
         SELECT * FROM rowbranch.copies_wanted(tbl, history, layer, layer_history)
@@ -342,11 +349,11 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
           JOIN pg_class relation_beside ON relation_beside.oid = i.indrelid
          WHERE i.indrelid IN (history, layer, layer_history) AND starts_with(copy.relname, relation_beside.relname || '_copy_')
     )
-    SELECT NULL::regclass, made.beside::regclass, NULL::name, made.oid::regclass, NULL::boolean
+    SELECT NULL::regclass, made.beside::regclass, NULL::name, made.oid::regclass, NULL::boolean, NULL::name
       FROM made
      WHERE NOT made.indisvalid OR NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)
     UNION ALL
-    SELECT wanted.indexrelid::regclass, wanted.beside::regclass, wanted.named, NULL::regclass, wanted.unique_among_live_rows
+    SELECT wanted.indexrelid::regclass, wanted.beside::regclass, wanted.named, NULL::regclass, wanted.unique_among_live_rows, wanted.excludes_by
       FROM wanted
      WHERE NOT EXISTS (SELECT 1 FROM made WHERE made.relname = wanted.named AND made.indisvalid)
      ORDER BY 4 NULLS LAST
@@ -802,6 +809,7 @@ DECLARE
     branch rowbranch.branch_list;
     held record;
     twice text;
+    beside text;
 BEGIN
     SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
     LOCK TABLE rowbranch.branch_list IN SHARE MODE;
@@ -810,10 +818,12 @@ BEGIN
         RETURN;
     END IF;
     IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN
-        RAISE EXCEPTION 'table %, enabled for branching, cannot have a unique index made in a transaction above READ COMMITTED', tbl USING ERRCODE = '0A000';
+        RAISE EXCEPTION 'table %, enabled for branching, cannot have a unique index or an exclusion constraint made in a transaction above READ COMMITTED', tbl USING ERRCODE = '0A000';
     END IF;
-    SELECT c.relname AS index_name, t.relowner AS table_owner,
+    SELECT c.relname AS index_name, t.relowner AS table_owner, i.indisexclusion AS excludes,
            string_agg(format('rb_v%s', k), ', ' ORDER BY k) AS value_names,
+           string_agg(format('%%1$s.rb_v%s::text', k), ', ' ORDER BY k) AS shown_values,
+           string_agg(format('%%1$s.rb_v%s', k), ', ' ORDER BY k) AS named_values,
            string_agg(pg_get_indexdef(i.indexrelid, k, true), ', ' ORDER BY k) AS shown_names,
            CASE WHEN i.indnullsnotdistinct THEN '' ELSE string_agg(format(' AND rb_v%s IS NOT NULL', k), '' ORDER BY k) END AS and_not_null
       INTO held
@@ -822,8 +832,30 @@ BEGIN
       JOIN pg_class t ON t.oid = i.indrelid
      CROSS JOIN generate_series(1, i.indnkeyatts) AS k
      WHERE i.indexrelid = held_by
-     GROUP BY c.relname, t.relowner, i.indnullsnotdistinct;
+     GROUP BY c.relname, t.relowner, i.indisexclusion, i.indnullsnotdistinct;
     FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE NOT b.is_tag ORDER BY b.name LOOP
+        IF held.excludes THEN
+            SELECT found.one, found.another INTO twice, beside
+              FROM rowbranch.rows_as(held.table_owner,
+                                     format('WITH rb_read AS MATERIALIZED (SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all),'
+                                            ' rb_changed AS MATERIALIZED (SELECT * FROM rb_read WHERE rb_in AND NOT EXISTS (SELECT 1 FROM (SELECT rb_all.*, %1$s FROM %6$s AS rb_all) AS rb_main'
+                                            ' WHERE rb_main.rb_in AND %7$s AND record_image_eq(ROW(%8$s), ROW(%9$s))))'
+                                            ' SELECT concat_ws('', '', %3$s), concat_ws('', '', %4$s) FROM rb_changed AS rb_new CROSS JOIN LATERAL (SELECT rb_inherited.* FROM (SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited'
+                                            ' WHERE rb_inherited.rb_in AND NOT (%10$s) AND %5$s LIMIT 1) AS rb_inherited LIMIT 1',
+                                            rowbranch.held_values_sql(held_by, true),
+                                            rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under),
+                                            format(held.shown_values, 'rb_new'), format(held.shown_values, 'rb_inherited'), rowbranch.same_values_sql(held_by), tbl,
+                                            rowbranch.key_list(tbl, 'rowbranch.same_key(rb_main.%1$I, rb_read.%1$I)', ' AND '),
+                                            format(held.named_values, 'rb_main'), format(held.named_values, 'rb_read'),
+                                            rowbranch.key_list(tbl, 'rowbranch.same_key(rb_inherited.%1$I, rb_new.%1$I)', ' AND ')),
+                                     'pg_catalog, pg_temp', true) AS found(one text, another text);
+            IF twice IS NOT NULL THEN
+                RAISE EXCEPTION 'could not create exclusion constraint "%"', held.index_name
+                    USING ERRCODE = '23P01',
+                          DETAIL = format('Key (%1$s)=(%2$s) conflicts with key (%1$s)=(%3$s) in the rows that branch "%4$s" reads.', held.shown_names, twice, beside, branch.name);
+            END IF;
+            CONTINUE;
+        END IF;
         SELECT found.key INTO twice
           FROM rowbranch.rows_as(held.table_owner,
                                  format('SELECT concat_ws('', '', %1$s) FROM (SELECT %2$s FROM (%3$s) AS rb_all OFFSET 0) AS rb_read'
@@ -891,6 +923,8 @@ BEGIN
                        OR EXISTS (SELECT 1 FROM rowbranch.checks_out_of_step(e.relid, e.layer))
                        OR EXISTS (SELECT 1 FROM rowbranch.layer_triggers_out_of_step(e.relid, e.layer)) LOOP
         PERFORM rowbranch.drop_checks_out_of_step(storage);
+        PERFORM rowbranch.drop_copy(storage.relid, s.to_drop)
+           FROM rowbranch.copies_out_of_step(storage.relid, storage.history, storage.layer, storage.layer_history) AS s WHERE s.to_drop IS NOT NULL;
         PERFORM rowbranch.follow_columns(storage);
         IF NOT rowbranch.key_out_of_step(storage.relid, storage.history)
            AND NOT EXISTS (SELECT 1
@@ -918,7 +952,7 @@ BEGIN
       CROSS JOIN LATERAL rowbranch.copies_out_of_step(e.relid, e.history, e.layer, e.layer_history) AS out_of_step
       WHERE out_of_step.unique_among_live_rows AND rowbranch.table_is_held(e.relid);
     PERFORM CASE WHEN out_of_step.to_drop IS NULL
-                 THEN rowbranch.copy_index(out_of_step.to_copy, out_of_step.beside, out_of_step.named, out_of_step.unique_among_live_rows)
+                 THEN rowbranch.copy_index(out_of_step.to_copy, out_of_step.beside, out_of_step.named, out_of_step.unique_among_live_rows, out_of_step.excludes_by)
                  ELSE rowbranch.drop_copy(e.relid, out_of_step.to_drop) END
        FROM rowbranch.enabled e
       CROSS JOIN LATERAL rowbranch.copies_out_of_step(e.relid, e.history, e.layer, e.layer_history) AS out_of_step
@@ -1383,10 +1417,13 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.duplicate_value(held_by regclass, shown text[], key_names text) RETURNS boolean
+CREATE FUNCTION rowbranch.taken_value(held_by regclass, shown text[], existing text[], key_names text) RETURNS boolean
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     held record;
+    refusal text;
+    code text;
+    detail text;
 BEGIN
     SELECT c.relname AS index_name, t.relname AS table_name, n.nspname AS schema_name,
            NOT row_security_active(t.oid)
@@ -1399,33 +1436,45 @@ BEGIN
       JOIN pg_class t ON t.oid = i.indrelid
       JOIN pg_namespace n ON n.oid = t.relnamespace
      WHERE i.indexrelid = held_by;
-    IF held.shows_the_key THEN
-        RAISE EXCEPTION 'duplicate key value violates unique constraint "%"', held.index_name
-            USING ERRCODE = '23505',
-                  DETAIL = format('Key (%s)=(%s) already exists.', key_names, array_to_string(shown, ', ', 'null')),
-                  CONSTRAINT = held.index_name, TABLE = held.table_name, SCHEMA = held.schema_name;
+    IF existing IS NULL THEN
+        code := '23505';
+        refusal := format('duplicate key value violates unique constraint "%s"', held.index_name);
+        detail := format('Key (%s)=(%s) already exists.', key_names, array_to_string(shown, ', ', 'null'));
+    ELSE
+        code := '23P01';
+        refusal := format('conflicting key value violates exclusion constraint "%s"', held.index_name);
+        detail := CASE WHEN held.shows_the_key
+                       THEN format('Key (%1$s)=(%2$s) conflicts with existing key (%1$s)=(%3$s).', key_names, array_to_string(shown, ', ', 'null'), array_to_string(existing, ', ', 'null'))
+                       ELSE 'Key conflicts with existing key.' END;
     END IF;
-    RAISE EXCEPTION 'duplicate key value violates unique constraint "%"', held.index_name
-        USING ERRCODE = '23505', CONSTRAINT = held.index_name, TABLE = held.table_name, SCHEMA = held.schema_name;
+    IF held.shows_the_key OR existing IS NOT NULL THEN
+        RAISE EXCEPTION USING MESSAGE = refusal, ERRCODE = code, DETAIL = detail, CONSTRAINT = held.index_name, TABLE = held.table_name, SCHEMA = held.schema_name;
+    END IF;
+    RAISE EXCEPTION USING MESSAGE = refusal, ERRCODE = code, CONSTRAINT = held.index_name, TABLE = held.table_name, SCHEMA = held.schema_name;
 END
 $$;
 
 CREATE FUNCTION rowbranch.free_values_sql(tbl regclass, inherited_read text) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT coalesce(string_agg(format(', CASE WHEN EXISTS (SELECT 1 FROM (SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited,'
+    SELECT coalesce(string_agg(format(CASE WHEN i.indisexclusion
+                                           THEN ', CASE WHEN (SELECT rowbranch.taken_value(%4$L::regclass, rb_met.given, rb_met.existing, rowbranch.key_names(%4$L::regclass, %7$s))'
+                                                ' FROM (SELECT ARRAY[%9$s], ARRAY[%8$s] FROM (SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited, (SELECT %1$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new'
+                                                ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0) AS rb_met(given, existing) LIMIT 1) THEN false ELSE true END AS %6$I'
+                                           ELSE ', CASE WHEN EXISTS (SELECT 1 FROM (SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited,'
                                       ' (SELECT %1$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new'
                                       ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s)'
-                                      ' THEN rowbranch.duplicate_value(%4$L::regclass, (SELECT ARRAY[%5$s] FROM (SELECT rb_row.*) AS rb_one),'
+                                      ' THEN rowbranch.taken_value(%4$L::regclass, (SELECT ARRAY[%5$s] FROM (SELECT rb_row.*) AS rb_one), NULL,'
                                       ' rowbranch.key_names(%4$L::regclass, %7$s))'
-                                      ' ELSE true END AS %6$I',
+                                      ' ELSE true END AS %6$I' END,
                                       rowbranch.held_values_sql(w.indexrelid, false), inherited_read, rowbranch.same_values_sql(w.indexrelid), w.indexrelid, held.shown,
-                                      w.indexrelid::text || ' ' || w.named, i.indnkeyatts),
+                                      w.indexrelid::text || ' ' || w.named, i.indnkeyatts, held.inherited, held.given),
                                '' ORDER BY w.indexrelid), '')
       FROM rowbranch.enabled e
      CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
       JOIN pg_index i ON i.indexrelid = w.indexrelid
-     CROSS JOIN LATERAL (SELECT string_agg(format('(%s)::text', pg_get_indexdef(i.indexrelid, k, false)), ', ' ORDER BY k)
-                           FROM generate_series(1, i.indnkeyatts) AS k) AS held(shown)
+     CROSS JOIN LATERAL (SELECT string_agg(format('(%s)::text', pg_get_indexdef(i.indexrelid, k, false)), ', ' ORDER BY k),
+                                string_agg(format('rb_inherited.rb_v%s::text', k), ', ' ORDER BY k), string_agg(format('rb_new.rb_v%s::text', k), ', ' ORDER BY k)
+                           FROM generate_series(1, i.indnkeyatts) AS k) AS held(shown, inherited, given)
      WHERE e.relid = tbl AND w.unique_among_live_rows
 $$;
 
@@ -1604,10 +1653,14 @@ $$;
 
 CREATE FUNCTION rowbranch.same_values_sql(held_by regclass) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT string_agg(format(CASE WHEN i.indnullsnotdistinct
+    SELECT string_agg(format(CASE WHEN i.indisexclusion THEN 'rb_inherited.rb_v%1$s OPERATOR(%2$I.%3$s) rb_new.rb_v%1$s AND rb_new.rb_v%1$s OPERATOR(%2$I.%3$s) rb_inherited.rb_v%1$s'
+                                  WHEN i.indnullsnotdistinct
                                   THEN '(rowbranch.same_value(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s) OR (rb_inherited.rb_v%1$s IS NULL AND rb_new.rb_v%1$s IS NULL))'
-                                  ELSE 'rowbranch.same_value(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)' END, k), ' AND ' ORDER BY k)
+                                  ELSE 'rowbranch.same_value(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)' END, k, n.nspname, o.oprname), ' AND ' ORDER BY k)
       FROM pg_index i CROSS JOIN LATERAL generate_series(1, i.indnkeyatts) AS k
+      LEFT JOIN pg_constraint c ON c.conrelid = i.indrelid AND c.conindid = i.indexrelid AND c.contype = 'x'
+      LEFT JOIN pg_operator o ON o.oid = c.conexclop[k]
+      LEFT JOIN pg_namespace n ON n.oid = o.oprnamespace
      WHERE i.indexrelid = held_by
 $$;
 
@@ -2396,7 +2449,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer) 
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.relay_before(), rowbranch.relay_rows(), rowbranch.relay_to_constraint_trigger(), rowbranch.relay_moved_keys(), rowbranch.sort_inserted_rows(), rowbranch.sort_updated_rows(), rowbranch.call_triggers_ahead(), rowbranch.call_triggers_behind(), rowbranch.follow_triggers(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text), rowbranch.refuse_keys_broken_by_taking(text, bigint, integer, integer[], bigint[], regclass[], regclass[]), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(regclass, regclass), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.key_out_of_step(regclass, regclass), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean),rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass),rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass),rowbranch.refuse_beside_a_branch(regclass, text), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.key_out_of_step(regclass, regclass), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(regclass),rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass),rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass),rowbranch.refuse_beside_a_branch(regclass, text), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
 
 CREATE EVENT TRIGGER rowbranch_keep_in_step ON ddl_command_end
     EXECUTE FUNCTION rowbranch.keep_in_step();

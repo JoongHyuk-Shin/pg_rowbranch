@@ -1460,7 +1460,7 @@ ERROR:  could not create unique index "singled_note"
 DETAIL:  Key (note)=(x) is duplicated in the rows that branch "twice" reads or changed.
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 CREATE UNIQUE INDEX singled_code ON singled (code);
-ERROR:  table public.singled, enabled for branching, cannot have a unique index made in a transaction above READ COMMITTED
+ERROR:  table public.singled, enabled for branching, cannot have a unique index or an exclusion constraint made in a transaction above READ COMMITTED
 ROLLBACK;
 \set VERBOSITY terse
 SELECT count(*) AS indexes_left_by_the_refused_statements FROM pg_index WHERE indrelid = 'singled'::regclass AND NOT indisprimary;
@@ -1727,7 +1727,7 @@ SELECT made_as FROM copies_of_shaped WHERE made_as LIKE 'CREATE INDEX hist%' OR 
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (b)
 (6 rows)
 
-SELECT rowbranch.copy_index('shaped_a', 'shaped', 'made_by_hand', false);
+SELECT rowbranch.copy_index('shaped_a', 'shaped', 'made_by_hand', false, NULL);
 ERROR:  "shaped" is not a relation pg_rowbranch keeps beside a table
 BEGIN;
 LOCK TABLE shaped IN ACCESS EXCLUSIVE MODE;

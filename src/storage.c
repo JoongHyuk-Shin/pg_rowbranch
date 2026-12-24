@@ -10,6 +10,7 @@
 #include "catalog/dependency.h"
 #include "catalog/pg_namespace.h"
 #include "catalog/pg_attrdef.h"
+#include "catalog/pg_collation.h"
 #include "catalog/pg_constraint.h"
 #include "storage/lmgr.h"
 #include "tcop/pquery.h"
@@ -60,6 +61,7 @@ PG_FUNCTION_INFO_V1(rowbranch_generation_expression_is_copied);
 PG_FUNCTION_INFO_V1(rowbranch_copy_check);
 PG_FUNCTION_INFO_V1(rowbranch_check_is_copied);
 PG_FUNCTION_INFO_V1(rowbranch_copy_index);
+PG_FUNCTION_INFO_V1(rowbranch_method_that_excludes);
 PG_FUNCTION_INFO_V1(rowbranch_drop_copy);
 PG_FUNCTION_INFO_V1(rowbranch_table_is_held);
 PG_FUNCTION_INFO_V1(rowbranch_has_column_made_from_tableoid);
@@ -72,6 +74,7 @@ typedef struct CopyOutOfStep
 	char	   *named;
 	Oid			to_drop;
 	bool		unique_among_live_rows;
+	char	   *excludes_by;
 } CopyOutOfStep;
 
 typedef struct EnabledHere
@@ -94,7 +97,9 @@ static void keep_trigger_firing(Oid trigger_oid);
 static List *copies_out_of_step(Oid table_oid, MemoryContext kept_in);
 static void start_the_next_transaction(MemoryContext of_the_portal);
 static void drop_concurrently(Oid copy_oid);
-static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, bool concurrently);
+static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool concurrently);
+static void exclude_among_one_branch(IndexStmt *copy, const char *excludes_by, Oid beside_oid);
+static bool every_operator_is_of(Relation index, Oid access_method, int strategy);
 static AttrMap *places_beside(Relation table, Oid beside_oid);
 static Node *check_of_the_layer(Oid constraint_oid, Oid layer_oid);
 static Node *check_expression(Oid constraint_oid, Oid *relation_oid);
@@ -499,7 +504,8 @@ rowbranch_copy_index(PG_FUNCTION_ARGS)
 	Oid			beside_oid = PG_GETARG_OID(1);
 
 	rowbranch_require_own_storage_relation(beside_oid);
-	make_copy(index_oid, IndexGetRelation(index_oid, true), beside_oid, NameStr(*PG_GETARG_NAME(2)), PG_GETARG_BOOL(3), false);
+	make_copy(index_oid, IndexGetRelation(index_oid, true), beside_oid, NameStr(*PG_GETARG_NAME(2)), PG_GETARG_BOOL(3),
+			  PG_ARGISNULL(4) ? NULL : NameStr(*PG_GETARG_NAME(4)), false);
 	PG_RETURN_VOID();
 }
 
@@ -514,13 +520,16 @@ rowbranch_drop_copy(PG_FUNCTION_ARGS)
 {
 	Oid			table_oid = PG_GETARG_OID(0);
 	ObjectAddress copy = {RelationRelationId, PG_GETARG_OID(1), 0};
+	Oid			constraint_oid = get_index_constraint(copy.objectId);
 	Oid			beside_oid = IndexGetRelation(copy.objectId, true);
 
 	if (!OidIsValid(beside_oid) || !CheckRelationOidLockedByMe(table_oid, AccessExclusiveLock, true))
 		PG_RETURN_VOID();
 	rowbranch_require_own_storage_relation(beside_oid);
 	LockRelationOid(beside_oid, AccessExclusiveLock);
-	if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(copy.objectId)))
+	if (OidIsValid(constraint_oid))
+		ObjectAddressSet(copy, ConstraintRelationId, constraint_oid);
+	if (OidIsValid(constraint_oid) || SearchSysCacheExists1(RELOID, ObjectIdGetDatum(copy.objectId)))
 		performDeletion(&copy, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
 	PG_RETURN_VOID();
 }
@@ -541,10 +550,10 @@ rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid)
 			Datum		arguments[2] = {ObjectIdGetDatum(one->table), ObjectIdGetDatum(one->to_copy)};
 
 			rowbranch_call_as_the_owner_of_the_schema("refuse_values_held_twice", 2, argument_types, arguments);
-			make_copy(one->to_copy, one->table, one->beside, one->named, true, false);
+			make_copy(one->to_copy, one->table, one->beside, one->named, true, one->excludes_by, false);
 		}
 		else
-			make_copy(one->to_copy, one->table, one->beside, one->named, false, true);
+			make_copy(one->to_copy, one->table, one->beside, one->named, false, NULL, true);
 	}
 }
 
@@ -562,7 +571,7 @@ copies_out_of_step(Oid table_oid, MemoryContext kept_in)
 	PG_TRY();
 	{
 		SPI_connect();
-		if (SPI_execute_with_args("SELECT e.relid, s.to_copy, s.beside, s.named, s.to_drop, s.unique_among_live_rows"
+		if (SPI_execute_with_args("SELECT e.relid, s.to_copy, s.beside, s.named, s.to_drop, s.unique_among_live_rows, s.excludes_by"
 								  "  FROM rowbranch.enabled e"
 								  " CROSS JOIN LATERAL rowbranch.copies_out_of_step(e.relid, e.history, e.layer, e.layer_history) AS s"
 								  " WHERE e.relid = $1",
@@ -584,6 +593,8 @@ copies_out_of_step(Oid table_oid, MemoryContext kept_in)
 			one->named = is_null ? NULL : pstrdup(NameStr(*DatumGetName(named)));
 			one->to_drop = DatumGetObjectId(SPI_getbinval(listed, columns, 5, &is_null));
 			one->unique_among_live_rows = DatumGetBool(SPI_getbinval(listed, columns, 6, &is_null)) && !is_null;
+			named = SPI_getbinval(listed, columns, 7, &is_null);
+			one->excludes_by = is_null ? NULL : pstrdup(NameStr(*DatumGetName(named)));
 			found = lappend(found, one);
 			MemoryContextSwitchTo(of_the_query);
 		}
@@ -626,7 +637,7 @@ drop_concurrently(Oid copy_oid)
 }
 
 static void
-make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, bool concurrently)
+make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool concurrently)
 {
 	Relation	table = try_table_open(table_oid, AccessShareLock);
 	Relation	index_of_the_table;
@@ -668,10 +679,13 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	copy->isconstraint = false;
 	copy->deferrable = false;
 	copy->initdeferred = false;
-	copy->excludeOpNames = NIL;
+	if (excludes_by != NULL)
+		exclude_among_one_branch(copy, excludes_by, beside_oid);
+	else
+		copy->excludeOpNames = NIL;
 	copy->tableSpace = NULL;
 	copy->reset_default_tblspc = true;
-	if (index_of_the_table->rd_rel->relam == BTREE_AM_OID && get_attnum(beside_oid, "rb_layer") != InvalidAttrNumber &&
+	if (excludes_by == NULL && index_of_the_table->rd_rel->relam == BTREE_AM_OID && get_attnum(beside_oid, "rb_layer") != InvalidAttrNumber &&
 		list_length(copy->indexParams) + list_length(copy->indexIncludingParams) < INDEX_MAX_KEYS)
 	{
 		IndexElem  *layer = makeNode(IndexElem);
@@ -681,6 +695,72 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	}
 	index_close(index_of_the_table, NoLock);
 	DefineIndex(beside_oid, copy, InvalidOid, InvalidOid, InvalidOid, -1, false, false, true, false, true);
+}
+
+static void
+exclude_among_one_branch(IndexStmt *copy, const char *excludes_by, Oid beside_oid)
+{
+	bool		by_ranges = strcmp(excludes_by, "gist") == 0;
+	IndexElem  *layer = makeNode(IndexElem);
+
+	if (strcmp(copy->accessMethod, excludes_by) != 0)
+	{
+		copy->options = NIL;
+		foreach_node(IndexElem, element, copy->indexParams)
+			element->opclass = element->opclassopts = NIL;
+	}
+	copy->accessMethod = pstrdup(excludes_by);
+	copy->isconstraint = true;
+	if (by_ranges)
+	{
+		Var		   *number = makeVar(1, get_attnum(beside_oid, "rb_layer"), INT4OID, -1, InvalidOid, 0);
+
+		layer->expr = (Node *) makeFuncExpr(F_INT4RANGE_INT4_INT4_TEXT, INT4RANGEOID,
+											list_make3(number, copyObject(number), makeConst(TEXTOID, -1, DEFAULT_COLLATION_OID, -1, CStringGetTextDatum("[]"), false, false)),
+											InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
+	}
+	else
+		layer->name = "rb_layer";
+	copy->indexParams = lcons(layer, copy->indexParams);
+	copy->excludeOpNames = lcons(list_make2(makeString("pg_catalog"), makeString(by_ranges ? "&&" : "=")), copy->excludeOpNames);
+}
+
+Datum
+rowbranch_method_that_excludes(PG_FUNCTION_ARGS)
+{
+	Relation	index = index_open(PG_GETARG_OID(0), AccessShareLock);
+	Oid			access_method = index->rd_rel->relam;
+	const char *method = NULL;
+
+	if (access_method == GIST_AM_OID || access_method == BTREE_AM_OID)
+		method = access_method == GIST_AM_OID ? "gist" : "btree";
+	else if (every_operator_is_of(index, BTREE_AM_OID, BTEqualStrategyNumber))
+		method = "btree";
+	else if (every_operator_is_of(index, GIST_AM_OID, InvalidStrategy))
+		method = "gist";
+	index_close(index, AccessShareLock);
+	if (method == NULL)
+		PG_RETURN_NULL();
+	PG_RETURN_DATUM(DirectFunctionCall1(namein, CStringGetDatum(method)));
+}
+
+static bool
+every_operator_is_of(Relation index, Oid access_method, int strategy)
+{
+	Oid		   *operators;
+	Oid		   *functions;
+	uint16	   *strategies;
+
+	RelationGetExclusionInfo(index, &operators, &functions, &strategies);
+	for (int place = 0; place < IndexRelationGetNumberOfKeyAttributes(index); place++)
+	{
+		Oid			default_class = GetDefaultOpClass(index->rd_opcintype[place], access_method);
+		int			found = OidIsValid(default_class) ? get_op_opfamily_strategy(operators[place], get_opclass_family(default_class)) : InvalidStrategy;
+
+		if (found == InvalidStrategy || (strategy != InvalidStrategy && found != strategy))
+			return false;
+	}
+	return true;
 }
 
 static AttrMap *

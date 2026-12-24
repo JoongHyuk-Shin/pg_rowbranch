@@ -879,8 +879,8 @@ case "$mutation" in
     sed -i 's/^\t\tcopy->indexParams = lcons(layer, copy->indexParams);$/\t\tcopy->indexParams = lappend(copy->indexParams, layer);/' src/storage.c
     grep -c 'copy->indexParams = lappend(copy->indexParams, layer);' src/storage.c ;;
   layer_in_front_of_every_copy)
-    sed -i 's/^\tif (index_of_the_table->rd_rel->relam == BTREE_AM_OID \&\& get_attnum/\tif (get_attnum/' src/storage.c
-    grep -c '^	if (get_attnum(beside_oid, "rb_layer") != InvalidAttrNumber &&$' src/storage.c ;;
+    sed -i 's/^\tif (excludes_by == NULL \&\& index_of_the_table->rd_rel->relam == BTREE_AM_OID \&\& get_attnum/\tif (excludes_by == NULL \&\& get_attnum/' src/storage.c
+    grep -c '^	if (excludes_by == NULL && get_attnum(beside_oid, "rb_layer") != InvalidAttrNumber &&$' src/storage.c ;;
   layer_in_front_of_a_copy_with_every_column_taken)
     sed -i 's/ + list_length(copy->indexIncludingParams) < INDEX_MAX_KEYS)$/ + list_length(copy->indexIncludingParams) < INDEX_MAX_KEYS + 1)/' src/storage.c
     grep -c ' < INDEX_MAX_KEYS + 1)$' src/storage.c ;;
@@ -1329,8 +1329,9 @@ case "$mutation" in
     sed -i "s/' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3\$s)'\$/' WHERE rb_new.rb_in AND %3\$s)'/" pg_rowbranch--0.2.sql
     grep -c "' WHERE rb_new.rb_in AND %3\$s)'\$" pg_rowbranch--0.2.sql ;;
   nulls_of_inherited_rows_told_apart)
-    sed -i 's/SELECT string_agg(format(CASE WHEN i.indnullsnotdistinct$/SELECT string_agg(format(CASE WHEN false/' pg_rowbranch--0.2.sql
-    grep -c 'SELECT string_agg(format(CASE WHEN false$' pg_rowbranch--0.2.sql ;;
+    OLD='                                  WHEN i.indnullsnotdistinct
+                                  THEN '\''(' NEW='                                  WHEN false
+                                  THEN '\''(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   nulls_as_one_value_compared_without_an_index)
     sed -i "s/THEN '(rowbranch.same_value(rb_inherited.rb_v%1\$s, rb_new.rb_v%1\$s) OR (rb_inherited.rb_v%1\$s IS NULL AND rb_new.rb_v%1\$s IS NULL))'\$/THEN 'rb_inherited.rb_v%1\$s IS NOT DISTINCT FROM rb_new.rb_v%1\$s'/" pg_rowbranch--0.2.sql
     grep -c "THEN 'rb_inherited.rb_v%1\$s IS NOT DISTINCT FROM rb_new.rb_v%1\$s'\$" pg_rowbranch--0.2.sql ;;
@@ -1359,11 +1360,11 @@ case "$mutation" in
     sed -i 's/^\( *held.value_names, rowbranch.held_values_sql(held_by,\) true),$/\1 false),/' pg_rowbranch--0.2.sql
     grep -c 'held.value_names, rowbranch.held_values_sql(held_by, false),$' pg_rowbranch--0.2.sql ;;
   duplicate_raised_under_the_search_path_of_the_session)
-    sed -i '/^CREATE FUNCTION rowbranch.duplicate_value(/,/^\$\$;$/ s/^LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS \$\$$/LANGUAGE plpgsql AS $$/' pg_rowbranch--0.2.sql
-    sed -n '/^CREATE FUNCTION rowbranch.duplicate_value(/,/^\$\$;$/p' pg_rowbranch--0.2.sql | grep -c '^LANGUAGE plpgsql AS \$\$$' ;;
+    OLD='existing text[], key_names text) RETURNS boolean
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS' NEW='existing text[], key_names text) RETURNS boolean
+LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   constraint_without_overlaps_held_as_a_unique_index)
-    sed -i 's/^     CROSS JOIN LATERAL (SELECT i.indisunique AND i.indimmediate AND NOT i.indisexclusion$/     CROSS JOIN LATERAL (SELECT i.indisunique AND i.indimmediate/' pg_rowbranch--0.2.sql
-    grep -c '^     CROSS JOIN LATERAL (SELECT i.indisunique AND i.indimmediate$' pg_rowbranch--0.2.sql ;;
+    OLD='(i.indisunique AND NOT i.indisexclusion OR' NEW='(i.indisunique OR' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   values_compared_without_the_collation_of_the_index)
     sed -i "s/^                                     (SELECT format(' COLLATE %I.%I', n.nspname, c.collname)\$/                                     (SELECT ''::text/" pg_rowbranch--0.2.sql
     grep -c "^                                     (SELECT ''::text\$" pg_rowbranch--0.2.sql ;;
@@ -1374,20 +1375,21 @@ case "$mutation" in
     sed -i "s/^           AND (has_table_privilege(t.oid, 'SELECT')\$/           AND (true/" pg_rowbranch--0.2.sql
     grep -c '^           AND (true$' pg_rowbranch--0.2.sql ;;
   constraint_that_can_be_deferred_held_at_once)
-    sed -i 's/^     CROSS JOIN LATERAL (SELECT i.indisunique AND i.indimmediate AND NOT i.indisexclusion$/     CROSS JOIN LATERAL (SELECT i.indisunique AND NOT i.indisexclusion/' pg_rowbranch--0.2.sql
-    grep -c '^     CROSS JOIN LATERAL (SELECT i.indisunique AND NOT i.indisexclusion$' pg_rowbranch--0.2.sql ;;
+    OLD='excluding.excludes_by IS NOT NULL) AND i.indimmediate
+' NEW='excluding.excludes_by IS NOT NULL)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   unique_copy_of_an_index_that_fills_the_keys)
     sed -i "s/^                                AND i.indnatts < current_setting('max_index_keys')::integer\$/                                AND true/" pg_rowbranch--0.2.sql
     grep -c '^                                AND true$' pg_rowbranch--0.2.sql ;;
   copy_of_an_index_on_the_whole_row)
-    sed -i "s/^                                AND concat(i.indexprs::text, i.indpred::text) !~ ':varattno 0 ') AS held(on_a_branch)\$/                                AND true) AS held(on_a_branch)/" pg_rowbranch--0.2.sql
-    grep -c '^                                AND true) AS held(on_a_branch)$' pg_rowbranch--0.2.sql ;;
+    OLD='                                AND concat(i.indexprs::text, i.indpred::text) !~ '\'':varattno 0 '\'',
+' NEW='                                AND true,
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   copies_named_without_their_expressions)
     sed -i 's/i.indoption, c.reloptions, i.indexprs::text,$/i.indoption, c.reloptions,/' pg_rowbranch--0.2.sql
     grep -c 'i.indoption, c.reloptions,$' pg_rowbranch--0.2.sql ;;
   unique_copies_named_without_their_predicate)
-    sed -i "s/THEN concat_ws('\\/', 'unique', i.indnullsnotdistinct, i.indpred::text) END),\$/THEN concat_ws('\\/', 'unique', i.indnullsnotdistinct) END),/" pg_rowbranch--0.2.sql
-    grep -c "THEN concat_ws('/', 'unique', i.indnullsnotdistinct) END),\$" pg_rowbranch--0.2.sql ;;
+    OLD='i.indnullsnotdistinct, i.indpred::text, held.operators)' NEW='i.indnullsnotdistinct, held.operators)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   unique_index_made_without_asking_the_branches)
     sed -i 's/^    PERFORM rowbranch.refuse_values_held_twice(e.relid, out_of_step.to_copy)$/    PERFORM 1/' pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1$' pg_rowbranch--0.2.sql ;;
@@ -2489,6 +2491,62 @@ case "$mutation" in
     OLD='	source->security_barrier = true;
 	source->ctename' NEW='	whole->limitOffset = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, FLOAT8PASSBYVAL);
 	source->ctename' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  changed_row_compared_with_itself)
+    OLD='rb_inherited.rb_in AND NOT (%10$s) AND' NEW='rb_inherited.rb_in AND' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  copies_of_a_dropped_column_left_until_later)
+    OLD='        PERFORM rowbranch.drop_copy(storage.relid, s.to_drop)
+           FROM rowbranch.copies_out_of_step(storage.relid, storage.history, storage.layer, storage.layer_history) AS s WHERE s.to_drop IS NOT NULL;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  exclusions_across_branches)
+    OLD='	copy->indexParams = lcons(layer, copy->indexParams);
+	copy->excludeOpNames = lcons(list_make2(makeString("pg_catalog"), makeString(by_ranges ? "&&" : "=")), copy->excludeOpNames);
+' NEW='	(void) layer;
+	(void) by_ranges;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  exclusions_not_held_among_a_branch_s_rows)
+    OLD='	if (excludes_by != NULL)
+		exclude_among' NEW='	if (false)
+		exclude_among' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  hash_exclusions_without_a_copy)
+    OLD='		method = "btree";
+	else if' NEW='		method = NULL;
+	else if' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  spgist_exclusions_without_a_copy)
+    OLD='	else if (every_operator_is_of(index, GIST_AM_OID, InvalidStrategy))
+' NEW='	else if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  copies_of_exclusions_dropped_as_indexes)
+    OLD='	if (OidIsValid(constraint_oid))
+		ObjectAddressSet' NEW='	if (false)
+		ObjectAddressSet' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  exclusions_raised_with_the_names_of_the_layer)
+    OLD='		raise_exclusion_of_the_table(raised, holder->eref->colnames);
+' NEW='		(void) raise_exclusion_of_the_table;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  detail_of_an_exclusion_with_the_layer)
+    OLD='			detail = without_the_layer_of_a_key(without_the_layer_of_a_key(detail, layer_name, " conflicts with existing key "), layer_name, "Key ");
+' NEW='			(void) without_the_layer_of_a_key;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  inherited_rows_not_asked_for_exclusions)
+    OLD='WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0)' NEW='WHERE false AND rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  exclusions_read_without_the_index)
+    OLD=' AND rb_new.rb_v%1$s OPERATOR(%2$I.%3$s) rb_inherited.rb_v%1$s'\''' NEW=''\''' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  branches_not_asked_for_exclusions)
+    OLD='            IF twice IS NOT NULL THEN
+                RAISE EXCEPTION '\''could not create exclusion' NEW='            IF false THEN
+                RAISE EXCEPTION '\''could not create exclusion' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  excluded_values_shown_to_everyone)
+    OLD='detail := CASE WHEN held.shows_the_key
+' NEW='detail := CASE WHEN true
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  copies_named_without_the_operators_that_exclude)
+    OLD=', i.indpred::text, held.operators)' NEW=', i.indpred::text)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  value_of_a_hidden_row_in_an_exclusion_error)
+    OLD='			detail = _("Key conflicts with existing key.");' NEW='			detail = detail;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  value_of_a_hidden_row_in_a_unique_error)
+    OLD='		if (check_enable_rls(table_oid, InvalidOid, true) == RLS_ENABLED)
+			detail = NULL;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

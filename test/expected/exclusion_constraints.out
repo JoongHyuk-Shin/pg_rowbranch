@@ -1,0 +1,490 @@
+\set VERBOSITY terse
+\setenv PGDATABASE :DBNAME
+SELECT format('CREATE TABLE %1$s (id integer PRIMARY KEY, room integer, during int4range, held boolean DEFAULT true, badge text, span int4range, seat integer, shift int4range,'
+              ' CONSTRAINT %1$s_apart EXCLUDE USING gist (during WITH &&) WHERE (held), CONSTRAINT %1$s_one_room EXCLUDE USING btree (room WITH =),'
+              ' CONSTRAINT %1$s_one_badge EXCLUDE USING hash (badge WITH =), CONSTRAINT %1$s_spans EXCLUDE USING spgist (span WITH &&),'
+              ' CONSTRAINT %1$s_seated EXCLUDE USING gist (int4range(seat, seat, ''[]'') WITH =, shift WITH &&));'
+              ' INSERT INTO %1$s SELECT n, n, int4range(n * 10, n * 10 + 5), true, ''badge '' || n, int4range(n * 10, n * 10 + 5), 1, int4range(n * 10, n * 10 + 5) FROM generate_series(1, 9) AS n', t)
+  FROM unnest(ARRAY['booked', 'plain_booked']) AS t \gexec
+CREATE TABLE booked (id integer PRIMARY KEY, room integer, during int4range, held boolean DEFAULT true, badge text, span int4range, seat integer, shift int4range, CONSTRAINT booked_apart EXCLUDE USING gist (during WITH &&) WHERE (held), CONSTRAINT booked_one_room EXCLUDE USING btree (room WITH =), CONSTRAINT booked_one_badge EXCLUDE USING hash (badge WITH =), CONSTRAINT booked_spans EXCLUDE USING spgist (span WITH &&), CONSTRAINT booked_seated EXCLUDE USING gist (int4range(seat, seat, '[]') WITH =, shift WITH &&)); INSERT INTO booked SELECT n, n, int4range(n * 10, n * 10 + 5), true, 'badge ' || n, int4range(n * 10, n * 10 + 5), 1, int4range(n * 10, n * 10 + 5) FROM generate_series(1, 9) AS n
+CREATE TABLE plain_booked (id integer PRIMARY KEY, room integer, during int4range, held boolean DEFAULT true, badge text, span int4range, seat integer, shift int4range, CONSTRAINT plain_booked_apart EXCLUDE USING gist (during WITH &&) WHERE (held), CONSTRAINT plain_booked_one_room EXCLUDE USING btree (room WITH =), CONSTRAINT plain_booked_one_badge EXCLUDE USING hash (badge WITH =), CONSTRAINT plain_booked_spans EXCLUDE USING spgist (span WITH &&), CONSTRAINT plain_booked_seated EXCLUDE USING gist (int4range(seat, seat, '[]') WITH =, shift WITH &&)); INSERT INTO plain_booked SELECT n, n, int4range(n * 10, n * 10 + 5), true, 'badge ' || n, int4range(n * 10, n * 10 + 5), 1, int4range(n * 10, n * 10 + 5) FROM generate_series(1, 9) AS n
+CREATE FUNCTION tried(statement text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    detail text;
+    named text;
+    of_table text;
+    of_schema text;
+    rows_written bigint;
+BEGIN
+    EXECUTE statement;
+    GET DIAGNOSTICS rows_written = ROW_COUNT;
+    RETURN format('%s written', rows_written);
+EXCEPTION WHEN exclusion_violation THEN
+    GET STACKED DIAGNOSTICS detail = PG_EXCEPTION_DETAIL, named = CONSTRAINT_NAME, of_table = TABLE_NAME, of_schema = SCHEMA_NAME;
+    RETURN concat_ws(' / ', SQLERRM, nullif(detail, ''), nullif(named, ''), of_schema || '.' || of_table);
+END
+$$;
+CREATE FUNCTION on_both(statement text) RETURNS TABLE (as_on_a_plain_table boolean, on_the_branch text) LANGUAGE sql AS $$
+    SELECT replace(tried(format(statement, 'plain_booked')), 'plain_booked', 'booked') = on_the_branch.outcome, on_the_branch.outcome
+      FROM (SELECT tried(format(statement, 'booked'))) AS on_the_branch(outcome)
+$$;
+CREATE FUNCTION held_beside(tbl regclass) RETURNS TABLE (holds text) LANGUAGE sql AS $$
+    SELECT pg_get_constraintdef(c.oid)
+      FROM pg_constraint c
+     WHERE c.conrelid = ('rowbranch_storage.layer_' || tbl::oid)::regclass AND c.contype = 'x'
+     ORDER BY 1
+$$;
+SELECT rowbranch.enable('booked');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT * FROM held_beside('booked');
+                                                                         holds                                                                         
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ EXCLUDE USING btree (rb_layer WITH =, badge WITH =) WHERE ((NOT rb_dead))
+ EXCLUDE USING btree (rb_layer WITH =, room WITH =) WHERE ((NOT rb_dead))
+ EXCLUDE USING gist (int4range(rb_layer, rb_layer, '[]'::text) WITH &&, during WITH &&) WHERE (((NOT rb_dead) AND held))
+ EXCLUDE USING gist (int4range(rb_layer, rb_layer, '[]'::text) WITH &&, int4range(seat, seat, '[]'::text) WITH =, shift WITH &&) WHERE ((NOT rb_dead))
+ EXCLUDE USING gist (int4range(rb_layer, rb_layer, '[]'::text) WITH &&, span WITH &&) WHERE ((NOT rb_dead))
+(5 rows)
+
+SELECT rowbranch.create_branch('booking'), rowbranch.create_branch('beside');
+ create_branch | create_branch 
+---------------+---------------
+               | 
+(1 row)
+
+SET rowbranch.branch = 'booking';
+SELECT * FROM on_both('INSERT INTO %s VALUES (10, 10, ''[12,13)'')');
+ as_on_a_plain_table |                                                                               on_the_branch                                                                                
+---------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_apart" / Key (during)=([12,13)) conflicts with existing key (during)=([10,15)). / booked_apart / public.booked
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s VALUES (10, 10, ''[12,13)'', false)');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s VALUES (11, 11, ''[200,210)'')');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s VALUES (12, 12, ''[205,206)'')');
+ as_on_a_plain_table |                                                                                 on_the_branch                                                                                  
+---------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_apart" / Key (during)=([205,206)) conflicts with existing key (during)=([200,210)). / booked_apart / public.booked
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s VALUES (12, 12, ''[205,206)'', false), (13, 13, ''[205,206)'', false), (14, NULL, NULL, true), (15, NULL, NULL, true)');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 4 written
+(1 row)
+
+SELECT * FROM on_both('UPDATE %s SET held = true WHERE id = 12');
+ as_on_a_plain_table |                                                                                 on_the_branch                                                                                  
+---------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_apart" / Key (during)=([205,206)) conflicts with existing key (during)=([200,210)). / booked_apart / public.booked
+(1 row)
+
+SELECT * FROM on_both('UPDATE %s SET held = true WHERE id = 10');
+ as_on_a_plain_table |                                                                               on_the_branch                                                                                
+---------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_apart" / Key (during)=([12,13)) conflicts with existing key (during)=([10,15)). / booked_apart / public.booked
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, room) VALUES (16, 3)');
+ as_on_a_plain_table |                                                                          on_the_branch                                                                           
+---------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_one_room" / Key (room)=(3) conflicts with existing key (room)=(3). / booked_one_room / public.booked
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, room) VALUES (16, 11)');
+ as_on_a_plain_table |                                                                           on_the_branch                                                                            
+---------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_one_room" / Key (room)=(11) conflicts with existing key (room)=(11). / booked_one_room / public.booked
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, badge) VALUES (16, ''badge 3'')');
+ as_on_a_plain_table |                                                                                  on_the_branch                                                                                   
+---------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_one_badge" / Key (badge)=(badge 3) conflicts with existing key (badge)=(badge 3). / booked_one_badge / public.booked
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, badge) VALUES (16, ''new''), (17, ''new'')');
+ as_on_a_plain_table |                                                                              on_the_branch                                                                               
+---------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_one_badge" / Key (badge)=(new) conflicts with existing key (badge)=(new). / booked_one_badge / public.booked
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, span) VALUES (16, ''[31,32)'')');
+ as_on_a_plain_table |                                                                             on_the_branch                                                                              
+---------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_spans" / Key (span)=([31,32)) conflicts with existing key (span)=([30,35)). / booked_spans / public.booked
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, span) VALUES (16, ''[300,310)''), (17, ''[309,311)'')');
+ as_on_a_plain_table |                                                                               on_the_branch                                                                                
+---------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_spans" / Key (span)=([309,311)) conflicts with existing key (span)=([300,310)). / booked_spans / public.booked
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, seat, shift) VALUES (16, 1, ''[31,32)'')');
+ as_on_a_plain_table |                                                                                                                         on_the_branch                                                                                                                          
+---------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_seated" / Key (int4range(seat, seat, '[]'::text), shift)=([1,2), [31,32)) conflicts with existing key (int4range(seat, seat, '[]'::text), shift)=([1,2), [30,35)). / booked_seated / public.booked
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, seat, shift) VALUES (16, 2, ''[31,32)'')');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, seat, shift) VALUES (17, 2, ''[30,40)'')');
+ as_on_a_plain_table |                                                                                                                         on_the_branch                                                                                                                          
+---------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_seated" / Key (int4range(seat, seat, '[]'::text), shift)=([2,3), [30,40)) conflicts with existing key (int4range(seat, seat, '[]'::text), shift)=([2,3), [31,32)). / booked_seated / public.booked
+(1 row)
+
+SELECT * FROM on_both('UPDATE %s SET during = ''[18,22)'' WHERE id = 1');
+ as_on_a_plain_table |                                                                               on_the_branch                                                                                
+---------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_apart" / Key (during)=([18,22)) conflicts with existing key (during)=([20,25)). / booked_apart / public.booked
+(1 row)
+
+SELECT * FROM on_both('DELETE FROM %s WHERE id = 2');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both('UPDATE %s SET during = ''[18,22)'' WHERE id = 1');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, during) VALUES (18, ''[10,12)'')');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both('DELETE FROM %s WHERE id = 18');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, during) VALUES (18, ''[11,12)'')');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both('UPDATE %s SET id = 40 WHERE id = 4');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both('UPDATE %s SET during = during WHERE id > 2');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 15 written
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, during) VALUES (50, ''[51,52)'') ON CONFLICT DO NOTHING');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 0 written
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, during) VALUES (50, ''[11,12)'') ON CONFLICT DO NOTHING');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 0 written
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %s (id, during) VALUES (5, ''[61,62)'') ON CONFLICT (id) DO UPDATE SET during = excluded.during');
+ as_on_a_plain_table |                                                                               on_the_branch                                                                                
+---------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_apart" / Key (during)=([61,62)) conflicts with existing key (during)=([60,65)). / booked_apart / public.booked
+(1 row)
+
+SELECT * FROM on_both('INSERT INTO %1$s (id, during) VALUES (50, ''[51,52)'') ON CONFLICT ON CONSTRAINT %1$s_apart DO NOTHING');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 0 written
+(1 row)
+
+SELECT * FROM on_both('MERGE INTO %s t USING (VALUES (3), (51)) AS s(id) ON t.id = s.id WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (id, during) VALUES (s.id, ''[62,63)'')');
+ as_on_a_plain_table |                                                                               on_the_branch                                                                                
+---------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ t                   | conflicting key value violates exclusion constraint "booked_apart" / Key (during)=([62,63)) conflicts with existing key (during)=([60,65)). / booked_apart / public.booked
+(1 row)
+
+(TABLE booked EXCEPT TABLE plain_booked) UNION ALL (TABLE plain_booked EXCEPT TABLE booked);
+ id | room | during | held | badge | span | seat | shift 
+----+------+--------+------+-------+------+------+-------
+(0 rows)
+
+SET rowbranch.branch = 'beside';
+INSERT INTO booked (id, room, during, badge) VALUES (19, 11, '[200,210)', 'new');
+SELECT rowbranch.create_branch('under', 'beside');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'under';
+SELECT tried('INSERT INTO booked (id, during) VALUES (12, ''[201,202)'')');
+                                                                                     tried                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "booked_apart" / Key (during)=([201,202)) conflicts with existing key (during)=([200,210)). / booked_apart / public.booked
+(1 row)
+
+INSERT INTO booked (id, during) VALUES (12, '[400,410)');
+SET rowbranch.branch = 'beside';
+INSERT INTO booked (id, during) VALUES (13, '[405,406)');
+SET rowbranch.branch = 'under';
+SELECT tried('SELECT rowbranch.merge_from(''beside'')');
+                                                                                     tried                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "booked_apart" / Key (during)=([400,410)) conflicts with existing key (during)=([405,406)). / booked_apart / public.booked
+(1 row)
+
+RESET rowbranch.branch;
+SELECT tried('SELECT rowbranch.merge(''under'')');
+                                                                                     tried                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "booked_apart" / Key (during)=([400,410)) conflicts with existing key (during)=([405,406)). / booked_apart / public.booked
+(1 row)
+
+SELECT rowbranch.merge('booking');
+ merge 
+-------
+    12
+(1 row)
+
+(TABLE booked EXCEPT TABLE plain_booked) UNION ALL (TABLE plain_booked EXCEPT TABLE booked);
+ id | room | during | held | badge | span | seat | shift 
+----+------+--------+------+-------+------+------+-------
+(0 rows)
+
+SELECT tried('SELECT rowbranch.merge(''beside'')');
+                                                                                     tried                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "booked_apart" / Key (during)=([200,210)) conflicts with existing key (during)=([200,210)). / booked_apart / public.booked
+(1 row)
+
+CREATE ROLE regress_rb_booking;
+GRANT INSERT ON booked TO regress_rb_booking;
+SET ROLE regress_rb_booking;
+SET rowbranch.branch = 'beside';
+SELECT tried('INSERT INTO booked (id, during) VALUES (60, ''[31,32)'')');
+                                                                tried                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "booked_apart" / Key conflicts with existing key. / booked_apart / public.booked
+(1 row)
+
+SELECT tried('INSERT INTO booked (id, during) VALUES (60, ''[201,202)'')');
+                                                                tried                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "booked_apart" / Key conflicts with existing key. / booked_apart / public.booked
+(1 row)
+
+RESET ROLE;
+RESET rowbranch.branch;
+CREATE TABLE late (id integer PRIMARY KEY, during int4range);
+INSERT INTO late VALUES (1, '[1,5)'), (2, '[7,9)');
+SELECT rowbranch.enable('late'), rowbranch.create_branch('latest');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+SET rowbranch.branch = 'latest';
+INSERT INTO late VALUES (3, '[4,6)');
+RESET rowbranch.branch;
+SELECT tried('ALTER TABLE late ADD CONSTRAINT late_apart EXCLUDE USING gist (during WITH &&)');
+                                                                           tried                                                                           
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+ could not create exclusion constraint "late_apart" / Key (during)=([4,6)) conflicts with key (during)=([1,5)) in the rows that branch "latest" reads. / .
+(1 row)
+
+ALTER TABLE late ADD CONSTRAINT late_apart EXCLUDE USING gist (during WITH &&) WHERE (id < 3);
+SELECT * FROM held_beside('late');
+                                                            holds                                                            
+-----------------------------------------------------------------------------------------------------------------------------
+ EXCLUDE USING gist (int4range(rb_layer, rb_layer, '[]'::text) WITH &&, during WITH &&) WHERE (((NOT rb_dead) AND (id < 3)))
+(1 row)
+
+ALTER TABLE late RENAME CONSTRAINT late_apart TO renamed_apart;
+SET rowbranch.branch = 'latest';
+SELECT tried('UPDATE late SET during = ''[8,10)'' WHERE id = 1');
+                                                                                  tried                                                                                  
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "renamed_apart" / Key (during)=([8,10)) conflicts with existing key (during)=([7,9)). / renamed_apart / public.late
+(1 row)
+
+SELECT tried('INSERT INTO late VALUES (0, ''[2,3)'')');
+                                                                                 tried                                                                                  
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "renamed_apart" / Key (during)=([2,3)) conflicts with existing key (during)=([1,5)). / renamed_apart / public.late
+(1 row)
+
+DELETE FROM late WHERE id = 1;
+INSERT INTO late VALUES (0, '[2,3)');
+SELECT tried('INSERT INTO late VALUES (-1, ''[2,3)'')');
+                                                                                 tried                                                                                  
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "renamed_apart" / Key (during)=([2,3)) conflicts with existing key (during)=([2,3)). / renamed_apart / public.late
+(1 row)
+
+RESET rowbranch.branch;
+ALTER TABLE late DROP CONSTRAINT renamed_apart;
+SELECT * FROM held_beside('late');
+ holds 
+-------
+(0 rows)
+
+SET rowbranch.branch = 'latest';
+SELECT tried('INSERT INTO late VALUES (-1, ''[2,3)'')');
+   tried   
+-----------
+ 1 written
+(1 row)
+
+RESET rowbranch.branch;
+CREATE TABLE wide (id integer PRIMARY KEY, during int4range, CONSTRAINT wide_apart EXCLUDE USING gist (during WITH &&));
+INSERT INTO wide SELECT n, int4range(n * 10, n * 10 + 5) FROM generate_series(1, 5000) AS n;
+VACUUM ANALYZE wide;
+SELECT rowbranch.enable('wide');
+ enable 
+--------
+ 
+(1 row)
+
+CREATE FUNCTION reads_the_index(statement text) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+    plan text;
+BEGIN
+    EXECUTE 'EXPLAIN (COSTS OFF, FORMAT JSON) ' || statement INTO plan;
+    RETURN plan LIKE '%"Index Name": "wide_apart"%';
+END
+$$;
+SET rowbranch.branch = 'latest';
+SELECT reads_the_index('INSERT INTO wide VALUES (0, ''[7,8)'')');
+ reads_the_index 
+-----------------
+ t
+(1 row)
+
+RESET rowbranch.branch;
+ALTER TABLE wide DROP CONSTRAINT wide_apart, ADD CONSTRAINT wide_apart EXCLUDE USING gist (during WITH =);
+SELECT * FROM held_beside('wide');
+                                                    holds                                                    
+-------------------------------------------------------------------------------------------------------------
+ EXCLUDE USING gist (int4range(rb_layer, rb_layer, '[]'::text) WITH &&, during WITH =) WHERE ((NOT rb_dead))
+(1 row)
+
+CREATE TABLE half (id integer PRIMARY KEY, during int4range, held integer, CONSTRAINT half_apart EXCLUDE USING gist (during WITH &&) WHERE (held > 0));
+SELECT rowbranch.enable('half');
+ enable 
+--------
+ 
+(1 row)
+
+ALTER TABLE half DROP COLUMN held CASCADE;
+NOTICE:  drop cascades to constraint half_apart on table half
+SELECT count(*) FROM held_beside('half');
+ count 
+-------
+     0
+(1 row)
+
+CREATE TYPE mood AS ENUM ('calm', 'cross');
+CREATE TABLE moods (id integer PRIMARY KEY, felt mood, n integer, EXCLUDE USING hash (felt WITH =), CONSTRAINT later EXCLUDE USING btree (n WITH =) DEFERRABLE);
+SELECT rowbranch.enable('moods');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT * FROM held_beside('moods');
+ holds 
+-------
+(0 rows)
+
+SET rowbranch.branch = 'latest';
+INSERT INTO moods VALUES (1, 'calm', 1) ON CONFLICT ON CONSTRAINT moods_felt_excl DO NOTHING;
+ERROR:  INSERT ... ON CONFLICT on index "moods_felt_excl" of "moods" is not supported from a session on branch "latest"
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('under');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('beside'), rowbranch.drop_branch('booking'), rowbranch.drop_branch('latest');
+ drop_branch | drop_branch | drop_branch 
+-------------+-------------+-------------
+             |             | 
+(1 row)
+
+CREATE TABLE hidden (id integer PRIMARY KEY, code integer CONSTRAINT hidden_code UNIQUE, during int4range, shown boolean, CONSTRAINT hidden_apart EXCLUDE USING gist (during WITH &&));
+CREATE TABLE plain_hidden (LIKE hidden INCLUDING ALL);
+ALTER TABLE hidden OWNER TO regress_rb_booking;
+ALTER TABLE plain_hidden OWNER TO regress_rb_booking;
+SELECT rowbranch.enable('hidden'), rowbranch.create_branch('behind');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+ALTER TABLE hidden ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+ALTER TABLE plain_hidden ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY shown ON hidden USING (shown) WITH CHECK (true);
+CREATE POLICY shown ON plain_hidden USING (shown) WITH CHECK (true);
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_booking;
+SET rowbranch.branch = 'behind';
+SET ROLE regress_rb_booking;
+\set VERBOSITY default
+INSERT INTO plain_hidden VALUES (1, 777, '[300,350)', false);
+INSERT INTO hidden VALUES (1, 777, '[300,350)', false);
+INSERT INTO plain_hidden VALUES (2, 1, '[310,311)', true);
+ERROR:  conflicting key value violates exclusion constraint "plain_hidden_during_excl"
+DETAIL:  Key conflicts with existing key.
+INSERT INTO hidden VALUES (2, 1, '[310,311)', true);
+ERROR:  conflicting key value violates exclusion constraint "hidden_apart"
+DETAIL:  Key conflicts with existing key.
+INSERT INTO plain_hidden VALUES (2, 777, '[1,2)', true);
+ERROR:  duplicate key value violates unique constraint "plain_hidden_code_key"
+INSERT INTO hidden VALUES (2, 777, '[1,2)', true);
+ERROR:  duplicate key value violates unique constraint "hidden_code"
+RESET ROLE;
+INSERT INTO hidden VALUES (2, 1, '[310,311)', true);
+ERROR:  conflicting key value violates exclusion constraint "hidden_apart"
+DETAIL:  Key (during)=([310,311)) conflicts with existing key (during)=([300,350)).
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('behind');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE hidden, plain_hidden;
+REVOKE USAGE ON SCHEMA rowbranch FROM regress_rb_booking;
+DROP TABLE booked, plain_booked, late, wide, half, moods;
+DROP TYPE mood;
+DROP FUNCTION tried, on_both, held_beside, reads_the_index;
+DROP ROLE regress_rb_booking;
+\set VERBOSITY default

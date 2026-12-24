@@ -749,7 +749,7 @@ CREATE UNIQUE INDEX shaped_m_once ON shaped ((CASE WHEN id < 0 THEN m END));
 INSERT INTO shaped VALUES (1, 'twice', 'twice'), (2, 'twice', 'twice');
 SELECT rowbranch.enable('shaped');
 SELECT made_as FROM copies_of_shaped WHERE made_as LIKE 'CREATE INDEX hist%' OR made_as LIKE 'CREATE UNIQUE%' ORDER BY made_as COLLATE "C";
-SELECT rowbranch.copy_index('shaped_a', 'shaped', 'made_by_hand', false);
+SELECT rowbranch.copy_index('shaped_a', 'shaped', 'made_by_hand', false, NULL);
 BEGIN;
 LOCK TABLE shaped IN ACCESS EXCLUSIVE MODE;
 SELECT rowbranch.drop_copy('shaped', 'shaped_a');

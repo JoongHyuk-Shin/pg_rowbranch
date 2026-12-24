@@ -317,15 +317,9 @@ SELECT * FROM asked($$INSERT INTO later VALUES (2, 1, 2) ON CONFLICT (a) DO NOTH
 (1 row)
 
 SELECT * FROM asked($$INSERT INTO later VALUES (2, 2, 2, '[2,3)') ON CONFLICT ON CONSTRAINT later_apart DO NOTHING RETURNING *$$);
-                                                     on_the_branch                                                     |         on_a_plain_table         
------------------------------------------------------------------------------------------------------------------------+----------------------------------
- 0A000: INSERT ... ON CONFLICT on index "later_apart" of "later" is not supported from a session on branch "upserting" | left: (1,a@x,Ann,1,red,t,ann)
-                                                                                                                       | left: (2,b2@x,Bob,20,blue,f,bob)
-                                                                                                                       | left: (4,d@x,Dee,4,green,f,dee)
-                                                                                                                       | left: (10,j@x,Jo,10,blue,t,jo)
-                                                                                                                       | left: (1,Ann,1,0,ann)
-                                                                                                                       | left: (2,Bob,,0,bob)
-(6 rows)
+ on_the_branch | on_a_plain_table 
+---------------+------------------
+(0 rows)
 
 SELECT * FROM asked($$INSERT INTO later VALUES (2, 2, 2, '[7,8)', 1) ON CONFLICT ((later IS NULL), whole) DO NOTHING RETURNING *$$);
                                                      on_the_branch                                                     |         on_a_plain_table         

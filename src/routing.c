@@ -341,7 +341,9 @@ static void raise_not_null_of_the_table(ErrorData *raised, List *names, Oid tabl
 static bool may_read_the_whole_table(Oid table_oid);
 static void raise_check_of_the_table(ErrorData *raised, List *names, Oid table_oid);
 static char *failing_row_of_the_table(char *detail, Oid table_oid);
-static void raise_unique_of_the_table(ErrorData *raised, List *names);
+static void raise_unique_of_the_table(ErrorData *raised, List *names, Oid table_oid);
+static void raise_exclusion_of_the_table(ErrorData *raised, List *names, Oid table_oid);
+static char *without_the_layer_of_a_key(char *detail, const char *layer_name, const char *ahead);
 static char *without_leading_values(const char *detail, const char *opening, int values);
 static List *claims_not_run(EState *estate);
 static List *puts_not_prepared(QueryDesc *query_desc);
@@ -3389,7 +3391,8 @@ raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context)
 			continue;
 		raise_not_null_of_the_table(raised, holder->eref->colnames, holder->relid);
 		raise_check_of_the_table(raised, holder->eref->colnames, holder->relid);
-		raise_unique_of_the_table(raised, holder->eref->colnames);
+		raise_unique_of_the_table(raised, holder->eref->colnames, holder->relid);
+		raise_exclusion_of_the_table(raised, holder->eref->colnames, holder->relid);
 	}
 	FreeErrorData(raised);
 	MemoryContextSwitchTo(error_context);
@@ -3466,7 +3469,7 @@ may_read_the_whole_table(Oid table_oid)
 }
 
 static void
-raise_unique_of_the_table(ErrorData *raised, List *names)
+raise_unique_of_the_table(ErrorData *raised, List *names, Oid table_oid)
 {
 	for (int nth = 3; raised->sqlerrcode == ERRCODE_UNIQUE_VIOLATION && raised->constraint_name != NULL && nth + 1 < list_length(names); nth += 2)
 	{
@@ -3474,6 +3477,8 @@ raise_unique_of_the_table(ErrorData *raised, List *names)
 
 		if (strcmp(strVal(list_nth(names, nth)), raised->constraint_name) != 0)
 			continue;
+		if (check_enable_rls(table_oid, InvalidOid, true) == RLS_ENABLED)
+			detail = NULL;
 		if (detail != NULL && strstr(detail, "(rb_layer, ") != NULL)
 			detail = without_leading_values(without_leading_values(detail, "=(", 1), "(", 1);
 		FlushErrorState();
@@ -3485,6 +3490,44 @@ raise_unique_of_the_table(ErrorData *raised, List *names)
 				 err_generic_string(PG_DIAG_TABLE_NAME, strVal(lsecond(names))),
 				 err_generic_string(PG_DIAG_CONSTRAINT_NAME, strVal(list_nth(names, nth + 1)))));
 	}
+}
+
+static void
+raise_exclusion_of_the_table(ErrorData *raised, List *names, Oid table_oid)
+{
+	for (int nth = 3; raised->sqlerrcode == ERRCODE_EXCLUSION_VIOLATION && raised->constraint_name != NULL && nth + 1 < list_length(names); nth += 2)
+	{
+		char	   *detail = raised->detail;
+		const char *layer_name;
+
+		if (strcmp(strVal(list_nth(names, nth)), raised->constraint_name) != 0)
+			continue;
+		layer_name = detail != NULL && strstr(detail, "(int4range(rb_layer, rb_layer, '[]'::text), ") != NULL ? "(int4range(rb_layer, rb_layer, '[]'::text), " : "(rb_layer, ";
+		if (detail != NULL)
+			detail = without_the_layer_of_a_key(without_the_layer_of_a_key(detail, layer_name, " conflicts with existing key "), layer_name, "Key ");
+		if (check_enable_rls(table_oid, InvalidOid, true) == RLS_ENABLED)
+			detail = _("Key conflicts with existing key.");
+		FlushErrorState();
+		ereport(ERROR,
+				(errcode(ERRCODE_EXCLUSION_VIOLATION),
+				 errmsg("conflicting key value violates exclusion constraint \"%s\"", strVal(list_nth(names, nth + 1))),
+				 detail ? errdetail_internal("%s", detail) : 0,
+				 err_generic_string(PG_DIAG_SCHEMA_NAME, strVal(linitial(names))),
+				 err_generic_string(PG_DIAG_TABLE_NAME, strVal(lsecond(names))),
+				 err_generic_string(PG_DIAG_CONSTRAINT_NAME, strVal(list_nth(names, nth + 1)))));
+	}
+}
+
+static char *
+without_the_layer_of_a_key(char *detail, const char *layer_name, const char *ahead)
+{
+	char	   *key = strstr(detail, psprintf("%s%s", ahead, layer_name));
+	char	   *names;
+
+	if (key == NULL)
+		return detail;
+	names = key + strlen(ahead) + strlen(layer_name);
+	return psprintf("%.*s%s(%s", (int) (key - detail), detail, ahead, without_leading_values(names, ")=(", 1));
 }
 
 static char *
