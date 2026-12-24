@@ -7,6 +7,7 @@
 #include "access/tableam.h"
 #include "access/xact.h"
 #include "catalog/dependency.h"
+#include "catalog/indexing.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_constraint.h"
@@ -26,6 +27,7 @@
 #include "utils/fmgroids.h"
 #include "utils/guc.h"
 #include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/plancache.h"
 #include "utils/rel.h"
@@ -41,6 +43,7 @@ PG_FUNCTION_INFO_V1(rowbranch_moves_keys);
 PG_FUNCTION_INFO_V1(rowbranch_leave_layer_behind);
 PG_FUNCTION_INFO_V1(rowbranch_add_layer_trigger);
 PG_FUNCTION_INFO_V1(rowbranch_drop_layer_trigger);
+PG_FUNCTION_INFO_V1(rowbranch_defer_layer_trigger);
 PG_FUNCTION_INFO_V1(rowbranch_relay_before);
 PG_FUNCTION_INFO_V1(rowbranch_relay_rows);
 PG_FUNCTION_INFO_V1(rowbranch_relay_moved_keys);
@@ -294,6 +297,32 @@ rowbranch_drop_layer_trigger(PG_FUNCTION_ARGS)
 
 	rowbranch_require_own_storage_relation(layer_oid);
 	performDeletion(&trigger, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_defer_layer_trigger(PG_FUNCTION_ARGS)
+{
+	Oid			layer_oid = PG_GETARG_OID(0);
+	Relation	triggers = table_open(TriggerRelationId, RowExclusiveLock);
+	ScanKeyData by_oid;
+	SysScanDesc scan;
+	HeapTuple	trigger;
+
+	rowbranch_require_own_storage_relation(layer_oid);
+	ScanKeyInit(&by_oid, Anum_pg_trigger_oid, BTEqualStrategyNumber, F_OIDEQ, PG_GETARG_DATUM(1));
+	scan = systable_beginscan(triggers, TriggerOidIndexId, true, NULL, 1, &by_oid);
+	while (HeapTupleIsValid(trigger = systable_getnext(scan)))
+	{
+		HeapTuple	changed = heap_copytuple(trigger);
+
+		((Form_pg_trigger) GETSTRUCT(changed))->tginitdeferred = PG_GETARG_BOOL(2);
+		CatalogTupleUpdate(triggers, &changed->t_self, changed);
+	}
+	systable_endscan(scan);
+	table_close(triggers, NoLock);
+	CacheInvalidateRelcacheByRelid(layer_oid);
+	CommandCounterIncrement();
 	PG_RETURN_VOID();
 }
 

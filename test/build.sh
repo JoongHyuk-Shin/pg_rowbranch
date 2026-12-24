@@ -2471,7 +2471,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='            NULL;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   layer_triggers_kept_without_a_use)
-    OLD='            PERFORM rowbranch.drop_layer_trigger(storage.layer, out_of_step.to_drop);
+    OLD='            PERFORM rowbranch.drop_layer_trigger(storage.layer, out_of_step.made);
 ' NEW='            NULL;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   rows_of_every_command_in_one_transition_table)
@@ -2571,6 +2571,24 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   key_of_a_refused_merge_not_shown)
     sed -i 's/^\( *DETAIL = CASE WHEN \)shows_values AND /\1false AND /' pg_rowbranch--0.2.sql
     grep -c 'DETAIL = CASE WHEN false AND ' pg_rowbranch--0.2.sql ;;
+  checks_left_to_the_commit_lost_with_their_trigger)
+    OLD='            PERFORM rowbranch.defer_layer_trigger(storage.layer, out_of_step.made, out_of_step.is_deferred);
+' NEW='            PERFORM rowbranch.drop_layer_trigger(storage.layer, out_of_step.made);
+            PERFORM rowbranch.add_layer_trigger(storage.layer, rowbranch.layer_trigger_sql(storage.layer, out_of_step.relay, out_of_step.held_by,
+                                                                                         out_of_step.is_deferred, out_of_step.keys_asked), out_of_step.held_by);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  checks_left_to_the_commit_lost_as_a_key_stops_waiting)
+    OLD='            IF out_of_step.held_by <> 0 AND' NEW='            IF false AND' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  triggers_not_dropped_beside_checks_left_to_the_commit)
+    OLD='            IF out_of_step.held_by <> 0 AND' NEW='            IF' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  deferral_of_a_key_not_followed)
+    OLD='		CatalogTupleUpdate(triggers, &changed->t_self, changed);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  deferral_of_a_key_not_told_to_the_session)
+    OLD='	CacheInvalidateRelcacheByRelid(layer_oid);
+	CommandCounterIncrement();
+' NEW='	CommandCounterIncrement();
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

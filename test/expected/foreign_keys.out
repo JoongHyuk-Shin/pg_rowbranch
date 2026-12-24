@@ -321,6 +321,40 @@ TABLE key_triggers;
     8 |          4 |        4
 (1 row)
 
+CREATE FUNCTION keep_row() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+CREATE TRIGGER kept BEFORE INSERT ON added_child FOR EACH ROW EXECUTE FUNCTION keep_row();
+SET rowbranch.branch = 'keys';
+BEGIN;
+INSERT INTO added_child VALUES (5, 99);
+ALTER TABLE added_child ALTER CONSTRAINT added DEFERRABLE INITIALLY IMMEDIATE;
+COMMIT;
+ERROR:  insert or update on table "added_child" violates foreign key constraint "added"
+BEGIN;
+ALTER TABLE added_child ALTER CONSTRAINT added DEFERRABLE INITIALLY IMMEDIATE;
+INSERT INTO added_child VALUES (5, 99);
+ERROR:  insert or update on table "added_child" violates foreign key constraint "added"
+ROLLBACK;
+BEGIN;
+INSERT INTO added_child VALUES (5, 99);
+DROP TRIGGER kept ON added_child;
+ALTER TABLE added_child ALTER CONSTRAINT added NOT DEFERRABLE;
+ERROR:  cannot ALTER TABLE "added_child" because it has pending trigger events
+ROLLBACK;
+BEGIN;
+INSERT INTO added_child VALUES (5, 99);
+SELECT count(rowbranch.defer_layer_trigger(e.layer, t.oid, false))
+  FROM rowbranch.enabled e JOIN pg_trigger t ON t.tgrelid = e.layer WHERE e.relid = 'added_child'::regclass AND t.tginitdeferred;
+ count 
+-------
+     2
+(1 row)
+
+INSERT INTO added_child VALUES (6, 99);
+ERROR:  insert or update on table "added_child" violates foreign key constraint "added"
+ROLLBACK;
+RESET rowbranch.branch;
+DROP FUNCTION keep_row() CASCADE;
+NOTICE:  drop cascades to trigger kept on table added_child
 ALTER TABLE added_child DROP CONSTRAINT added;
 TABLE key_triggers;
  made | deferrable | deferred 
