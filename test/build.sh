@@ -427,22 +427,25 @@ case "$mutation" in
     sed -i '/^move_rows_to_new_keys(/,/^}/s/^\tquery_tree_walker(write, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);$/\t(void) levels;/' src/routing.c
     grep -c '^	(void) levels;$' src/routing.c ;;
   update_of_a_key_from_one_subquery_routed)
-    OLD='(assigns_from_one_subquery(write) || returns_more_than_the_new_row(write))' NEW='(returns_more_than_the_new_row(write))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  update_of_a_key_returning_the_old_row_routed)
-    sed -i 's/ || var->varreturningtype == VAR_RETURNING_OLD);$/);/' src/routing.c
-    grep -c '(var->varno != search->target_index);$' src/routing.c ;;
-  update_of_a_key_returning_another_relation_routed)
-    sed -i 's/(var->varno != search->target_index || var->varreturningtype == VAR_RETURNING_OLD);$/(var->varreturningtype == VAR_RETURNING_OLD);/' src/routing.c
-    grep -c '^			(var->varreturningtype == VAR_RETURNING_OLD);$' src/routing.c ;;
-  update_of_a_key_returning_a_value_of_a_view_routed)
-    sed -i '/^other_value_walker(/,/^}/{/^\tif (IsA(node, ReturningExpr))$/,/^\t\treturn true;$/d}' src/routing.c
+    OLD='!(assigns_key(write->targetList, table) && assigns_from_one_subquery(write))' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  old_values_of_a_key_update_taken_for_the_new)
+    sed -i 's/^\t\tif (value->varno == context->target_index \&\& value->varreturningtype != VAR_RETURNING_OLD)$/\t\tif (value->varno == context->target_index)/' src/routing.c
+    grep -c '^		if (value->varno == context->target_index)$' src/routing.c ;;
+  old_value_of_a_view_taken_for_absent)
+    sed -i '/^returned_value_mutator(/,/^}/{/^\tif (IsA(node, ReturningExpr))$/,/^\t\treturn returned_value_mutator/d}' src/routing.c
     echo $((2 - $(grep -c 'IsA(node, ReturningExpr)' src/routing.c))) ;;
   read_of_inherited_keys_for_a_move_routed_again)
     sed -i '/^move_rows_to_new_keys(/,/^}/s/^\tcontext->routed_reads = lappend(context->routed_reads, .*$/\t(void) key_probe;/' src/routing.c
     grep -c '^	(void) key_probe;$' src/routing.c ;;
-  columns_of_a_subquery_taken_for_other_values_returned)
-    sed -i '/^other_value_walker(/,/^}/s/^\t\tsearch->sublevels_up++;$/\t\t(void) 0;/' src/routing.c
+  old_values_in_a_subquery_not_carried)
+    sed -i '/^returned_value_mutator(/,/^}/s/^\t\tcontext->sublevels_up++;$/\t\t(void) 0;/' src/routing.c
     grep -c '^		(void) 0;$' src/routing.c ;;
+  carried_values_computed_again_by_the_put)
+    sed -i 's/^\tput->limitCount = .*$/\t(void) 0;/' src/routing.c
+    grep -c '^	(void) 0;$' src/routing.c ;;
+  carried_values_behind_the_key_that_is_generated)
+    sed -i 's/^\t\treader->targetList = list_insert_nth(reader->targetList, list_length(rows->eref->colnames),$/\t\treader->targetList = list_insert_nth(reader->targetList, list_length(reader->targetList),/' src/routing.c
+    grep -c 'list_insert_nth(reader->targetList, list_length(reader->targetList),' src/routing.c ;;
   claims_in_the_reverse_order)
     sed -i 's/^\t\t\tclaims = lappend(claims, writer);$/\t\t\tclaims = lcons(writer, claims);/' src/routing.c
     grep -c 'claims = lcons(writer, claims);' src/routing.c ;;

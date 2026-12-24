@@ -1262,7 +1262,7 @@ WITH m AS (MERGE INTO shelf s USING (VALUES (1)) g(id) ON s.id = g.id WHEN MATCH
   1
 (1 row)
 
-WITH k AS (UPDATE shelf SET id = 99 WHERE id = 1 RETURNING old.id) SELECT * FROM k;
+WITH k AS (UPDATE shelf SET (id, v) = (SELECT 99, 0) WHERE id = 1 RETURNING id) SELECT * FROM k;
 ERROR:  this way of writing "shelf" from a session on branch "parts" is not supported yet
 SET ROLE regress_rb_looker;
 WITH u AS (UPDATE shelf SET v = 0 WHERE id = 1 RETURNING v) SELECT * FROM u;
@@ -1865,10 +1865,10 @@ WITH x AS (SELECT 40 AS new_id, 4 AS old_id) UPDATE moved SET id = x.new_id FROM
 (1 row)
 
 UPDATE 1
-WITH u AS (UPDATE moved SET id = id + 100 WHERE id = 5 RETURNING id, v) SELECT * FROM u;
- id  |    v     
------+----------
- 105 | same key
+WITH u AS (UPDATE moved SET id = id + 100 WHERE id = 5 RETURNING old.id AS old_id, id, v) SELECT * FROM u;
+ old_id | id  |    v     
+--------+-----+----------
+      5 | 105 | same key
 (1 row)
 
 WITH rb_moved AS (SELECT 1 AS one), u AS (UPDATE moved SET id = id + 1 WHERE id = 105 RETURNING id) SELECT * FROM u, rb_moved;
@@ -1893,12 +1893,27 @@ SELECT last_value FROM moved_key;
 
 UPDATE moved SET (id, v) = (SELECT 77, 'm') WHERE id = 20;
 ERROR:  this way of writing "moved" from a session on branch "rekeyed" is not supported yet
-UPDATE moved SET id = 77 WHERE id = 20 RETURNING old.id;
-ERROR:  this way of writing "moved" from a session on branch "rekeyed" is not supported yet
-UPDATE moved m SET id = 77 FROM paired p WHERE m.id = 20 RETURNING p.note;
-ERROR:  this way of writing "moved" from a session on branch "rekeyed" is not supported yet
-UPDATE moved_seen SET id = 77 WHERE id = 20 RETURNING old.how;
-ERROR:  this way of writing "moved" from a session on branch "rekeyed" is not supported yet
+UPDATE moved SET id = 77, n = 7 WHERE id = 20 RETURNING old.id AS old_id, id, old.twice AS old_twice, twice, old, new, (SELECT max(b) FROM paired WHERE a < old.id) AS found_by_the_old_key;
+ old_id | id | old_twice | twice |       old        |        new        | found_by_the_old_key 
+--------+----+-----------+-------+------------------+-------------------+----------------------
+     20 | 77 |         0 |    14 | (20,again+a,0,0) | (77,again+a,7,14) |                  2.0
+(1 row)
+
+UPDATE 1
+UPDATE moved_seen SET id = 78 WHERE id = 77 RETURNING old.how AS old_how, how, old;
+ old_how | how  |        old        
+---------+------+-------------------
+ seen    | seen | (77,again+a,seen)
+(1 row)
+
+UPDATE 1
+UPDATE moved m SET id = 20, n = 0 FROM moved s LEFT JOIN paired p ON p.a = s.id WHERE m.id = 78 AND s.id = m.id RETURNING old.n AS old_n, s.id AS read_id, s, (s).v, p, p.note IS NULL AS no_pair;
+ old_n | read_id |         s         |    v    | p | no_pair 
+-------+---------+-------------------+---------+---+---------
+     7 |      78 | (78,again+a,7,14) | again+a |   | t
+(1 row)
+
+UPDATE 1
 DO $$
 DECLARE
     moved_rows bigint;
@@ -2112,12 +2127,18 @@ DEALLOCATE writes_moved;
 DEALLOCATE
 DEALLOCATE writes_the_moved_of_the_path;
 DEALLOCATE
-UPDATE paired SET b = b + 1 WHERE a = 1;
+UPDATE paired SET b = b + 1 WHERE a = 1 RETURNING old.b AS old_b, b, note;
+ old_b |  b  | note 
+-------+-----+------
+   1.0 | 2.0 | p11
+   2.0 | 3.0 | p12
+(2 rows)
+
 UPDATE 2
-UPDATE paired SET b = 1.00 WHERE a = 2 RETURNING b;
-  b   
-------
- 1.00
+UPDATE paired SET b = 1.00 WHERE a = 2 RETURNING old.b AS old_b, b;
+ old_b |  b   
+-------+------
+   1.0 | 1.00
 (1 row)
 
 UPDATE 1
@@ -2290,10 +2311,10 @@ SELECT rowbranch.create_branch('doubles');
 SET rowbranch.branch = 'doubles';
 UPDATE doubled SET a = 2 WHERE id = 6;
 ERROR:  duplicate key value violates unique constraint "doubled_pkey"
-UPDATE doubled SET a = 7 WHERE id = 6 RETURNING id;
- id 
-----
- 14
+UPDATE doubled SET a = 7 WHERE id = 6 RETURNING old.id AS old_id, id, old.note;
+ old_id | id | note 
+--------+----+------
+      6 | 14 | n3
 (1 row)
 
 INSERT INTO doubled (a, note) VALUES (1, 'again') ON CONFLICT (id) DO UPDATE SET a = 5;
@@ -2431,7 +2452,7 @@ SELECT * FROM slid ORDER BY id;
 (3 rows)
 
 CREATE FUNCTION run_stopped_after(statement text, row_limit integer) RETURNS bigint LANGUAGE c AS 'rowbranch_test', 'run_stopped_after';
-SELECT run_stopped_after('UPDATE slid SET id = id + 100 RETURNING id', 2);
+SELECT run_stopped_after('UPDATE slid SET id = id + 100 RETURNING old.id', 2);
 ERROR:  UPDATE of a key column from a session on branch "slides" cannot be stopped after 2 rows
 SELECT run_stopped_after('UPDATE slid SET id = id + 100 WHERE id = 11 RETURNING id', 1) AS rows_of_a_limit_reached_at_the_last_row;
  rows_of_a_limit_reached_at_the_last_row 

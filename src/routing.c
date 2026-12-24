@@ -70,6 +70,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define LAYER_PAGES_PLANNED_AT_LEAST 10
 #define GIVEN_ALIAS "rb_given"
 #define MOVED_ALIAS "rb_moved"
+#define CARRIED_NAME "rb_carried"
 #define BRANCH_LIST_NAME 1
 #define BRANCH_LIST_LAYER 2
 #define BRANCH_LIST_PIN 4
@@ -135,11 +136,15 @@ typedef struct AbsentSide
 	bool		only_of_a_tombstone;
 } AbsentSide;
 
-typedef struct OtherValueSearch
+typedef struct ValuesOfTheMove
 {
 	Index		target_index;
+	Index		put_index;
+	Index		moved_rows_index;
+	AttrNumber	last_new_value;
 	int			sublevels_up;
-} OtherValueSearch;
+	List	   *carried;
+} ValuesOfTheMove;
 
 typedef struct SystemColumnSearch
 {
@@ -228,8 +233,6 @@ static List *policy_checks_of(Query *merge, WCOKind kind);
 static bool assigns_key(List *assignments, Relation table);
 static Bitmapset *columns_the_key_is_made_of(Relation table);
 static bool assigns_from_one_subquery(Query *write);
-static bool returns_more_than_the_new_row(Query *write);
-static bool other_value_walker(Node *node, void *context_pointer);
 static bool current_of_walker(Node *node, void *context);
 static Oid	lock_branch_for_write(LOCKMODE mode);
 static Oid	lock_relation_of_the_branch_now(void);
@@ -253,6 +256,10 @@ static Query *rows_with_generated_columns(RangeTblEntry *rows, List *row_columns
 static RangeTblEntry *inert_entry(void);
 static void point_at_given_rows(Query *own_text);
 static Query *move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *context);
+static List *return_from_the_put(Query *write, Query *put);
+static Node *returned_value_mutator(Node *node, void *context_pointer);
+static void carry_to_the_put(List *values, CommonTableExpr *moved_rows, Query *put);
+static void read_carried_value(RangeTblEntry *rows, Var *value, CommonTableExpr *moved_rows);
 static List *values_at_the_new_key(List *assignments, Relation table, Index target_index);
 static void check_as_an_inserted_row(Query *put, List *checks_of_the_update, Index target_index);
 static Query *move_target_to_layer(Query *write, Relation table, Query *layer_write, RouteContext *context);
@@ -839,7 +846,7 @@ is_routable_write(Query *write, Relation table)
 			return write->onConflict == NULL || !assigns_key(write->onConflict->onConflictSet, table);
 		case CMD_UPDATE:
 			return !current_of_walker(write->jointree->quals, NULL) &&
-				!(assigns_key(write->targetList, table) && (assigns_from_one_subquery(write) || returns_more_than_the_new_row(write)));
+				!(assigns_key(write->targetList, table) && assigns_from_one_subquery(write));
 		case CMD_DELETE:
 			return !current_of_walker(write->jointree->quals, NULL);
 		case CMD_MERGE:
@@ -934,42 +941,6 @@ assigns_from_one_subquery(Query *write)
 			return true;
 	}
 	return false;
-}
-
-static bool
-returns_more_than_the_new_row(Query *write)
-{
-	OtherValueSearch search = {.target_index = write->resultRelation};
-
-	return other_value_walker((Node *) write->returningList, &search);
-}
-
-static bool
-other_value_walker(Node *node, void *context_pointer)
-{
-	OtherValueSearch *search = context_pointer;
-
-	if (node == NULL)
-		return false;
-	if (IsA(node, Var))
-	{
-		Var		   *var = (Var *) node;
-
-		return var->varlevelsup == search->sublevels_up &&
-			(var->varno != search->target_index || var->varreturningtype == VAR_RETURNING_OLD);
-	}
-	if (IsA(node, ReturningExpr))
-		return true;
-	if (IsA(node, Query))
-	{
-		bool		found;
-
-		search->sublevels_up++;
-		found = query_tree_walker((Query *) node, other_value_walker, search, 0);
-		search->sublevels_up--;
-		return found;
-	}
-	return expression_tree_walker(node, other_value_walker, search);
 }
 
 static bool
@@ -1517,6 +1488,7 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	CteLevelContext levels = {.levels_added = 1};
 	RangeTblEntry *target;
 	Bitmapset  *generated_of_the_key;
+	List	   *carried;
 
 	write = move_target_to_layer(write, table, put, context);
 	target = rt_fetch(put->resultRelation, put->rtable);
@@ -1528,8 +1500,7 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	put->withCheckOptions = list_make1(key_is_free);
 	check_as_an_inserted_row(put, write->withCheckOptions, target_index);
 	hold_unique_values(put, put, context);
-	put->returningList = write->returningList;
-	ChangeVarNodes((Node *) put->returningList, target_index, put->resultRelation, 0);
+	carried = return_from_the_put(write, put);
 	put->cteList = list_concat(write->cteList, put->cteList);
 	put->hasModifyingCTE = true;
 	put->canSetTag = write->canSetTag;
@@ -1582,7 +1553,106 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	moved_rows->ctename = MOVED_MARK;
 	moved_rows->ctequery = (Node *) write;
 	moved_rows_read->ctename = MOVED_MARK;
+	if (carried != NIL)
+		carry_to_the_put(carried, moved_rows, put);
 	return put;
+}
+
+static List *
+return_from_the_put(Query *write, Query *put)
+{
+	Index		moved_rows_index = linitial_node(RangeTblRef, put->jointree->fromlist)->rtindex;
+	ValuesOfTheMove context = {.target_index = write->resultRelation,.put_index = put->resultRelation,.moved_rows_index = moved_rows_index,
+	.last_new_value = list_length(rt_fetch(moved_rows_index, put->rtable)->eref->colnames)};
+
+	put->returningList = (List *) returned_value_mutator((Node *) write->returningList, &context);
+	return context.carried;
+}
+
+static Node *
+returned_value_mutator(Node *node, void *context_pointer)
+{
+	ValuesOfTheMove *context = context_pointer;
+
+	if (node == NULL)
+		return NULL;
+	if (IsA(node, ReturningExpr))
+		return returned_value_mutator((Node *) ((ReturningExpr *) node)->retexpr, context);
+	if (IsA(node, Var))
+	{
+		Var		   *value = copyObject((Var *) node);
+
+		if (value->varlevelsup != context->sublevels_up)
+			return (Node *) value;
+		if (value->varno == context->target_index && value->varreturningtype != VAR_RETURNING_OLD)
+		{
+			value->varno = context->put_index;
+			value->varnosyn = context->put_index;
+			return (Node *) value;
+		}
+		value->varlevelsup = 0;
+		context->carried = list_append_unique(context->carried, value);
+		foreach_node(Var, carried, context->carried)
+		{
+			if (equal(carried, value))
+				return (Node *) makeVar(context->moved_rows_index, context->last_new_value + foreach_current_index(carried) + 1,
+										value->vartype, value->vartypmod, value->varcollid, context->sublevels_up);
+		}
+	}
+	if (IsA(node, Query))
+	{
+		Query	   *subquery;
+
+		context->sublevels_up++;
+		subquery = query_tree_mutator((Query *) node, returned_value_mutator, context, 0);
+		context->sublevels_up--;
+		return (Node *) subquery;
+	}
+	return expression_tree_mutator(node, returned_value_mutator, context);
+}
+
+static void
+carry_to_the_put(List *values, CommonTableExpr *moved_rows, Query *put)
+{
+	Query	   *move = castNode(Query, moved_rows->ctequery);
+	RangeTblEntry *rows = rt_fetch(linitial_node(RangeTblRef, put->jointree->fromlist)->rtindex, put->rtable);
+
+	foreach_node(Var, value, values)
+	{
+		move->returningList = lappend(move->returningList,
+									  makeTargetEntry((Expr *) value, list_length(move->returningList) + 1, pstrdup(CARRIED_NAME), false));
+		moved_rows->ctecolnames = lappend(moved_rows->ctecolnames, makeString(pstrdup(CARRIED_NAME)));
+		moved_rows->ctecoltypes = lappend_oid(moved_rows->ctecoltypes, value->vartype);
+		moved_rows->ctecoltypmods = lappend_int(moved_rows->ctecoltypmods, value->vartypmod);
+		moved_rows->ctecolcollations = lappend_oid(moved_rows->ctecolcollations, value->varcollid);
+		read_carried_value(rows, value, moved_rows);
+	}
+	put->limitCount = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(PG_INT64_MAX), false, FLOAT8PASSBYVAL);
+}
+
+static void
+read_carried_value(RangeTblEntry *rows, Var *value, CommonTableExpr *moved_rows)
+{
+	if (rows->rtekind == RTE_CTE)
+	{
+		rows->coltypes = moved_rows->ctecoltypes;
+		rows->coltypmods = moved_rows->ctecoltypmods;
+		rows->colcollations = moved_rows->ctecolcollations;
+	}
+	else
+	{
+		Query	   *reader = rows->subquery;
+		RangeTblEntry *read = linitial_node(RangeTblEntry, reader->rtable);
+		Var		   *passed_on;
+
+		read_carried_value(read, value, moved_rows);
+		passed_on = makeVar(1, list_length(read->eref->colnames), value->vartype, value->vartypmod, value->varcollid, 0);
+		reader->targetList = list_insert_nth(reader->targetList, list_length(rows->eref->colnames),
+											 makeTargetEntry((Expr *) passed_on, 0, pstrdup(CARRIED_NAME), false));
+		foreach_node(TargetEntry, column, reader->targetList)
+			column->resno = foreach_current_index(column) + 1;
+	}
+	rows->eref->colnames = lappend(rows->eref->colnames, makeString(pstrdup(CARRIED_NAME)));
 }
 
 static List *
