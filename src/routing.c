@@ -3953,6 +3953,7 @@ run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command)
 	rowbranch_statement.writes = ROWS_ARE_COPIED;
 	while (!TupIsNull(ExecProcNode(&claim->ps)))
 		;
+	CommandCounterIncrement();
 	rowbranch_statement.writes = write_of_the_statement;
 	estate->es_snapshot->curcid = statement_command;
 	estate->es_output_cid = statement_command;

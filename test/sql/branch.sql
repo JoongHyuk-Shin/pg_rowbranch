@@ -1516,3 +1516,38 @@ DROP TABLE pay, plain_pay;
 DROP OPERATOR <<< (integer, integer);
 DROP FUNCTION told_and_less;
 DROP ROLE regress_rb_curious;
+CREATE FUNCTION long_text(k integer) RETURNS text LANGUAGE sql AS $$ SELECT string_agg(md5(k || '-' || i), ' ') FROM generate_series(1, 100) i $$;
+CREATE TABLE letters (id integer PRIMARY KEY, subject text, body text);
+INSERT INTO letters SELECT i, 'letter ' || i, long_text(i) FROM generate_series(1, 12) i;
+CREATE TABLE plain_letters (LIKE letters INCLUDING ALL);
+INSERT INTO plain_letters TABLE letters;
+SELECT rowbranch.enable('letters'), rowbranch.create_branch('desk');
+SET rowbranch.branch = 'desk';
+CREATE FUNCTION rows_unlike_plain_letters(statement text) RETURNS bigint LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE statement;
+  EXECUTE replace(statement, 'letters', 'plain_letters');
+  RETURN (SELECT count(*) FROM letters FULL JOIN plain_letters USING (id) WHERE letters IS DISTINCT FROM plain_letters);
+END $$;
+SELECT rows_unlike_plain_letters(statement), statement FROM (VALUES
+  ($$UPDATE letters SET body = body || ' edited' WHERE id = 1$$),
+  ($$UPDATE letters SET subject = 'body kept' WHERE id = 2$$),
+  ($$UPDATE letters SET body = 'short' WHERE id = 3$$),
+  ($$UPDATE letters SET id = 104 WHERE id = 4$$),
+  ($$DELETE FROM letters WHERE id = 5$$),
+  ($$INSERT INTO letters VALUES (6, 'sent again', long_text(106)) ON CONFLICT (id) DO UPDATE SET body = excluded.body$$),
+  ($$MERGE INTO letters USING (VALUES (7), (8)) v (k) ON id = k WHEN MATCHED AND k = 7 THEN UPDATE SET body = body || ' merged' WHEN MATCHED THEN DELETE$$),
+  ($$WITH first AS (UPDATE letters SET body = body || ' first' WHERE id = 9) UPDATE letters SET body = body || ' second' WHERE id = 10$$)
+) run (statement);
+SELECT rowbranch.create_branch('drawer', 'desk');
+SET rowbranch.branch = 'drawer';
+SELECT rows_unlike_plain_letters($$UPDATE letters SET body = body || ' by drawer' WHERE id IN (1, 11)$$),
+       rows_unlike_plain_letters($$DELETE FROM letters WHERE id IN (2, 12)$$);
+SET rowbranch.branch = 'desk';
+SELECT rowbranch.merge('drawer');
+RESET rowbranch.branch;
+SELECT rowbranch.merge('desk');
+SELECT count(*) AS rows_unlike_plain_letters FROM letters FULL JOIN plain_letters USING (id) WHERE letters IS DISTINCT FROM plain_letters;
+SELECT rowbranch.drop_branch('drawer'), rowbranch.drop_branch('desk');
+DROP TABLE letters, plain_letters;
+DROP FUNCTION rows_unlike_plain_letters, long_text;
