@@ -3160,8 +3160,6 @@ finish_with_the_statement_noted(QueryDesc *query_desc)
 	PG_TRY();
 	{
 		finish_with_the_errors_of_the_table(query_desc);
-		if (rowbranch_statement.trigger_level == query_desc->estate)
-			rowbranch_free_rows_of_the_statement();
 	}
 	PG_FINALLY();
 	{
@@ -3175,11 +3173,9 @@ static RowbranchStatement
 statement_of(QueryDesc *query_desc, RowbranchStatement *caller)
 {
 	EState	   *estate = query_desc->estate;
-	bool		leaves_its_triggers_to_the_caller = (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS) != 0;
 	RowbranchStatement statement = {
 		.writes = is_on_branch() && !rowbranch_writes_are_copies ? ROWS_ARE_WRITTEN_AS_STATED : ROWS_ARE_COPIED,
 		.is_of_a_merge = is_of_a_merge(query_desc, estate->es_top_eflags),
-		.trigger_level = leaves_its_triggers_to_the_caller ? rowbranch_statement.trigger_level : estate,
 		.branch_written = is_on_branch() && writes_a_layer(query_desc->plannedstmt) ? MemoryContextStrdup(estate->es_query_cxt, session_branch) : NULL,
 		.caller = caller,
 	};
@@ -3417,10 +3413,7 @@ run_claims_of(QueryDesc *query_desc)
 		((PlanState *) lfirst(cell))->ExecProcNode = put_after_the_move;
 	}
 	foreach(cell, claims)
-	{
-		rowbranch_hide_from_the_statement_triggers(lfirst_node(ModifyTableState, cell));
 		rowbranch_ask_no_check(lfirst_node(ModifyTableState, cell));
-	}
 	if (claims != NIL)
 		command_now = keep_with_queries_from_seeing_claims(query_desc, next_claim_command);
 	if (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)

@@ -25,7 +25,6 @@ typedef struct RowbranchStatement
 	RowbranchWriteKind writes;
 	bool		writes_as_stated;
 	bool		is_of_a_merge;
-	EState	   *trigger_level;
 	const char *branch_written;
 	struct RowbranchStatement *caller;
 } RowbranchStatement;
@@ -82,8 +81,7 @@ extern void rowbranch_refuse_to_move_keys_under_triggers(Relation layer);
 extern void rowbranch_silence_triggers(EState *estate);
 extern bool rowbranch_call_before_row_triggers(RowbranchRowEvent *event, HeapTuple *replaced);
 extern void rowbranch_call_after_row_trigger(RowbranchRowEvent *event, Trigger *trigger);
-extern void rowbranch_hide_from_the_statement_triggers(ModifyTableState *writer);
-extern void rowbranch_free_rows_of_the_statement(void);
+extern void rowbranch_put_in_transition_tables(RowbranchRowEvent *event);
 extern void rowbranch_watch_write(ModifyTableState *writer, bool is_of_a_merge);
 extern void rowbranch_call_truncate_triggers(Oid table_oid, bool is_over);
 extern void rowbranch_note_key_statement_of_the_table(void);

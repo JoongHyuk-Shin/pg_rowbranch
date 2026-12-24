@@ -475,9 +475,14 @@ relay(FunctionCallInfo fcinfo, bool of_a_key_move)
 	bool		relay_in_the_caller = relay_under_way;
 	int			settings_level = 0;
 
-	if (!enter_the_branch_of(is_update ? fired->tg_newslot : fired->tg_trigslot, &settings_level, &event.is_of_a_layer_left_behind))
-		return PointerGetDatum(NULL);
 	(void) open_event(&event, fired);
+	if (!of_a_key_move && !OidIsValid(event.only_constraint) && !rowbranch_statement.is_of_a_merge)
+		rowbranch_put_in_transition_tables(&event);
+	if (!enter_the_branch_of(event.new_layer_row, &settings_level, &event.is_of_a_layer_left_behind))
+	{
+		close_event(&event);
+		return PointerGetDatum(NULL);
+	}
 	if (is_update)
 		event.was_old_row_written_by_this_transaction = is_written_by_this_transaction(fired->tg_trigtuple);
 	relay_under_way = true;

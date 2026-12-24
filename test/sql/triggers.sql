@@ -102,9 +102,19 @@ SELECT format('SET search_path = %s, public;', s), 'CREATE TABLE log (seq serial
        'CREATE TRIGGER of_the_table AFTER UPDATE ON staff FOR EACH ROW WHEN (OLD.tableoid = ''staff''::regclass AND NEW.tableoid = OLD.tableoid AND OLD.yearly < 1000) EXECUTE FUNCTION say()',
        'CREATE TRIGGER said_ahead BEFORE UPDATE OF boss ON staff FOR EACH ROW EXECUTE FUNCTION say()',
        'CREATE TRIGGER put_yearly BEFORE UPDATE OF boss ON staff FOR EACH ROW EXECUTE FUNCTION put_yearly()',
+       'CREATE TABLE room (id integer PRIMARY KEY)',
+       'CREATE TABLE lamp (id integer PRIMARY KEY, room_id integer REFERENCES room ON DELETE CASCADE)',
+       'CREATE TABLE desk (id integer PRIMARY KEY, room_id integer REFERENCES room ON DELETE CASCADE)',
+       'ALTER TABLE lamp ADD desk_id integer REFERENCES desk ON DELETE CASCADE',
+       'INSERT INTO room VALUES (1)',
+       'INSERT INTO desk VALUES (1, 1)',
+       'INSERT INTO lamp VALUES (1, 1, NULL), (2, NULL, 1)',
+       'CREATE TRIGGER rows_old AFTER DELETE ON room REFERENCING OLD TABLE AS o FOR EACH STATEMENT EXECUTE FUNCTION say_old_rows()',
+       'CREATE TRIGGER rows_old AFTER DELETE ON lamp REFERENCING OLD TABLE AS o FOR EACH STATEMENT EXECUTE FUNCTION say_old_rows()',
        'CREATE TABLE twofold (a integer, id integer GENERATED ALWAYS AS (a * 2) STORED PRIMARY KEY, note text)',
        'INSERT INTO twofold VALUES (1, DEFAULT, ''one''), (2, DEFAULT, ''two'')',
-       'CREATE TRIGGER set_twofold BEFORE UPDATE ON twofold FOR EACH ROW EXECUTE FUNCTION set_twofold()'
+       'CREATE TRIGGER set_twofold BEFORE UPDATE ON twofold FOR EACH ROW EXECUTE FUNCTION set_twofold()',
+       'CREATE TRIGGER rows_new AFTER INSERT ON twofold REFERENCING NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION say_new_rows()'
   FROM unnest(ARRAY['plain', 'held']) AS s \gexec
 CREATE FUNCTION lines_of(schema_name text, statement text) RETURNS text[] LANGUAGE plpgsql AS $$
 DECLARE
@@ -129,7 +139,7 @@ CREATE FUNCTION on_both(statement text) RETURNS TABLE (on_the_branch text, on_a_
      ORDER BY b.place, p.place
 $$;
 SET search_path = held, public;
-SELECT rowbranch.enable('shelf'), rowbranch.enable('book'), rowbranch.enable('staff'), rowbranch.enable('twofold');
+SELECT rowbranch.enable('shelf'), rowbranch.enable('book'), rowbranch.enable('staff'), rowbranch.enable('twofold'), count(rowbranch.enable(tbl)) FROM unnest(ARRAY['room', 'lamp', 'desk']::regclass[]) AS tbl;
 CREATE VIEW public.layer_triggers AS
 SELECT e.relid, regexp_replace(t.tgname, '_\d+$', '') AS trigger, t.tgdeferrable AS is_deferrable, t.tgenabled AS enabled
   FROM rowbranch.enabled e
@@ -163,7 +173,9 @@ SELECT * FROM on_both('INSERT INTO staff VALUES (4, 1, 20)');
 SELECT * FROM on_both('UPDATE staff SET boss = 1, pay = 15 WHERE id = 3');
 SELECT * FROM on_both('WITH more AS (INSERT INTO staff VALUES (5, NULL, 1) RETURNING id) INSERT INTO staff SELECT 6, 1, 1 FROM more');
 SELECT * FROM on_both('DELETE FROM staff WHERE id = 1');
+SELECT * FROM on_both('DELETE FROM room WHERE id = 1');
 SELECT * FROM on_both('UPDATE twofold SET note = ''first'' WHERE a = 1');
+SELECT * FROM on_both('INSERT INTO twofold VALUES (3, DEFAULT, ''three'')');
 SELECT note FROM twofold WHERE a = 1;
 UPDATE twofold SET note = 'a 5' WHERE a = 2;
 INSERT INTO staff VALUES (7, NULL, 7);
@@ -290,6 +302,11 @@ DROP TRIGGER rows_seen ON pin;
 CREATE TRIGGER rows_new AFTER INSERT ON pin REFERENCING NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION say_new_rows();
 WITH moved AS (UPDATE pin SET id = 30 WHERE id = 3) INSERT INTO pin VALUES (7, 7, 7);
 SELECT line FROM log ORDER BY seq;
+BEGIN;
+DELETE FROM log;
+WITH put AS (INSERT INTO pin VALUES (8, 8, 8)) UPDATE pin SET id = 3 WHERE id = 30;
+SELECT line FROM log ORDER BY seq;
+ROLLBACK;
 DROP TRIGGER inserted ON pin;
 DROP TRIGGER rows_new ON pin;
 CREATE FUNCTION copy_a_pinned_row() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -308,6 +325,22 @@ INSERT INTO pin VALUES (9, 9, 9);
 SELECT current_setting('rowbranch.branch');
 ROLLBACK;
 DROP FUNCTION copy_a_pinned_row CASCADE;
+CREATE FUNCTION drop_the_branch() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', 'main', false), rowbranch.drop_branch('dropped');
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER dropped AFTER INSERT ON pin FOR EACH ROW EXECUTE FUNCTION drop_the_branch();
+CREATE TRIGGER rows_new AFTER INSERT ON pin REFERENCING NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION say_new_rows();
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('dropped');
+SET rowbranch.branch = 'dropped';
+DELETE FROM log;
+INSERT INTO pin VALUES (10, 10, 10), (11, 11, 11);
+SELECT line FROM log ORDER BY seq;
+DROP FUNCTION drop_the_branch CASCADE;
+DROP TRIGGER rows_new ON pin;
 SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass ORDER BY trigger;
 
 RESET rowbranch.branch;
