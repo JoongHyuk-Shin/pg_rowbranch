@@ -33,6 +33,9 @@ SELECT format('SET search_path = %s, public;', s),
        'CREATE TRIGGER rows_inserted AFTER INSERT ON told REFERENCING NEW TABLE AS written FOR EACH STATEMENT EXECUTE FUNCTION say_merged_rows()',
        'CREATE TRIGGER rows_updated AFTER UPDATE ON told REFERENCING NEW TABLE AS written FOR EACH STATEMENT EXECUTE FUNCTION say_merged_rows()',
        'CREATE TRIGGER rows_deleted AFTER DELETE ON told REFERENCING OLD TABLE AS written FOR EACH STATEMENT EXECUTE FUNCTION say_merged_rows()',
+       'CREATE TABLE thinned (id integer PRIMARY KEY, gone text, n integer, cost numeric UNIQUE)',
+       'ALTER TABLE thinned DROP COLUMN gone',
+       'INSERT INTO thinned SELECT g, g * 10, g FROM generate_series(2, 6) g',
        'CREATE TABLE shared (id integer PRIMARY KEY, owner text, note text)',
        'INSERT INTO shared SELECT g, CASE WHEN g = 5 THEN ''other'' ELSE ''mine'' END, CASE WHEN g = 4 THEN ''locked'' ELSE ''n'' || g END FROM generate_series(1, 6) g',
        'ALTER TABLE shared ENABLE ROW LEVEL SECURITY',
@@ -52,7 +55,7 @@ DELETE FROM plain.told WHERE id = 3;
 DELETE FROM plain.made WHERE id = 3;
 DELETE FROM plain.shared WHERE id = 3;
 SET search_path = held, public;
-SELECT count(rowbranch.enable(t)) FROM unnest(ARRAY['account', 'made', 'told', 'shared']::regclass[]) AS t;
+SELECT count(rowbranch.enable(t)) FROM unnest(ARRAY['account', 'made', 'told', 'shared', 'thinned']::regclass[]) AS t;
 SELECT rowbranch.create_branch('merging');
 UPDATE account SET n = n + 1000 WHERE id = 4;
 SET rowbranch.branch = 'merging';
@@ -223,6 +226,23 @@ END
 $$;
 SELECT filters_above_the_source($$MERGE INTO account t USING (told s JOIN told o ON o.id = s.id AND s.id = 2) ON t.id = s.id
                                   WHEN MATCHED THEN UPDATE SET note = s.note WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id)$$);
+
+SELECT * FROM asked($$MERGE INTO account t USING thinned s ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = s.n WHEN NOT MATCHED THEN INSERT (id, n) VALUES (s.id, s.n) RETURNING merge_action(), t.id, t.n, s$$);
+SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id AND EXISTS (SELECT FROM thinned o WHERE o.id = t.id) WHEN MATCHED THEN UPDATE SET n = 0 WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id + 50) RETURNING merge_action(), t.id$$);
+SELECT * FROM asked($$MERGE INTO account t USING (thinned s LEFT JOIN thinned o ON o.id = s.id + 1) ON t.id = s.id WHEN NOT MATCHED BY SOURCE THEN DELETE WHEN MATCHED THEN UPDATE SET n = o.n RETURNING merge_action(), t.id, t.n$$);
+CREATE FUNCTION rows_kept_for_a_value(stated text) RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE
+    line text;
+    kept integer := 0;
+BEGIN
+    FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || stated LOOP
+        kept := kept + (line ~ 'Subquery Scan on o')::integer;
+    END LOOP;
+    RETURN kept;
+END
+$$;
+SELECT rows_kept_for_a_value($$MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id AND (SELECT o.n FROM thinned o WHERE o.cost = s.id) > 0
+                               WHEN MATCHED THEN UPDATE SET n = 0 WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id)$$);
 
 PREPARE merged(integer) AS MERGE INTO account t USING (VALUES ($1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = t.n + 1 WHEN NOT MATCHED THEN INSERT (id, n) VALUES (s.id, 0);
 SET plan_cache_mode = force_generic_plan;

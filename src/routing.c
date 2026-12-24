@@ -288,7 +288,8 @@ static Query *claim_ahead_of_lock(Query *query, Index locked_index, bool reach_c
 static void number_columns_as_in_the_layer(Query *query, Index locked_index);
 static void lock_the_layer_instead(Query *query, Index locked_index, RouteContext *context);
 static bool tells_rows_without_a_match(Query *write);
-static bool keep_rows_of_a_condition_walker(Node *node, void *context);
+static void keep_rows_of_a_join(Node *join);
+static void keep_rows_of_a_condition(Node *condition);
 static void keep_rows_of_the_sources(Query *query);
 static bool branch_read_walker(Node *node, void *context);
 static void keep_whole(RangeTblEntry *source);
@@ -1075,6 +1076,16 @@ claim_of_rows_without_source(Query *merge, Relation table, bool reach_can_be_rea
 		return NULL;
 	memcpy(reach, merge, sizeof(Query));
 	reach->commandType = CMD_SELECT;
+	reach->rtable = NIL;
+	foreach_node(RangeTblEntry, source, merge->rtable)
+	{
+		if (source->rtekind == RTE_JOIN)
+		{
+			source = copyObject(source);
+			source->jointype = JOIN_INNER;
+		}
+		reach->rtable = lappend(reach->rtable, source);
+	}
 	target->rtindex = merge->resultRelation;
 	reach->jointree = makeFromExpr(list_make1(target), reaches_every_row ? NULL : (Node *) make_orclause(conditions));
 	return claim_of(reach, table, reach_can_be_read, context);
@@ -2244,7 +2255,8 @@ route_walker(Node *node, void *context_pointer)
 		if (tells_rows_without_a_match(query))
 		{
 			keep_rows_of_the_sources(query);
-			keep_rows_of_a_condition_walker(query->mergeJoinCondition, NULL);
+			keep_rows_of_a_join((Node *) query->jointree);
+			keep_rows_of_a_condition(query->mergeJoinCondition);
 		}
 		return stopped;
 	}
@@ -2262,17 +2274,46 @@ tells_rows_without_a_match(Query *write)
 	return false;
 }
 
-static bool
-keep_rows_of_a_condition_walker(Node *node, void *context)
+static void
+keep_rows_of_a_join(Node *join)
 {
-	if (node == NULL)
-		return false;
-	if (IsA(node, Query))
+	if (IsA(join, FromExpr))
 	{
-		keep_rows_of_the_sources((Query *) node);
-		return query_tree_walker((Query *) node, keep_rows_of_a_condition_walker, context, QTW_IGNORE_RT_SUBQUERIES);
+		foreach_ptr(Node, joined, ((FromExpr *) join)->fromlist)
+			keep_rows_of_a_join(joined);
+		keep_rows_of_a_condition(((FromExpr *) join)->quals);
 	}
-	return expression_tree_walker(node, keep_rows_of_a_condition_walker, context);
+	else if (IsA(join, JoinExpr))
+	{
+		keep_rows_of_a_join(((JoinExpr *) join)->larg);
+		keep_rows_of_a_join(((JoinExpr *) join)->rarg);
+		keep_rows_of_a_condition(((JoinExpr *) join)->quals);
+	}
+}
+
+static void
+keep_rows_of_a_condition(Node *condition)
+{
+	Node	   *asked = condition != NULL && is_notclause(condition) ? (Node *) get_notclausearg(condition) : condition;
+	Query	   *rows;
+
+	if (condition != NULL && is_andclause(condition))
+	{
+		foreach_ptr(Node, part, ((BoolExpr *) condition)->args)
+			keep_rows_of_a_condition(part);
+		return;
+	}
+	if (asked == NULL || !IsA(asked, SubLink) ||
+		(((SubLink *) asked)->subLinkType != EXISTS_SUBLINK && ((SubLink *) asked)->subLinkType != ANY_SUBLINK))
+		return;
+	rows = castNode(Query, ((SubLink *) asked)->subselect);
+	if (rows->setOperations != NULL && rows->limitCount == NULL)
+		rows->limitCount = (Node *) makeNullConst(INT8OID, -1, InvalidOid);
+	else if (rows->setOperations == NULL)
+	{
+		keep_rows_of_the_sources(rows);
+		keep_rows_of_a_join((Node *) rows->jointree);
+	}
 }
 
 static void
@@ -2326,7 +2367,13 @@ keep_whole(RangeTblEntry *source)
 	linitial_node(RangeTblRef, whole->jointree->fromlist)->rtindex = 1;
 	expandRTE(rows, 1, 0, VAR_RETURNING_DEFAULT, -1, false, &names, &columns);
 	forboth(name, names, column, columns)
-		whole->targetList = lappend(whole->targetList, makeTargetEntry(lfirst(column), list_length(whole->targetList) + 1, strVal(lfirst(name)), false));
+	{
+		bool		is_dropped = strVal(lfirst(name))[0] == '\0';
+
+		whole->targetList = lappend(whole->targetList,
+									makeTargetEntry(is_dropped ? (Expr *) makeNullConst(INT4OID, -1, InvalidOid) : lfirst(column),
+													list_length(whole->targetList) + 1, strVal(lfirst(name)), false));
+	}
 	source->rtekind = RTE_SUBQUERY;
 	source->subquery = whole;
 	source->security_barrier = true;

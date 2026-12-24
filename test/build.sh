@@ -2482,8 +2482,32 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   row_of_a_subquery_that_reads_a_with_query_not_kept)
     OLD='return source->rtekind == RTE_CTE || (source->rtekind == RTE_RELATION' NEW='return (source->rtekind == RTE_RELATION' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   row_of_a_subquery_in_a_merge_condition_not_kept)
-    OLD='			keep_rows_of_a_condition_walker(query->mergeJoinCondition, NULL);
+    OLD='			keep_rows_of_a_condition(query->mergeJoinCondition);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_a_union_in_a_merge_condition_not_kept)
+    OLD='	if (rows->setOperations != NULL && rows->limitCount == NULL)
+		rows->limitCount = (Node *) makeNullConst(INT8OID, -1, InvalidOid);
+	else if' NEW='	if' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_of_a_negated_subquery_not_kept)
+    OLD='(Node *) get_notclausearg(condition) : condition;' NEW='NULL : condition;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_of_a_subquery_in_a_kept_subquery_not_kept)
+    OLD='		keep_rows_of_a_join((Node *) rows->jointree);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_of_a_subquery_in_a_join_of_the_source_not_kept)
+    OLD='			keep_rows_of_a_join((Node *) query->jointree);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  subquery_for_a_value_kept_like_a_row)
+    OLD='	if (asked == NULL || !IsA(asked, SubLink) ||
+		(((SubLink *) asked)->subLinkType != EXISTS_SUBLINK && ((SubLink *) asked)->subLinkType != ANY_SUBLINK))
+		return;' NEW='	while (asked != NULL && is_opclause(asked))
+		asked = linitial(((OpExpr *) asked)->args);
+	if (asked == NULL || !IsA(asked, SubLink))
+		return;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  outer_join_of_the_source_left_to_the_first_claim)
+    OLD='			source->jointype = JOIN_INNER;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  dropped_column_of_a_kept_source_not_null)
+    OLD='is_dropped ? (Expr *) makeNullConst(INT4OID, -1, InvalidOid) : lfirst(column)' NEW='(void) is_dropped, lfirst(column)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   conditions_kept_out_of_a_merge_source)
     OLD='	source->security_barrier = true;
 	source->ctename' NEW='	whole->limitOffset = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, FLOAT8PASSBYVAL);
