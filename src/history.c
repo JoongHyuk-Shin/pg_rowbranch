@@ -15,6 +15,7 @@
 #include "executor/executor.h"
 #include "executor/tuptable.h"
 #include "fmgr.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "utils/builtins.h"
 #include "utils/datum.h"
@@ -263,6 +264,7 @@ record_superseded_version(HistoryTarget *target, Trigger *trigger, Relation sour
 	bool		overwrite_trailing = false;
 	bool		is_null;
 
+	CHECK_FOR_INTERRUPTS();
 	if (!has_columns_of(history, source))
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
