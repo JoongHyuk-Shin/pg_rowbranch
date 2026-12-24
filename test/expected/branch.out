@@ -2662,10 +2662,14 @@ CREATE FUNCTION pg_temp.on_both(statement text) RETURNS TABLE (as_on_a_plain_tab
     SELECT replace(pg_temp.tried(format(statement, 'plain_held')), 'plain_held', 'held') = on_the_branch.outcome, on_the_branch.outcome
       FROM (SELECT pg_temp.tried(format(statement, 'held'))) AS on_the_branch(outcome)
 $$;
-SELECT rowbranch.enable('held');
- enable 
---------
- 
+CREATE TABLE held_shown (live boolean, code char(4), host inet, lives char(4), PRIMARY KEY (live, code, host), UNIQUE NULLS NOT DISTINCT (live, lives));
+CREATE TABLE plain_held_shown (LIKE held_shown INCLUDING INDEXES);
+INSERT INTO held_shown VALUES (true, 'ab', '10.0.0.1', NULL);
+INSERT INTO plain_held_shown TABLE held_shown;
+SELECT rowbranch.enable('held'), rowbranch.enable('held_shown');
+ enable | enable 
+--------+--------
+        | 
 (1 row)
 
 SELECT rowbranch.create_branch('holds');
@@ -2831,6 +2835,35 @@ SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, login) VALUES (17, 'e
 ---------------------+---------------
  t                   | 1 written
 (1 row)
+
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (1, 'k1@x')$$);
+ as_on_a_plain_table |                                                        on_the_branch                                                        
+---------------------+-----------------------------------------------------------------------------------------------------------------------------
+ t                   | 23505 / duplicate key value violates unique constraint "held_pkey" / Key (id)=(1) already exists. / held_pkey / public.held
+(1 row)
+
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (17, 'k2@x')$$);
+ as_on_a_plain_table |                                                        on_the_branch                                                         
+---------------------+------------------------------------------------------------------------------------------------------------------------------
+ t                   | 23505 / duplicate key value violates unique constraint "held_pkey" / Key (id)=(17) already exists. / held_pkey / public.held
+(1 row)
+
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET id = 60 WHERE id IN (5, 17)$$);
+ as_on_a_plain_table |                                                        on_the_branch                                                         
+---------------------+------------------------------------------------------------------------------------------------------------------------------
+ t                   | 23505 / duplicate key value violates unique constraint "held_pkey" / Key (id)=(60) already exists. / held_pkey / public.held
+(1 row)
+
+SELECT statement, shown.*
+  FROM unnest(ARRAY[$$(true, 'ab', '10.0.0.1', 'x')$$, $$(false, 'cd', '::1', 'y')$$, $$(false, 'cd', '::1', 'z')$$, $$(true, 'ef', '::2', NULL)$$]) AS statement,
+       pg_temp.on_both('INSERT INTO %s_shown VALUES ' || statement) AS shown;
+           statement           | as_on_a_plain_table |                                                                                  on_the_branch                                                                                   
+-------------------------------+---------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ (true, 'ab', '10.0.0.1', 'x') | t                   | 23505 / duplicate key value violates unique constraint "held_shown_pkey" / Key (live, code, host)=(t, ab  , 10.0.0.1) already exists. / held_shown_pkey / public.held_shown
+ (false, 'cd', '::1', 'y')     | t                   | 1 written
+ (false, 'cd', '::1', 'z')     | t                   | 23505 / duplicate key value violates unique constraint "held_shown_pkey" / Key (live, code, host)=(f, cd  , ::1) already exists. / held_shown_pkey / public.held_shown
+ (true, 'ef', '::2', NULL)     | t                   | 23505 / duplicate key value violates unique constraint "held_shown_live_lives_key" / Key (live, lives)=(t, null) already exists. / held_shown_live_lives_key / public.held_shown
+(4 rows)
 
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, login) VALUES (18, 'f@x', 'ZED')$$);
  as_on_a_plain_table |                                                               on_the_branch                                                               
@@ -3003,7 +3036,7 @@ RESET rowbranch.branch;
 SELECT rowbranch.merge('holds');
  merge 
 -------
-    13
+    14
 (1 row)
 
 SELECT count(*) AS rows_of_main_that_differ_from_the_plain_table
@@ -3019,7 +3052,7 @@ SELECT rowbranch.drop_branch('holds');
  
 (1 row)
 
-DROP TABLE held, plain_held;
+DROP TABLE held, plain_held, held_shown, plain_held_shown;
 DROP ROLE regress_rb_holder;
 CREATE OPERATOR CLASS without_equality_ops FOR TYPE integer USING btree AS OPERATOR 1 <, FUNCTION 1 btint4cmp(integer, integer);
 CREATE TABLE compared (n integer, label text, span int4range);

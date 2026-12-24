@@ -305,14 +305,17 @@ RESET ROLE;
 RESET rowbranch.branch;
 CREATE TABLE late (id integer PRIMARY KEY, during int4range);
 INSERT INTO late VALUES (1, '[1,5)'), (2, '[7,9)');
-SELECT rowbranch.enable('late'), rowbranch.create_branch('latest');
- enable | create_branch 
---------+---------------
-        | 
+CREATE TABLE hosts (id integer PRIMARY KEY, host inet);
+INSERT INTO hosts VALUES (1, '10.0.0.1');
+SELECT rowbranch.enable('late'), rowbranch.enable('hosts'), rowbranch.create_branch('latest');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
 (1 row)
 
 SET rowbranch.branch = 'latest';
 INSERT INTO late VALUES (3, '[4,6)');
+INSERT INTO hosts VALUES (2, '10.0.0.1');
 RESET rowbranch.branch;
 SELECT tried('ALTER TABLE late ADD CONSTRAINT late_apart EXCLUDE USING gist (during WITH &&)');
                                                                            tried                                                                           
@@ -320,6 +323,21 @@ SELECT tried('ALTER TABLE late ADD CONSTRAINT late_apart EXCLUDE USING gist (dur
  could not create exclusion constraint "late_apart" / Key (during)=([4,6)) conflicts with key (during)=([1,5)) in the rows that branch "latest" reads. / .
 (1 row)
 
+SELECT tried('ALTER TABLE hosts ADD CONSTRAINT one_of_each EXCLUDE (host WITH =)');
+                                                                            tried                                                                             
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+ could not create exclusion constraint "one_of_each" / Key (host)=(10.0.0.1) conflicts with key (host)=(10.0.0.1) in the rows that branch "latest" reads. / .
+(1 row)
+
+ALTER TABLE hosts ADD CONSTRAINT one_of_each EXCLUDE (host WITH =) WHERE (id <> 2);
+SET rowbranch.branch = 'latest';
+SELECT tried('INSERT INTO hosts VALUES (3, ''10.0.0.1'')');
+                                                                                 tried                                                                                 
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "one_of_each" / Key (host)=(10.0.0.1) conflicts with existing key (host)=(10.0.0.1). / one_of_each / public.hosts
+(1 row)
+
+RESET rowbranch.branch;
 ALTER TABLE late ADD CONSTRAINT late_apart EXCLUDE USING gist (during WITH &&) WHERE (id < 3);
 SELECT * FROM held_beside('late');
                                                             holds                                                            
@@ -516,7 +534,7 @@ SELECT rowbranch.drop_branch('packing');
 (1 row)
 
 DROP TABLE packed;
-DROP TABLE booked, plain_booked, late, wide, half, moods;
+DROP TABLE booked, plain_booked, late, hosts, wide, half, moods;
 DROP TYPE mood;
 DROP FUNCTION tried, on_both, held_beside, reads_the_index;
 DROP ROLE regress_rb_booking;

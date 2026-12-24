@@ -840,7 +840,6 @@ BEGIN
     END IF;
     SELECT c.relname AS index_name, t.relowner AS table_owner, i.indisexclusion AS excludes,
            string_agg(format('rb_v%s', k), ', ' ORDER BY k) AS value_names,
-           string_agg(format('%%1$s.rb_v%s::text', k), ', ' ORDER BY k) AS shown_values,
            string_agg(format('%%1$s.rb_v%s', k), ', ' ORDER BY k) AS named_values,
            string_agg(pg_get_indexdef(i.indexrelid, k, true), ', ' ORDER BY k) AS shown_names,
            CASE WHEN i.indnullsnotdistinct THEN '' ELSE string_agg(format(' AND rb_v%s IS NOT NULL', k), '' ORDER BY k) END AS and_not_null
@@ -862,7 +861,7 @@ BEGIN
                                             ' WHERE rb_inherited.rb_in AND NOT (%10$s) AND %5$s LIMIT 1) AS rb_inherited LIMIT 1',
                                             rowbranch.held_values_sql(held_by, true),
                                             rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under),
-                                            format(held.shown_values, 'rb_new'), format(held.shown_values, 'rb_inherited'), rowbranch.same_values_sql(held_by), tbl,
+                                            format(held.named_values, 'rb_new'), format(held.named_values, 'rb_inherited'), rowbranch.same_values_sql(held_by), tbl,
                                             rowbranch.key_list(tbl, 'rowbranch.same_key(rb_main.%1$I, rb_read.%1$I)', ' AND '),
                                             format(held.named_values, 'rb_main'), format(held.named_values, 'rb_read'),
                                             rowbranch.key_list(tbl, 'rowbranch.same_key(rb_inherited.%1$I, rb_new.%1$I)', ' AND ')),
@@ -1426,20 +1425,6 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.duplicate_key(tbl regclass) RETURNS boolean
-LANGUAGE plpgsql AS $$
-DECLARE
-    key_name name;
-BEGIN
-    SELECT conname INTO key_name FROM pg_constraint WHERE conrelid = tbl AND contype = 'p';
-    RAISE EXCEPTION 'duplicate key value violates unique constraint "%"', key_name
-        USING ERRCODE = '23505',
-              CONSTRAINT = key_name,
-              TABLE = (SELECT c.relname FROM pg_class c WHERE c.oid = tbl),
-              SCHEMA = (SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = tbl);
-END
-$$;
-
 CREATE FUNCTION rowbranch.key_names(held_by regclass, keys integer) RETURNS text
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
@@ -1507,8 +1492,8 @@ LANGUAGE sql STABLE AS $$
       FROM rowbranch.enabled e
      CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
       JOIN pg_index i ON i.indexrelid = w.indexrelid
-     CROSS JOIN LATERAL (SELECT string_agg(format('(%s)::text', pg_get_indexdef(i.indexrelid, k, false)), ', ' ORDER BY k),
-                                string_agg(format('rb_inherited.rb_v%s::text', k), ', ' ORDER BY k), string_agg(format('rb_new.rb_v%s::text', k), ', ' ORDER BY k)
+     CROSS JOIN LATERAL (SELECT string_agg(format('CASE WHEN num_nulls(%1$s) = 0 THEN concat(%1$s) END', pg_get_indexdef(i.indexrelid, k, false)), ', ' ORDER BY k),
+                                string_agg(format('concat(rb_inherited.rb_v%s)', k), ', ' ORDER BY k), string_agg(format('concat(rb_new.rb_v%s)', k), ', ' ORDER BY k)
                            FROM generate_series(1, i.indnkeyatts) AS k) AS held(shown, inherited, given)
      WHERE e.relid = tbl AND w.unique_among_live_rows
 $$;
@@ -1633,7 +1618,10 @@ DECLARE
     null_columns text;
     given_rows text;
     taken_columns text;
+    key_index oid;
     key_columns text;
+    refused_key text;
+    written_key text;
     inherits_key text;
     inherited_read text;
 BEGIN
@@ -1652,26 +1640,28 @@ BEGIN
       INTO table_columns, null_columns, taken_columns
       FROM pg_attribute
      WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
-    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position),
+    SELECT min(i.indexrelid), string_agg(quote_ident(a.attname), ', ' ORDER BY k.position),
+           string_agg(format('concat(excluded.%I)', a.attname), ', ' ORDER BY k.position),
+           string_agg(format('concat(rb_row.%I)', a.attname), ', ' ORDER BY k.position),
            string_agg(format('rowbranch.same_key(rb_inherited.%1$I, rb_row.%1$I)', a.attname), ' AND ')
-      INTO key_columns, inherits_key
+      INTO key_index, key_columns, refused_key, written_key, inherits_key
       FROM pg_index i
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
      WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
     given_rows := CASE WHEN of_moved_rows
-                       THEN format('SELECT %1$s, CASE WHEN count(*) OVER (PARTITION BY %2$s) > 1 THEN rowbranch.duplicate_key(%3$L::regclass) ELSE false END, %4$s FROM rb_moved',
-                                   written.layer, key_columns, tbl::oid, table_columns)
+                       THEN format('SELECT %1$s, CASE WHEN count(*) OVER (PARTITION BY %2$s) > 1 THEN rowbranch.taken_value(%3$L::regclass, ARRAY[%5$s], NULL, %2$L) ELSE false END, %4$s FROM rb_moved AS rb_row',
+                                   written.layer, key_columns, key_index, table_columns, written_key)
                        ELSE format('SELECT %1$s, false, %2$s', written.layer, null_columns) END;
     RETURN format(CASE WHEN of_moved_rows THEN 'WITH rb_moved AS (SELECT %11$s FROM %1$s WHERE false) ' ELSE '' END ||
                   'INSERT INTO %1$s AS rb_row (rb_layer, rb_dead, %2$s) %4$s'
                   ' ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = false, %6$s'
-                  ' WHERE CASE WHEN rb_row.rb_dead THEN true%12$s ELSE rowbranch.duplicate_key(%7$L::regclass) END'
-                  ' RETURNING CASE WHEN EXISTS (SELECT 1 FROM (%8$s) AS rb_inherited WHERE %9$s) THEN rowbranch.duplicate_key(%7$L::regclass) ELSE true END,'
+                  ' WHERE CASE WHEN rb_row.rb_dead THEN true%12$s ELSE rowbranch.taken_value(%7$L::regclass, ARRAY[%13$s], NULL, %5$L) END'
+                  ' RETURNING CASE WHEN EXISTS (SELECT 1 FROM (%8$s) AS rb_inherited WHERE %9$s) THEN rowbranch.taken_value(%7$L::regclass, ARRAY[%14$s], NULL, %5$L) ELSE true END,'
                   ' rb_row.rb_layer = %3$s AND NOT rb_row.rb_dead%10$s',
-                  storage.layer, table_columns, written.layer, given_rows, key_columns, taken_columns, tbl::oid,
+                  storage.layer, table_columns, written.layer, given_rows, key_columns, taken_columns, key_index,
                   inherited_read, inherits_key, rowbranch.free_values_sql(tbl, inherited_read), rowbranch.given_columns_sql(tbl, true),
-                  CASE WHEN of_moved_rows THEN '' ELSE rowbranch.met_values_sql(tbl) END);
+                  CASE WHEN of_moved_rows THEN '' ELSE rowbranch.met_values_sql(tbl) END, refused_key, written_key);
 END
 $$;
 

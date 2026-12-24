@@ -404,7 +404,7 @@ case "$mutation" in
     grep -c '^		(void) 0;$' src/routing.c ;;
   two_rows_moved_to_one_key_put_as_one)
     sed -i 's/CASE WHEN count(\*) OVER (PARTITION BY %2\$s) > 1 THEN/CASE WHEN false THEN/' pg_rowbranch--0.2.sql
-    grep -c 'CASE WHEN false THEN rowbranch.duplicate_key(%3' pg_rowbranch--0.2.sql ;;
+    grep -c 'CASE WHEN false THEN rowbranch.taken_value(%3' pg_rowbranch--0.2.sql ;;
   row_moved_onto_an_inherited_key)
     sed -i 's/^\tput->withCheckOptions = list_make1(key_is_free);$/\t(void) key_is_free;/' src/routing.c
     grep -c '^	(void) key_is_free;$' src/routing.c ;;
@@ -480,7 +480,7 @@ case "$mutation" in
     sed -i 's/^\twrite->withCheckOptions = lcons(key_is_free, write->withCheckOptions);$/\t(void) key_is_free;/' src/routing.c
     grep -c '(void) key_is_free;' src/routing.c ;;
   insert_over_own_row)
-    sed -i 's/ELSE rowbranch.duplicate_key(%7$L::regclass) END'"'"'$/ELSE false END'"'"'/' pg_rowbranch--0.2.sql
+    sed -i 's/ELSE rowbranch.taken_value(%7$L::regclass, .*) END'"'"'$/ELSE false END'"'"'/' pg_rowbranch--0.2.sql
     grep -c 'ELSE false END'"'"'$' pg_rowbranch--0.2.sql ;;
   no_guard)
     sed -i 's/^\t*!rowbranch_is_enabled_table(reference->relid))$/true)/' src/routing.c
@@ -2627,6 +2627,20 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='is_on_branch() && table_oid >= FirstNormalObjectId' NEW='false && table_oid >= FirstNormalObjectId' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   database_entry_taken_by_a_new_extension)
     OLD='slot_of_this_database(false)' NEW='slot_of_this_database(true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
+  inherited_key_not_shown_in_the_error)
+    OLD='format('"'"'concat(rb_row.%I)'"'"'' NEW='format('"'"'NULL::text'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  own_key_not_shown_in_the_error)
+    OLD='format('"'"'concat(excluded.%I)'"'"'' NEW='format('"'"'NULL::text'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  key_shown_by_its_cast)
+    OLD='format('"'"'concat(excluded.%I)'"'"'' NEW='format('"'"'excluded.%I::text'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  inherited_key_shown_by_its_cast)
+    OLD='format('"'"'concat(rb_row.%I)'"'"'' NEW='format('"'"'rb_row.%I::text'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  unique_value_shown_by_its_cast)
+    OLD='CASE WHEN num_nulls(%1$s) = 0 THEN concat(%1$s) END' NEW='(%1$s)::text' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  null_not_named_in_a_taken_value)
+    OLD='CASE WHEN num_nulls(%1$s) = 0 THEN concat(%1$s) END' NEW='concat(%1$s)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  excluded_value_shown_by_its_cast)
+    OLD='concat(rb_new.rb_v%s)' NEW='rb_new.rb_v%s::text' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

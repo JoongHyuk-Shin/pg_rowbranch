@@ -1053,7 +1053,11 @@ CREATE FUNCTION pg_temp.on_both(statement text) RETURNS TABLE (as_on_a_plain_tab
     SELECT replace(pg_temp.tried(format(statement, 'plain_held')), 'plain_held', 'held') = on_the_branch.outcome, on_the_branch.outcome
       FROM (SELECT pg_temp.tried(format(statement, 'held'))) AS on_the_branch(outcome)
 $$;
-SELECT rowbranch.enable('held');
+CREATE TABLE held_shown (live boolean, code char(4), host inet, lives char(4), PRIMARY KEY (live, code, host), UNIQUE NULLS NOT DISTINCT (live, lives));
+CREATE TABLE plain_held_shown (LIKE held_shown INCLUDING INDEXES);
+INSERT INTO held_shown VALUES (true, 'ab', '10.0.0.1', NULL);
+INSERT INTO plain_held_shown TABLE held_shown;
+SELECT rowbranch.enable('held'), rowbranch.enable('held_shown');
 SELECT rowbranch.create_branch('holds');
 UPDATE held SET n = n WHERE id = 5;
 SET rowbranch.branch = 'holds';
@@ -1083,6 +1087,12 @@ SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (16, 'd@x')$$)
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (2, 'c@x') ON CONFLICT (id) DO UPDATE SET a = 7$$);
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, login) VALUES (17, 'e@x', 'CY')$$);
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, login) VALUES (17, 'e@x', 'Zed')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (1, 'k1@x')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (17, 'k2@x')$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET id = 60 WHERE id IN (5, 17)$$);
+SELECT statement, shown.*
+  FROM unnest(ARRAY[$$(true, 'ab', '10.0.0.1', 'x')$$, $$(false, 'cd', '::1', 'y')$$, $$(false, 'cd', '::1', 'z')$$, $$(true, 'ef', '::2', NULL)$$]) AS statement,
+       pg_temp.on_both('INSERT INTO %s_shown VALUES ' || statement) AS shown;
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, login) VALUES (18, 'f@x', 'ZED')$$);
 SELECT * FROM pg_temp.on_both($$UPDATE %s SET login = 'cy' WHERE id = 17$$);
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email, a, b) VALUES (23, 'i@x', 3, 2), (24, 'j@x', 3, NULL)$$);
@@ -1139,7 +1149,7 @@ SELECT rowbranch.merge('holds');
 SELECT count(*) AS rows_of_main_that_differ_from_the_plain_table
   FROM (TABLE held EXCEPT TABLE plain_held) AS only_on_main FULL JOIN (TABLE plain_held EXCEPT TABLE held) AS only_on_the_plain_table ON false;
 SELECT rowbranch.drop_branch('holds');
-DROP TABLE held, plain_held;
+DROP TABLE held, plain_held, held_shown, plain_held_shown;
 DROP ROLE regress_rb_holder;
 CREATE OPERATOR CLASS without_equality_ops FOR TYPE integer USING btree AS OPERATOR 1 <, FUNCTION 1 btint4cmp(integer, integer);
 CREATE TABLE compared (n integer, label text, span int4range);
