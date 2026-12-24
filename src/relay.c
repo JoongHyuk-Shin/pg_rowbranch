@@ -91,9 +91,15 @@ static struct
 	int32		layer;
 	char	   *branch;
 }			layer_last_relayed = {InvalidLocalTransactionId};
+static struct
+{
+	LocalTransactionId transaction;
+	Bitmapset  *numbers;
+}			commands_that_copied = {InvalidLocalTransactionId};
 static KeyPlansAskedFor key_plans_last_asked_for = KEY_PLANS_NOT_ASKED_FOR;
 static HTAB *kept_checks = NULL;
 
+static bool is_written_by_this_transaction(HeapTuple layer_row);
 static bool open_event(RowbranchRowEvent *event, TriggerData *fired);
 static void close_event(RowbranchRowEvent *event);
 static HeapTuple layer_tuple_of(TriggerData *fired, RowbranchRowEvent *event, HeapTuple returned);
@@ -432,6 +438,21 @@ stated_columns_of_the_key(Relation table)
 	return stated;
 }
 
+void
+rowbranch_note_a_command_that_copies(CommandId command)
+{
+	MemoryContext caller_context = MemoryContextSwitchTo(TopMemoryContext);
+
+	if (commands_that_copied.transaction != MyProc->vxid.lxid)
+	{
+		bms_free(commands_that_copied.numbers);
+		commands_that_copied.numbers = NULL;
+		commands_that_copied.transaction = MyProc->vxid.lxid;
+	}
+	commands_that_copied.numbers = bms_add_member(commands_that_copied.numbers, (int) command);
+	MemoryContextSwitchTo(caller_context);
+}
+
 Datum
 rowbranch_relay_rows(PG_FUNCTION_ARGS)
 {
@@ -457,12 +478,7 @@ relay(FunctionCallInfo fcinfo, bool of_a_key_move)
 		return PointerGetDatum(NULL);
 	(void) open_event(&event, fired);
 	if (is_update)
-	{
-		bool		is_null;
-
-		event.was_old_row_written_by_this_transaction =
-			TransactionIdIsCurrentTransactionId(DatumGetTransactionId(slot_getsysattr(fired->tg_trigslot, MinTransactionIdAttributeNumber, &is_null)));
-	}
+		event.was_old_row_written_by_this_transaction = is_written_by_this_transaction(fired->tg_trigtuple);
 	relay_under_way = true;
 	PG_TRY();
 	{
@@ -477,6 +493,15 @@ relay(FunctionCallInfo fcinfo, bool of_a_key_move)
 		AtEOXact_GUC(true, settings_level);
 	close_event(&event);
 	return PointerGetDatum(NULL);
+}
+
+static bool
+is_written_by_this_transaction(HeapTuple layer_row)
+{
+	if (!TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(layer_row->t_data)))
+		return false;
+	return commands_that_copied.transaction != MyProc->vxid.lxid ||
+		!bms_is_member((int) HeapTupleHeaderGetCmin(layer_row->t_data), commands_that_copied.numbers);
 }
 
 static bool

@@ -395,6 +395,26 @@ COMMIT;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('under_leaving'), rowbranch.drop_branch('leaving');
 
+CREATE TABLE unproven_child (id integer PRIMARY KEY, pid integer, note text);
+INSERT INTO unproven_child VALUES (1, 99), (2, 99);
+ALTER TABLE unproven_child ADD CONSTRAINT unproven FOREIGN KEY (pid) REFERENCES left_parent DEFERRABLE INITIALLY DEFERRED NOT VALID;
+SELECT rowbranch.enable('unproven_child');
+SELECT rowbranch.create_branch('unproving');
+SET rowbranch.branch = 'unproving';
+UPDATE unproven_child SET note = 'x' WHERE id = 1;
+BEGIN;
+SELECT id FROM unproven_child WHERE id = 2 FOR UPDATE;
+SELECT count(*) FROM unproven_child WHERE note IS NULL;
+UPDATE unproven_child SET note = 'x' WHERE id = 2;
+COMMIT;
+BEGIN;
+INSERT INTO unproven_child VALUES (3, 98);
+UPDATE unproven_child SET note = 'x' WHERE id = 3;
+COMMIT;
+SELECT * FROM unproven_child ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('unproving');
+
 BEGIN;
 SET LOCAL rowbranch.branch = 'defaulting';
 DELETE FROM read_parent WHERE id = 7;

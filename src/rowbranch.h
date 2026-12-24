@@ -58,6 +58,7 @@ extern char *rowbranch_name_of_the_branch_at(int32 layer);
 extern Oid	rowbranch_owner_of_relation(Oid relation_oid);
 extern void rowbranch_require_own_storage_relation(Oid beside_oid);
 extern bool rowbranch_is_bound_to_table(Oid beside_oid, Oid table_oid);
+extern void rowbranch_note_a_command_that_copies(CommandId command);
 extern bool rowbranch_relay_is_under_way(void);
 extern bool rowbranch_run_as_nested_in_the_relay(int *security_context);
 extern void rowbranch_go_on_with_the_relay(bool is_relayed, int security_context);

@@ -2683,6 +2683,16 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 										  attribute->attlen, attribute->attbyval);' NEW='(Expr *) makeNullConst(attribute->atttypid, attribute->atttypmod, attribute->attcollation);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   branch_dropped_without_a_right_on_the_schema)
     OLD='IF NOT has_schema_privilege(caller,' NEW='IF false AND NOT has_schema_privilege(caller,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  copied_row_taken_for_a_written_one)
+    OLD='!bms_is_member((int) HeapTupleHeaderGetCmin(layer_row->t_data), commands_that_copied.numbers)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  row_copied_by_an_earlier_statement_taken_for_a_written_one)
+    OLD='	if (commands_that_copied.transaction != MyProc->vxid.lxid)
+	{
+		bms_free' NEW='	if (true)
+	{
+		bms_free' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  copies_of_an_earlier_transaction_counted)
+    OLD='commands_that_copied.transaction != MyProc->vxid.lxid ||' NEW='false ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   source_of_a_user_held)
     OLD=' &&
 				rt_fetch(mark->rti, statement->rtable)->relkind == RELKIND_RELATION)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
