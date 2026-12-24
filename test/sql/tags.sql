@@ -372,6 +372,41 @@ RESET rowbranch.branch;
 SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 1}');
 SELECT rowbranch.drop_tag('caught up');
 SELECT rowbranch.disable('item');
+\echo == a table enabled after a tag: what it held at the tag was not kept
+CREATE TABLE enabled_late (id integer PRIMARY KEY, v text);
+INSERT INTO enabled_late VALUES (1, 'at the tag');
+SELECT rowbranch.create_tag('ahead of enable');
+UPDATE enabled_late SET v = 'when enabled';
+SELECT rowbranch.enable('enabled_late'), rowbranch.create_tag('behind enable');
+UPDATE enabled_late SET v = 'now';
+SET rowbranch.branch = 'ahead of enable';
+SELECT * FROM enabled_late;
+SET rowbranch.branch = 'behind enable';
+SELECT * FROM enabled_late;
+RESET rowbranch.branch;
+SELECT tag, row_seen FROM rowbranch.history('enabled_late', '{"id": 1}');
+\echo == so are a tag made beside the enabling transaction, and a NULL that only tags ahead of enable had
+BEGIN;
+CREATE TABLE enabled_later (id integer PRIMARY KEY, v text);
+INSERT INTO enabled_later VALUES (1, NULL), (2, NULL);
+COMMIT;
+SELECT rowbranch.create_tag('ahead of both');
+BEGIN;
+UPDATE enabled_later SET v = 'when enabled' WHERE id = 1;
+SELECT rowbranch.enable('enabled_later');
+\! psql -X -q -At -c "SELECT id, v IS NULL FROM enabled_later ORDER BY id" -c "SELECT rowbranch.create_tag('beside enable')"
+COMMIT;
+UPDATE enabled_later SET v = 'filled' WHERE id = 2;
+SELECT rowbranch.create_tag('behind both');
+SET rowbranch.branch = 'beside enable';
+SELECT * FROM enabled_later;
+SET rowbranch.branch = 'behind both';
+SELECT * FROM enabled_later ORDER BY id;
+RESET rowbranch.branch;
+SELECT tag, row_seen FROM rowbranch.history('enabled_later', '{"id": 1}');
+ALTER TABLE enabled_later ALTER COLUMN v SET NOT NULL;
+SELECT rowbranch.drop_tag(name) FROM rowbranch.tags();
+SELECT rowbranch.disable('enabled_late'), rowbranch.disable('enabled_later');
 \c :home :boot
 DROP DATABASE regress_rb_tags;
 DROP ROLE regress_rb_tagger, regress_rb_stranger, regress_rb_outsider;

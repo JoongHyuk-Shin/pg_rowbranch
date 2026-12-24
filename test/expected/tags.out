@@ -1045,6 +1045,110 @@ SELECT rowbranch.disable('item');
  
 (1 row)
 
+\echo == a table enabled after a tag: what it held at the tag was not kept
+== a table enabled after a tag: what it held at the tag was not kept
+CREATE TABLE enabled_late (id integer PRIMARY KEY, v text);
+INSERT INTO enabled_late VALUES (1, 'at the tag');
+SELECT rowbranch.create_tag('ahead of enable');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE enabled_late SET v = 'when enabled';
+SELECT rowbranch.enable('enabled_late'), rowbranch.create_tag('behind enable');
+ enable | create_tag 
+--------+------------
+        | 
+(1 row)
+
+UPDATE enabled_late SET v = 'now';
+SET rowbranch.branch = 'ahead of enable';
+SELECT * FROM enabled_late;
+ERROR:  table public.enabled_late was enabled for branching after tag "ahead of enable" was made
+SET rowbranch.branch = 'behind enable';
+SELECT * FROM enabled_late;
+ id |      v       
+----+--------------
+  1 | when enabled
+(1 row)
+
+RESET rowbranch.branch;
+SELECT tag, row_seen FROM rowbranch.history('enabled_late', '{"id": 1}');
+      tag      |            row_seen            
+---------------+--------------------------------
+ behind enable | {"v": "when enabled", "id": 1}
+               | {"v": "now", "id": 1}
+(2 rows)
+
+\echo == so are a tag made beside the enabling transaction, and a NULL that only tags ahead of enable had
+== so are a tag made beside the enabling transaction, and a NULL that only tags ahead of enable had
+BEGIN;
+CREATE TABLE enabled_later (id integer PRIMARY KEY, v text);
+INSERT INTO enabled_later VALUES (1, NULL), (2, NULL);
+COMMIT;
+SELECT rowbranch.create_tag('ahead of both');
+ create_tag 
+------------
+ 
+(1 row)
+
+BEGIN;
+UPDATE enabled_later SET v = 'when enabled' WHERE id = 1;
+SELECT rowbranch.enable('enabled_later');
+ enable 
+--------
+ 
+(1 row)
+
+\! psql -X -q -At -c "SELECT id, v IS NULL FROM enabled_later ORDER BY id" -c "SELECT rowbranch.create_tag('beside enable')"
+1|t
+2|t
+
+COMMIT;
+UPDATE enabled_later SET v = 'filled' WHERE id = 2;
+SELECT rowbranch.create_tag('behind both');
+ create_tag 
+------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'beside enable';
+SELECT * FROM enabled_later;
+ERROR:  table public.enabled_later was enabled for branching after tag "beside enable" was made
+SET rowbranch.branch = 'behind both';
+SELECT * FROM enabled_later ORDER BY id;
+ id |      v       
+----+--------------
+  1 | when enabled
+  2 | filled
+(2 rows)
+
+RESET rowbranch.branch;
+SELECT tag, row_seen FROM rowbranch.history('enabled_later', '{"id": 1}');
+     tag     |            row_seen            
+-------------+--------------------------------
+ behind both | {"v": "when enabled", "id": 1}
+             | {"v": "when enabled", "id": 1}
+(2 rows)
+
+ALTER TABLE enabled_later ALTER COLUMN v SET NOT NULL;
+SELECT rowbranch.drop_tag(name) FROM rowbranch.tags();
+ drop_tag 
+----------
+ 
+ 
+ 
+ 
+ 
+(5 rows)
+
+SELECT rowbranch.disable('enabled_late'), rowbranch.disable('enabled_later');
+ disable | disable 
+---------+---------
+         | 
+(1 row)
+
 \c :home :boot
 DROP DATABASE regress_rb_tags;
 DROP ROLE regress_rb_tagger, regress_rb_stranger, regress_rb_outsider;

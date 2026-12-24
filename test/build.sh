@@ -665,8 +665,7 @@ case "$mutation" in
     sed -i 's/ FROM (SELECT \* FROM (%s) rb_read_at_the_pin OFFSET 0) at_the_pin WHERE/ FROM (SELECT * FROM (%s) rb_read_at_the_pin) at_the_pin WHERE/' pg_rowbranch--0.2.sql
     grep -c ' rb_read_at_the_pin) at_the_pin WHERE' pg_rowbranch--0.2.sql ;;
   only_the_first_branch_asked_for_a_null)
-    sed -i '/^CREATE FUNCTION rowbranch.refuse_null_at_a_pin(/,/^\$\$;/s/^    FOR branch IN SELECT \* FROM rowbranch.branch_list ORDER BY name LOOP$/    FOR branch IN SELECT * FROM rowbranch.branch_list ORDER BY name LIMIT 1 LOOP/' pg_rowbranch--0.2.sql
-    grep -c '^    FOR branch IN SELECT \* FROM rowbranch.branch_list ORDER BY name LIMIT 1 LOOP$' pg_rowbranch--0.2.sql ;;
+    OLD='IS NOT false ORDER BY b.name LOOP' NEW='IS NOT false ORDER BY b.name LIMIT 1 LOOP' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   null_asked_of_the_rows_a_branch_reads)
     sed -i 's/rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name)$/rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), column_name)/' pg_rowbranch--0.2.sql
     grep -c 'rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), column_name)$' pg_rowbranch--0.2.sql ;;
@@ -2843,6 +2842,16 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   part_of_a_key_matched_in_full_let_through)
     OLD="CASE WHEN held.confmatchtype = 'f' THEN 1 ELSE cardinality(held.conkey) END, referenced_rows" NEW="cardinality(held.conkey), referenced_rows" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  tag_reads_a_table_enabled_after_it)
+    OLD='IF tbl <> ALL (read_branch.tables_at_the_tag) THEN' NEW='IF false THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  history_of_tags_ahead_of_enable)
+    OLD='WHERE %7$s = ANY (b.tables_at_the_tag)' NEW='WHERE b.is_tag' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  null_of_a_tag_ahead_of_enable_refused)
+    OLD='FROM rowbranch.branch_list b WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false' NEW='FROM rowbranch.branch_list b' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  null_looked_for_at_tags_alone)
+    OLD='WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false' NEW='WHERE tbl = ANY (b.tables_at_the_tag)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  null_looked_for_at_branches_alone)
+    OLD='WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false' NEW='WHERE NOT b.is_tag' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

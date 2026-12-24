@@ -477,7 +477,7 @@ BEGIN
         RAISE EXCEPTION 'table %, enabled for branching, cannot have a column set NOT NULL in a transaction above READ COMMITTED', tbl USING ERRCODE = '0A000';
     END IF;
     LOCK TABLE rowbranch.branch_list IN SHARE MODE;
-    FOR branch IN SELECT * FROM rowbranch.branch_list ORDER BY name LOOP
+    FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false ORDER BY b.name LOOP
         EXECUTE format('SELECT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) rb_read_at_the_pin OFFSET 0) at_the_pin WHERE at_the_pin.%I IS NOT DISTINCT FROM NULL)',
                        rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name)
            INTO is_null_at_the_pin;
@@ -1155,7 +1155,9 @@ CREATE TABLE rowbranch.branch_list (
     layers_under integer[] NOT NULL DEFAULT '{}',
     pins_under bigint[] NOT NULL DEFAULT '{}',
     common_pin bigint,
-    made_in_cluster bigint NOT NULL DEFAULT (pg_control_system()).system_identifier
+    made_in_cluster bigint NOT NULL DEFAULT (pg_control_system()).system_identifier,
+    tables_at_the_tag oid[],
+    CHECK (is_tag = (tables_at_the_tag IS NOT NULL))
 );
 
 CREATE FUNCTION rowbranch.refuse_left_behind(branch text) RETURNS void
@@ -1363,6 +1365,10 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'branch "%" does not exist', branch USING ERRCODE = 'RB404';
     END IF;
+    IF tbl <> ALL (read_branch.tables_at_the_tag) THEN
+        RAISE EXCEPTION 'table % was enabled for branching after tag "%" was made', tbl, branch
+            USING ERRCODE = '55000', DETAIL = 'What it held at the tag was not kept.';
+    END IF;
     RETURN rowbranch.read_sql(tbl, read_branch.pin, CASE WHEN NOT read_branch.is_tag THEN read_branch.layer END, true,
                               read_branch.layers_under, read_branch.pins_under);
 END
@@ -1390,8 +1396,8 @@ BEGIN
         RAISE EXCEPTION '"%" already names a branch or a tag', tag USING ERRCODE = 'RB400';
     END IF;
     PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
-    INSERT INTO rowbranch.branch_list (name, layer, source, pin, is_tag)
-    VALUES (tag, rowbranch.next_layer(), 'main', rowbranch.take_pin(), true);
+    INSERT INTO rowbranch.branch_list (name, layer, source, pin, is_tag, tables_at_the_tag)
+    VALUES (tag, rowbranch.next_layer(), 'main', rowbranch.take_pin(), true, ARRAY(SELECT e.relid FROM rowbranch.enabled e));
 END
 $$;
 
@@ -1464,12 +1470,12 @@ BEGIN
         'SELECT seen.name, seen.taken_at, seen.taken_by, seen.row_seen FROM ('
         'SELECT b.name, p.taken_at, p.taken_by, p.seq, CASE WHEN %1$s THEN (%2$s) ELSE (SELECT to_jsonb(rb_now) FROM %3$s rb_now WHERE %4$s) END AS row_seen'
         ' FROM rowbranch.branch_list b JOIN rowbranch.pins p ON p.seq = b.pin'
-        ' CROSS JOIN jsonb_to_record(%5$L::jsonb) AS rb_key(%6$s) WHERE b.is_tag'
+        ' CROSS JOIN jsonb_to_record(%5$L::jsonb) AS rb_key(%6$s) WHERE %7$s = ANY (b.tables_at_the_tag)'
         ' UNION ALL'
         ' SELECT NULL, NULL, NULL, NULL, (SELECT to_jsonb(rb_now) FROM %3$s rb_now WHERE %4$s)'
         ' FROM jsonb_to_record(%5$L::jsonb) AS rb_key(%6$s)'
         ') seen ORDER BY seen.seq NULLS LAST',
-        superseded_after_the_pin, row_in_the_history, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(rb_now.%1$I, rb_key.%1$I)', ' AND '), pk, key_definitions),
+        superseded_after_the_pin, row_in_the_history, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(rb_now.%1$I, rb_key.%1$I)', ' AND '), pk, key_definitions, tbl::oid),
         caller_path, true) AS listed(c1 text, c2 timestamptz, c3 name, c4 jsonb);
 END
 $$;
