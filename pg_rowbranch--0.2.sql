@@ -2445,7 +2445,7 @@ CREATE FUNCTION rowbranch.same_value_support(internal) RETURNS internal
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_same_value_support';
 
 CREATE FUNCTION rowbranch.same_value(anyelement, anyelement) RETURNS boolean
-LANGUAGE c IMMUTABLE STRICT PARALLEL SAFE COST 1000000 SUPPORT rowbranch.same_value_support AS 'MODULE_PATHNAME', 'rowbranch_same_key';
+LANGUAGE c IMMUTABLE STRICT PARALLEL SAFE COST 1000 SUPPORT rowbranch.same_value_support AS 'MODULE_PATHNAME', 'rowbranch_same_key';
 
 CREATE FUNCTION rowbranch.key_list(tbl regclass, pattern text, separator text) RETURNS text
 LANGUAGE sql STABLE AS $$

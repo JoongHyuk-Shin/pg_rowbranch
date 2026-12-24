@@ -1339,11 +1339,11 @@ case "$mutation" in
     sed -i "s/THEN '(rowbranch.same_value(rb_inherited.rb_v%1\$s, rb_new.rb_v%1\$s) OR (rb_inherited.rb_v%1\$s IS NULL AND rb_new.rb_v%1\$s IS NULL))'\$/THEN 'rb_inherited.rb_v%1\$s IS NOT DISTINCT FROM rb_new.rb_v%1\$s'/" pg_rowbranch--0.2.sql
     grep -c "THEN 'rb_inherited.rb_v%1\$s IS NOT DISTINCT FROM rb_new.rb_v%1\$s'\$" pg_rowbranch--0.2.sql ;;
   values_compared_ahead_of_the_predicate)
-    sed -i 's/ PARALLEL SAFE COST 1000000 SUPPORT rowbranch.same_value_support AS / PARALLEL SAFE SUPPORT rowbranch.same_value_support AS /' pg_rowbranch--0.2.sql
+    sed -i 's/ PARALLEL SAFE COST 1000 SUPPORT rowbranch.same_value_support AS / PARALLEL SAFE SUPPORT rowbranch.same_value_support AS /' pg_rowbranch--0.2.sql
     grep -c ' PARALLEL SAFE SUPPORT rowbranch.same_value_support AS ' pg_rowbranch--0.2.sql ;;
   values_compared_without_reading_an_index)
-    sed -i 's/ PARALLEL SAFE COST 1000000 SUPPORT rowbranch.same_value_support AS / PARALLEL SAFE COST 1000000 AS /' pg_rowbranch--0.2.sql
-    grep -c ' PARALLEL SAFE COST 1000000 AS ' pg_rowbranch--0.2.sql ;;
+    sed -i 's/ PARALLEL SAFE COST 1000 SUPPORT rowbranch.same_value_support AS / PARALLEL SAFE COST 1000 AS /' pg_rowbranch--0.2.sql
+    grep -c ' PARALLEL SAFE COST 1000 AS ' pg_rowbranch--0.2.sql ;;
   values_compared_through_an_index_without_equality)
     sed -i 's/^\tif (!OidIsValid(equality) || asked->index->relam != BTREE_AM_OID ||$/\tif (asked->index->relam != BTREE_AM_OID ||/' src/keys.c
     grep -c '^	if (asked->index->relam != BTREE_AM_OID ||$' src/keys.c ;;
@@ -2609,6 +2609,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 		bring_in_step(false);' NEW='		change(table_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
   held_copy_named_by_its_settings)
     OLD='CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END' NEW='c.reloptions' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  values_compared_at_a_cost_that_compiles_the_plan)
+    OLD='COST 1000 SUPPORT' NEW='COST 1000000 SUPPORT' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   database_entry_taken_by_a_new_extension)
     OLD='slot_of_this_database(false)' NEW='slot_of_this_database(true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;

@@ -151,6 +151,17 @@ END
 $$;
 SELECT scans_of_the_layer($$INSERT INTO account VALUES (20, 'a@x') ON CONFLICT (id) DO NOTHING$$) AS by_the_key,
        scans_of_the_layer($$INSERT INTO account VALUES (20, 'a@x') ON CONFLICT (email) DO NOTHING$$) AS by_a_value;
+CREATE FUNCTION cost_of(stated text) RETURNS numeric LANGUAGE plpgsql AS $$
+DECLARE
+    plan json;
+BEGIN
+    EXECUTE 'EXPLAIN (FORMAT JSON) ' || stated INTO plan;
+    RETURN plan->0->'Plan'->>'Total Cost';
+END
+$$;
+CREATE TABLE just_enabled (LIKE account INCLUDING ALL);
+SELECT rowbranch.enable('just_enabled');
+SELECT cost_of($$INSERT INTO just_enabled VALUES (20, 'a@x') ON CONFLICT (email) DO NOTHING$$) < current_setting('jit_above_cost')::numeric AS runs_without_compiling;
 
 CREATE FUNCTION say_low() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE WARNING '% of %', TG_NAME, NEW.id; RETURN NULL; END $$;
 CREATE TRIGGER of_low AFTER UPDATE OF low ON named FOR EACH ROW EXECUTE FUNCTION say_low();
@@ -173,7 +184,7 @@ RESET search_path;
 SELECT rowbranch.drop_branch('under_upserting'), rowbranch.drop_branch('upserting');
 SELECT rowbranch.disable('held.account'), rowbranch.disable('held.named'), rowbranch.disable('held.later');
 SET client_min_messages = warning;
-DROP FUNCTION held.say_low, held.answers_of, held.asked, held.scans_of_the_layer;
+DROP FUNCTION held.say_low, held.answers_of, held.asked, held.scans_of_the_layer, held.cost_of;
 DROP SCHEMA plain, held CASCADE;
 RESET client_min_messages;
 \set VERBOSITY default
