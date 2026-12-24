@@ -183,6 +183,14 @@ ALTER TABLE added_child VALIDATE CONSTRAINT added;
 TABLE key_triggers;
 ALTER TABLE added_child ALTER CONSTRAINT added DEFERRABLE INITIALLY DEFERRED;
 TABLE key_triggers;
+CREATE TABLE added_pair (id integer PRIMARY KEY, a integer, b integer);
+SELECT rowbranch.enable('added_pair');
+SET rowbranch.branch = 'keys';
+INSERT INTO added_pair VALUES (1, 1, NULL), (2, NULL, NULL);
+RESET rowbranch.branch;
+ALTER TABLE added_pair ADD CONSTRAINT added_in_part FOREIGN KEY (a, b) REFERENCES pair;
+ALTER TABLE added_pair ADD CONSTRAINT added_in_full FOREIGN KEY (a, b) REFERENCES pair MATCH FULL;
+DROP TABLE added_pair;
 CREATE FUNCTION keep_row() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
 CREATE TRIGGER kept BEFORE INSERT ON added_child FOR EACH ROW EXECUTE FUNCTION keep_row();
 SET rowbranch.branch = 'keys';
@@ -593,6 +601,46 @@ SET search_path = keys;
 DROP SCHEMA other_functions CASCADE;
 SELECT * FROM cushions ORDER BY id;
 SELECT rowbranch.drop_branch('hall');
+
+CREATE TABLE many_parents (id integer PRIMARY KEY);
+CREATE TABLE many_children (parent integer REFERENCES many_parents, nth integer, PRIMARY KEY (parent, nth));
+SELECT rowbranch.enable('many_parents'), rowbranch.enable('many_children');
+INSERT INTO many_parents SELECT generate_series(1, 3000);
+INSERT INTO many_children SELECT parent, nth FROM generate_series(1, 3000) parent, generate_series(1, 2) nth;
+SELECT rowbranch.create_branch('beside_many');
+CREATE FUNCTION reads_of_many() RETURNS TABLE (whole_reads bigint, lookups bigint) LANGUAGE sql AS $$
+  SELECT sum(s.seq_scan) FILTER (WHERE s.relid = e.relid)::bigint, sum(s.idx_scan)::bigint
+    FROM rowbranch.enabled e JOIN pg_stat_xact_all_tables s ON s.relid IN (e.relid, e.history, e.layer)
+   WHERE e.relid IN ('many_parents'::regclass, 'many_children'::regclass)
+$$;
+INSERT INTO many_parents VALUES (-1);
+INSERT INTO many_children VALUES (-1, 1);
+SET rowbranch.branch = 'beside_many';
+INSERT INTO many_parents VALUES (-2);
+INSERT INTO many_children VALUES (-2, 1);
+BEGIN;
+SELECT * FROM reads_of_many() \gset before_
+SELECT rowbranch.merge_from('main');
+SELECT whole_reads - :before_whole_reads AS whole_reads_for_a_row_of_the_branch FROM reads_of_many();
+COMMIT;
+DELETE FROM many_children WHERE parent = 7;
+DELETE FROM many_parents WHERE id = 7;
+RESET rowbranch.branch;
+INSERT INTO many_parents VALUES (-3);
+INSERT INTO many_children VALUES (-3, 1);
+SET rowbranch.branch = 'beside_many';
+BEGIN;
+SELECT * FROM reads_of_many() \gset before_
+SELECT rowbranch.merge_from('main');
+SELECT lookups - :before_lookups > 100 AS looks_up_every_child_for_a_parent_gone_on_the_branch FROM reads_of_many();
+COMMIT;
+RESET rowbranch.branch;
+BEGIN;
+SELECT * FROM reads_of_many() \gset before_
+ALTER TABLE many_children ADD CONSTRAINT held_again FOREIGN KEY (parent) REFERENCES many_parents;
+SELECT lookups - :before_lookups > 100 AS looks_up_every_child_for_a_key_added FROM reads_of_many();
+COMMIT;
+SELECT rowbranch.drop_branch('beside_many');
 
 BEGIN;
 SET LOCAL rowbranch.branch = 'defaulting';

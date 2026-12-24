@@ -2789,6 +2789,11 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD=' || !RI_FKey_pk_upd_check_required(trigger, event->table, event->old_row, event->new_row))
 		return;' NEW=')
 		return;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  keys_of_a_take_checked_over_whole_tables)
+    OLD='        has_index_beside := NOT EXISTS (' NEW='        has_index_beside := false AND NOT EXISTS (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  keys_of_whole_tables_looked_up_one_by_one)
+    OLD="    PERFORM set_config('enable_nestloop', looks_up_each_key::text, true);
+" NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   copied_rows_stored_at_the_command_of_the_write)
     OLD='		;
 	CommandCounterIncrement();
@@ -2836,6 +2841,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='	if (!index->rd_index->indisexclusion)
 ' NEW='	if (false)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  part_of_a_key_matched_in_full_let_through)
+    OLD="CASE WHEN held.confmatchtype = 'f' THEN 1 ELSE cardinality(held.conkey) END, referenced_rows" NEW="cardinality(held.conkey), referenced_rows" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
