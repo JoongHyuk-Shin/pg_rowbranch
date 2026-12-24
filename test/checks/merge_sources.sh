@@ -114,6 +114,12 @@ every_row_changed "$changed" "$by_key update never_enabled t set n = s.n from $t
 every_row_changed "$changed" "$by_key update never_enabled t set n = s.n from (select id, n, random() from e union all select id + 10, n, random() from o) s where s.id = t.id $found" "$to_the_source"
 every_row_changed "update never_enabled set n = n + 10 where id in (2, 4)" "$by_key update never_enabled t set n = t.n + s.n from $twice s where s.id = t.id $found" \
   "UPDATE|1|101 UPDATE|2|212 UPDATE|3|303 UPDATE|4|414 UPDATE|5|505"
+every_row_changed "$changed" "merge into never_enabled t using (select * from (select id, n, random() from e where id <= 3 union all select id + 1, n, random() from e where id in (3, 4)) u) s $actions $answers" \
+  "UPDATE|1|101 UPDATE|2|212 UPDATE|3|303 UPDATE|4|304 UPDATE|5|405"
+united="with s as (select id, n from e where id <= 3 union all select id, n from e where id > 3)"
+for merged in "$united merge into never_enabled t using s $actions $answers" "$united, m as (merge into never_enabled t using s $actions $answers) select * from m"; do
+  every_row_changed "$changed" "$merged" "INSERT|106|600 UPDATE|1|101 UPDATE|2|212 UPDATE|3|303 UPDATE|4|404 UPDATE|5|505"
+done
 joined "update t set n = 3 where id = 2" "$by_hash delete from t using e where e.id = t.n $found"
 dropdb "$db"
 echo "merge_sources: a statement that waits for another session of its branch answers as on a plain table: wrong=$wrong"

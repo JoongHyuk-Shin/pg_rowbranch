@@ -213,36 +213,11 @@ END
 $$;
 SELECT probes_of($$MERGE INTO account t USING (VALUES (1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET email = 'n'$$)
      - probes_of($$MERGE INTO account t USING (VALUES (1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET note = 'n'$$) AS probes_for_a_value;
-CREATE FUNCTION filters_above_the_source(stated text) RETURNS integer LANGUAGE plpgsql AS $$
-DECLARE
-    line text;
-    filters integer := 0;
-BEGIN
-    FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || stated LOOP
-        filters := filters + (line ~ '^ *Filter: \(s\.id = 2\)')::integer;
-    END LOOP;
-    RETURN filters;
-END
-$$;
-SELECT filters_above_the_source($$MERGE INTO account t USING (told s JOIN told o ON o.id = s.id AND s.id = 2) ON t.id = s.id
-                                  WHEN MATCHED THEN UPDATE SET note = s.note WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id)$$);
 
 SELECT * FROM asked($$MERGE INTO account t USING thinned s ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = s.n WHEN NOT MATCHED THEN INSERT (id, n) VALUES (s.id, s.n) RETURNING merge_action(), t.id, t.n, s$$);
 SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id AND EXISTS (SELECT FROM thinned o WHERE o.id = t.id) WHEN MATCHED THEN UPDATE SET n = 0 WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id + 50) RETURNING merge_action(), t.id$$);
 SELECT * FROM asked($$MERGE INTO account t USING (thinned s LEFT JOIN thinned o ON o.id = s.id + 1) ON t.id = s.id WHEN NOT MATCHED BY SOURCE THEN DELETE WHEN MATCHED THEN UPDATE SET n = o.n RETURNING merge_action(), t.id, t.n$$);
-CREATE FUNCTION rows_kept_for_a_value(stated text) RETURNS integer LANGUAGE plpgsql AS $$
-DECLARE
-    line text;
-    kept integer := 0;
-BEGIN
-    FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || stated LOOP
-        kept := kept + (line ~ 'Subquery Scan on o')::integer;
-    END LOOP;
-    RETURN kept;
-END
-$$;
-SELECT rows_kept_for_a_value($$MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id AND (SELECT o.n FROM thinned o WHERE o.cost = s.id) > 0
-                               WHEN MATCHED THEN UPDATE SET n = 0 WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id)$$);
+EXPLAIN (COSTS OFF) MERGE INTO account t USING (SELECT * FROM (SELECT id, n FROM thinned UNION ALL SELECT id, n FROM thinned) u WHERE id = 2) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = s.n WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id) \g (format=unaligned tuples_only=on) | grep -c 'Filter: (u.id = 2)'
 
 PREPARE merged(integer) AS MERGE INTO account t USING (VALUES ($1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = t.n + 1 WHEN NOT MATCHED THEN INSERT (id, n) VALUES (s.id, 0);
 SET plan_cache_mode = force_generic_plan;

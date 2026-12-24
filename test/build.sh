@@ -2475,43 +2475,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   rows_of_every_command_in_one_transition_table)
     OLD='!was_there ? insert : is_there ? update : delete;' NEW='!was_there ? insert : update != NULL ? update : delete;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
-  row_of_a_merge_source_not_kept)
-    OLD='source->rtekind == RTE_CTE || (source->rtekind == RTE_SUBQUERY && branch_read_walker((Node *) source->subquery, NULL))' NEW='source->rtekind == RTE_CTE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  row_of_a_with_query_a_merge_reads_not_kept)
-    OLD='source->rtekind == RTE_CTE || (source->rtekind == RTE_SUBQUERY && branch_read_walker((Node *) source->subquery, NULL))' NEW='source->rtekind == RTE_SUBQUERY && branch_read_walker((Node *) source->subquery, NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  row_of_a_subquery_that_reads_a_with_query_not_kept)
-    OLD='return source->rtekind == RTE_CTE || (source->rtekind == RTE_RELATION' NEW='return (source->rtekind == RTE_RELATION' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  row_of_a_subquery_in_a_merge_condition_not_kept)
-    OLD='			keep_rows_of_a_condition(query->mergeJoinCondition);
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  rows_of_a_union_in_a_merge_condition_not_kept)
-    OLD='	if (rows->setOperations != NULL && rows->limitCount == NULL)
-		rows->limitCount = (Node *) makeNullConst(INT8OID, -1, InvalidOid);
-	else if' NEW='	if' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  row_of_a_negated_subquery_not_kept)
-    OLD='(Node *) get_notclausearg(condition) : condition;' NEW='NULL : condition;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  row_of_a_subquery_in_a_kept_subquery_not_kept)
-    OLD='		keep_rows_of_a_join((Node *) rows->jointree);
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  row_of_a_subquery_in_a_join_of_the_source_not_kept)
-    OLD='			keep_rows_of_a_join((Node *) query->jointree);
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  subquery_for_a_value_kept_like_a_row)
-    OLD='	if (asked == NULL || !IsA(asked, SubLink) ||
-		(((SubLink *) asked)->subLinkType != EXISTS_SUBLINK && ((SubLink *) asked)->subLinkType != ANY_SUBLINK))
-		return;' NEW='	while (asked != NULL && is_opclause(asked))
-		asked = linitial(((OpExpr *) asked)->args);
-	if (asked == NULL || !IsA(asked, SubLink))
-		return;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   outer_join_of_the_source_left_to_the_first_claim)
     OLD='			source->jointype = JOIN_INNER;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  dropped_column_of_a_kept_source_not_null)
-    OLD='is_dropped ? (Expr *) makeNullConst(INT4OID, -1, InvalidOid) : lfirst(column)' NEW='(void) is_dropped, lfirst(column)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  conditions_kept_out_of_a_merge_source)
-    OLD='	source->security_barrier = true;
-	source->ctename' NEW='	whole->limitOffset = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, FLOAT8PASSBYVAL);
-	source->ctename' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   changed_row_compared_with_itself)
     OLD='rb_inherited.rb_in AND NOT (%10$s) AND' NEW='rb_inherited.rb_in AND' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   copies_of_a_dropped_column_left_until_later)
@@ -2727,6 +2693,22 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
   changed_row_of_an_earlier_wait_given_again)
     OLD='bms_is_member(recheck->epqParam, state->ss.ps.chgParam)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  union_of_a_merge_read_again)
+    OLD='		if (tells_rows_without_a_match(query))
+			keep_unions_of_the_user_apart(query);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  union_in_a_with_of_a_merge_read_again)
+    OLD='if (!given->cterecursive)' NEW='if (false && !given->cterecursive)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merge_beside_its_source_in_a_with_missed)
+    OLD='if (tells_rows_without_a_match(castNode(Query, given->ctequery)))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  condition_kept_out_of_a_union_of_a_merge)
+    OLD='	if (rows->setOperations != NULL)
+		return branch_read_walker((Node *) rows, NULL);
+' NEW='	if (rows->setOperations != NULL && branch_read_walker((Node *) rows, NULL))
+		rows->limitOffset = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, FLOAT8PASSBYVAL);
+	if (rows->setOperations != NULL)
+		return rows->limitOffset != NULL;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

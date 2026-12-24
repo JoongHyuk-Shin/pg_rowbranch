@@ -289,11 +289,10 @@ static Query *claim_ahead_of_lock(Query *query, Index locked_index, bool reach_c
 static void number_columns_as_in_the_layer(Query *query, Index locked_index);
 static void lock_the_layer_instead(Query *query, Index locked_index, RouteContext *context);
 static bool tells_rows_without_a_match(Query *write);
-static void keep_rows_of_a_join(Node *join);
-static void keep_rows_of_a_condition(Node *condition);
-static void keep_rows_of_the_sources(Query *query);
+static void keep_unions_of_the_user_apart(Query *write);
+static void keep_apart_if_it_unites_rows_of_the_branch(Query *rows);
+static bool unites_rows_of_the_branch(Query *rows);
 static bool branch_read_walker(Node *node, void *context);
-static void keep_whole(RangeTblEntry *source);
 static void route_reference(Query *query, RangeTblEntry *reference, RouteContext *context);
 static Query *template_of(Oid table_oid, TemplateKind kind);
 static bool is_pin_of_the_branch_now(int64 pin);
@@ -2261,14 +2260,10 @@ route_walker(Node *node, void *context_pointer)
 				route_reference(query, lfirst_node(RangeTblEntry, cell), context);
 		}
 		context->depth++;
+		if (tells_rows_without_a_match(query))
+			keep_unions_of_the_user_apart(query);
 		stopped = query_tree_walker(query, route_walker, context, 0);
 		context->depth--;
-		if (tells_rows_without_a_match(query))
-		{
-			keep_rows_of_the_sources(query);
-			keep_rows_of_a_join((Node *) query->jointree);
-			keep_rows_of_a_condition(query->mergeJoinCondition);
-		}
 		return stopped;
 	}
 	return expression_tree_walker(node, route_walker, context);
@@ -2282,59 +2277,52 @@ tells_rows_without_a_match(Query *write)
 		if (action->matchKind == MERGE_WHEN_NOT_MATCHED_BY_TARGET)
 			return true;
 	}
+	foreach_node(CommonTableExpr, given, write->cteList)
+	{
+		if (tells_rows_without_a_match(castNode(Query, given->ctequery)))
+			return true;
+	}
 	return false;
 }
 
 static void
-keep_rows_of_a_join(Node *join)
+keep_unions_of_the_user_apart(Query *write)
 {
-	if (IsA(join, FromExpr))
+	foreach_node(RangeTblEntry, source, write->rtable)
 	{
-		foreach_ptr(Node, joined, ((FromExpr *) join)->fromlist)
-			keep_rows_of_a_join(joined);
-		keep_rows_of_a_condition(((FromExpr *) join)->quals);
+		if (source->rtekind == RTE_SUBQUERY && source->relkind != RELKIND_RELATION)
+			keep_apart_if_it_unites_rows_of_the_branch(source->subquery);
 	}
-	else if (IsA(join, JoinExpr))
+	foreach_node(CommonTableExpr, given, write->cteList)
 	{
-		keep_rows_of_a_join(((JoinExpr *) join)->larg);
-		keep_rows_of_a_join(((JoinExpr *) join)->rarg);
-		keep_rows_of_a_condition(((JoinExpr *) join)->quals);
+		if (!given->cterecursive)
+			keep_apart_if_it_unites_rows_of_the_branch(castNode(Query, given->ctequery));
 	}
 }
 
 static void
-keep_rows_of_a_condition(Node *condition)
+keep_apart_if_it_unites_rows_of_the_branch(Query *rows)
 {
-	Node	   *asked = condition != NULL && is_notclause(condition) ? (Node *) get_notclausearg(condition) : condition;
-	Query	   *rows;
-
-	if (condition != NULL && is_andclause(condition))
-	{
-		foreach_ptr(Node, part, ((BoolExpr *) condition)->args)
-			keep_rows_of_a_condition(part);
-		return;
-	}
-	if (asked == NULL || !IsA(asked, SubLink) ||
-		(((SubLink *) asked)->subLinkType != EXISTS_SUBLINK && ((SubLink *) asked)->subLinkType != ANY_SUBLINK))
-		return;
-	rows = castNode(Query, ((SubLink *) asked)->subselect);
-	if (rows->setOperations != NULL && rows->limitCount == NULL)
-		rows->limitCount = (Node *) makeNullConst(INT8OID, -1, InvalidOid);
-	else if (rows->setOperations == NULL)
-	{
-		keep_rows_of_the_sources(rows);
-		keep_rows_of_a_join((Node *) rows->jointree);
-	}
+	if (rows->commandType == CMD_SELECT && rows->limitOffset == NULL && unites_rows_of_the_branch(rows))
+		rows->limitOffset = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, FLOAT8PASSBYVAL);
 }
 
-static void
-keep_rows_of_the_sources(Query *query)
+static bool
+unites_rows_of_the_branch(Query *rows)
 {
-	foreach_node(RangeTblEntry, source, query->rtable)
+	if (rows->setOperations != NULL)
+		return branch_read_walker((Node *) rows, NULL);
+	foreach_node(RangeTblEntry, source, rows->rtable)
 	{
-		if (source->rtekind == RTE_CTE || (source->rtekind == RTE_SUBQUERY && branch_read_walker((Node *) source->subquery, NULL)))
-			keep_whole(source);
+		if (source->rtekind == RTE_SUBQUERY && source->relkind != RELKIND_RELATION && unites_rows_of_the_branch(source->subquery))
+			return true;
 	}
+	foreach_node(CommonTableExpr, given, rows->cteList)
+	{
+		if (unites_rows_of_the_branch(castNode(Query, given->ctequery)))
+			return true;
+	}
+	return false;
 }
 
 static bool
@@ -2346,50 +2334,12 @@ branch_read_walker(Node *node, void *context)
 	{
 		RangeTblEntry *source = (RangeTblEntry *) node;
 
-		return source->rtekind == RTE_CTE || (source->rtekind == RTE_RELATION && rowbranch_is_enabled_table(source->relid));
+		return source->rtekind == RTE_CTE || (source->rtekind == RTE_SUBQUERY && source->relkind == RELKIND_RELATION) ||
+			(source->rtekind == RTE_RELATION && rowbranch_is_enabled_table(source->relid));
 	}
 	if (IsA(node, Query))
 		return query_tree_walker((Query *) node, branch_read_walker, context, QTW_EXAMINE_RTES_BEFORE);
 	return expression_tree_walker(node, branch_read_walker, context);
-}
-
-static void
-keep_whole(RangeTblEntry *source)
-{
-	Query	   *whole = makeNode(Query);
-	RangeTblEntry *rows = copyObject(source);
-	List	   *names;
-	List	   *columns;
-	ListCell   *name;
-	ListCell   *column;
-
-	rows->relid = InvalidOid;
-	rows->relkind = 0;
-	rows->rellockmode = NoLock;
-	rows->perminfoindex = 0;
-	rows->securityQuals = NIL;
-	rows->lateral = false;
-	rows->inFromCl = true;
-	whole->commandType = CMD_SELECT;
-	whole->canSetTag = true;
-	whole->rtable = list_make1(rows);
-	IncrementVarSublevelsUp_rtable(whole->rtable, 1, 0);
-	whole->jointree = makeFromExpr(list_make1(makeNode(RangeTblRef)), NULL);
-	linitial_node(RangeTblRef, whole->jointree->fromlist)->rtindex = 1;
-	expandRTE(rows, 1, 0, VAR_RETURNING_DEFAULT, -1, false, &names, &columns);
-	forboth(name, names, column, columns)
-	{
-		bool		is_dropped = strVal(lfirst(name))[0] == '\0';
-
-		whole->targetList = lappend(whole->targetList,
-									makeTargetEntry(is_dropped ? (Expr *) makeNullConst(INT4OID, -1, InvalidOid) : lfirst(column),
-													list_length(whole->targetList) + 1, strVal(lfirst(name)), false));
-	}
-	source->rtekind = RTE_SUBQUERY;
-	source->subquery = whole;
-	source->security_barrier = true;
-	source->ctename = NULL;
-	source->ctelevelsup = 0;
 }
 
 static bool
