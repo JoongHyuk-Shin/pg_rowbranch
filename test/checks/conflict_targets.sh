@@ -11,6 +11,7 @@ q > /dev/null <<SQL
 create extension pg_rowbranch;
 create table held (id int primary key, email text unique, n int);
 create table plain (id int primary key, email text unique, n int);
+create sequence second_seen;
 insert into held select g, 'u' || g, g from generate_series(1, 9) g;
 insert into plain select g, 'u' || g, g from generate_series(1, 9) g;
 select rowbranch.enable('held');
@@ -20,18 +21,20 @@ SQL
 export PGOPTIONS="-c rowbranch.branch=b"
 wrong=0
 answer() {
-  local table=$1 first=$2 end=$3 second=$4 waiting
-  PGAPPNAME=first q -c "begin" -c "${first//TABLE/$table}" -c "select pg_sleep(1.6)" -c "$end" > /dev/null &
+  local table=$1 first=$2 end=$3 second=$4 waiting asked
+  asked=$(q -c "select last_value from second_seen")
+  PGAPPNAME=first q -c "begin" -c "${first//TABLE/$table}" -c "do 'begin for i in 1 .. 400 loop exit when (select last_value from second_seen) > $asked; perform pg_sleep(0.05); end loop; end'" -c "$end" > /dev/null &
   for i in $(seq 100); do
     [ "$(q -c "select count(*) from pg_stat_activity where application_name = 'first' and wait_event = 'PgSleep'")" = 1 ] && break
     sleep 0.05
   done
   PGAPPNAME=second q -v VERBOSITY=sqlstate -c "${second//TABLE/$table}" > "$w/$table" 2>&1 &
-  for i in $(seq 25); do
+  for i in $(seq 100); do
     waiting=$(q -c "select count(*) from pg_stat_activity where application_name = 'second' and wait_event_type = 'Lock'")
     [ "$waiting" = 1 ] && break
     sleep 0.05
   done
+  q -c "select setval('second_seen', $asked + 1)" > /dev/null
   wait
   echo "waited=$waiting" >> "$w/$table"
 }
