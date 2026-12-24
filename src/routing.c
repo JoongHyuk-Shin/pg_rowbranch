@@ -380,6 +380,8 @@ static bool is_claim_ahead_of_lock(ModifyTableState *claim, EState *estate);
 static bool is_marked(RangeTblEntry *reference, const char *mark);
 static int	column_count_of(Oid relation_oid);
 static bool is_on_branch(void);
+static bool was_kept_beside(Oid table_oid);
+static void refuse_table_left_behind(Oid table_oid);
 
 void
 rowbranch_install_routing(void)
@@ -4045,6 +4047,7 @@ bool
 rowbranch_is_enabled_table(Oid table_oid)
 {
 	Oid			storage_namespace = get_namespace_oid("rowbranch_storage", true);
+	Oid			layer_oid;
 	char		layer_name[NAMEDATALEN];
 
 	note_the_storage(storage_namespace);
@@ -4058,5 +4061,35 @@ rowbranch_is_enabled_table(Oid table_oid)
 	if (!OidIsValid(storage_namespace))
 		return false;
 	snprintf(layer_name, sizeof(layer_name), "layer_%u", table_oid);
-	return rowbranch_is_bound_to_table(get_relname_relid(layer_name, storage_namespace), table_oid);
+	layer_oid = get_relname_relid(layer_name, storage_namespace);
+	if (rowbranch_is_bound_to_table(layer_oid, table_oid))
+		return true;
+	if (OidIsValid(layer_oid) && is_on_branch() && was_kept_beside(table_oid))
+		refuse_table_left_behind(table_oid);
+	return false;
+}
+
+static bool
+was_kept_beside(Oid table_oid)
+{
+	Relation	kept_beside = table_open(get_relname_relid("kept_beside", get_namespace_oid("rowbranch", false)), AccessShareLock);
+	ScanKeyData table_is;
+	SysScanDesc scan;
+	bool		was_kept;
+
+	ScanKeyInit(&table_is, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(table_oid));
+	scan = systable_beginscan(kept_beside, RelationGetPrimaryKeyIndex(kept_beside, false), true, NULL, 1, &table_is);
+	was_kept = HeapTupleIsValid(systable_getnext(scan));
+	systable_endscan(scan);
+	table_close(kept_beside, AccessShareLock);
+	return was_kept;
+}
+
+static void
+refuse_table_left_behind(Oid table_oid)
+{
+	ereport(ERROR,
+			(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+			 errmsg("the branches of table \"%s\" did not come through pg_upgrade", get_rel_name(table_oid)),
+			 errhint("Drop the branches and tags made before it, those made from another branch first, and enable the table again. It holds the rows of main.")));
 }

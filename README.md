@@ -70,6 +70,10 @@ A key type whose equality function calls another function without naming its sch
 
 `pg_dump` does not carry branches. In the restored database an enabled table is a plain table with the rows of `main`, there is no branch and no tag, and the extension's storage relations arrive as plain tables and views that nothing reads, which `enable` and `create_branch` replace where they need the name; a session that sets `rowbranch.branch` to a branch's old name reads the rows of `main` there. For a role whose setting names a branch `pg_dump` fails (`55000`); run it with `PGOPTIONS='-c rowbranch.branch='`.
 
+`pg_upgrade` does not carry branches or tags either: merge what is to be kept before it. Afterwards a table that was enabled holds the rows of `main`, and a session with `rowbranch.branch` set gets `55000` for it until it is enabled again, or given up with `disable`. `branches()` and `tags()` still list the names; `merge`, `diff`, `create_branch` from one of them and `enable` raise `55000` until `drop_branch`, on a branch made from another before that other, and `drop_tag` have taken all of them off the list. `DROP TABLE` alone leaves the storage relations of such a table in the database: call `disable` on it first.
+
+A publication `FOR ALL TABLES` publishes the extension's own tables too, and a subscriber that lacks them stops with an error. Publish the tables or their schemas by name.
+
 These go through on a branch and differ from a plain table:
 
 - A write on a branch is checked against the table's primary key, its unique indexes and exclusion constraints, `NOT NULL`, `CHECK` constraints and the types of its columns. A `NOT NULL` or `CHECK` constraint added `NOT VALID` is checked on a branch from the time it is validated, and until then by `merge`. A `CHECK` that reads the whole row or `tableoid` is applied by `merge` alone. Adding or validating a `CHECK` asks every branch and is refused (`23514`) while one reads a row that breaks it.

@@ -2811,6 +2811,27 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='	simple_table_tuple_delete(beside, PG_GETARG_ITEMPOINTER(1), GetActiveSnapshot());' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   records_of_a_layer_taken_deleted_by_a_statement)
     OLD="SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s AND rb_died_xid" NEW="DELETE FROM %s WHERE rb_layer = %s AND rb_died_xid" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  branch_left_by_pg_upgrade_reads_main)
+    OLD="if (OidIsValid(layer_oid) && is_on_branch() && was_kept_beside(table_oid))" NEW="if (false)" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  branches_made_after_pg_upgrade_refused)
+    OLD=" AND b.made_in_cluster <> (SELECT system_identifier FROM pg_control_system())" NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  table_with_the_number_of_a_dumped_one_refused)
+    OLD=" && was_kept_beside(table_oid))" NEW=")" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  branches_of_a_copied_cluster_refused)
+    OLD=" AND kept.relid NOT IN (SELECT storage.relid FROM rowbranch.enabled storage)" NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  branch_with_others_made_from_it_named_first_after_pg_upgrade)
+    OLD="EXISTS (SELECT 1 FROM rowbranch.branch_list made_from_it WHERE made_from_it.source = b.name), b.layer DESC" NEW="b.layer DESC" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  storage_left_by_pg_upgrade_not_dropped_by_disable)
+    OLD="    IF NOT is_enabled AND cardinality(left_behind) = 0 THEN" NEW="    IF NOT is_enabled THEN" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  branch_left_by_pg_upgrade_merges_nothing)
+    OLD="    PERFORM rowbranch.refuse_left_behind(branch);
+" NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  branch_left_by_pg_upgrade_branched_from)
+    OLD="        PERFORM rowbranch.refuse_left_behind(create_branch.source);
+" NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  rows_left_by_pg_upgrade_dropped_by_enable)
+    OLD="    PERFORM rowbranch.refuse_left_behind(NULL);
+" NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

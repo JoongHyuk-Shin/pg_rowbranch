@@ -602,7 +602,7 @@ SELECT rowbranch.drop_branch('defaulting');
 COMMIT;
 SELECT count(rowbranch.drop_branch(name)) FROM (VALUES ('under_reading'), ('reading'), ('owned')) AS made(name);
 SELECT rowbranch.drop_branch('under_taking_4');
-SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name LIKE 'keys%' OR name LIKE 'taking%' OR name = 'deciding';
+SELECT count(rowbranch.drop_branch(name)) FROM (SELECT name FROM rowbranch.branches() WHERE name LIKE 'keys%' OR name LIKE 'taking%' OR name = 'deciding' ORDER BY parent = 'main') AS made;
 DROP OWNED BY regress_key_writer;
 DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);

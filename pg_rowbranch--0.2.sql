@@ -42,6 +42,10 @@ CREATE TABLE rowbranch.emptied (
     relid oid PRIMARY KEY
 );
 
+CREATE TABLE rowbranch.kept_beside (
+    relid oid PRIMARY KEY
+);
+
 CREATE FUNCTION rowbranch.record_history() RETURNS trigger
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_record_history';
 
@@ -126,6 +130,7 @@ BEGIN
     IF rowbranch.has_column_made_from_tableoid(tbl) THEN
         RAISE EXCEPTION 'table % has a generated column that reads tableoid', shown USING ERRCODE = 'RB400';
     END IF;
+    PERFORM rowbranch.refuse_left_behind(NULL);
     FOR left_by_a_dump IN SELECT c.oid FROM pg_class c
                            WHERE c.relnamespace = 'rowbranch_storage'::regnamespace AND c.relname IN (history_name, layer_name, layer_history_name) LOOP
         EXECUTE format('DROP TABLE %s', left_by_a_dump);
@@ -184,6 +189,7 @@ BEGIN
        FROM unnest(ARRAY[history_name, layer_name, layer_history_name]) AS beside_name;
     PERFORM rowbranch.give_to_the_owner_of(tbl, format('rowbranch_storage.%I', beside_name)::regclass)
        FROM unnest(ARRAY[history_name, layer_name, layer_history_name]) AS beside_name;
+    INSERT INTO rowbranch.kept_beside VALUES (tbl) ON CONFLICT DO NOTHING;
 END
 $$;
 
@@ -202,9 +208,15 @@ CREATE FUNCTION rowbranch.disable_body(tbl regclass, shown text) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     storage rowbranch.enabled;
+    is_enabled boolean;
+    left_behind regclass[];
 BEGIN
     SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
-    IF NOT FOUND THEN
+    is_enabled := FOUND;
+    left_behind := ARRAY(SELECT c.oid::regclass FROM pg_class c
+                          WHERE c.relnamespace = 'rowbranch_storage'::regnamespace AND c.relname IN ('hist_' || tbl::oid, 'layer_' || tbl::oid, 'lhist_' || tbl::oid)
+                            AND EXISTS (SELECT 1 FROM rowbranch.kept_beside kept WHERE kept.relid = tbl));
+    IF NOT is_enabled AND cardinality(left_behind) = 0 THEN
         RAISE EXCEPTION 'table % is not enabled for branching', shown USING ERRCODE = 'RB400';
     END IF;
     LOCK TABLE rowbranch.branch_list IN SHARE MODE;
@@ -212,7 +224,12 @@ BEGIN
         RAISE EXCEPTION 'table % cannot be disabled while a % exists', shown,
             CASE WHEN EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE NOT b.is_tag) THEN 'branch' ELSE 'tag' END USING ERRCODE = 'RB400';
     END IF;
-    PERFORM rowbranch.drop_beside(storage.history, storage.layer, storage.layer_history);
+    IF is_enabled THEN
+        PERFORM rowbranch.drop_beside(storage.history, storage.layer, storage.layer_history);
+    ELSE
+        EXECUTE format('DROP TABLE %s', array_to_string(left_behind, ', '));
+    END IF;
+    DELETE FROM rowbranch.kept_beside kept WHERE kept.relid = tbl;
 END
 $$;
 
@@ -1129,8 +1146,31 @@ CREATE TABLE rowbranch.branch_list (
     is_tag boolean NOT NULL DEFAULT false,
     layers_under integer[] NOT NULL DEFAULT '{}',
     pins_under bigint[] NOT NULL DEFAULT '{}',
-    common_pin bigint
+    common_pin bigint,
+    made_in_cluster bigint NOT NULL DEFAULT (pg_control_system()).system_identifier
 );
+
+CREATE FUNCTION rowbranch.refuse_left_behind(branch text) RETURNS void
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    left_behind rowbranch.branch_list;
+    kind text;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM rowbranch.kept_beside kept JOIN pg_class layer ON layer.relname = 'layer_' || kept.relid
+                    WHERE layer.relnamespace = 'rowbranch_storage'::regnamespace AND kept.relid NOT IN (SELECT storage.relid FROM rowbranch.enabled storage)) THEN
+        RETURN;
+    END IF;
+    SELECT * INTO left_behind
+      FROM rowbranch.branch_list b
+     WHERE b.name = coalesce(refuse_left_behind.branch, b.name) AND b.made_in_cluster <> (SELECT system_identifier FROM pg_control_system())
+     ORDER BY EXISTS (SELECT 1 FROM rowbranch.branch_list made_from_it WHERE made_from_it.source = b.name), b.layer DESC LIMIT 1;
+    IF FOUND THEN
+        kind := CASE WHEN left_behind.is_tag THEN 'tag' ELSE 'branch' END;
+        RAISE EXCEPTION '% "%" did not come through pg_upgrade', kind, left_behind.name
+            USING ERRCODE = '55000', HINT = format('Drop it with rowbranch.drop_%s(%L), after the branches made from it, and enable the tables again.', kind, left_behind.name);
+    END IF;
+END
+$$;
 
 CREATE TABLE rowbranch.decisions (
     taker text,
@@ -1176,6 +1216,7 @@ BEGIN
         IF parent.is_tag THEN
             RAISE EXCEPTION 'a branch at a tag is not supported yet' USING ERRCODE = '0A000';
         END IF;
+        PERFORM rowbranch.refuse_left_behind(create_branch.source);
         layers_of_the_source := parent.layer || parent.layers_under;
         pins_of_the_source := parent.pin || parent.pins_under;
     END IF;
@@ -2286,6 +2327,7 @@ BEGIN
     IF listed.is_tag THEN
         RAISE EXCEPTION '"%" is a tag, and a tag holds no changes', branch USING ERRCODE = 'RB400';
     END IF;
+    PERFORM rowbranch.refuse_left_behind(branch);
     RETURN listed;
 END
 $$;
@@ -2510,6 +2552,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text),
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.delete_row(regclass, tid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.defer_layer_trigger(regclass, oid, boolean), rowbranch.relay_before(), rowbranch.relay_rows(), rowbranch.relay_to_constraint_trigger(), rowbranch.relay_moved_keys(), rowbranch.sort_inserted_rows(), rowbranch.sort_updated_rows(), rowbranch.call_triggers_ahead(), rowbranch.call_triggers_behind(), rowbranch.follow_triggers(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[]), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text) FROM PUBLIC;

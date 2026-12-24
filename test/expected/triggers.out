@@ -890,7 +890,7 @@ SELECT line FROM log ORDER BY seq;
  said: AFTER INSERT of unpinned, depth 2,  -> (1)
 (1 row)
 
-SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name <> 'main';
+SELECT count(rowbranch.drop_branch(name)) FROM (SELECT name FROM rowbranch.branches() WHERE name <> 'main' ORDER BY parent = 'main') AS made;
  count 
 -------
      5

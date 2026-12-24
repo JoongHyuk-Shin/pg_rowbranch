@@ -345,7 +345,7 @@ DELETE FROM log;
 SELECT rowbranch.merge('drops');
 SELECT line FROM log ORDER BY seq;
 
-SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name <> 'main';
+SELECT count(rowbranch.drop_branch(name)) FROM (SELECT name FROM rowbranch.branches() WHERE name <> 'main' ORDER BY parent = 'main') AS made;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'held'::regnamespace);
 RESET search_path;
 SET client_min_messages = warning;
