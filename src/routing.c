@@ -203,6 +203,7 @@ static bool next_statement_is_own = false;
 static const char *path_the_next_own_statement_runs_under = NULL;
 static Oid	role_the_next_own_statement_runs_as = InvalidOid;
 
+static bool note_the_extension(char **new_value, void **extra, GucSource source);
 static void branch_changed(const char *new_value, void *extra);
 static void end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState *jstate);
 static PlannedStmt *route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params);
@@ -380,7 +381,7 @@ void
 rowbranch_install_routing(void)
 {
 	DefineCustomStringVariable("rowbranch.branch", "Branch whose rows this session reads and writes.", NULL,
-							   &session_branch, "", PGC_USERSET, 0, NULL, branch_changed, NULL);
+							   &session_branch, "", PGC_USERSET, 0, note_the_extension, branch_changed, NULL);
 	MarkGUCPrefixReserved("rowbranch");
 	previous_post_parse_analyze_hook = post_parse_analyze_hook;
 	post_parse_analyze_hook = end_analysis_of_own_statement;
@@ -412,6 +413,14 @@ rowbranch_raise_check_of_view(PG_FUNCTION_ARGS)
 			(errcode(ERRCODE_WITH_CHECK_OPTION_VIOLATION),
 			 errmsg("new row violates check option for view \"%s\"", text_to_cstring(PG_GETARG_TEXT_PP(0)))));
 	PG_RETURN_BOOL(false);
+}
+
+static bool
+note_the_extension(char **new_value, void **extra, GucSource source)
+{
+	if (!extension_was_here && IsTransactionState() && OidIsValid(MyDatabaseId))
+		extension_was_here = OidIsValid(get_namespace_oid("rowbranch_storage", true));
+	return true;
 }
 
 static void

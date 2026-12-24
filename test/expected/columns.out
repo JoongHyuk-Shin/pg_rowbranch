@@ -1920,10 +1920,9 @@ ERROR:  a relation that pg_rowbranch keeps beside a table cannot be dropped, ren
 CREATE TABLE rowbranch_storage.hist_1 (id integer);
 DROP TABLE rowbranch_storage.hist_1;
 INSERT INTO shaped (id, b) VALUES (-1, 77);
-SET client_min_messages = warning;
-DROP EXTENSION pg_rowbranch CASCADE;
-RESET client_min_messages;
+\c -
 SET rowbranch.branch = 'gone_with_the_extension';
+\! psql -Xqc "DROP EXTENSION pg_rowbranch CASCADE" 2> /dev/null
 UPDATE shaped SET b = 78 WHERE id = -1;
 ERROR:  branch "gone_with_the_extension" does not exist
 RESET rowbranch.branch;

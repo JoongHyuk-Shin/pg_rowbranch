@@ -830,10 +830,9 @@ ALTER TABLE :shaped_layer_history SET SCHEMA public;
 CREATE TABLE rowbranch_storage.hist_1 (id integer);
 DROP TABLE rowbranch_storage.hist_1;
 INSERT INTO shaped (id, b) VALUES (-1, 77);
-SET client_min_messages = warning;
-DROP EXTENSION pg_rowbranch CASCADE;
-RESET client_min_messages;
+\c -
 SET rowbranch.branch = 'gone_with_the_extension';
+\! psql -Xqc "DROP EXTENSION pg_rowbranch CASCADE" 2> /dev/null
 UPDATE shaped SET b = 78 WHERE id = -1;
 RESET rowbranch.branch;
 SELECT id, b FROM shaped WHERE id = -1;

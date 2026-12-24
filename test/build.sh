@@ -2684,6 +2684,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='concat(rb_new.rb_v%s)' NEW='rb_new.rb_v%s::text' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   subquery_of_an_upsert_run_for_every_row)
     OLD='if (contain_vars_of_level(read->subselect, 1))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  extension_not_noted_when_the_branch_is_set)
+    OLD='PGC_USERSET, 0, note_the_extension, branch_changed' NEW='PGC_USERSET, 0, NULL, branch_changed' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
