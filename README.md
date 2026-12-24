@@ -64,7 +64,7 @@ The extension keeps column names that start with `rb_` for itself: `enable` refu
 
 A key type whose equality function calls another function without naming its schema needs a `search_path` that finds that function. Without it a read of the table on a branch, a write there that compares keys, `diff`, `conflicts`, `merge`, `resolve` and the two calls ending in `_from`, and on `main` an `UPDATE` of a row that has history, raise `42883`.
 
-`DROP EXTENSION pg_rowbranch` is refused while a table is enabled. With `CASCADE` it drops every branch and tag, and the enabled tables stay as plain tables with the rows of `main`. A session that set `rowbranch.branch` before gets `RB404` for every table until it resets it; for one that connects afterwards the setting, for example of `ALTER ROLE ... SET`, means nothing.
+`DROP EXTENSION pg_rowbranch` is refused while a table is enabled. With `CASCADE` it drops every branch and tag, and the enabled tables stay as plain tables with the rows of `main`. A session that had `rowbranch.branch` set before gets `RB404` for every table until it has no branch set, or runs `SET`, `RESET` or `DISCARD ALL` once the extension is created again. The setting, for example of `ALTER ROLE ... SET`, means nothing for a session that connects afterwards, and one from the configuration file for a session that had not read a table.
 
 `pg_dump` does not carry branches. In the restored database an enabled table is a plain table with the rows of `main`, there is no branch and no tag, and the extension's storage relations arrive as plain tables and views that nothing reads, which `enable` and `create_branch` replace where they need the name; a session that sets `rowbranch.branch` to a branch's old name reads the rows of `main` there.
 

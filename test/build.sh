@@ -2604,7 +2604,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   storage_moved_on_its_own)
     OLD='WHERE e.relid = recorded.oid)' NEW='WHERE e.relid IS NOT NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   branch_refused_where_the_extension_never_was)
-    OLD='extension_was_here && is_on_branch()' NEW='is_on_branch()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='!creating_extension && *storage_the_branch_is_of != storage_namespace)' NEW='!creating_extension && (*storage_the_branch_is_of != storage_namespace || !OidIsValid(storage_namespace)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   table_of_another_extension_kept_as_its_own)
     OLD='getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false)' NEW='OidIsValid(getExtensionOfObject(RelationRelationId, table.objectId))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   trigger_known_by_the_look_of_its_name)
@@ -2651,7 +2651,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   subquery_of_an_upsert_run_for_every_row)
     OLD='if (contain_vars_of_level(read->subselect, 1))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   extension_not_noted_when_the_branch_is_set)
-    OLD='PGC_USERSET, 0, note_the_extension, branch_changed' NEW='PGC_USERSET, 0, NULL, branch_changed' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='		*storage = storage_last_seen;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   source_read_again_after_a_wait)
     OLD='	if (is_on_branch())
 		rowbranch_hold_sources_through_a_wait(plan);
@@ -2697,6 +2698,14 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD=' && trigger->tgfoid != F_RI_FKEY_RESTRICT_DEL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   restricted_update_refused_as_no_action)
     OLD=' && trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  extension_made_again_taken_for_the_one_of_the_branch)
+    OLD='!creating_extension && *storage_the_branch_is_of != storage_namespace)' NEW='!creating_extension && OidIsValid(*storage_the_branch_is_of) && !OidIsValid(storage_namespace))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  extension_made_after_the_branch_was_set_not_noted)
+    OLD='	if (!OidIsValid(*storage_the_branch_is_of))
+		*storage_the_branch_is_of = storage_last_seen;
+' NEW='	if (!OidIsValid(*storage_the_branch_is_of) && !OidIsValid(storage_namespace))
+		return false;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   source_of_a_user_held)
     OLD=' &&
 				rt_fetch(mark->rti, statement->rtable)->relkind == RELKIND_RELATION)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
@@ -2714,6 +2723,20 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='bms_is_member(recheck->epqParam, state->ss.ps.chgParam)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
   restricted_key_written_again_refused)
     OLD='trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || !is_key_still_there(event, trigger->tgconstraint)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  branch_of_the_configuration_file_not_noted)
+    OLD='	if (!OidIsValid(*storage_the_branch_is_of))
+		*storage_the_branch_is_of = storage_last_seen;' NEW='	if (!OidIsValid(*storage_the_branch_is_of))
+		*storage_the_branch_is_of = storage_namespace;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  branch_of_a_reload_taken_for_one_of_the_dropped_extension)
+    OLD='	*storage = InvalidOid;
+' NEW='	*storage = storage_last_seen;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  extension_not_made_by_a_session_on_a_branch)
+    OLD=' && !creating_extension' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  branch_not_reset_to_the_new_extension)
+    OLD='setting->kind == VAR_RESET || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  branch_not_discarded_to_the_new_extension)
+    OLD='->target == DISCARD_ALL' NEW='->target == DISCARD_PLANS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   union_of_a_merge_read_again)
     OLD='		if (tells_rows_without_a_match(query))
 			keep_unions_of_the_user_apart(query);

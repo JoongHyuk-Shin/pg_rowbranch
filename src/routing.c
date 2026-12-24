@@ -11,6 +11,7 @@
 #include "access/xact.h"
 #include "catalog/dependency.h"
 #include "catalog/namespace.h"
+#include "commands/extension.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_collation.h"
 #include "catalog/pg_language_d.h"
@@ -194,7 +195,8 @@ static ExecutorStart_hook_type previous_executor_start_hook = NULL;
 static ExecutorRun_hook_type previous_executor_run_hook = NULL;
 static ExecutorFinish_hook_type previous_executor_finish_hook = NULL;
 static char *session_branch = NULL;
-static bool extension_was_here = false;
+static Oid	storage_last_seen = InvalidOid;
+static Oid *storage_the_branch_is_of = NULL;
 static HTAB *cached_reads = NULL;
 static MemoryContext cached_reads_context = NULL;
 static uint64 cached_reads_generation = 0;
@@ -205,6 +207,7 @@ static const char *path_the_next_own_statement_runs_under = NULL;
 static Oid	role_the_next_own_statement_runs_as = InvalidOid;
 
 static bool note_the_extension(char **new_value, void **extra, GucSource source);
+static void note_the_storage(Oid storage_namespace);
 static void branch_changed(const char *new_value, void *extra);
 static void end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState *jstate);
 static PlannedStmt *route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params);
@@ -418,14 +421,37 @@ rowbranch_raise_check_of_view(PG_FUNCTION_ARGS)
 static bool
 note_the_extension(char **new_value, void **extra, GucSource source)
 {
-	if (!extension_was_here && IsTransactionState() && OidIsValid(MyDatabaseId))
-		extension_was_here = OidIsValid(get_namespace_oid("rowbranch_storage", true));
+	Oid		   *storage = guc_malloc(LOG, sizeof(Oid));
+
+	if (storage == NULL)
+		return false;
+	*storage = InvalidOid;
+	if (IsTransactionState() && OidIsValid(MyDatabaseId))
+	{
+		note_the_storage(get_namespace_oid("rowbranch_storage", true));
+		*storage = storage_last_seen;
+	}
+	*extra = storage;
 	return true;
+}
+
+static void
+note_the_storage(Oid storage_namespace)
+{
+	if (OidIsValid(storage_namespace))
+		storage_last_seen = storage_namespace;
+}
+
+void
+rowbranch_tie_the_branch_to_the_extension_there_is(void)
+{
+	*storage_the_branch_is_of = InvalidOid;
 }
 
 static void
 branch_changed(const char *new_value, void *extra)
 {
+	storage_the_branch_is_of = extra;
 	ResetPlanCache();
 }
 
@@ -4028,15 +4054,16 @@ rowbranch_is_enabled_table(Oid table_oid)
 	Oid			storage_namespace = get_namespace_oid("rowbranch_storage", true);
 	char		layer_name[NAMEDATALEN];
 
+	note_the_storage(storage_namespace);
+	if (!OidIsValid(*storage_the_branch_is_of))
+		*storage_the_branch_is_of = storage_last_seen;
+	if (is_on_branch() && table_oid >= FirstNormalObjectId && !creating_extension && *storage_the_branch_is_of != storage_namespace)
+		ereport(ERROR,
+				(errcode(MAKE_SQLSTATE('R', 'B', '4', '0', '4')),
+				 errmsg("branch \"%s\" does not exist", session_branch),
+				 errdetail("The extension that this session has used was dropped.")));
 	if (!OidIsValid(storage_namespace))
-	{
-		if (extension_was_here && is_on_branch() && table_oid >= FirstNormalObjectId)
-			ereport(ERROR,
-					(errcode(MAKE_SQLSTATE('R', 'B', '4', '0', '4')),
-					 errmsg("branch \"%s\" does not exist", session_branch)));
 		return false;
-	}
-	extension_was_here = true;
 	snprintf(layer_name, sizeof(layer_name), "layer_%u", table_oid);
 	return rowbranch_is_bound_to_table(get_relname_relid(layer_name, storage_namespace), table_oid);
 }

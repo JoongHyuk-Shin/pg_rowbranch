@@ -835,11 +835,62 @@ INSERT INTO shaped (id, b) VALUES (-1, 77);
 SET rowbranch.branch = 'gone_with_the_extension';
 \! psql -Xqc "DROP EXTENSION pg_rowbranch CASCADE" 2> /dev/null
 UPDATE shaped SET b = 78 WHERE id = -1;
+\! psql -Xqc "CREATE EXTENSION pg_rowbranch"
+UPDATE shaped SET b = 78 WHERE id = -1;
+\! psql -Xqc "DROP EXTENSION pg_rowbranch"
 RESET rowbranch.branch;
 SELECT id, b FROM shaped WHERE id = -1;
 SELECT count(*) AS triggers_left FROM pg_trigger WHERE tgrelid = 'shaped'::regclass AND tgname LIKE 'rowbranch%';
+CREATE EXTENSION pg_rowbranch;
+SET rowbranch.branch = 'dropped_by_its_session';
+DROP EXTENSION pg_rowbranch;
+CREATE EXTENSION pg_rowbranch;
+SELECT id, b FROM shaped WHERE id = -1;
+SET rowbranch.branch = 'dropped_by_its_session';
+SELECT id, b FROM shaped WHERE id = -1;
+RESET rowbranch.branch;
+ALTER SYSTEM SET rowbranch.branch = 'of_the_file';
+SELECT pg_reload_conf();
+\! until [ "$(psql -XAtqc 'SHOW rowbranch.branch')" = of_the_file ]; do sleep 0.1; done
+SHOW rowbranch.branch;
+\! PGOPTIONS='-c rowbranch.branch=main' psql -Xqc "DROP EXTENSION pg_rowbranch" -c "CREATE EXTENSION pg_rowbranch"
+SELECT id, b FROM shaped WHERE id = -1;
+\c -
+SELECT count(*) > 0 AS has_read_a_catalog FROM pg_class;
+\! PGOPTIONS='-c rowbranch.branch=main' psql -Xqc "DROP EXTENSION pg_rowbranch"
+SELECT id, b FROM shaped WHERE id = -1;
+ALTER SYSTEM RESET rowbranch.branch;
+SELECT pg_reload_conf();
+\! until [ "$(psql -XAtqc 'SHOW rowbranch.branch')" = '' ]; do sleep 0.1; done
+\c -
+CREATE EXTENSION pg_rowbranch;
+SELECT id, b FROM shaped WHERE id = -1;
+\! psql -Xqc "DROP EXTENSION pg_rowbranch" -c "ALTER SYSTEM SET rowbranch.branch = 'of_the_file'" -c "SELECT pg_reload_conf()" > /dev/null
+\! until [ "$(psql -XAtqc 'SHOW rowbranch.branch')" = of_the_file ]; do sleep 0.1; done
+SELECT id, b FROM shaped WHERE id = -1;
+ALTER SYSTEM RESET rowbranch.branch;
+SELECT pg_reload_conf();
+\! until [ "$(psql -XAtqc 'SHOW rowbranch.branch')" = '' ]; do sleep 0.1; done
+\c -
+CREATE EXTENSION pg_rowbranch;
+ALTER ROLE CURRENT_USER SET rowbranch.branch = 'of_the_role';
+\c -
+\! PGOPTIONS='-c rowbranch.branch=main' psql -Xqc "DROP EXTENSION pg_rowbranch" -c "CREATE EXTENSION pg_rowbranch"
+SELECT id, b FROM shaped WHERE id = -1;
+RESET rowbranch.branch;
+SELECT id, b FROM shaped WHERE id = -1;
+\! PGOPTIONS='-c rowbranch.branch=main' psql -Xqc "DROP EXTENSION pg_rowbranch" -c "CREATE EXTENSION pg_rowbranch"
+SELECT id, b FROM shaped WHERE id = -1;
+DISCARD ALL;
+SELECT id, b FROM shaped WHERE id = -1;
+ALTER ROLE CURRENT_USER RESET rowbranch.branch;
+DROP EXTENSION pg_rowbranch;
 \c -
 SET rowbranch.branch = 'of_another_database';
+SELECT id, b FROM shaped WHERE id = -1;
+\! psql -Xqc "CREATE EXTENSION pg_rowbranch"
+SELECT id, b FROM shaped WHERE id = -1;
+\! psql -Xqc "DROP EXTENSION pg_rowbranch"
 SELECT id, b FROM shaped WHERE id = -1;
 RESET rowbranch.branch;
 CREATE INDEX CONCURRENTLY beside_the_point_id ON beside_the_point (id);

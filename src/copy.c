@@ -57,6 +57,7 @@ static bool truncate_restarts_identity = false;
 static void route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree,
 					   ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *query_environment,
 					   DestReceiver *dest, QueryCompletion *completion);
+static bool resets_the_branch(Node *statement);
 static Oid	table_named_by_a_concurrent_index_statement(Node *utility);
 static bool route_truncate(TruncateStmt *truncate, const char *branch);
 static void refuse_to_freeze(CopyStmt *copy);
@@ -93,6 +94,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	const char *branch = rowbranch_branch_of_the_session();
 	Oid			table_of_a_concurrent_index_statement = table_named_by_a_concurrent_index_statement(statement->utilityStmt);
 
+	bool		is_reset_of_the_branch = resets_the_branch(statement->utilityStmt);
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
 	Node	   *query_of_the_snapshot = branch != NULL && !IsolationUsesXactSnapshot() ? query_run_under_the_snapshot_of(statement->utilityStmt) : NULL;
 	bool		may_write = query_of_the_snapshot != NULL && !IsA(query_of_the_snapshot, ExecuteStmt) && may_write_enabled_table(query_of_the_snapshot);
@@ -148,11 +150,24 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		truncate_restarts_identity = restarts_identity_in_the_caller;
 	}
 	PG_END_TRY();
+	if (is_reset_of_the_branch)
+		rowbranch_tie_the_branch_to_the_extension_there_is();
 	if (takes_its_snapshot_behind_the_lock)
 		PopActiveSnapshot();
 	if (OidIsValid(table_of_a_concurrent_index_statement) &&
 		rowbranch_is_enabled_table(table_of_a_concurrent_index_statement))
 		rowbranch_bring_in_copies_behind_a_concurrent_statement(table_of_a_concurrent_index_statement);
+}
+
+static bool
+resets_the_branch(Node *statement)
+{
+	VariableSetStmt *setting = (VariableSetStmt *) statement;
+
+	if (IsA(statement, DiscardStmt))
+		return ((DiscardStmt *) statement)->target == DISCARD_ALL;
+	return IsA(statement, VariableSetStmt) &&
+		(setting->kind == VAR_RESET_ALL || ((setting->kind == VAR_RESET || setting->kind == VAR_SET_DEFAULT) && pg_strcasecmp(setting->name, "rowbranch.branch") == 0));
 }
 
 bool
