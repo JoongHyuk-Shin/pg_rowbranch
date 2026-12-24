@@ -849,6 +849,7 @@ BEGIN
     END IF;
     SELECT c.relname AS index_name, t.relowner AS table_owner, i.indisexclusion AS excludes,
            string_agg(format('rb_v%s', k), ', ' ORDER BY k) AS value_names,
+           string_agg(format('CASE WHEN num_nulls(rb_v%1$s) = 0 THEN concat(rb_v%1$s) END', k), ', ' ORDER BY k) AS shown_values,
            string_agg(format('%%1$s.rb_v%s', k), ', ' ORDER BY k) AS named_values,
            string_agg(pg_get_indexdef(i.indexrelid, k, true), ', ' ORDER BY k) AS shown_names,
            CASE WHEN i.indnullsnotdistinct THEN '' ELSE string_agg(format(' AND rb_v%s IS NOT NULL', k), '' ORDER BY k) END AS and_not_null
@@ -884,10 +885,10 @@ BEGIN
         END IF;
         SELECT found.key INTO twice
           FROM rowbranch.rows_as(held.table_owner,
-                                 format('SELECT concat_ws('', '', %1$s) FROM (SELECT %2$s FROM (%3$s) AS rb_all OFFSET 0) AS rb_read'
+                                 format('SELECT array_to_string(ARRAY[%5$s], '', '', ''null'') FROM (SELECT %2$s FROM (%3$s) AS rb_all OFFSET 0) AS rb_read'
                                         ' WHERE rb_in%4$s GROUP BY %1$s HAVING count(*) > 1 LIMIT 1',
                                         held.value_names, rowbranch.held_values_sql(held_by, true),
-                                        rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), held.and_not_null),
+                                        rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), held.and_not_null, held.shown_values),
                                  'pg_catalog, pg_temp', true) AS found(key text);
         IF twice IS NOT NULL THEN
             RAISE EXCEPTION 'could not create unique index "%"', held.index_name

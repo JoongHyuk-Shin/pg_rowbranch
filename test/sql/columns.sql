@@ -628,6 +628,7 @@ UPDATE singled SET note = 'w' WHERE id = 2;
 CREATE UNIQUE INDEX singled_code ON singled (code);
 CREATE UNIQUE INDEX singled_tag ON singled (lower(tag)) WHERE id > 0;
 CREATE UNIQUE INDEX singled_note ON singled (note);
+CREATE UNIQUE INDEX singled_no_value ON singled (code, nullif(code, code)) NULLS NOT DISTINCT;
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 CREATE UNIQUE INDEX singled_code ON singled (code);
 ROLLBACK;

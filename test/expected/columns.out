@@ -1486,6 +1486,9 @@ DETAIL:  Key (lower(tag))=(t1) is duplicated in the rows that branch "twice" rea
 CREATE UNIQUE INDEX singled_note ON singled (note);
 ERROR:  could not create unique index "singled_note"
 DETAIL:  Key (note)=(x) is duplicated in the rows that branch "twice" reads or changed.
+CREATE UNIQUE INDEX singled_no_value ON singled (code, nullif(code, code)) NULLS NOT DISTINCT;
+ERROR:  could not create unique index "singled_no_value"
+DETAIL:  Key (code, NULLIF(code, code))=(c4, null) is duplicated in the rows that branch "twice" reads or changed.
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 CREATE UNIQUE INDEX singled_code ON singled (code);
 ERROR:  table public.singled, enabled for branching, cannot have a unique index or an exclusion constraint made in a transaction above READ COMMITTED
