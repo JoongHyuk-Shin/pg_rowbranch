@@ -13,5 +13,5 @@ for mutation in "$@"; do
     echo "the mutation was not applied, nothing was checked" >> "$out"
   fi
   rm -rf "$copy"
-  echo "$mutation: $(tail -1 "$out") lines_of_difference=$(grep -c '^[+-][^+-]' "$out") file=$out"
+  echo "$mutation: $(grep -m1 'nothing was checked' "$out" || tail -1 "$out") lines_of_difference=$(grep -c '^[+-][^+-]' "$out") file=$out"
 done
