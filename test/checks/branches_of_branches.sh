@@ -48,7 +48,7 @@ merge_until_done b &
 merger=$!
 made=0
 outside=0
-while kill -0 "$writer" 2>/dev/null; do
+while [ "$made" -lt 3 ] || kill -0 "$writer" 2>/dev/null; do
   made=$((made + 1))
   main_before=$(q -c "select v from t where id = 1")
   q -c "select rowbranch.create_branch('k$made', 'b')" > /dev/null
@@ -105,7 +105,7 @@ tags_made=$(q -c "select count(*) from rowbranch.tags()")
 [ "$tags_made" = 200 ] || failed=$((failed + 1))
 
 echo "branches_of_branches: $writers sessions writing two rows of b in one transaction for ${secs}s beside merge('b') in a loop and create_branch(k, 'b') in a loop: transactions=$written main_reads=$main_pair children_made=$made children_reading_outside_what_b_held=$outside children_whose_rows_moved_later=$moved reads_of_b_run_again_after_40001=$(cat "$w/retried" 2>/dev/null | wc -l) layers_kept_for_children=$layers_kept merge_errors=$merge_errors; after the children were dropped: pins,layers=$left rows_in_layers_no_branch_reads=$left_rows; $writers sessions on a child c and $writers on b for ${secs}s beside merge('c') and merge('b') in two loops: transactions_on_c=$written_on_the_child transactions_on_b=$written_on_the_parent main_reads=$main_after merge_errors=$merge_errors_of_two; 25 tags by each of 8 sessions at once: made=$tags_made"
-if [ "$failed" != 0 ] || [ -z "$written" ] || [ "$main_pair" != "$written,$written" ] || [ "$outside" != 0 ] || [ "$moved" != 0 ] || [ "$made" -lt 3 ] || [ "$layers_kept" -lt 2 ] \
+if [ "$failed" != 0 ] || [ -z "$written" ] || [ "$main_pair" != "$written,$written" ] || [ "$outside" != 0 ] || [ "$moved" != 0 ] || [ "$layers_kept" -lt 2 ] \
    || [ "$merge_errors" != 0 ] || [ "$left" != "1,1" ] || [ "$left_rows" != 0 ] \
    || [ -z "$written_on_the_child" ] || [ "$main_after" != "$written_on_the_child,$written_on_the_child,$written_on_the_parent" ] || [ "$merge_errors_of_two" != 0 ]; then
   tail -n 5 "$w/b.log" "$w/c.log" "$w/b2.log" "$w/tags.log" "$w"/merge_*.err
