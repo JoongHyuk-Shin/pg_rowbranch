@@ -2593,6 +2593,14 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='number_after_the_last_of(write_seq, newest_pin_seq(pins), SEQS_BETWEEN_PINS)' NEW='number_after_the_last_of(write_seq, 0, SEQS_BETWEEN_PINS)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   newest_pin_not_kept_by_a_new_extension)
     OLD='FROM rowbranch.pin_state() WHERE newest_pin_seq > 0;' NEW='FROM rowbranch.pin_state() WHERE false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  write_planned_before_the_permission_is_asked)
+    OLD='(index == query->resultRelation || get_parse_rowmark(query, index) != NULL)' NEW='get_parse_rowmark(query, index) != NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  lock_planned_before_the_permission_is_asked)
+    OLD='(index == query->resultRelation || get_parse_rowmark(query, index) != NULL)' NEW='index == query->resultRelation' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  write_in_a_part_planned_before_the_permission_is_asked)
+    OLD='		return query_tree_walker(query, refuse_unpermitted_write_walker, context, 0);' NEW='		return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  statistics_of_a_closed_table_read)
+    OLD='reference->securityQuals != NIL || is_closed' NEW='reference->securityQuals != NIL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   database_entry_taken_by_a_new_extension)
     OLD='slot_of_this_database(false)' NEW='slot_of_this_database(true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;

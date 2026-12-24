@@ -303,6 +303,8 @@ static void forget_on_subtransaction_abort(SubXactEvent event, SubTransactionId 
 static void forget_an_undone_branch(void);
 static Query *build_template(Oid table_oid, TemplateKind kind, int64 *built_for_pin);
 static bool own_statement_walker(Node *node, void *context);
+static bool refuse_unpermitted_write_walker(Node *node, void *context);
+static bool is_closed_to_the_user(Query *query, RangeTblEntry *reference);
 static Snapshot snapshot_of_the_branch_list(void);
 static bool own_text_walker(Node *node, void *context);
 static void keep_leaky_conditions_above(RangeTblEntry *branch_read);
@@ -491,6 +493,7 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 	{
 		RouteContext context = {NIL};
 
+		refuse_unpermitted_write_walker((Node *) parse, NULL);
 		parse = route_write(parse, &context, &reported_command);
 		route_writes_in_with(parse, &context);
 		context.statement = parse;
@@ -510,6 +513,35 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 	if (reported_command != CMD_UNKNOWN)
 		plan->commandType = reported_command;
 	return plan;
+}
+
+static bool
+refuse_unpermitted_write_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Query))
+	{
+		Query	   *query = (Query *) node;
+
+		for (int index = 1; index <= list_length(query->rtable); index++)
+		{
+			RangeTblEntry *reference = rt_fetch(index, query->rtable);
+
+			if ((index == query->resultRelation || get_parse_rowmark(query, index) != NULL) &&
+				reference->rtekind == RTE_RELATION && rowbranch_is_enabled_table(reference->relid) &&
+				is_closed_to_the_user(query, reference))
+				aclcheck_error(ACLCHECK_NO_PRIV, OBJECT_TABLE, get_rel_name(reference->relid));
+		}
+		return query_tree_walker(query, refuse_unpermitted_write_walker, context, 0);
+	}
+	return expression_tree_walker(node, refuse_unpermitted_write_walker, context);
+}
+
+static bool
+is_closed_to_the_user(Query *query, RangeTblEntry *reference)
+{
+	return reference->perminfoindex != 0 && !ExecCheckOneRelPerms(getRTEPermissionInfo(query->rteperminfos, reference));
 }
 
 static void
@@ -2444,6 +2476,7 @@ static void
 route_reference(Query *query, RangeTblEntry *reference, RouteContext *context)
 {
 	Query	   *read = template_of(reference->relid, BRANCH_READ);
+	bool		is_closed = is_closed_to_the_user(query, reference);
 
 	if (list_length(read->targetList) != column_count_of(reference->relid))
 		ereport(ERROR,
@@ -2461,7 +2494,7 @@ route_reference(Query *query, RangeTblEntry *reference, RouteContext *context)
 	reference->perminfoindex = 0;
 	reference->inh = false;
 	reference->security_barrier = false;
-	if (reference->securityQuals != NIL)
+	if (reference->securityQuals != NIL || is_closed)
 		keep_leaky_conditions_above(reference);
 	context->routed_reads = lappend(context->routed_reads, read);
 }

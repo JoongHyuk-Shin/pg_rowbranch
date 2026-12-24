@@ -3753,3 +3753,64 @@ SELECT rowbranch.drop_branch('feeding');
 
 DROP TABLE descending, descending_plain, fed, feed;
 DROP FUNCTION touched(integer);
+CREATE TABLE pay (id integer PRIMARY KEY, salary integer);
+INSERT INTO pay SELECT n, 5000 + n % 3 FROM generate_series(1, 300) n;
+CREATE TABLE plain_pay (LIKE pay INCLUDING ALL);
+INSERT INTO plain_pay TABLE pay;
+SELECT rowbranch.enable('pay'), rowbranch.create_branch('planned');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+ANALYZE;
+CREATE FUNCTION told_and_less(integer, integer) RETURNS boolean IMMUTABLE LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE 'told %', $1; RETURN $1 < $2; END $$;
+CREATE OPERATOR <<< (LEFTARG = integer, RIGHTARG = integer, FUNCTION = told_and_less, RESTRICT = scalarltsel);
+CREATE ROLE regress_rb_curious;
+GRANT SELECT (id) ON pay, plain_pay TO regress_rb_curious;
+SET rowbranch.branch = 'planned';
+SET ROLE regress_rb_curious;
+SELECT id FROM plain_pay WHERE salary <<< 1;
+ERROR:  permission denied for table plain_pay
+SELECT id FROM pay WHERE salary <<< 1;
+ERROR:  permission denied for table pay
+WITH paid AS MATERIALIZED (SELECT id FROM pay WHERE salary <<< 1) SELECT * FROM paid;
+ERROR:  permission denied for table pay
+SELECT count(id) FROM pay;
+ count 
+-------
+   300
+(1 row)
+
+SELECT count(*) FROM generate_series(1, 2) n LEFT JOIN (SELECT id FROM pay WHERE salary <<< 1) paid ON paid.id = n;
+ERROR:  permission denied for table pay
+WITH unread AS (SELECT * FROM pay) SELECT 1 AS answered;
+ answered 
+----------
+        1
+(1 row)
+
+SELECT CASE WHEN true THEN 1 ELSE (SELECT max(salary) FROM pay) END AS answered;
+ answered 
+----------
+        1
+(1 row)
+
+UPDATE pay SET id = id WHERE salary <<< 1;
+ERROR:  permission denied for table pay
+WITH changed AS (UPDATE pay SET id = id WHERE salary <<< 1 RETURNING id) SELECT * FROM changed;
+ERROR:  permission denied for table pay
+SELECT id FROM pay WHERE salary <<< 1 FOR UPDATE;
+ERROR:  permission denied for table pay
+RESET ROLE;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('planned');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE pay, plain_pay;
+DROP OPERATOR <<< (integer, integer);
+DROP FUNCTION told_and_less;
+DROP ROLE regress_rb_curious;

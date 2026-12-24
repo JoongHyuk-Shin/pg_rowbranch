@@ -35,7 +35,7 @@ GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_br
   rowbranch.history(regclass, jsonb) TO dev;
 ```
 
-These functions then ask for the role's own rights on the tables whose rows they read or write. Plain SQL on a branch needs no grant besides those on the table.
+These functions then ask for the role's own rights on the tables whose rows they read or write. Plain SQL on a branch needs no grant besides those on the table. The rows are read there as the table's owner, so an owner who revokes their own `SELECT` on the table makes it unreadable on branches for every role.
 
 ## What does not work yet
 
