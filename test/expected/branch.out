@@ -142,7 +142,7 @@ EXECUTE by_id(3);
 
 SELECT tableoid FROM item;
 ERROR:  a system column of "item" cannot be read on a branch
-MERGE INTO item USING tag ON item.id = tag.item_id WHEN MATCHED THEN UPDATE SET qty = 0;
+MERGE INTO item USING tag ON item.id = tag.item_id WHEN MATCHED THEN UPDATE SET id = 0;
 ERROR:  this way of writing "item" from a session on branch "feature" is not supported yet
 SELECT qty FROM item WHERE id = 3 FOR UPDATE;
  qty 
@@ -1246,7 +1246,11 @@ NOTICE:  picked
 (1 row)
 
 WITH m AS (MERGE INTO shelf s USING (VALUES (1)) g(id) ON s.id = g.id WHEN MATCHED THEN UPDATE SET v = 0 RETURNING s.id) SELECT * FROM m;
-ERROR:  this way of writing "shelf" from a session on branch "parts" is not supported yet
+ id 
+----
+  1
+(1 row)
+
 WITH k AS (UPDATE shelf SET id = 99 WHERE id = 1 RETURNING old.id) SELECT * FROM k;
 ERROR:  this way of writing "shelf" from a session on branch "parts" is not supported yet
 SET ROLE regress_rb_looker;
@@ -1256,7 +1260,7 @@ RESET ROLE;
 SELECT * FROM shelf ORDER BY id;
  id |  v  | seen 
 ----+-----+------
-  1 |  30 |    2
+  1 |   0 |    2
   3 |  33 |    3
   5 | 150 |     
   6 |  60 |    1
@@ -3556,6 +3560,17 @@ SELECT count(*) BETWEEN 700 AND 1300 AS half_of_the_rows_are_left FROM fed;
 
 ROLLBACK;
 BEGIN;
+MERGE INTO fed t USING (SELECT * FROM feed LIMIT 100) s ON t.id = s.id AND t.id IN (SELECT id FROM feed OFFSET 1950)
+WHEN MATCHED THEN UPDATE SET n = length(s.pad)
+WHEN NOT MATCHED BY SOURCE AND t.id IN (SELECT id FROM feed LIMIT 20) THEN DELETE;
+:seen;
+ changed | copied 
+---------+--------
+      50 |     70
+(1 row)
+
+ROLLBACK;
+BEGIN;
 DECLARE locking CURSOR FOR SELECT length(s.pad) FROM fed t JOIN (SELECT * FROM feed LIMIT 100) s ON t.id = s.id FOR UPDATE OF t;
 MOVE 99 FROM locking;
 FETCH NEXT FROM locking;
@@ -3681,6 +3696,26 @@ SELECT source, pg_temp.changed_beside('descending_plain', source) AS on_a_table,
  SELECT (array_agg(id))[20] FROM %1$s GROUP BY ()                                                                   |         40 |          40
 (5 rows)
 
+BEGIN;
+MERGE INTO descending t USING (VALUES (1)) s(x) ON t.id NOT IN (SELECT id FROM descending LIMIT 9) WHEN MATCHED THEN UPDATE SET n = 1;
+SELECT n, count(*) FROM descending GROUP BY n ORDER BY n;
+ n | count 
+---+-------
+ 0 |     9
+ 1 |    32
+(2 rows)
+
+ROLLBACK;
+BEGIN;
+MERGE INTO descending t USING (VALUES (1)) s(x) ON true WHEN MATCHED AND t.id NOT IN (SELECT id FROM descending LIMIT 9) THEN UPDATE SET n = 1;
+SELECT n, count(*), min(id) FROM descending GROUP BY n ORDER BY n;
+ n | count | min 
+---+-------+-----
+ 0 |     9 |  33
+ 1 |    32 |   1
+(2 rows)
+
+ROLLBACK;
 BEGIN;
 WITH w AS (UPDATE descending SET n = 2 WHERE id > 20 RETURNING id), s AS MATERIALIZED (SELECT id FROM w)
 SELECT count(*) FROM s;

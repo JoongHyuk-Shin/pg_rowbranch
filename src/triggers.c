@@ -326,12 +326,11 @@ call_function_of(Trigger *trigger, TriggerData *given)
 void
 rowbranch_watch_write(ModifyTableState *writer, bool is_of_a_merge)
 {
-	bool		also_updates;
-	CmdType		command = rowbranch_command_stated(writer, &also_updates);
+	int			commands = rowbranch_commands_stated(writer);
 
-	if (command == CMD_DELETE)
+	if (commands == 1 << CMD_DELETE)
 		rowbranch_ask_no_check(writer);
-	if (command != CMD_UNKNOWN)
+	if (commands != 0)
 		writer->ps.ExecProcNode = !is_of_a_merge && has_statement_triggers(rowbranch_table_of_the_layer(writer->resultRelInfo->ri_RelationDesc)) ?
 			write_between_statement_triggers : write_as_stated;
 	else if (!is_of_a_merge)
@@ -395,18 +394,26 @@ write_between_statement_triggers(PlanState *node)
 {
 	ModifyTableState *writer = castNode(ModifyTableState, node);
 	bool		was_over = writer->mt_done;
-	bool		also_updates;
-	CmdType		command = rowbranch_command_stated(writer, &also_updates);
-	StatedWrite *write = begin_write(writer, command, command == CMD_UPDATE);
-	StatedWrite *update = also_updates ? begin_write(writer, CMD_UPDATE, true) : NULL;
+	const CmdType in_order[] = {CMD_INSERT, CMD_UPDATE, CMD_DELETE};
+	StatedWrite *writes[lengthof(in_order)] = {NULL};
+	int			commands = rowbranch_commands_stated(writer);
 	TupleTableSlot *row;
 
+	for (int nth = 0; nth < lengthof(in_order); nth++)
+	{
+		if (commands & 1 << in_order[nth])
+			writes[nth] = begin_write(writer, in_order[nth], in_order[nth] == CMD_UPDATE);
+	}
+	if (writer->mt_merge_subcommands & MERGE_INSERT)
+		writer->mt_merge_subcommands |= MERGE_UPDATE;
 	row = write_as_stated(node);
 	if (!TupIsNull(row) || was_over)
 		return row;
-	if (update != NULL)
-		end_write(update, node->state);
-	end_write(write, node->state);
+	for (int nth = lengthof(in_order) - 1; nth >= 0; nth--)
+	{
+		if (writes[nth] != NULL)
+			end_write(writes[nth], node->state);
+	}
 	return row;
 }
 

@@ -15,6 +15,7 @@
 #include "catalog/pg_collation.h"
 #include "catalog/pg_language_d.h"
 #include "catalog/pg_namespace.h"
+#include "catalog/pg_operator.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_trigger.h"
 #include "catalog/pg_type.h"
@@ -81,6 +82,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define STATED_MARK "rb_stated: the rows an INSERT or an UPDATE on a branch writes, as named by pg_rowbranch"
 #define DELETE_MARK "rb_gone: the rows a DELETE on a branch marks as deleted, as named by pg_rowbranch"
 #define UPSERT_MARK "rb_upsert: the rows an INSERT ... ON CONFLICT DO UPDATE writes, as named by pg_rowbranch"
+#define MERGE_MARK "rb_merge: the rows a MERGE on a branch writes, as named by pg_rowbranch"
 #define ROWS_THAT_MEET " each under its own command"
 #define NEW_KEYS_MARK "rb_row: the rows an UPDATE of a key puts at their new keys, as named by pg_rowbranch"
 
@@ -212,7 +214,11 @@ static void refuse_to_move_keys_an_action_follows(Relation table);
 static void route_writes_in_with(Query *statement, RouteContext *context);
 static bool is_routable_write(Query *write, Relation table);
 static bool conflict_assigns_key(OnConflictExpr *conflict, Relation table);
-static bool assigns_key(Query *write, Relation table);
+static bool merge_assigns_key(Query *merge, Relation table);
+static bool has_action(Query *merge, CmdType command);
+static bool policies_do_not_tell_actions_apart(Query *merge);
+static List *policy_checks_of(Query *merge, WCOKind kind);
+static bool assigns_key(List *assignments, Relation table);
 static Bitmapset *columns_the_key_is_made_of(Relation table);
 static bool assigns_from_one_subquery(Query *write);
 static bool returns_more_than_the_new_row(Query *write);
@@ -222,6 +228,7 @@ static Oid	lock_branch_for_write(LOCKMODE mode);
 static Oid	lock_relation_of_the_branch_now(void);
 static RangeTblEntry *branch_lock_holder_of(Oid lock_oid, LOCKMODE mode);
 static CommonTableExpr *claim_of(Query *write, Relation table, bool reach_can_be_read, RouteContext *context);
+static CommonTableExpr *claim_of_rows_without_source(Query *merge, Relation table, bool reach_can_be_read, RouteContext *context);
 static Query *reach_of(Query *write);
 static bool read_again_walker(Node *node, void *context);
 static void claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, Query *write, Relation table,
@@ -249,6 +256,10 @@ static void raise_view_checks_without_the_row(Query *write);
 static RangeTblEntry *permission_holder_of(Oid table_oid, Index permission_index);
 static List *names_for_errors(Relation table, Oid layer_oid, Query *layer_write);
 static Bitmapset *layer_columns_of(Bitmapset *table_columns);
+static void route_actions(Query *merge, Query *layer_write, RouteContext *context);
+static void keep_policies_to_their_actions(Query *merge);
+static Expr *action_is_an_update(Oid collation);
+static Node *merge_action_mutator(Node *node, void *context_pointer);
 static void add_layer_columns(Query *write, Query *layer_write);
 static void add_branch_key_checks(Query *write, Query *layer_write, RouteContext *context);
 static void fold_stated_conflict(Query *write, OnConflictExpr *stated, Relation table, ConflictTarget *met, Query *layer_write);
@@ -260,7 +271,8 @@ static Expr *choose_by_tombstone(Var *tombstone_flag, Expr *of_a_tombstone, Expr
 static Var *tombstone_flag_of(Index target_index, Index sublevels_up, VarReturningType side);
 static void keep_to_own_rows(Query *write, Query *layer_write);
 static void hold_unique_values(Query *write, Query *layer_write, RouteContext *context);
-static bool assigns_column_of(Query *write, Oid index_oid);
+static bool writes_column_of(Query *write, Oid index_oid);
+static bool assigns_column_of(List *assignments, Oid index_oid);
 static void mark_dead_instead_of_delete(Query *write);
 static void mark_target(Query *write, const char *mark);
 static void return_null_for(Query *write, VarReturningType absent_side, bool only_of_a_tombstone);
@@ -274,6 +286,11 @@ static bool merge_support_walker(Node *node, void *context);
 static Query *claim_ahead_of_lock(Query *query, Index locked_index, bool reach_can_be_read, RouteContext *context);
 static void number_columns_as_in_the_layer(Query *query, Index locked_index);
 static void lock_the_layer_instead(Query *query, Index locked_index, RouteContext *context);
+static bool tells_rows_without_a_match(Query *write);
+static bool keep_rows_of_a_condition_walker(Node *node, void *context);
+static void keep_rows_of_the_sources(Query *query);
+static bool branch_read_walker(Node *node, void *context);
+static void keep_whole(RangeTblEntry *source);
 static void route_reference(Query *query, RangeTblEntry *reference, RouteContext *context);
 static Query *template_of(Oid table_oid, TemplateKind kind);
 static bool is_pin_of_the_branch_now(int64 pin);
@@ -580,6 +597,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	LOCKMODE	lock_mode;
 	bool		moves_keys;
 	ConflictTarget met = {false};
+	CommonTableExpr *claim_without_source = NULL;
 
 	if (write->resultRelation == 0)
 		return write;
@@ -592,7 +610,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 		table_close(table, NoLock);
 		return write;
 	}
-	moves_keys = write->commandType == CMD_UPDATE && assigns_key(write, table);
+	moves_keys = write->commandType == CMD_UPDATE && assigns_key(write->targetList, table);
 	if (moves_keys)
 		refuse_to_move_keys_an_action_follows(table);
 	if (moves_keys && (branch_row_lock_walker((Node *) write->targetList, NULL) ||
@@ -609,6 +627,8 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	{
 		bool		reads_once = rowbranch_read_sources_once(write, context->outer_with_queries);
 
+		if (write->commandType == CMD_MERGE)
+			claim_without_source = claim_of_rows_without_source(write, table, reads_once, context);
 		claim = claim_of(write, table, reads_once, context);
 	}
 	else if (write->onConflict != NULL)
@@ -621,6 +641,11 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	{
 		write = move_rows_to_new_keys(write, table, layer_write, context);
 		*reported_command = CMD_UPDATE;
+	}
+	else if (write->commandType == CMD_MERGE)
+	{
+		write = move_target_to_layer(write, table, layer_write, context);
+		route_actions(write, layer_write, context);
 	}
 	else if ((write = move_target_to_layer(write, table, layer_write, context))->commandType == CMD_INSERT)
 	{
@@ -654,6 +679,8 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 		write->cteList = lappend(write->cteList, claim);
 		write->hasModifyingCTE = true;
 	}
+	if (claim_without_source != NULL)
+		write->cteList = lappend(write->cteList, claim_without_source);
 	if (OidIsValid(branch_lock))
 		write->rtable = lappend(write->rtable, branch_lock_holder_of(branch_lock, lock_mode));
 	table_close(table, NoLock);
@@ -729,12 +756,56 @@ is_routable_write(Query *write, Relation table)
 			return write->onConflict == NULL || !conflict_assigns_key(write->onConflict, table);
 		case CMD_UPDATE:
 			return !current_of_walker(write->jointree->quals, NULL) &&
-				!(assigns_key(write, table) && (assigns_from_one_subquery(write) || returns_more_than_the_new_row(write)));
+				!(assigns_key(write->targetList, table) && (assigns_from_one_subquery(write) || returns_more_than_the_new_row(write)));
 		case CMD_DELETE:
 			return !current_of_walker(write->jointree->quals, NULL);
+		case CMD_MERGE:
+			return !merge_assigns_key(write, table) && policies_do_not_tell_actions_apart(write);
 		default:
 			return false;
 	}
+}
+
+static bool
+merge_assigns_key(Query *merge, Relation table)
+{
+	foreach_node(MergeAction, action, merge->mergeActionList)
+	{
+		if (action->commandType == CMD_UPDATE && assigns_key(action->targetList, table))
+			return true;
+	}
+	return false;
+}
+
+static bool
+policies_do_not_tell_actions_apart(Query *merge)
+{
+	return !has_action(merge, CMD_DELETE) || !has_action(merge, CMD_UPDATE) ||
+		equal(policy_checks_of(merge, WCO_RLS_MERGE_UPDATE_CHECK), policy_checks_of(merge, WCO_RLS_MERGE_DELETE_CHECK));
+}
+
+static bool
+has_action(Query *merge, CmdType command)
+{
+	foreach_node(MergeAction, action, merge->mergeActionList)
+	{
+		if (action->commandType == command)
+			return true;
+	}
+	return false;
+}
+
+static List *
+policy_checks_of(Query *merge, WCOKind kind)
+{
+	List	   *checks = NIL;
+
+	foreach_node(WithCheckOption, check, merge->withCheckOptions)
+	{
+		if (check->kind == kind)
+			checks = lappend(checks, list_make2(check->qual, makeString(check->polname != NULL ? check->polname : "")));
+	}
+	return checks;
 }
 
 static bool
@@ -754,12 +825,12 @@ conflict_assigns_key(OnConflictExpr *conflict, Relation table)
 }
 
 static bool
-assigns_key(Query *write, Relation table)
+assigns_key(List *assignments, Relation table)
 {
 	Bitmapset  *made_of = columns_the_key_is_made_of(table);
 	ListCell   *cell;
 
-	foreach(cell, write->targetList)
+	foreach(cell, assignments)
 	{
 		TargetEntry *assignment = lfirst_node(TargetEntry, cell);
 
@@ -942,6 +1013,13 @@ reach_of(Query *write)
 	reach->commandType = CMD_SELECT;
 	reach->rtable = write->rtable;
 	reach->jointree = write->jointree;
+	if (write->commandType == CMD_MERGE)
+	{
+		RangeTblRef *target = makeNode(RangeTblRef);
+
+		target->rtindex = write->resultRelation;
+		reach->jointree = makeFromExpr(lappend(list_copy(write->jointree->fromlist), target), write->mergeJoinCondition);
+	}
 	return reach;
 }
 
@@ -955,6 +1033,31 @@ read_again_walker(Node *node, void *context)
 	if (IsA(node, Query))
 		return ((Query *) node)->rowMarks != NIL || query_tree_walker((Query *) node, read_again_walker, context, 0);
 	return expression_tree_walker(node, read_again_walker, context);
+}
+
+static CommonTableExpr *
+claim_of_rows_without_source(Query *merge, Relation table, bool reach_can_be_read, RouteContext *context)
+{
+	Query	   *reach = makeNode(Query);
+	RangeTblRef *target = makeNode(RangeTblRef);
+	List	   *conditions = NIL;
+	bool		reaches_every_row = false;
+
+	foreach_node(MergeAction, action, merge->mergeActionList)
+	{
+		if (action->matchKind != MERGE_WHEN_NOT_MATCHED_BY_SOURCE || action->commandType == CMD_NOTHING)
+			continue;
+		if (action->qual == NULL)
+			reaches_every_row = true;
+		conditions = lappend(conditions, action->qual);
+	}
+	if (conditions == NIL)
+		return NULL;
+	memcpy(reach, merge, sizeof(Query));
+	reach->commandType = CMD_SELECT;
+	target->rtindex = merge->resultRelation;
+	reach->jointree = makeFromExpr(list_make1(target), reaches_every_row ? NULL : (Node *) make_orclause(conditions));
+	return claim_of(reach, table, reach_can_be_read, context);
 }
 
 static void
@@ -972,11 +1075,11 @@ claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, 
 		keep_leaky_conditions_above(inherited);
 	list_nth_cell(claimed_rows->rtable, target_index - 1)->ptr_value = inherited;
 	claimed_rows->rteperminfos = copyObject(write->rteperminfos);
-	claimed_rows->jointree = copyObject(write->jointree);
+	claimed_rows->jointree = copyObject(reach_of(write)->jointree);
 	claimed_rows->hasSubLinks = write->hasSubLinks;
 	ChangeVarNodes((Node *) claimed_rows->targetList, 1, target_index, 0);
 	query_tree_walker(claimed_rows, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
-	if (list_length(write->jointree->fromlist) != 1 || !IsA(linitial(write->jointree->fromlist), RangeTblRef))
+	if (list_length(claimed_rows->jointree->fromlist) != 1 || !IsA(linitial(claimed_rows->jointree->fromlist), RangeTblRef))
 		keep_one_row_per_key(claimed_rows, table, target_index);
 }
 
@@ -1470,12 +1573,14 @@ move_target_to_layer(Query *write, Relation table, Query *layer_write, RouteCont
 	layer_permission->updatedCols = layer_columns_of(table_permission->updatedCols);
 	if (write->commandType == CMD_DELETE)
 		layer_permission->updatedCols = bms_add_member(layer_permission->updatedCols, LAYER_DEAD_ATTNO - FirstLowInvalidHeapAttributeNumber);
-	if (write->commandType == CMD_INSERT)
+	if (write->commandType == CMD_MERGE)
+		layer_permission->updatedCols = bms_add_member(layer_permission->updatedCols, LAYER_DEAD_ATTNO - FirstLowInvalidHeapAttributeNumber);
+	if (write->commandType == CMD_INSERT || write->commandType == CMD_MERGE)
 	{
 		layer_permission->requiredPerms |= ACL_INSERT;
 		layer_permission->insertedCols = bms_add_range(NULL, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber,
 													   table_columns + LAYER_FIXED_COLUMNS - FirstLowInvalidHeapAttributeNumber);
-		if (write->onConflict == NULL || write->onConflict->action != ONCONFLICT_UPDATE)
+		if (write->commandType == CMD_INSERT && (write->onConflict == NULL || write->onConflict->action != ONCONFLICT_UPDATE))
 			layer_permission->updatedCols = bms_add_range(NULL, LAYER_DEAD_ATTNO - FirstLowInvalidHeapAttributeNumber,
 														  table_columns + LAYER_FIXED_COLUMNS - FirstLowInvalidHeapAttributeNumber);
 	}
@@ -1598,6 +1703,124 @@ layer_columns_of(Bitmapset *table_columns)
 			layer_columns = bms_add_member(layer_columns, attno + LAYER_FIXED_COLUMNS - FirstLowInvalidHeapAttributeNumber);
 	}
 	return layer_columns;
+}
+
+static void
+route_actions(Query *merge, Query *layer_write, RouteContext *context)
+{
+	Index		target_index = merge->resultRelation;
+	Node	   *own_rows = copyObject((Node *) lsecond_node(TargetEntry, layer_write->returningList)->expr);
+	Expr	   *layer_number = linitial_node(TargetEntry, given_rows_of(layer_write)->targetList)->expr;
+	int			commands = 0;
+	AbsentSide	named = {.target_index = merge->resultRelation};
+
+	ChangeVarNodes(own_rows, layer_write->resultRelation, target_index, 0);
+	keep_policies_to_their_actions(merge);
+	merge->mergeJoinCondition = make_and_qual(merge->mergeJoinCondition, copyObject(own_rows));
+	foreach_node(MergeAction, action, merge->mergeActionList)
+	{
+		commands |= 1 << action->commandType;
+		if (action->matchKind == MERGE_WHEN_NOT_MATCHED_BY_SOURCE)
+			action->qual = make_and_qual(copyObject(own_rows), action->qual);
+		foreach_node(TargetEntry, assignment, action->targetList)
+		{
+			if (!assignment->resjunk)
+				assignment->resno += LAYER_FIXED_COLUMNS;
+		}
+		if (action->commandType == CMD_INSERT)
+			action->targetList = lcons(makeTargetEntry(copyObject(layer_number), LAYER_NUMBER_ATTNO, "rb_layer", false),
+									   lcons(makeTargetEntry((Expr *) makeBoolConst(false, false), LAYER_DEAD_ATTNO, "rb_dead", false),
+											 action->targetList));
+	}
+	if (has_action(merge, CMD_INSERT))
+	{
+		add_branch_key_checks(merge, layer_write, context);
+		keep_arms_of(merge->onConflict, NIL, layer_write, NULL);
+	}
+	hold_unique_values(merge, layer_write, context);
+	foreach_node(MergeAction, action, merge->mergeActionList)
+	{
+		if (action->commandType != CMD_DELETE)
+			continue;
+		action->commandType = CMD_UPDATE;
+		action->targetList = list_make1(makeTargetEntry((Expr *) makeBoolConst(true, false), LAYER_DEAD_ATTNO, "rb_dead", false));
+	}
+	mark_target(merge, psprintf("%s%d", MERGE_MARK, commands));
+	return_null_for(merge, VAR_RETURNING_OLD, true);
+	return_null_for(merge, VAR_RETURNING_NEW, true);
+	merge->returningList = (List *) merge_action_mutator((Node *) merge->returningList, &named);
+}
+
+static void
+keep_policies_to_their_actions(Query *merge)
+{
+	bool		deletes_alone = has_action(merge, CMD_DELETE) && !has_action(merge, CMD_UPDATE);
+	List	   *kept = NIL;
+
+	foreach_node(WithCheckOption, check, merge->withCheckOptions)
+	{
+		if (deletes_alone && check->kind == WCO_RLS_MERGE_UPDATE_CHECK)
+			continue;
+		if (deletes_alone && check->kind == WCO_RLS_MERGE_DELETE_CHECK)
+			check->kind = WCO_RLS_MERGE_UPDATE_CHECK;
+		else if (check->kind == WCO_RLS_UPDATE_CHECK)
+			check->qual = (Node *) make_orclause(list_make3(make_notclause(action_is_an_update(DEFAULT_COLLATION_OID)),
+															tombstone_flag_of(merge->resultRelation, 0, VAR_RETURNING_DEFAULT),
+															check->qual));
+		kept = lappend(kept, check);
+	}
+	merge->withCheckOptions = kept;
+}
+
+static Expr *
+action_is_an_update(Oid collation)
+{
+	MergeSupportFunc *action = makeNode(MergeSupportFunc);
+	OpExpr	   *is_an_update;
+
+	action->msftype = TEXTOID;
+	action->msfcollid = collation;
+	action->location = -1;
+	is_an_update = (OpExpr *) make_opclause(TextEqualOperator, BOOLOID, false, (Expr *) action,
+											(Expr *) makeConst(TEXTOID, -1, collation, -1, CStringGetTextDatum("UPDATE"), false, false),
+											InvalidOid, collation);
+	is_an_update->opfuncid = F_TEXTEQ;
+	return (Expr *) is_an_update;
+}
+
+static Node *
+merge_action_mutator(Node *node, void *context_pointer)
+{
+	AbsentSide *context = context_pointer;
+	MergeSupportFunc *action;
+	CaseExpr   *named;
+	CaseWhen   *when_deleted;
+
+	if (node == NULL)
+		return NULL;
+	if (IsA(node, Query))
+	{
+		Query	   *subquery;
+
+		context->sublevels_up++;
+		subquery = query_tree_mutator((Query *) node, merge_action_mutator, context, 0);
+		context->sublevels_up--;
+		return (Node *) subquery;
+	}
+	if (!IsA(node, MergeSupportFunc))
+		return expression_tree_mutator(node, merge_action_mutator, context_pointer);
+	action = (MergeSupportFunc *) node;
+	when_deleted = makeNode(CaseWhen);
+	when_deleted->expr = make_andclause(list_make2(action_is_an_update(action->msfcollid), tombstone_flag_of(context->target_index, context->sublevels_up, VAR_RETURNING_NEW)));
+	when_deleted->result = (Expr *) makeConst(TEXTOID, -1, action->msfcollid, -1, CStringGetTextDatum("DELETE"), false, false);
+	when_deleted->location = -1;
+	named = makeNode(CaseExpr);
+	named->casetype = TEXTOID;
+	named->casecollid = action->msfcollid;
+	named->args = list_make1(when_deleted);
+	named->defresult = (Expr *) action;
+	named->location = -1;
+	return (Node *) named;
 }
 
 static void
@@ -1789,7 +2012,7 @@ hold_unique_values(Query *write, Query *layer_write, RouteContext *context)
 		Query	   *inherited_with_values = linitial_node(RangeTblEntry, probe->rtable)->subquery;
 		WithCheckOption *value_is_free;
 
-		if (write->commandType == CMD_UPDATE && !assigns_column_of(write, (Oid) strtoul(carried->resname, NULL, 10)))
+		if (!writes_column_of(write, (Oid) strtoul(carried->resname, NULL, 10)))
 			continue;
 		context->routed_reads = lappend(context->routed_reads, linitial_node(RangeTblEntry, inherited_with_values->rtable)->subquery);
 		if (layer_write->resultRelation != write->resultRelation)
@@ -1804,7 +2027,22 @@ hold_unique_values(Query *write, Query *layer_write, RouteContext *context)
 }
 
 static bool
-assigns_column_of(Query *write, Oid index_oid)
+writes_column_of(Query *write, Oid index_oid)
+{
+	if (write->commandType == CMD_UPDATE)
+		return assigns_column_of(write->targetList, index_oid);
+	if (write->commandType == CMD_INSERT || has_action(write, CMD_INSERT))
+		return true;
+	foreach_node(MergeAction, action, write->mergeActionList)
+	{
+		if (action->commandType == CMD_UPDATE && assigns_column_of(action->targetList, index_oid))
+			return true;
+	}
+	return false;
+}
+
+static bool
+assigns_column_of(List *assignments, Oid index_oid)
 {
 	Relation	held_by = index_open(index_oid, AccessShareLock);
 	Bitmapset  *read_attnos = NULL;
@@ -1824,7 +2062,7 @@ assigns_column_of(Query *write, Oid index_oid)
 			assigns = true;
 	}
 	index_close(held_by, AccessShareLock);
-	foreach(cell, write->targetList)
+	foreach(cell, assignments)
 	{
 		TargetEntry *assignment = lfirst_node(TargetEntry, cell);
 
@@ -1943,9 +2181,97 @@ route_walker(Node *node, void *context_pointer)
 		context->depth++;
 		stopped = query_tree_walker(query, route_walker, context, 0);
 		context->depth--;
+		if (tells_rows_without_a_match(query))
+		{
+			keep_rows_of_the_sources(query);
+			keep_rows_of_a_condition_walker(query->mergeJoinCondition, NULL);
+		}
 		return stopped;
 	}
 	return expression_tree_walker(node, route_walker, context);
+}
+
+static bool
+tells_rows_without_a_match(Query *write)
+{
+	foreach_node(MergeAction, action, write->mergeActionList)
+	{
+		if (action->matchKind == MERGE_WHEN_NOT_MATCHED_BY_TARGET)
+			return true;
+	}
+	return false;
+}
+
+static bool
+keep_rows_of_a_condition_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Query))
+	{
+		keep_rows_of_the_sources((Query *) node);
+		return query_tree_walker((Query *) node, keep_rows_of_a_condition_walker, context, QTW_IGNORE_RT_SUBQUERIES);
+	}
+	return expression_tree_walker(node, keep_rows_of_a_condition_walker, context);
+}
+
+static void
+keep_rows_of_the_sources(Query *query)
+{
+	foreach_node(RangeTblEntry, source, query->rtable)
+	{
+		if (source->rtekind == RTE_CTE || (source->rtekind == RTE_SUBQUERY && branch_read_walker((Node *) source->subquery, NULL)))
+			keep_whole(source);
+	}
+}
+
+static bool
+branch_read_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, RangeTblEntry))
+	{
+		RangeTblEntry *source = (RangeTblEntry *) node;
+
+		return source->rtekind == RTE_CTE || (source->rtekind == RTE_RELATION && rowbranch_is_enabled_table(source->relid));
+	}
+	if (IsA(node, Query))
+		return query_tree_walker((Query *) node, branch_read_walker, context, QTW_EXAMINE_RTES_BEFORE);
+	return expression_tree_walker(node, branch_read_walker, context);
+}
+
+static void
+keep_whole(RangeTblEntry *source)
+{
+	Query	   *whole = makeNode(Query);
+	RangeTblEntry *rows = copyObject(source);
+	List	   *names;
+	List	   *columns;
+	ListCell   *name;
+	ListCell   *column;
+
+	rows->relid = InvalidOid;
+	rows->relkind = 0;
+	rows->rellockmode = NoLock;
+	rows->perminfoindex = 0;
+	rows->securityQuals = NIL;
+	rows->lateral = false;
+	rows->inFromCl = true;
+	whole->commandType = CMD_SELECT;
+	whole->canSetTag = true;
+	whole->rtable = list_make1(rows);
+	IncrementVarSublevelsUp_rtable(whole->rtable, 1, 0);
+	whole->jointree = makeFromExpr(list_make1(makeNode(RangeTblRef)), NULL);
+	linitial_node(RangeTblRef, whole->jointree->fromlist)->rtindex = 1;
+	expandRTE(rows, 1, 0, VAR_RETURNING_DEFAULT, -1, false, &names, &columns);
+	forboth(name, names, column, columns)
+		whole->targetList = lappend(whole->targetList, makeTargetEntry(lfirst(column), list_length(whole->targetList) + 1, strVal(lfirst(name)), false));
+	source->rtekind = RTE_SUBQUERY;
+	source->subquery = whole;
+	source->security_barrier = true;
+	source->ctename = NULL;
+	source->ctelevelsup = 0;
 }
 
 static bool
@@ -2820,16 +3146,19 @@ rowbranch_ask_no_check(ModifyTableState *writer)
 		written->ri_CheckConstraintExprs = MemoryContextAllocZero(writer->ps.state->es_query_cxt, constraints->num_check * sizeof(ExprState *));
 }
 
-CmdType
-rowbranch_command_stated(ModifyTableState *writer, bool *also_updates)
+int
+rowbranch_commands_stated(ModifyTableState *writer)
 {
 	ModifyTable *plan = (ModifyTable *) writer->ps.plan;
 	RangeTblEntry *target = exec_rt_fetch(linitial_int(plan->resultRelations), writer->ps.state);
 
-	*also_updates = is_marked(target, UPSERT_MARK);
+	if (is_marked(target, MERGE_MARK))
+		return atoi(target->eref->aliasname + strlen(MERGE_MARK));
+	if (is_marked(target, UPSERT_MARK))
+		return 1 << CMD_INSERT | 1 << CMD_UPDATE;
 	if (is_marked(target, DELETE_MARK))
-		return CMD_DELETE;
-	return is_marked(target, STATED_MARK) || is_marked(target, UPSERT_MARK) ? plan->operation : CMD_UNKNOWN;
+		return 1 << CMD_DELETE;
+	return is_marked(target, STATED_MARK) ? 1 << plan->operation : 0;
 }
 
 static void
@@ -2865,7 +3194,15 @@ meet_the_copies_first(PlanState *node, EState *estate)
 	ResultRelInfo *written;
 	bool		rows_meet_each_other;
 
-	if (node == NULL || !IsA(node, ModifyTableState) || writer->operation != CMD_INSERT ||
+	if (node == NULL || !IsA(node, ModifyTableState))
+		return;
+	if (writer->operation == CMD_MERGE && ((ModifyTable *) node->plan)->onConflictAction == ONCONFLICT_UPDATE)
+	{
+		compute_every_generated_column(writer->resultRelInfo, estate);
+		if (writer->resultRelInfo->ri_IndexRelationDescs == NULL)
+			ExecOpenIndices(writer->resultRelInfo, true);
+	}
+	if (writer->operation != CMD_INSERT ||
 		copies_met_by(exec_rt_fetch(linitial_int(((ModifyTable *) node->plan)->resultRelations), estate), &rows_meet_each_other) == NULL)
 		return;
 	written = writer->resultRelInfo;

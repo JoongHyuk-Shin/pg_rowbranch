@@ -43,7 +43,8 @@ static bool are_windows_ordered_by_a_key(Query *source);
 bool
 rowbranch_read_sources_once(Query *reader, List *outer_with_queries)
 {
-	Query		reach = {.type = T_Query,.rtable = reader->rtable,.jointree = reader->jointree};
+	Query		reach = {.type = T_Query,.rtable = reader->rtable,.jointree = reader->jointree,.mergeJoinCondition = reader->mergeJoinCondition,
+	.mergeActionList = reader->mergeActionList};
 	SourcePlace place = {0};
 
 	materialize_with_queries(reader->cteList);

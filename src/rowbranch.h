@@ -64,7 +64,7 @@ extern bool rowbranch_is_dead(TupleTableSlot *layer_row);
 extern TupleTableSlot *rowbranch_store_row_of_the_table(TupleTableSlot *row, TupleTableSlot *layer_row);
 extern Bitmapset *rowbranch_columns_of_the_table(const Bitmapset *layer_columns);
 extern void rowbranch_ask_no_check(ModifyTableState *writer);
-extern CmdType rowbranch_command_stated(ModifyTableState *writer, bool *also_updates);
+extern int	rowbranch_commands_stated(ModifyTableState *writer);
 extern bool rowbranch_fires_in_the_session(Trigger *trigger);
 extern bool rowbranch_trigger_may_assign(Oid table_oid);
 extern void rowbranch_refuse_to_move_keys_under_triggers(Relation layer);

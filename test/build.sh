@@ -428,8 +428,7 @@ case "$mutation" in
     sed -i '/^move_rows_to_new_keys(/,/^}/s/^\tquery_tree_walker(write, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);$/\t(void) levels;/' src/routing.c
     grep -c '^	(void) levels;$' src/routing.c ;;
   update_of_a_key_from_one_subquery_routed)
-    sed -i 's/(assigns_from_one_subquery(write) || returns_more_than_the_new_row(write))/(returns_more_than_the_new_row(write))/' src/routing.c
-    grep -c 'assigns_key(write, table) && (returns_more_than_the_new_row(write))' src/routing.c ;;
+    OLD='(assigns_from_one_subquery(write) || returns_more_than_the_new_row(write))' NEW='(returns_more_than_the_new_row(write))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   update_of_a_key_returning_the_old_row_routed)
     sed -i 's/ || var->varreturningtype == VAR_RETURNING_OLD);$/);/' src/routing.c
     grep -c '(var->varno != search->target_index);$' src/routing.c ;;
@@ -1269,8 +1268,11 @@ case "$mutation" in
     sed -i 's/^\t\tvalue_is_free->kind = WCO_VIEW_CHECK;$/\t\tvalue_is_free->kind = WCO_RLS_INSERT_CHECK;/' src/routing.c
     grep -c '^		value_is_free->kind = WCO_RLS_INSERT_CHECK;$' src/routing.c ;;
   every_update_checked_against_every_unique_index)
-    sed -i 's/^\t\tif (write->commandType == CMD_UPDATE \&\& !assigns_column_of(write, .*$/\t\tif (false \&\& assigns_column_of(write, InvalidOid))/' src/routing.c
-    grep -c '^		if (false && assigns_column_of(write, InvalidOid))$' src/routing.c ;;
+    OLD='	if (write->commandType == CMD_UPDATE)
+		return assigns_column_of(write->targetList, index_oid);
+' NEW='	if (write->commandType == CMD_UPDATE)
+		return true;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   update_of_a_column_under_an_expression_not_checked)
     sed -i 's/^\tpull_varattnos((Node \*) RelationGetIndexExpressions(held_by), 1, \&read_attnos);$/\t(void) RelationGetIndexExpressions;/' src/routing.c
     grep -c '^	(void) RelationGetIndexExpressions;$' src/routing.c ;;
@@ -1825,6 +1827,12 @@ case "$mutation" in
   with_query_not_materialized_read_twice)
     OLD='	materialize_with_queries(outer_with_queries);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  subquery_of_a_join_condition_not_read_once)
+    sed -i 's/,\.mergeJoinCondition = reader->mergeJoinCondition//' src/sources.c
+    grep -c '\.jointree = reader->jointree,$' src/sources.c ;;
+  subquery_of_a_merge_action_not_read_once)
+    sed -i 's/^\t\.mergeActionList = reader->mergeActionList};$/\t};/' src/sources.c
+    grep -c '^	};$' src/sources.c ;;
   samples_drawn_once_for_the_claim_and_once_for_the_write)
     OLD='		return ((TableSampleClause *) node)->repeatable == NULL;
 ' NEW='		return false;
@@ -2161,7 +2169,9 @@ case "$mutation" in
 ' NEW='	if (true)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   upserts_call_no_update_trigger_of_the_statement)
-    OLD='also_updates ? begin_write(writer, CMD_UPDATE, true) : NULL' NEW='false ? begin_write(writer, CMD_UPDATE, true) : NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+    OLD='		return 1 << CMD_INSERT | 1 << CMD_UPDATE;
+' NEW='		return 1 << CMD_INSERT;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   values_a_trigger_sets_not_held)
     OLD='bool		assigns = rowbranch_trigger_may_assign(held_by->rd_index->indrelid);' NEW='bool		assigns = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_moved_by_a_trigger)
@@ -2323,11 +2333,11 @@ case "$mutation" in
 		meet_the_copies_first(lfirst(cell), estate);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   upserts_taken_as_updates_of_every_column)
-    OLD='		if (write->onConflict == NULL || write->onConflict->action != ONCONFLICT_UPDATE)
-			layer_permission' NEW='		if (true)
-			layer_permission' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='		if (write->commandType == CMD_INSERT && (write->onConflict == NULL || write->onConflict->action != ONCONFLICT_UPDATE))
+' NEW='		if (write->commandType == CMD_INSERT)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   columns_of_an_upsert_not_told_to_the_statement_triggers)
-    OLD='begin_write(writer, CMD_UPDATE, true)' NEW='begin_write(writer, CMD_UPDATE, false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+    OLD='begin_write(writer, in_order[nth], in_order[nth] == CMD_UPDATE)' NEW='begin_write(writer, in_order[nth], commands == 1 << CMD_UPDATE)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   generated_columns_of_a_row_put_back_left)
     OLD='		compute_every_generated_column(written, estate);
 ' NEW='		(void) 0;
@@ -2338,6 +2348,118 @@ case "$mutation" in
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claims_meet_by_the_key_alone)
     OLD='		writer->arbiterIndexes = every_index_that_holds(target->relid);' NEW='		(void) every_index_that_holds;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_match_rows_the_branch_does_not_have)
+    OLD='	merge->mergeJoinCondition = make_and_qual(merge->mergeJoinCondition, copyObject(own_rows));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_take_every_layer_as_without_source)
+    OLD='			action->qual = make_and_qual(copyObject(own_rows), action->qual);
+' NEW='			(void) own_rows;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_delete_rows_of_the_layer)
+    OLD='		if (action->commandType != CMD_DELETE)
+			continue;
+		action->commandType = CMD_UPDATE;
+' NEW='		if (true)
+			continue;
+		action->commandType = CMD_UPDATE;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_insert_without_the_conflict_clause)
+    OLD='	if (has_action(merge, CMD_INSERT))
+	{
+		add_branch_key_checks' NEW='	if (false)
+	{
+		add_branch_key_checks' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_open_indexes_as_they_go)
+    OLD='		if (writer->resultRelInfo->ri_IndexRelationDescs == NULL)
+			ExecOpenIndices(writer->resultRelInfo, true);
+	}
+	if (writer->operation != CMD_INSERT' NEW='	}
+	if (writer->operation != CMD_INSERT' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_put_back_rows_without_their_generated_columns)
+    OLD='		compute_every_generated_column(writer->resultRelInfo, estate);
+		if (writer' NEW='		if (writer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_claim_no_row_the_source_joins)
+    OLD='		claim = claim_of(write, table, reads_once, context);' NEW='		claim = write->commandType == CMD_MERGE ? NULL : claim_of(write, table, reads_once, context);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_claim_no_row_without_source)
+    OLD='	if (claim_without_source != NULL)
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_claim_every_row_without_source)
+    OLD='reaches_every_row ? NULL : (Node *) make_orclause(conditions)' NEW='NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_claim_rows_without_source_by_the_first_condition)
+    OLD='reaches_every_row ? NULL : (Node *) make_orclause(conditions)' NEW='(Node *) linitial(conditions)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_claim_for_actions_that_do_nothing)
+    OLD=' != MERGE_WHEN_NOT_MATCHED_BY_SOURCE || action->commandType == CMD_NOTHING)' NEW=' != MERGE_WHEN_NOT_MATCHED_BY_SOURCE)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_hold_no_inherited_value)
+    OLD='	hold_unique_values(merge, layer_write, context);
+' NEW='	(void) hold_unique_values;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_hold_values_no_action_writes)
+    OLD='		if (action->commandType == CMD_UPDATE && assigns_column_of(action->targetList, index_oid))
+' NEW='		if (action->commandType == CMD_UPDATE)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_return_the_old_row_of_a_tombstone)
+    OLD='	return_null_for(merge, VAR_RETURNING_OLD, true);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_return_a_new_row_after_a_delete)
+    OLD='	return_null_for(merge, VAR_RETURNING_NEW, true);
+	merge->' NEW='	merge->' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_call_a_delete_an_update)
+    OLD='	merge->returningList = (List *) merge_action_mutator((Node *) merge->returningList, &named);
+' NEW='	(void) merge_action_mutator;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_call_a_delete_an_update_in_a_subquery)
+    OLD='		subquery = query_tree_mutator((Query *) node, merge_action_mutator, context, 0);
+' NEW='		subquery = (Query *) node;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_ask_conditions_of_the_rows_of_other_branches)
+    OLD='make_and_qual(copyObject(own_rows), action->qual)' NEW='make_and_qual(action->qual, copyObject(own_rows))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_name_the_action_ahead_of_hiding)
+    OLD='	return_null_for(merge, VAR_RETURNING_OLD, true);
+	return_null_for(merge, VAR_RETURNING_NEW, true);
+	merge->returningList = (List *) merge_action_mutator((Node *) merge->returningList, &named);
+' NEW='	merge->returningList = (List *) merge_action_mutator((Node *) merge->returningList, &named);
+	return_null_for(merge, VAR_RETURNING_OLD, true);
+	return_null_for(merge, VAR_RETURNING_NEW, true);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_check_every_row_as_updated)
+    OLD='		else if (check->kind == WCO_RLS_UPDATE_CHECK)
+' NEW='		else if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_check_deleted_rows_as_updated)
+    OLD='make_orclause(list_make3(make_notclause(action_is_an_update(DEFAULT_COLLATION_OID)),
+															tombstone_flag_of(merge->resultRelation, 0, VAR_RETURNING_DEFAULT),
+															check->qual))' NEW='make_orclause(list_make2(make_notclause(action_is_an_update(DEFAULT_COLLATION_OID)), check->qual))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_delete_under_the_update_policy)
+    OLD='		if (deletes_alone && check->kind == WCO_RLS_MERGE_UPDATE_CHECK)
+			continue;
+' NEW='		if (false)
+			continue;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_delete_without_the_delete_policy)
+    OLD='			check->kind = WCO_RLS_MERGE_UPDATE_CHECK;
+' NEW='			continue;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_move_keys)
+    OLD='			return !merge_assigns_key(write, table) && policies' NEW='			return policies' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_under_policies_that_differ)
+    OLD='			return !merge_assigns_key(write, table) && policies_do_not_tell_actions_apart(write);
+' NEW='			return !merge_assigns_key(write, table);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_told_to_no_statement_trigger)
+    OLD='	mark_target(merge, psprintf("%s%d", MERGE_MARK, commands));
+' NEW='	(void) commands;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merges_told_as_one_command)
+    OLD='atoi(target->eref->aliasname + strlen(MERGE_MARK))' NEW='1 << CMD_UPDATE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_put_back_by_a_merge_not_in_the_transition_table)
+    OLD='	if (writer->mt_merge_subcommands & MERGE_INSERT)
+		writer->mt_merge_subcommands |= MERGE_UPDATE;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  statement_triggers_behind_in_the_order_of_those_ahead)
+    OLD='	for (int nth = lengthof(in_order) - 1; nth >= 0; nth--)
+' NEW='	for (int nth = 0; nth < lengthof(in_order); nth++)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   triggers_run_inside_the_relay)
     OLD='is_inside_a_relay = rowbranch_set_relay_under_way(false);' NEW='is_inside_a_relay = rowbranch_set_relay_under_way(rowbranch_relay_is_under_way());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   settings_of_a_trigger_lost)
@@ -2354,6 +2476,19 @@ case "$mutation" in
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   rows_of_every_command_in_one_transition_table)
     OLD='!was_there ? insert : is_there ? update : delete;' NEW='!was_there ? insert : update != NULL ? update : delete;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  row_of_a_merge_source_not_kept)
+    OLD='source->rtekind == RTE_CTE || (source->rtekind == RTE_SUBQUERY && branch_read_walker((Node *) source->subquery, NULL))' NEW='source->rtekind == RTE_CTE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_of_a_with_query_a_merge_reads_not_kept)
+    OLD='source->rtekind == RTE_CTE || (source->rtekind == RTE_SUBQUERY && branch_read_walker((Node *) source->subquery, NULL))' NEW='source->rtekind == RTE_SUBQUERY && branch_read_walker((Node *) source->subquery, NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_of_a_subquery_that_reads_a_with_query_not_kept)
+    OLD='return source->rtekind == RTE_CTE || (source->rtekind == RTE_RELATION' NEW='return (source->rtekind == RTE_RELATION' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_of_a_subquery_in_a_merge_condition_not_kept)
+    OLD='			keep_rows_of_a_condition_walker(query->mergeJoinCondition, NULL);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  conditions_kept_out_of_a_merge_source)
+    OLD='	source->security_barrier = true;
+	source->ctename' NEW='	whole->limitOffset = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, FLOAT8PASSBYVAL);
+	source->ctename' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

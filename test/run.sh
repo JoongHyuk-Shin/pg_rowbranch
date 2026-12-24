@@ -6,7 +6,7 @@ bin=$("$pg_config" --bindir)
 share=$("$pg_config" --sharedir)
 lib=$("$pg_config" --pkglibdir)
 pg_regress=$(dirname "$("$pg_config" --pgxs)")/../test/regress/pg_regress
-tests=(history branch merge both_ways resolve by_column check_constraints row_locks foreign_keys triggers conflict_targets columns tags)
+read -ra tests <<< "$(sed -n 's/^REGRESS = //p' "$tree/Makefile")"
 run=$(mktemp -d /tmp/rowbranch-test.XXXXXX)
 stop() {
   "$bin/pg_ctl" -D "$run/data" -m immediate stop > /dev/null 2>&1 || true
@@ -54,6 +54,7 @@ PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) ROUNDS="${ROUNDS:-10}" WRITER_S
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) WRITER_SECS="${WRITER_SECS:-3}" bash "$run/src/test/checks/branches_of_branches.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/foreign_keys.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/conflict_targets.sh" || status=1
+PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/merge_sources.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/many_databases.sh" || status=1
 grep -E 'TRAP|PANIC' "$run/server.log" | sort | uniq -c | head -5 || true
 grep -cE 'terminated by signal' "$run/server.log" | sed 's/^/backends terminated by a signal: /' || true

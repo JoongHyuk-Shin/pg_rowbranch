@@ -49,7 +49,7 @@ EXECUTE by_id(3);
 SET rowbranch.branch = 'feature';
 EXECUTE by_id(3);
 SELECT tableoid FROM item;
-MERGE INTO item USING tag ON item.id = tag.item_id WHEN MATCHED THEN UPDATE SET qty = 0;
+MERGE INTO item USING tag ON item.id = tag.item_id WHEN MATCHED THEN UPDATE SET id = 0;
 SELECT qty FROM item WHERE id = 3 FOR UPDATE;
 SELECT qty FROM item_view WHERE id = 3 FOR KEY SHARE;
 SELECT i.id, t.label FROM item i JOIN tag t ON t.item_id = i.id ORDER BY i.id FOR UPDATE OF t;
@@ -1387,6 +1387,12 @@ DELETE FROM fed t USING feed s TABLESAMPLE BERNOULLI (50) WHERE t.id = s.id;
 SELECT count(*) BETWEEN 700 AND 1300 AS half_of_the_rows_are_left FROM fed;
 ROLLBACK;
 BEGIN;
+MERGE INTO fed t USING (SELECT * FROM feed LIMIT 100) s ON t.id = s.id AND t.id IN (SELECT id FROM feed OFFSET 1950)
+WHEN MATCHED THEN UPDATE SET n = length(s.pad)
+WHEN NOT MATCHED BY SOURCE AND t.id IN (SELECT id FROM feed LIMIT 20) THEN DELETE;
+:seen;
+ROLLBACK;
+BEGIN;
 DECLARE locking CURSOR FOR SELECT length(s.pad) FROM fed t JOIN (SELECT * FROM feed LIMIT 100) s ON t.id = s.id FOR UPDATE OF t;
 MOVE 99 FROM locking;
 FETCH NEXT FROM locking;
@@ -1446,6 +1452,14 @@ SELECT source, pg_temp.changed_beside('descending_plain', source) AS on_a_table,
                ('SELECT id FROM (SELECT id, row_number() OVER () AS nth, count(*) OVER (PARTITION BY n) FROM %1$s) s WHERE nth < 10'),
                ('SELECT (array_agg(id))[20] + 0 * row_number() OVER (PARTITION BY 1) FROM %1$s'),
                ('SELECT (array_agg(id))[20] FROM %1$s GROUP BY ()')) AS sources(source);
+BEGIN;
+MERGE INTO descending t USING (VALUES (1)) s(x) ON t.id NOT IN (SELECT id FROM descending LIMIT 9) WHEN MATCHED THEN UPDATE SET n = 1;
+SELECT n, count(*) FROM descending GROUP BY n ORDER BY n;
+ROLLBACK;
+BEGIN;
+MERGE INTO descending t USING (VALUES (1)) s(x) ON true WHEN MATCHED AND t.id NOT IN (SELECT id FROM descending LIMIT 9) THEN UPDATE SET n = 1;
+SELECT n, count(*), min(id) FROM descending GROUP BY n ORDER BY n;
+ROLLBACK;
 BEGIN;
 WITH w AS (UPDATE descending SET n = 2 WHERE id > 20 RETURNING id), s AS MATERIALIZED (SELECT id FROM w)
 SELECT count(*) FROM s;
