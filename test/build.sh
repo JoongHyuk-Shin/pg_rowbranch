@@ -1568,8 +1568,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/^\tif (access == OAT_POST_CREATE \&\& class_oid == AttrDefaultRelationId)$/\tif (false)/' src/storage.c
     echo $((1 - $(grep -c 'if (access == OAT_POST_CREATE && class_oid == AttrDefaultRelationId)$' src/storage.c))) ;;
   restart_identity_as_a_failed_inner_truncate_left_it)
-    sed -i '/^\tPG_FINALLY();$/,/^\tPG_END_TRY();$/c\\tPG_CATCH();\n\t{\n\t\tPG_RE_THROW();\n\t}\n\tPG_END_TRY();\n\ttruncate_restarts_identity = restarts_identity_in_the_caller;' src/copy.c
-    echo $((1 - $(grep -c 'PG_FINALLY();$' src/copy.c))) ;;
+    OLD='		truncate_restarts_identity = restarts_identity_in_the_caller;' NEW='		truncate_restarts_identity = _do_rethrow ? truncate_restarts_identity : restarts_identity_in_the_caller;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   copy_to_refused_for_freeze)
     sed -i 's/ rowbranch_is_enabled_table(table_oid) \&\& copy->is_from)$/ rowbranch_is_enabled_table(table_oid))/' src/copy.c
     echo $((2 - $(grep -c 'copy->is_from)$' src/copy.c))) ;;
