@@ -78,6 +78,43 @@ asked "not exists (select from e where e.id = t.id and e.n = 0)"
 asked "exists (select from o where o.id = t.id and exists (select from e where e.id = o.id))"
 beside "update never_enabled set n = n + 10 where id = 2" "$nested merge into never_enabled t using (o s join o z on z.id = s.id and exists (select from e where e.id = z.id)) $actions $answers"
 beside "update never_enabled set n = n + 10 where id = 2" "with w as (select * from e) merge into never_enabled t using (select w.id, w.n from w where w.n > 0) s $actions $answers"
+found="returning 'UPDATE', t.id, t.n"
+by_index="$nested set local enable_seqscan = off; set local enable_material = off;"
+by_hash="set local enable_nestloop = off; set local enable_mergejoin = off;"
+in_order="set local enable_nestloop = off; set local enable_hashjoin = off; set local enable_sort = off; set local enable_seqscan = off;"
+changed="update never_enabled set n = n + 10 where id = 2"
+moved="update never_enabled set n = 3 where id = 2"
+joined() {
+  q -c "update plain.never_enabled set n = id" -c "update branched.never_enabled set n = id" -c "update plain.t set n = id" \
+    -c "set rowbranch.branch = 'b'" -c "update branched.t set n = id"
+  beside "$1" "$2"
+}
+beside "$changed" "$by_index update never_enabled t set n = t.n + 5 where t.id in (select id from e) $found"
+joined "$moved" "$by_index delete from never_enabled t using e where e.id = t.n $found"
+joined "$moved" "$by_hash delete from never_enabled t using e where e.id = t.n $found"
+joined "$moved" "$in_order delete from never_enabled t using e where e.id = t.n $found"
+beside "$changed" "$by_hash select 'UPDATE', t.id, t.n, e.id from never_enabled t join (select id, id / 4 as half from e) e on e.half = t.id / 4 for update of t"
+joined "$moved" "$by_hash with w as (delete from never_enabled t using e where e.id = t.n $found) select * from w"
+joined "$moved" "$by_hash select 'UPDATE', o.id, s.n from o join (select t.id, t.n from never_enabled t join e on e.id = t.n for update of t) s on s.id = o.id"
+joined "update never_enabled set n = 1 where id = 3" "$by_index select 'UPDATE', t.id, t.n, e.id from never_enabled t left join e on e.id + 0 = t.n + 4 for update of t"
+beside "$changed" "$by_hash update never_enabled t set n = s.n from (select id, n, random() from e union all select id + 10, n, random() from o) s where s.id = t.id $found"
+every_row_changed() {
+  local branched
+  q -c "update branched.never_enabled set n = id"
+  branched=$(answer branched "$1" "$2")
+  if [ "$branched" != "$3" ]; then
+    echo "merge_sources: after '$1' the statement '$2' answered '$branched' and not '$3'"
+    wrong=$((wrong + 1))
+  fi
+}
+by_key="$by_index set local enable_hashagg = off;"
+twice="(select id, n from e union all select id + 10, n from e)"
+to_the_source="UPDATE|1|100 UPDATE|2|200 UPDATE|3|300 UPDATE|4|400 UPDATE|5|500"
+every_row_changed "$changed" "$by_key update never_enabled t set n = s.n from $twice s where s.id = t.id $found" "$to_the_source"
+every_row_changed "$changed" "$by_key update never_enabled t set n = s.n from (select id, n, random() from e union all select id + 10, n, random() from o) s where s.id = t.id $found" "$to_the_source"
+every_row_changed "update never_enabled set n = n + 10 where id in (2, 4)" "$by_key update never_enabled t set n = t.n + s.n from $twice s where s.id = t.id $found" \
+  "UPDATE|1|101 UPDATE|2|212 UPDATE|3|303 UPDATE|4|414 UPDATE|5|505"
+joined "update t set n = 3 where id = 2" "$by_hash delete from t using e where e.id = t.n $found"
 dropdb "$db"
-echo "merge_sources: a MERGE that waits for another session of its branch answers as on a plain table: wrong=$wrong"
+echo "merge_sources: a statement that waits for another session of its branch answers as on a plain table: wrong=$wrong"
 if [ "$wrong" = 0 ]; then echo "merge_sources: PASS"; else echo "merge_sources: FAIL"; exit 1; fi

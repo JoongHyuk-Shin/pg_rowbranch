@@ -521,6 +521,8 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 	add_arbiters(plan, plan->planTree);
 	foreach(cell, plan->subplans)
 		add_arbiters(plan, lfirst(cell));
+	if (is_on_branch())
+		rowbranch_hold_sources_through_a_wait(plan);
 	if (reported_command != CMD_UNKNOWN)
 		plan->commandType = reported_command;
 	return plan;

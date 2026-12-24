@@ -2686,6 +2686,43 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='if (contain_vars_of_level(read->subselect, 1))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   extension_not_noted_when_the_branch_is_set)
     OLD='PGC_USERSET, 0, note_the_extension, branch_changed' NEW='PGC_USERSET, 0, NULL, branch_changed' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  source_read_again_after_a_wait)
+    OLD='	if (is_on_branch())
+		rowbranch_hold_sources_through_a_wait(plan);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  source_of_a_write_in_with_read_again)
+    OLD='	hold_sources_of_each(plan->subplans, plan);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  source_of_a_locking_subquery_read_again)
+    OLD='if (IsA(plan, SubqueryScan))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  source_without_a_match_read_again)
+    OLD='	if (is_null)
+		return NULL;
+' NEW='	if (is_null)
+		return ExecProcNode(outerPlanState(state));
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  first_row_of_a_source_taken_after_a_wait)
+    OLD=' && !is_the_row_joined_before_the_wait(source_state, row, joined_row)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  source_not_read_from_its_start)
+    OLD='	if (source_rows->chgParam == NULL)
+		ExecReScan(source_rows);
+' NEW='	(void) source_rows;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  source_of_a_user_held)
+    OLD=' &&
+				rt_fetch(mark->rti, statement->rtable)->relkind == RELKIND_RELATION)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  source_node_not_registered)
+    OLD='	RegisterCustomScanMethods(&source_plan_methods);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  source_node_shown_as_not_disabled)
+    OLD='	plan->disabled_nodes = rows->disabled_nodes;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  changed_row_not_given_to_the_next_joined_row)
+    OLD='		else if (TupIsNull(row))
+			copy_row(row, changed_row);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  changed_row_of_an_earlier_wait_given_again)
+    OLD='bms_is_member(recheck->epqParam, state->ss.ps.chgParam)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

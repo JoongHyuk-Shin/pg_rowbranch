@@ -442,6 +442,49 @@ SELECT id FROM job WHERE id = 4 FOR UPDATE;
 RESET ROLE;
 RESET regress.accepts;
 RESET rowbranch.branch;
+SET rowbranch.branch = 'd';
+SELECT count(set_config(name, 'on', false)) <= 1 AS plans_are_written_and_read_where_the_server_can FROM pg_settings WHERE name = 'debug_write_read_parse_plan_trees';
+ plans_are_written_and_read_where_the_server_can 
+-------------------------------------------------
+ t
+(1 row)
+
+SELECT p.k, j.n FROM pick p JOIN job j ON j.id = p.k ORDER BY p.k FOR UPDATE OF p;
+ k | n  
+---+----
+ 1 | 11
+ 2 | 20
+ 3 | 30
+(3 rows)
+
+SELECT count(set_config(name, 'off', false)) <= 1 AS no_more FROM pg_settings WHERE name = 'debug_write_read_parse_plan_trees';
+ no_more 
+---------
+ t
+(1 row)
+
+CREATE FUNCTION others_shown_as_disabled(statement text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE plan jsonb;
+BEGIN
+  EXECUTE 'EXPLAIN (FORMAT json) ' || statement INTO plan;
+  RETURN (SELECT count(*) FROM jsonb_path_query(plan, '$.**{0 to last} ? (@."Disabled" == true && !(@."Node Type" like_regex "Scan"))'));
+END $$;
+SET enable_seqscan = off;
+SET enable_indexscan = off;
+SET enable_indexonlyscan = off;
+SET enable_bitmapscan = off;
+SELECT others_shown_as_disabled('SELECT p.k FROM pick p JOIN job j ON j.id = p.k FOR UPDATE OF p');
+ others_shown_as_disabled 
+--------------------------
+                        0
+(1 row)
+
+RESET enable_seqscan;
+RESET enable_indexscan;
+RESET enable_indexonlyscan;
+RESET enable_bitmapscan;
+RESET rowbranch.branch;
+DROP FUNCTION others_shown_as_disabled;
 DROP FUNCTION on_both, rows_of, keys_in_the_layer;
 DROP VIEW small_job, small_plain_job, job_groups, plain_job_groups;
 SELECT rowbranch.drop_branch('b'), rowbranch.drop_branch('c'), rowbranch.drop_branch('d');

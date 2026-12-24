@@ -5,6 +5,7 @@
 
 #include "commands/trigger.h"
 #include "nodes/execnodes.h"
+#include "nodes/plannodes.h"
 #include "tcop/dest.h"
 #include "utils/snapshot.h"
 
@@ -92,6 +93,8 @@ extern void rowbranch_follow_catalog_changes(void);
 extern void rowbranch_hold_back_writers_of_the_branch(void);
 extern void rowbranch_wait_for_whoever_holds_back_writers(void);
 extern bool rowbranch_truncate_restarts_identity(void);
+extern void rowbranch_install_recheck_nodes(void);
+extern void rowbranch_hold_sources_through_a_wait(PlannedStmt *plan);
 extern bool rowbranch_read_sources_once(Query *reader, List *outer_with_queries);
 extern bool rowbranch_with_query_walker(Node *node, void *context);
 
