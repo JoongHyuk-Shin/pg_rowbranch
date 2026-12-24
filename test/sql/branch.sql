@@ -273,6 +273,17 @@ GRANT UPDATE (qty) ON item TO regress_rb_writer;
 SET ROLE regress_rb_writer;
 UPDATE item SET qty = 0 WHERE id = 3;
 UPDATE item SET note = 'no' WHERE id = 3;
+RESET ROLE;
+GRANT UPDATE (id) ON item TO regress_rb_writer;
+SET ROLE regress_rb_writer;
+UPDATE item SET id = abs(-3) WHERE id = 3 RETURNING id;
+RESET ROLE;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_writer;
+SET ROLE regress_rb_writer;
+UPDATE item SET id = rowbranch.kept_key('item', 1, 1) WHERE id = 3;
+RESET ROLE;
+REVOKE USAGE ON SCHEMA rowbranch FROM regress_rb_writer;
+SET ROLE regress_rb_writer;
 \! psql -X -q -At -c "SET SESSION AUTHORIZATION regress_rb_writer" -c "UPDATE item SET qty = qty WHERE id = 3 RETURNING 'the first write of a session on main, by a role with privileges on the table alone'" -c "SET rowbranch.branch = 'granted'" -c "UPDATE item SET qty = 0 WHERE id = 3 RETURNING 'and its first write on a branch'"
 SET ROLE regress_rb_columns;
 SELECT id, qty FROM item WHERE id = 3;

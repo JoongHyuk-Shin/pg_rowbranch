@@ -208,6 +208,12 @@ SELECT rowbranch.enable('up_child');
 SET rowbranch.branch = 'keys';
 UPDATE up_parent SET id = 30 WHERE id = 3;
 ERROR:  a key of "up_parent" cannot be updated from a session on branch "keys" while foreign key "up_child_pid_fkey" of "up_child" has an ON UPDATE action
+UPDATE up_parent SET id = 3 WHERE id = 3 RETURNING id;
+ id 
+----
+  3
+(1 row)
+
 TRUNCATE up_parent;
 ERROR:  cannot truncate a table referenced in a foreign key constraint
 BEGIN; TRUNCATE self; SELECT count(*) FROM self; ROLLBACK;

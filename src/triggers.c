@@ -72,9 +72,9 @@ rowbranch_trigger_may_assign(Oid table_oid)
 }
 
 void
-rowbranch_refuse_to_move_keys_under_triggers(Relation layer)
+rowbranch_refuse_to_move_keys_under_triggers(Oid table_oid)
 {
-	Relation	table = table_open(rowbranch_table_of_the_layer(layer), NoLock);
+	Relation	table = table_open(table_oid, AccessShareLock);
 	TriggerDesc *triggers = table->trigdesc;
 
 	for (int nth = 0; triggers != NULL && nth < triggers->numtriggers; nth++)

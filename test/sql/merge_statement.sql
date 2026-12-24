@@ -139,6 +139,7 @@ SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1, 5), (62, 6)) s(id, 
 SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1)) s(id) ON t.id = s.id WHEN MATCHED THEN DELETE RETURNING t.id$$, role_name => 'regress_merging_columns');
 SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1)) s(id) ON t.id = s.id WHEN MATCHED AND t.note IS NULL THEN UPDATE SET n = 0 RETURNING t.id$$, role_name => 'regress_merging_columns');
 SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET id = 99 RETURNING t.id$$);
+SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1, 10), (4, 40)) s(id, n) ON t.id = s.id WHEN MATCHED THEN UPDATE SET id = s.id, n = s.n RETURNING t.id, t.n$$);
 
 SELECT * FROM asked($$MERGE INTO made t USING (VALUES (1, 15), (2, 25)) s(id, amount) ON t.id = s.id
                       WHEN MATCHED AND s.id = 2 THEN DELETE WHEN MATCHED THEN UPDATE SET amount = s.amount RETURNING merge_action(), old.twice, old.half, new.*$$, 'made');

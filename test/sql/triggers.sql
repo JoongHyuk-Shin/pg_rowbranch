@@ -152,6 +152,7 @@ SELECT * FROM on_both('INSERT INTO book VALUES (5, 3, ''e'', ''new''), (6, 3, ''
 SELECT * FROM on_both('UPDATE book SET note = ''changed'' WHERE id = 1');
 SELECT * FROM on_both('UPDATE book SET code = ''A'' WHERE id = 1');
 SELECT * FROM on_both('UPDATE book SET code = ''A'' WHERE id = 99');
+SELECT * FROM on_both('UPDATE book SET id = 1, code = ''A'' WHERE id = 1');
 SELECT * FROM on_both('DELETE FROM book WHERE id = 2');
 SELECT * FROM on_both('DELETE FROM book WHERE id = 1');
 SELECT * FROM on_both('INSERT INTO book VALUES (1, 1, ''a'', ''again'')');

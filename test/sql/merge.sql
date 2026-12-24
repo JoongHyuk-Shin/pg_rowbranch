@@ -686,6 +686,7 @@ SELECT pk, op FROM rowbranch.diff('reform') ORDER BY pk::text;
 SELECT rowbranch.merge('reform');
 SET rowbranch.branch = 'form';
 SELECT * FROM formed ORDER BY k;
+INSERT INTO formed VALUES (5.00, 'form') ON CONFLICT (k) DO UPDATE SET k = excluded.k;
 UPDATE formed SET k = 55 WHERE k = 5;
 RESET rowbranch.branch;
 UPDATE formed SET k = 50 WHERE k = 5;

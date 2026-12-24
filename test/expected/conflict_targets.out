@@ -320,16 +320,29 @@ SELECT * FROM asked($$INSERT INTO account VALUES (1, 'n@x') ON CONFLICT (n) DO N
 (1 row)
 
 SELECT * FROM asked($$INSERT INTO account VALUES (20, 'a@x') ON CONFLICT (email) DO UPDATE SET id = 21 RETURNING *$$);
-                                         on_the_branch                                          |         on_a_plain_table         
-------------------------------------------------------------------------------------------------+----------------------------------
- 0A000: this way of writing "account" from a session on branch "upserting" is not supported yet | (21,a@x,Ann,1,red,t,ann)
-                                                                                                | left: (2,b2@x,Bob,20,blue,f,bob)
-                                                                                                | left: (4,d@x,Dee,4,green,f,dee)
-                                                                                                | left: (10,j@x,Jo,10,blue,t,jo)
-                                                                                                | left: (21,a@x,Ann,1,red,t,ann)
-                                                                                                | left: (1,Ann,1,0,ann)
-                                                                                                | left: (2,Bob,,0,bob)
+                                                    on_the_branch                                                    |         on_a_plain_table         
+---------------------------------------------------------------------------------------------------------------------+----------------------------------
+ 0A000: a key of "account" cannot be updated from a session on branch "upserting" by INSERT ... ON CONFLICT or MERGE | (21,a@x,Ann,1,red,t,ann)
+                                                                                                                     | left: (2,b2@x,Bob,20,blue,f,bob)
+                                                                                                                     | left: (4,d@x,Dee,4,green,f,dee)
+                                                                                                                     | left: (10,j@x,Jo,10,blue,t,jo)
+                                                                                                                     | left: (21,a@x,Ann,1,red,t,ann)
+                                                                                                                     | left: (1,Ann,1,0,ann)
+                                                                                                                     | left: (2,Bob,,0,bob)
 (7 rows)
+
+SELECT * FROM asked($$INSERT INTO account VALUES (1, 'a9@x', 'Al', 5), (4, 'd9@x', 'Di', 6), (30, 'n@x', 'New', 30) ON CONFLICT (id)
+                      DO UPDATE SET id = excluded.id, email = excluded.email, name = excluded.name, n = excluded.n RETURNING *$$,
+                    $$INSERT INTO account VALUES (10, 'j@x') ON CONFLICT (email) DO UPDATE SET (id, n) = (SELECT excluded.id, 7) RETURNING *$$,
+                    $$INSERT INTO account VALUES (1) ON CONFLICT (id) DO UPDATE SET id = NULL RETURNING *$$);
+                                    on_the_branch                                    | on_a_plain_table 
+-------------------------------------------------------------------------------------+------------------
+ (1,a9@x,Al,5,red,t,al)                                                              | 
+ (4,d9@x,Di,6,green,f,di)                                                            | 
+ (30,n@x,New,30,,f,new)                                                              | 
+ (10,j@x,Jo,7,blue,t,jo)                                                             | 
+ 23502: null value in column "id" of relation "account" violates not-null constraint | 
+(5 rows)
 
 SELECT * FROM asked($$INSERT INTO later VALUES (2, 1, 2) ON CONFLICT (a) DO NOTHING RETURNING *$$);
                                             on_the_branch                                            | on_a_plain_table 

@@ -2602,6 +2602,9 @@ $$;
 CREATE FUNCTION rowbranch.same_key_support(internal) RETURNS internal
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_same_key_support';
 
+CREATE FUNCTION rowbranch.kept_key(tbl regclass, kept anyelement, given anyelement) RETURNS anyelement
+LANGUAGE c STABLE PARALLEL SAFE AS 'MODULE_PATHNAME', 'rowbranch_kept_key';
+
 CREATE FUNCTION rowbranch.same_key(anyelement, anyelement) RETURNS boolean
 LANGUAGE c IMMUTABLE STRICT PARALLEL SAFE SUPPORT rowbranch.same_key_support AS 'MODULE_PATHNAME', 'rowbranch_same_key';
 

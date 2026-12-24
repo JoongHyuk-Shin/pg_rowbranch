@@ -77,7 +77,7 @@ extern void rowbranch_ask_no_check(ModifyTableState *writer);
 extern int	rowbranch_commands_stated(ModifyTableState *writer);
 extern bool rowbranch_fires_in_the_session(Trigger *trigger);
 extern bool rowbranch_trigger_may_assign(Oid table_oid);
-extern void rowbranch_refuse_to_move_keys_under_triggers(Relation layer);
+extern void rowbranch_refuse_to_move_keys_under_triggers(Oid table_oid);
 extern void rowbranch_silence_triggers(EState *estate);
 extern bool rowbranch_call_before_row_triggers(RowbranchRowEvent *event, HeapTuple *replaced);
 extern void rowbranch_call_after_row_trigger(RowbranchRowEvent *event, Trigger *trigger);

@@ -143,7 +143,7 @@ EXECUTE by_id(3);
 SELECT tableoid FROM item;
 ERROR:  a system column of "item" cannot be read on a branch
 MERGE INTO item USING tag ON item.id = tag.item_id WHEN MATCHED THEN UPDATE SET id = 0;
-ERROR:  this way of writing "item" from a session on branch "feature" is not supported yet
+ERROR:  a key of "item" cannot be updated from a session on branch "feature" by INSERT ... ON CONFLICT or MERGE
 SELECT qty FROM item WHERE id = 3 FOR UPDATE;
  qty 
 -----
@@ -704,6 +704,23 @@ SET ROLE regress_rb_writer;
 UPDATE item SET qty = 0 WHERE id = 3;
 UPDATE item SET note = 'no' WHERE id = 3;
 ERROR:  permission denied for table item
+RESET ROLE;
+GRANT UPDATE (id) ON item TO regress_rb_writer;
+SET ROLE regress_rb_writer;
+UPDATE item SET id = abs(-3) WHERE id = 3 RETURNING id;
+ id 
+----
+  3
+(1 row)
+
+RESET ROLE;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_writer;
+SET ROLE regress_rb_writer;
+UPDATE item SET id = rowbranch.kept_key('item', 1, 1) WHERE id = 3;
+ERROR:  duplicate key value violates unique constraint "item_pkey"
+RESET ROLE;
+REVOKE USAGE ON SCHEMA rowbranch FROM regress_rb_writer;
+SET ROLE regress_rb_writer;
 \! psql -X -q -At -c "SET SESSION AUTHORIZATION regress_rb_writer" -c "UPDATE item SET qty = qty WHERE id = 3 RETURNING 'the first write of a session on main, by a role with privileges on the table alone'" -c "SET rowbranch.branch = 'granted'" -c "UPDATE item SET qty = 0 WHERE id = 3 RETURNING 'and its first write on a branch'"
 the first write of a session on main, by a role with privileges on the table alone
 and its first write on a branch
@@ -887,7 +904,6 @@ INSERT INTO made (v) VALUES (40) RETURNING *;
 (1 row)
 
 INSERT INTO made AS rb_checked (v) VALUES (70) ON CONFLICT (id) DO UPDATE SET id = DEFAULT;
-ERROR:  this way of writing "made" from a session on branch "computed" is not supported yet
 SELECT id, (SELECT m.tableoid::regclass) FROM made m ORDER BY id;
 ERROR:  a system column of "made" cannot be read on a branch
 SELECT m.id, inner_row.c FROM made m, LATERAL (SELECT m.ctid AS c) inner_row ORDER BY id;
@@ -904,7 +920,8 @@ SELECT * FROM made ORDER BY id;
   1 | 30 |    60 |   15
   2 | 60 |   120 |   30
   3 | 40 |    80 |   20
-(3 rows)
+  4 | 70 |   140 |   35
+(4 rows)
 
 RESET rowbranch.branch;
 SELECT * FROM made ORDER BY id;
@@ -1031,7 +1048,7 @@ INSERT INTO upserted (id, qty, note) VALUES (7, 1, 'twice'), (7, 2, 'twice') ON 
 ERROR:  ON CONFLICT DO UPDATE command cannot affect row a second time
 INSERT INTO upserted (id, code) VALUES (8, 'c1') ON CONFLICT (code) DO NOTHING;
 INSERT INTO upserted (id, qty) VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET id = 9;
-ERROR:  this way of writing "upserted" from a session on branch "upserts" is not supported yet
+ERROR:  a key of "upserted" cannot be updated from a session on branch "upserts" by INSERT ... ON CONFLICT or MERGE
 SET ROLE regress_rb_inserter;
 INSERT INTO upserted (id, qty) VALUES (9, 9) ON CONFLICT (id) DO NOTHING RETURNING id;
  id 

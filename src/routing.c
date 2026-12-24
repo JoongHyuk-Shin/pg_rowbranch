@@ -47,6 +47,7 @@
 #include "tcop/tcopprot.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
+#include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/guc.h"
 #include "utils/hsearch.h"
@@ -59,10 +60,12 @@
 #include "utils/rls.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
+#include "utils/typcache.h"
 
 #include "rowbranch.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_forget_plans);
+PG_FUNCTION_INFO_V1(rowbranch_kept_key);
 PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 
 #define MAIN_ARM_ALIAS "rb_main"
@@ -223,14 +226,20 @@ static List *every_index_that_holds(Oid layer_oid);
 static const char *copies_met_by(RangeTblEntry *target, bool *rows_meet_each_other);
 static Query *route_write(Query *write, RouteContext *context, CmdType *reported_command);
 static bool branch_row_lock_walker(Node *node, void *context);
-static void refuse_to_move_keys_an_action_follows(Relation table);
+static void refuse_to_move_keys_an_action_follows(Oid table_oid);
 static void route_writes_in_with(Query *statement, RouteContext *context);
+static void leave_keys_where_none_can_move(Query *write, Relation table);
+static void leave_keys_assigned_in(List *assignments, Index target_index, Relation table);
+static bool is_refused_to_move_keys(Relation table);
+static bool is_followed_by_an_action(Trigger *trigger);
 static bool is_routable_write(Query *write, Relation table);
 static bool merge_assigns_key(Query *merge, Relation table);
 static bool has_action(Query *merge, CmdType command);
 static bool policies_do_not_tell_actions_apart(Query *merge);
 static List *policy_checks_of(Query *merge, WCOKind kind);
-static bool assigns_key(List *assignments, Relation table);
+static bool assigns_key(List *assignments, Index target_index, Relation table);
+static bool is_kept_key(TargetEntry *assignment, Index target_index, Relation table);
+static Oid	kept_key_function(void);
 static Bitmapset *columns_the_key_is_made_of(Relation table);
 static bool assigns_from_one_subquery(Query *write);
 static bool current_of_walker(Node *node, void *context);
@@ -695,14 +704,13 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	if (target->rtekind != RTE_RELATION || !rowbranch_is_enabled_table(target->relid))
 		return write;
 	table = table_open(target->relid, NoLock);
+	leave_keys_where_none_can_move(write, table);
 	if (!is_routable_write(write, table))
 	{
 		table_close(table, NoLock);
 		return write;
 	}
-	moves_keys = write->commandType == CMD_UPDATE && assigns_key(write->targetList, table);
-	if (moves_keys)
-		refuse_to_move_keys_an_action_follows(table);
+	moves_keys = write->commandType == CMD_UPDATE && assigns_key(write->targetList, write->resultRelation, table);
 	if (moves_keys && (branch_row_lock_walker((Node *) write->targetList, NULL) ||
 					   (rowbranch_with_query_walker((Node *) write->targetList, NULL) &&
 						branch_row_lock_walker((Node *) list_concat_copy(context->outer_with_queries, write->cteList), NULL))))
@@ -798,23 +806,52 @@ branch_row_lock_walker(Node *node, void *context)
 	return expression_tree_walker(node, branch_row_lock_walker, context);
 }
 
-static void
-refuse_to_move_keys_an_action_follows(Relation table)
+Datum
+rowbranch_kept_key(PG_FUNCTION_ARGS)
 {
+	Oid			table_oid = PG_GETARG_OID(0);
+	TypeCacheEntry *type;
+
+	if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(2))
+		PG_RETURN_NULL();
+	type = lookup_type_cache(get_fn_expr_argtype(fcinfo->flinfo, 1), 0);
+	if (!datum_image_eq(PG_GETARG_DATUM(1), PG_GETARG_DATUM(2), type->typbyval, type->typlen))
+	{
+		refuse_to_move_keys_an_action_follows(table_oid);
+		rowbranch_refuse_to_move_keys_under_triggers(table_oid);
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("a key of \"%s\" cannot be updated from a session on branch \"%s\" by INSERT ... ON CONFLICT or MERGE",
+						get_rel_name(table_oid), session_branch)));
+	}
+	PG_RETURN_DATUM(PG_GETARG_DATUM(2));
+}
+
+static void
+refuse_to_move_keys_an_action_follows(Oid table_oid)
+{
+	Relation	table = table_open(table_oid, AccessShareLock);
 	TriggerDesc *triggers = table->trigdesc;
 
 	for (int nth = 0; triggers != NULL && nth < triggers->numtriggers; nth++)
 	{
 		Trigger    *trigger = &triggers->triggers[nth];
 
-		if (RI_FKey_trigger_type(trigger->tgfoid) == RI_TRIGGER_PK && TRIGGER_FOR_UPDATE(trigger->tgtype) &&
-			trigger->tgfoid != F_RI_FKEY_NOACTION_UPD && rowbranch_is_enabled_table(trigger->tgconstrrelid))
+		if (is_followed_by_an_action(trigger))
 			ereport(ERROR,
 					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 					 errmsg("a key of \"%s\" cannot be updated from a session on branch \"%s\" while foreign key \"%s\" of \"%s\" has an ON UPDATE action",
 							RelationGetRelationName(table), session_branch, get_constraint_name(trigger->tgconstraint),
 							get_rel_name(trigger->tgconstrrelid))));
 	}
+	table_close(table, NoLock);
+}
+
+static bool
+is_followed_by_an_action(Trigger *trigger)
+{
+	return RI_FKey_trigger_type(trigger->tgfoid) == RI_TRIGGER_PK && TRIGGER_FOR_UPDATE(trigger->tgtype) &&
+		trigger->tgfoid != F_RI_FKEY_NOACTION_UPD && rowbranch_is_enabled_table(trigger->tgconstrrelid);
 }
 
 static void
@@ -835,6 +872,65 @@ route_writes_in_with(Query *statement, RouteContext *context)
 	context->outer_with_queries = NIL;
 }
 
+static void
+leave_keys_where_none_can_move(Query *write, Relation table)
+{
+	if (write->commandType == CMD_INSERT && write->onConflict != NULL)
+		leave_keys_assigned_in(write->onConflict->onConflictSet, write->resultRelation, table);
+	else if (write->commandType == CMD_UPDATE && is_refused_to_move_keys(table))
+		leave_keys_assigned_in(write->targetList, write->resultRelation, table);
+	foreach_node(MergeAction, action, write->mergeActionList)
+	{
+		if (action->commandType == CMD_UPDATE)
+			leave_keys_assigned_in(action->targetList, write->resultRelation, table);
+	}
+}
+
+static void
+leave_keys_assigned_in(List *assignments, Index target_index, Relation table)
+{
+	Bitmapset  *key_attnos = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+
+	foreach_node(TargetEntry, assignment, assignments)
+	{
+		Form_pg_attribute column;
+		Expr	   *kept;
+
+		if (assignment->resjunk || !bms_is_member(assignment->resno - FirstLowInvalidHeapAttributeNumber, key_attnos))
+			continue;
+		column = TupleDescAttr(RelationGetDescr(table), assignment->resno - 1);
+		kept = (Expr *) makeVar(target_index, assignment->resno, column->atttypid, column->atttypmod, column->attcollation, 0);
+		assignment->expr = (Expr *) makeFuncExpr(kept_key_function(), column->atttypid,
+												 list_make3(makeConst(REGCLASSOID, -1, InvalidOid, sizeof(Oid), ObjectIdGetDatum(RelationGetRelid(table)), false, true),
+															kept, assignment->expr),
+												 column->attcollation, column->attcollation, COERCE_EXPLICIT_CALL);
+	}
+}
+
+static Oid
+kept_key_function(void)
+{
+	Oid			argument_types[] = {REGCLASSOID, ANYELEMENTOID, ANYELEMENTOID};
+
+	return GetSysCacheOid3(PROCNAMEARGSNSP, Anum_pg_proc_oid, CStringGetDatum("kept_key"),
+						   PointerGetDatum(buildoidvector(argument_types, lengthof(argument_types))), ObjectIdGetDatum(get_namespace_oid("rowbranch", false)));
+}
+
+static bool
+is_refused_to_move_keys(Relation table)
+{
+	TriggerDesc *triggers = table->trigdesc;
+
+	for (int nth = 0; triggers != NULL && nth < triggers->numtriggers; nth++)
+	{
+		Trigger    *trigger = &triggers->triggers[nth];
+
+		if (is_followed_by_an_action(trigger) || (!trigger->tgisinternal && TRIGGER_FOR_UPDATE(trigger->tgtype) && rowbranch_fires_in_the_session(trigger)))
+			return true;
+	}
+	return false;
+}
+
 static bool
 is_routable_write(Query *write, Relation table)
 {
@@ -843,10 +939,10 @@ is_routable_write(Query *write, Relation table)
 	switch (write->commandType)
 	{
 		case CMD_INSERT:
-			return write->onConflict == NULL || !assigns_key(write->onConflict->onConflictSet, table);
+			return write->onConflict == NULL || !assigns_key(write->onConflict->onConflictSet, write->resultRelation, table);
 		case CMD_UPDATE:
 			return !current_of_walker(write->jointree->quals, NULL) &&
-				!(assigns_key(write->targetList, table) && assigns_from_one_subquery(write));
+				!(assigns_key(write->targetList, write->resultRelation, table) && assigns_from_one_subquery(write));
 		case CMD_DELETE:
 			return !current_of_walker(write->jointree->quals, NULL);
 		case CMD_MERGE:
@@ -861,7 +957,7 @@ merge_assigns_key(Query *merge, Relation table)
 {
 	foreach_node(MergeAction, action, merge->mergeActionList)
 	{
-		if (action->commandType == CMD_UPDATE && assigns_key(action->targetList, table))
+		if (action->commandType == CMD_UPDATE && assigns_key(action->targetList, merge->resultRelation, table))
 			return true;
 	}
 	return false;
@@ -899,7 +995,7 @@ policy_checks_of(Query *merge, WCOKind kind)
 }
 
 static bool
-assigns_key(List *assignments, Relation table)
+assigns_key(List *assignments, Index target_index, Relation table)
 {
 	Bitmapset  *made_of = columns_the_key_is_made_of(table);
 	ListCell   *cell;
@@ -908,10 +1004,26 @@ assigns_key(List *assignments, Relation table)
 	{
 		TargetEntry *assignment = lfirst_node(TargetEntry, cell);
 
-		if (!assignment->resjunk && bms_is_member(assignment->resno - FirstLowInvalidHeapAttributeNumber, made_of))
+		if (!assignment->resjunk && bms_is_member(assignment->resno - FirstLowInvalidHeapAttributeNumber, made_of) &&
+			!is_kept_key(assignment, target_index, table))
 			return true;
 	}
 	return false;
+}
+
+static bool
+is_kept_key(TargetEntry *assignment, Index target_index, Relation table)
+{
+	FuncExpr   *call = (FuncExpr *) assignment->expr;
+	Const	   *compared_table;
+	Var		   *compared_key;
+
+	if (!IsA(call, FuncExpr) || call->funcid != kept_key_function())
+		return false;
+	compared_table = linitial(call->args);
+	compared_key = lsecond(call->args);
+	return IsA(compared_table, Const) && !compared_table->constisnull && DatumGetObjectId(compared_table->constvalue) == RelationGetRelid(table) &&
+		IsA(compared_key, Var) && compared_key->varno == target_index && compared_key->varattno == assignment->resno && compared_key->varlevelsup == 0;
 }
 
 static Bitmapset *
@@ -3480,7 +3592,7 @@ run_claims_of(QueryDesc *query_desc)
 	foreach(cell, puts)
 	{
 		if (rowbranch_statement.writes == ROWS_ARE_WRITTEN_AS_STATED && !rowbranch_statement.is_of_a_merge)
-			rowbranch_refuse_to_move_keys_under_triggers(lfirst_node(ModifyTableState, cell)->resultRelInfo->ri_RelationDesc);
+			rowbranch_refuse_to_move_keys_under_triggers(rowbranch_table_of_the_layer(lfirst_node(ModifyTableState, cell)->resultRelInfo->ri_RelationDesc));
 		((PlanState *) lfirst(cell))->ExecProcNode = put_after_the_move;
 	}
 	foreach(cell, claims)

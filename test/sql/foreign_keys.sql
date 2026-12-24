@@ -111,6 +111,7 @@ RESET rowbranch.branch;
 SELECT rowbranch.enable('up_child');
 SET rowbranch.branch = 'keys';
 UPDATE up_parent SET id = 30 WHERE id = 3;
+UPDATE up_parent SET id = 3 WHERE id = 3 RETURNING id;
 TRUNCATE up_parent;
 BEGIN; TRUNCATE self; SELECT count(*) FROM self; ROLLBACK;
 RESET rowbranch.branch;

@@ -790,6 +790,7 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  enable
  fires_triggers
  is_policed
+ kept_key
  moves_keys
  note_changed_columns
  pin_state
@@ -799,7 +800,7 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  same_value
  same_value_support
  writes_as_stated
-(14 rows)
+(15 rows)
 
 SELECT rowbranch.changed_columns(row_now, row_was)
   FROM (VALUES (ROW(1, 2), ROW(1, 3)), (ROW('x'::text), ROW('y'::text))) pairs(row_now, row_was);
@@ -1680,6 +1681,8 @@ SELECT * FROM formed ORDER BY k;
    40 | reform
 (5 rows)
 
+INSERT INTO formed VALUES (5.00, 'form') ON CONFLICT (k) DO UPDATE SET k = excluded.k;
+ERROR:  a key of "formed" cannot be updated from a session on branch "form" by INSERT ... ON CONFLICT or MERGE
 UPDATE formed SET k = 55 WHERE k = 5;
 RESET rowbranch.branch;
 UPDATE formed SET k = 50 WHERE k = 5;

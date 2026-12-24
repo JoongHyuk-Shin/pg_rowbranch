@@ -114,6 +114,10 @@ SELECT * FROM asked($$INSERT INTO named VALUES (10, 'ANN', 10), (11, 'Cy', 11) O
                     $$INSERT INTO named VALUES (16, 'BOB', 16) ON CONFLICT (id) DO NOTHING RETURNING *$$);
 SELECT * FROM asked($$INSERT INTO account VALUES (1, 'n@x') ON CONFLICT (n) DO NOTHING RETURNING *$$);
 SELECT * FROM asked($$INSERT INTO account VALUES (20, 'a@x') ON CONFLICT (email) DO UPDATE SET id = 21 RETURNING *$$);
+SELECT * FROM asked($$INSERT INTO account VALUES (1, 'a9@x', 'Al', 5), (4, 'd9@x', 'Di', 6), (30, 'n@x', 'New', 30) ON CONFLICT (id)
+                      DO UPDATE SET id = excluded.id, email = excluded.email, name = excluded.name, n = excluded.n RETURNING *$$,
+                    $$INSERT INTO account VALUES (10, 'j@x') ON CONFLICT (email) DO UPDATE SET (id, n) = (SELECT excluded.id, 7) RETURNING *$$,
+                    $$INSERT INTO account VALUES (1) ON CONFLICT (id) DO UPDATE SET id = NULL RETURNING *$$);
 SELECT * FROM asked($$INSERT INTO later VALUES (2, 1, 2) ON CONFLICT (a) DO NOTHING RETURNING *$$);
 SELECT * FROM asked($$INSERT INTO later VALUES (2, 2, 2, '[2,3)') ON CONFLICT ON CONSTRAINT later_apart DO NOTHING RETURNING *$$);
 SELECT * FROM asked($$INSERT INTO later VALUES (2, 2, 2, '[7,8)', 1) ON CONFLICT ((later IS NULL), whole) DO NOTHING RETURNING *$$);

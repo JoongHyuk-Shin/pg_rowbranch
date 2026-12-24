@@ -201,7 +201,7 @@ case "$mutation" in
     sed -i 's/^\t\treturn (Node \*) choose_by_tombstone(tombstone_flag_of(context->target_index, context->sublevels_up, context->side),$/\t\treturn (Node *) choose_by_tombstone((Var *) makeBoolConst(false, false),/' src/routing.c
     grep -c 'return (Node \*) choose_by_tombstone((Var \*) makeBoolConst(false, false),' src/routing.c ;;
   conflicts_of_any_target_routed)
-    OLD=' || !assigns_key(write->onConflict->onConflictSet, table);' NEW=' || true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD=' || !assigns_key(write->onConflict->onConflictSet, write->resultRelation, table);' NEW=' || true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   small_layer_planned_at_its_size)
     sed -i '/^\tget_relation_info_hook = plan_small_layer_as_ten_pages;$/d' src/routing.c
     echo $((1 - $(grep -c 'get_relation_info_hook = plan_small_layer_as_ten_pages;' src/routing.c))) ;;
@@ -427,7 +427,7 @@ case "$mutation" in
     sed -i '/^move_rows_to_new_keys(/,/^}/s/^\tquery_tree_walker(write, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);$/\t(void) levels;/' src/routing.c
     grep -c '^	(void) levels;$' src/routing.c ;;
   update_of_a_key_from_one_subquery_routed)
-    OLD='!(assigns_key(write->targetList, table) && assigns_from_one_subquery(write))' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='!(assigns_key(write->targetList, write->resultRelation, table) && assigns_from_one_subquery(write))' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   old_values_of_a_key_update_taken_for_the_new)
     sed -i 's/^\t\tif (value->varno == context->target_index \&\& value->varreturningtype != VAR_RETURNING_OLD)$/\t\tif (value->varno == context->target_index)/' src/routing.c
     grep -c '^		if (value->varno == context->target_index)$' src/routing.c ;;
@@ -2002,10 +2002,6 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='ExecutorFinish_hook = finish_with_the_statement_noted;' NEW='ExecutorFinish_hook = finish_with_the_errors_of_the_table;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   actions_followed_into_plain_tables)
     OLD='call_key_function(event, trigger, false, !rowbranch_is_enabled_table(trigger->tgconstrrelid));' NEW='call_key_function(event, trigger, false, false);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
-  keys_moved_under_an_on_update_action)
-    OLD='		refuse_to_move_keys_an_action_follows(table);
-' NEW='		(void) table;
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   deferrable_keys_checked_at_the_statement)
     OLD=' : trigger->tgdeferrable)' NEW=' : false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   deferrable_keys_not_checked)
@@ -3027,6 +3023,26 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   deferrable_key_asked_ahead_of_the_actions)
     OLD="WHEN 'relay_rows' THEN 'relay_to_key'" NEW="WHEN 'relay_rows' THEN 'relay_ahead'" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  key_given_again_not_compared)
+    OLD='if (!datum_image_eq(' NEW='if (false && !datum_image_eq(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_given_again_looked_up_as_the_role)
+    OLD='	return GetSysCacheOid3(PROCNAMEARGSNSP' NEW='	return LookupFuncName(list_make2(makeString("rowbranch"), makeString("kept_key")), lengthof(argument_types), argument_types, false);
+	return GetSysCacheOid3(PROCNAMEARGSNSP' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_given_again_by_hand_trusted)
+    OLD='	compared_table = linitial(call->args);' NEW='	return true;
+	compared_table = linitial(call->args);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_given_again_refused_by_an_upsert)
+    OLD='write->commandType == CMD_INSERT && write->onConflict != NULL)
+		leave_keys' NEW='false)
+		leave_keys' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_given_again_refused_by_a_merge)
+    OLD='		if (action->commandType == CMD_UPDATE)
+			leave_keys' NEW='		if (false)
+			leave_keys' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_given_again_refused_under_a_trigger)
+    OLD='(!trigger->tgisinternal && TRIGGER_FOR_UPDATE(trigger->tgtype) && rowbranch_fires_in_the_session(trigger))' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_moved_under_an_on_update_action)
+    OLD='if (is_followed_by_an_action(trigger) ||' NEW='if (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
