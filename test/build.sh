@@ -2678,6 +2678,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD="num_nulls(rb_v%1\$s) = 0 THEN" NEW="false THEN" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   null_shown_as_nothing_in_a_value_held_twice)
     OLD="CASE WHEN num_nulls(rb_v%1\$s) = 0 THEN concat(rb_v%1\$s) END" NEW="concat(rb_v%1\$s)" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  column_left_out_of_an_upsert_not_asked_of_its_domain)
+    OLD='(Expr *) coerce_null_to_domain(attribute->atttypid, attribute->atttypmod, attribute->attcollation,
+										  attribute->attlen, attribute->attbyval);' NEW='(Expr *) makeNullConst(attribute->atttypid, attribute->atttypmod, attribute->attcollation);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   source_of_a_user_held)
     OLD=' &&
 				rt_fetch(mark->rti, statement->rtable)->relkind == RELKIND_RELATION)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;

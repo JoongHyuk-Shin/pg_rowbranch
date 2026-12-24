@@ -9,6 +9,9 @@ SELECT format('SET search_path = %s, public;', s),
        'CREATE UNIQUE INDEX account_name ON account (upper(name))',
        'CREATE UNIQUE INDEX account_tag ON account (tag) WHERE active',
        'CREATE TABLE named (id integer PRIMARY KEY, name text, code integer, n integer DEFAULT 0, low text GENERATED ALWAYS AS (lower(name)) STORED UNIQUE, UNIQUE NULLS NOT DISTINCT (code))',
+       'CREATE DOMAIN filled AS text NOT NULL',
+       'CREATE TABLE strict (id integer PRIMARY KEY, code integer UNIQUE, note filled)',
+       'INSERT INTO strict VALUES (1, 1, ''a'')',
        'CREATE UNIQUE INDEX named_id_again ON named (id)',
        'CREATE TABLE later (id integer PRIMARY KEY, a integer, b integer, span int4range, whole integer, CONSTRAINT later_a UNIQUE (a) DEFERRABLE, CONSTRAINT later_apart EXCLUDE USING gist (span WITH &&), UNIQUE (a, b))',
        'CREATE UNIQUE INDEX later_whole ON later ((later IS NULL), whole)',
@@ -20,6 +23,9 @@ CREATE TABLE account (id integer PRIMARY KEY, email text UNIQUE, name text, n in
 CREATE UNIQUE INDEX account_name ON account (upper(name))
 CREATE UNIQUE INDEX account_tag ON account (tag) WHERE active
 CREATE TABLE named (id integer PRIMARY KEY, name text, code integer, n integer DEFAULT 0, low text GENERATED ALWAYS AS (lower(name)) STORED UNIQUE, UNIQUE NULLS NOT DISTINCT (code))
+CREATE DOMAIN filled AS text NOT NULL
+CREATE TABLE strict (id integer PRIMARY KEY, code integer UNIQUE, note filled)
+INSERT INTO strict VALUES (1, 1, 'a')
 CREATE UNIQUE INDEX named_id_again ON named (id)
 CREATE TABLE later (id integer PRIMARY KEY, a integer, b integer, span int4range, whole integer, CONSTRAINT later_a UNIQUE (a) DEFERRABLE, CONSTRAINT later_apart EXCLUDE USING gist (span WITH &&), UNIQUE (a, b))
 CREATE UNIQUE INDEX later_whole ON later ((later IS NULL), whole)
@@ -30,6 +36,9 @@ CREATE TABLE account (id integer PRIMARY KEY, email text UNIQUE, name text, n in
 CREATE UNIQUE INDEX account_name ON account (upper(name))
 CREATE UNIQUE INDEX account_tag ON account (tag) WHERE active
 CREATE TABLE named (id integer PRIMARY KEY, name text, code integer, n integer DEFAULT 0, low text GENERATED ALWAYS AS (lower(name)) STORED UNIQUE, UNIQUE NULLS NOT DISTINCT (code))
+CREATE DOMAIN filled AS text NOT NULL
+CREATE TABLE strict (id integer PRIMARY KEY, code integer UNIQUE, note filled)
+INSERT INTO strict VALUES (1, 1, 'a')
 CREATE UNIQUE INDEX named_id_again ON named (id)
 CREATE TABLE later (id integer PRIMARY KEY, a integer, b integer, span int4range, whole integer, CONSTRAINT later_a UNIQUE (a) DEFERRABLE, CONSTRAINT later_apart EXCLUDE USING gist (span WITH &&), UNIQUE (a, b))
 CREATE UNIQUE INDEX later_whole ON later ((later IS NULL), whole)
@@ -38,10 +47,10 @@ INSERT INTO later VALUES (1, 1, 1, '[1,5)', 1)
 INSERT INTO held.account VALUES (1, 'a@x', 'Ann', 1, 'red', true), (2, 'b@x', 'Bob', 2, 'blue', false), (3, 'c@x', 'Cy', 3, NULL, false), (4, 'd@x', 'Dee', 4, 'green', false);
 INSERT INTO plain.account VALUES (1, 'a@x', 'Ann', 1, 'red', true), (2, 'b2@x', 'Bob', 20, 'blue', false), (4, 'd@x', 'Dee', 4, 'green', false), (10, 'j@x', 'Jo', 10, 'blue', true);
 SET search_path = held, public;
-SELECT rowbranch.enable('account'), rowbranch.enable('named'), rowbranch.enable('later');
- enable | enable | enable 
---------+--------+--------
-        |        | 
+SELECT rowbranch.enable('account'), rowbranch.enable('named'), rowbranch.enable('later'), rowbranch.enable('strict');
+ enable | enable | enable | enable 
+--------+--------+--------+--------
+        |        |        | 
 (1 row)
 
 SELECT rowbranch.create_branch('upserting');
@@ -112,6 +121,18 @@ SELECT * FROM asked($$INSERT INTO account VALUES (20, 'j@x', 'New', 100) ON CONF
  (2,2,b2@x,Bob,120,blue,f,bob) | 
  (,22,b@x,Newer,100,,f,newer)  | 
 (3 rows)
+
+SELECT * FROM asked($$INSERT INTO strict (id) VALUES (2) ON CONFLICT (id) DO NOTHING RETURNING id$$);
+                  on_the_branch                  | on_a_plain_table 
+-------------------------------------------------+------------------
+ 23502: domain filled does not allow null values | 
+(1 row)
+
+SELECT * FROM asked($$INSERT INTO strict (id, code) VALUES (2, 1) ON CONFLICT (code) DO UPDATE SET note = 'b' RETURNING *$$);
+                  on_the_branch                  | on_a_plain_table 
+-------------------------------------------------+------------------
+ 23502: domain filled does not allow null values | 
+(1 row)
 
 SELECT * FROM asked($$INSERT INTO account VALUES (3, 'n@x', 'New', 100) ON CONFLICT (email) DO UPDATE SET n = 0 RETURNING old.id, new.*$$,
                     $$INSERT INTO account VALUES (11, 'c@x', 'Newer', 100) ON CONFLICT (email) DO UPDATE SET n = 0 RETURNING old.id, new.*$$);
@@ -563,10 +584,10 @@ SELECT rowbranch.drop_branch('under_upserting'), rowbranch.drop_branch('upsertin
              | 
 (1 row)
 
-SELECT rowbranch.disable('held.account'), rowbranch.disable('held.named'), rowbranch.disable('held.later');
- disable | disable | disable 
----------+---------+---------
-         |         | 
+SELECT rowbranch.disable('held.account'), rowbranch.disable('held.named'), rowbranch.disable('held.later'), rowbranch.disable('held.strict');
+ disable | disable | disable | disable 
+---------+---------+---------+---------
+         |         |         | 
 (1 row)
 
 SET client_min_messages = warning;

@@ -34,6 +34,7 @@
 #include "optimizer/planner.h"
 #include "optimizer/prep.h"
 #include "parser/analyze.h"
+#include "parser/parse_coerce.h"
 #include "parser/parse_func.h"
 #include "parser/parse_oper.h"
 #include "parser/parse_relation.h"
@@ -1334,7 +1335,8 @@ move_given_rows_to_with_query(Query *write, Relation table)
 			continue;
 		assigned = get_tle_by_resno(write->targetList, attribute->attnum);
 		value = assigned != NULL ? assigned->expr :
-			(Expr *) makeNullConst(attribute->atttypid, attribute->atttypmod, attribute->attcollation);
+			(Expr *) coerce_null_to_domain(attribute->atttypid, attribute->atttypmod, attribute->attcollation,
+										  attribute->attlen, attribute->attbyval);
 		given->targetList = lappend(given->targetList, makeTargetEntry(value, ++given_attno, name, false));
 		given_value = makeVar(reference_index, given_attno, exprType((Node *) value), exprTypmod((Node *) value),
 							  exprCollation((Node *) value), 0);
