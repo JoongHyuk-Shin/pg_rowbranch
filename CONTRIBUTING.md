@@ -27,7 +27,7 @@ The C sources are in `src/`, and the install script is `pg_rowbranch--0.2.sql`.
 
 Run one of these at a time: some tests write to fixed paths under `/tmp`.
 
-`test/bench` holds the timing scripts and `test/checks` the longer checks. Each runs with `bash` against a running server that has the extension installed and preloaded.
+`test/bench` holds the timing scripts and `test/checks` the longer checks. Each runs with `bash` against a running server that has the extension installed and preloaded. `not_preloaded.sh` wants a server that does not preload it.
 
 ## Pull requests
 

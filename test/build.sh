@@ -2783,6 +2783,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='if (!is_key_there && !rowbranch_rows_given->leaves_some_out)' NEW='if (!is_key_there)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   children_of_a_change_decided_against_left_alone)
     OLD='if (is_done && !is_key_there)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  library_not_loaded_at_start_not_told)
+    OLD='	if (shared_state == NULL)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   null_key_deleted_on_a_branch_asked)
     OLD=' || !RI_FKey_pk_upd_check_required(trigger, event->table, event->old_row, event->new_row))
 		return;' NEW=')

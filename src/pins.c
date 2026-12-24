@@ -110,10 +110,6 @@ pins_of_this_database(void)
 {
 	if (database_pins != NULL)
 		return database_pins;
-	if (shared_state == NULL)
-		ereport(ERROR,
-				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-				 errmsg("pg_rowbranch must be loaded through shared_preload_libraries")));
 	database_pins = slot_of_this_database(true);
 	if (database_pins == NULL)
 	{
@@ -133,6 +129,10 @@ slot_of_this_database(bool is_wanted)
 	DatabasePins *found = NULL;
 	int			slot;
 
+	if (shared_state == NULL)
+		ereport(ERROR,
+				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+				 errmsg("pg_rowbranch must be loaded through shared_preload_libraries")));
 	SpinLockAcquire(&shared_state->slot_lock);
 	for (slot = 0; slot < DATABASE_SLOTS && found == NULL; slot++)
 	{
