@@ -2733,6 +2733,12 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   extension_not_made_by_a_session_on_a_branch)
     OLD=' && !creating_extension' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  unproven_key_not_asked_when_taking)
+    OLD='WHERE c.contype = '\''f'\'' AND NOT c.conperiod
+                   AND (c.conrelid = ANY (changed_by_the_taker)' NEW='WHERE c.contype = '\''f'\'' AND c.convalidated AND NOT c.conperiod
+                   AND (c.conrelid = ANY (changed_by_the_taker)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  row_broken_before_the_taking_refused)
+    OLD='IF NOT held.convalidated THEN' NEW='IF false THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   branch_not_reset_to_the_new_extension)
     OLD='setting->kind == VAR_RESET || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   branch_not_discarded_to_the_new_extension)
