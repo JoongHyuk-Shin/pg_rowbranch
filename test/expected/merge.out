@@ -993,6 +993,39 @@ SELECT rowbranch.drop_branch('mine');
  
 (1 row)
 
+CREATE SCHEMA closed;
+CREATE TABLE closed.box (id integer PRIMARY KEY);
+GRANT ALL ON closed.box TO regress_rb_caller;
+SELECT rowbranch.enable('closed.box');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('boxed');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'boxed';
+INSERT INTO closed.box VALUES (1);
+RESET rowbranch.branch;
+SET ROLE regress_rb_caller;
+SELECT rowbranch.drop_branch('boxed');
+ERROR:  permission denied for schema closed
+RESET ROLE;
+GRANT USAGE ON SCHEMA closed TO regress_rb_caller;
+SET ROLE regress_rb_caller;
+SELECT rowbranch.drop_branch('boxed');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+RESET ROLE;
+DROP TABLE closed.box;
+DROP SCHEMA closed;
 CREATE TABLE book (id integer PRIMARY KEY, amount integer, memo text);
 INSERT INTO book VALUES (1, 10, 'a'), (2, 20, 'b');
 CREATE FUNCTION which_write() RETURNS trigger LANGUAGE plpgsql AS $$

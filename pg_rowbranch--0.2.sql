@@ -1231,6 +1231,10 @@ BEGIN
     PERFORM rowbranch.unbind_from_table(format('rowbranch.branch_%s', dropped.layer)::regclass);
     PERFORM rowbranch.drop_view_of_a_branch(dropped.layer);
     FOR held IN SELECT * FROM rowbranch.held_tables(dropped.layer, caller, 'drop_branch') LOOP
+        IF NOT has_schema_privilege(caller, (SELECT c.relnamespace FROM pg_class c WHERE c.oid = held.relid), 'USAGE') THEN
+            RAISE EXCEPTION 'permission denied for schema %', (SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = held.relid)
+                USING ERRCODE = '42501', DETAIL = format('drop_branch(%L) would delete rows of a table in this schema.', branch);
+        END IF;
         IF NOT has_table_privilege(caller, held.relid::oid, 'DELETE') THEN
             RAISE EXCEPTION 'permission denied for table %', (SELECT c.relname FROM pg_class c WHERE c.oid = held.relid)
                 USING ERRCODE = '42501', DETAIL = format('drop_branch(%L) would delete rows of this table.', branch);
