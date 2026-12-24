@@ -694,6 +694,44 @@ SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1)) s(id) ON t.id = s.
  left: (10,j@x,10,"over one",set) | 
 (6 rows)
 
+SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1, 'a@x'), (2, 'new2@x'), (4, 'new4@x')) s(id, email) ON t.id = s.id AND t.email = s.email
+                      WHEN NOT MATCHED BY SOURCE THEN DELETE WHEN NOT MATCHED THEN INSERT (id, email) VALUES (s.id + 1000, s.email) RETURNING merge_action(), t.id$$);
+       on_the_branch        | on_a_plain_table 
+----------------------------+------------------
+ (DELETE,10)                | 
+ (DELETE,2)                 | 
+ (DELETE,4)                 | 
+ (INSERT,1002)              | 
+ (INSERT,1004)              | 
+ left: (1,a@x,1,,set)       | 
+ left: (1002,new2@x,7,,set) | 
+ left: (1004,new4@x,7,,set) | 
+(8 rows)
+
+SELECT * FROM asked($$MERGE INTO account t USING (SELECT * FROM (VALUES (1, 1), (2, 2), (4, 3), (77, 4)) v(id, nth) ORDER BY nth) s ON t.id = s.id
+                      WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (id, email, n) VALUES (4, 'd@x', 77) RETURNING merge_action(), t.*$$);
+      on_the_branch      | on_a_plain_table 
+-------------------------+------------------
+ (DELETE,1,a@x,1,,set)   | 
+ (DELETE,2,b2@x,20,,set) | 
+ (DELETE,4,d@x,4,,set)   | 
+ (INSERT,4,d@x,77,,set)  | 
+ left: (4,d@x,77,,set)   | 
+ left: (10,j@x,10,,set)  | 
+(6 rows)
+
+SELECT * FROM asked($$MERGE INTO account t USING (VALUES (50, 'p@x'), (50, 'q@x')) s(id, email) ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id, email) VALUES (s.id, s.email) RETURNING t.id$$);
+                            on_the_branch                             | on_a_plain_table 
+----------------------------------------------------------------------+------------------
+ 23505: duplicate key value violates unique constraint "account_pkey" | 
+(1 row)
+
+SET enable_hashjoin = off;
+SET enable_mergejoin = off;
+MERGE INTO account t USING (VALUES (1), (50), (1), (51)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = 0 WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id);
+ERROR:  MERGE command cannot affect row a second time
+RESET enable_hashjoin;
+RESET enable_mergejoin;
 CREATE FUNCTION copied_by(stated text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE
     copied bigint;

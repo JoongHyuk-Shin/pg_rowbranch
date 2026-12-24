@@ -169,6 +169,16 @@ SET rowbranch.branch = 'beside_merging';
 INSERT INTO account VALUES (12, 'l@x', 0);
 SET rowbranch.branch = 'merging';
 SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1)) s(id) ON t.id = s.id WHEN NOT MATCHED BY SOURCE AND 20 / t.n > 1 THEN UPDATE SET note = 'over one' RETURNING t.id$$);
+SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1, 'a@x'), (2, 'new2@x'), (4, 'new4@x')) s(id, email) ON t.id = s.id AND t.email = s.email
+                      WHEN NOT MATCHED BY SOURCE THEN DELETE WHEN NOT MATCHED THEN INSERT (id, email) VALUES (s.id + 1000, s.email) RETURNING merge_action(), t.id$$);
+SELECT * FROM asked($$MERGE INTO account t USING (SELECT * FROM (VALUES (1, 1), (2, 2), (4, 3), (77, 4)) v(id, nth) ORDER BY nth) s ON t.id = s.id
+                      WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (id, email, n) VALUES (4, 'd@x', 77) RETURNING merge_action(), t.*$$);
+SELECT * FROM asked($$MERGE INTO account t USING (VALUES (50, 'p@x'), (50, 'q@x')) s(id, email) ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id, email) VALUES (s.id, s.email) RETURNING t.id$$);
+SET enable_hashjoin = off;
+SET enable_mergejoin = off;
+MERGE INTO account t USING (VALUES (1), (50), (1), (51)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = 0 WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id);
+RESET enable_hashjoin;
+RESET enable_mergejoin;
 CREATE FUNCTION copied_by(stated text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE
     copied bigint;

@@ -2312,7 +2312,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   given_values_looked_up_beside_the_layer)
     OLD='rowbranch.read_sql(tbl, written.pin, NULL, false, written.layers_under, written.pins_under), key_columns);' NEW='rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), key_columns);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   given_rows_under_one_command)
-    OLD='stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " "' NEW='" "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='stated == NULL || stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " "' NEW='stated == NULL ? ROWS_THAT_MEET : " "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   command_of_a_given_row_left_to_the_statement)
     OLD='	write->state->es_output_cid = command_of_the_caller;
 ' NEW='	(void) command_of_the_caller;
@@ -2374,9 +2374,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   merges_open_indexes_as_they_go)
     OLD='		if (writer->resultRelInfo->ri_IndexRelationDescs == NULL)
 			ExecOpenIndices(writer->resultRelInfo, true);
-	}
-	if (writer->operation != CMD_INSERT' NEW='	}
-	if (writer->operation != CMD_INSERT' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merges_put_back_rows_without_their_generated_columns)
     OLD='		compute_every_generated_column(writer->resultRelInfo, estate);
 		if (writer' NEW='		if (writer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
@@ -2547,6 +2545,23 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='		if (check_enable_rls(table_oid, InvalidOid, true) == RLS_ENABLED)
 			detail = NULL;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_an_insert_under_one_command)
+    OLD='stated == NULL || stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " "' NEW='stated != NULL && stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_meet_only_beside_a_claim)
+    OLD='	meet_the_copies_first(query_desc->planstate, estate);
+' NEW='	if (claims == NIL && puts == NIL)
+		return;
+	meet_the_copies_first(query_desc->planstate, estate);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_a_merge_adds_under_one_command)
+    OLD='		outerPlanState(writer)->ExecProcNode = each_added_row_under_its_own_command;
+' NEW='		(void) each_added_row_under_its_own_command;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_a_merge_matches_under_the_command_of_an_added_one)
+    OLD='	estate->es_output_cid = estate->es_snapshot->curcid;
+	if (is_not_matched)
+' NEW='	if (is_not_matched)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

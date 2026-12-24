@@ -334,6 +334,7 @@ static void run_claims_of(QueryDesc *query_desc);
 static void meet_the_copies_first(PlanState *node, EState *estate);
 static void compute_every_generated_column(ResultRelInfo *written, EState *estate);
 static TupleTableSlot *each_row_under_its_own_command(PlanState *rows);
+static TupleTableSlot *each_added_row_under_its_own_command(PlanState *rows);
 static void finish_with_the_errors_of_the_table(QueryDesc *query_desc);
 static void raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context);
 static void raise_lock_of_the_table(ErrorData *raised, List *names);
@@ -1944,9 +1945,9 @@ mark_of_the_insert(OnConflictExpr *stated, ConflictTarget *met, Query *layer_wri
 
 	initStringInfo(&mark);
 	appendStringInfoString(&mark, stated != NULL && stated->action == ONCONFLICT_UPDATE ? UPSERT_MARK : STATED_MARK);
+	appendStringInfoString(&mark, stated == NULL || stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " ");
 	if (stated == NULL)
 		return mark.data;
-	appendStringInfoString(&mark, stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " ");
 	for (int nth = TEMPLATE_CHECKS_AHEAD_OF_VALUES; nth < list_length(layer_write->returningList); nth++)
 	{
 		const char *copy_name;
@@ -3194,6 +3195,7 @@ meet_the_copies_first(PlanState *node, EState *estate)
 {
 	ModifyTableState *writer = (ModifyTableState *) node;
 	ResultRelInfo *written;
+	RangeTblEntry *target;
 	bool		rows_meet_each_other;
 
 	if (node == NULL || !IsA(node, ModifyTableState))
@@ -3203,12 +3205,15 @@ meet_the_copies_first(PlanState *node, EState *estate)
 		compute_every_generated_column(writer->resultRelInfo, estate);
 		if (writer->resultRelInfo->ri_IndexRelationDescs == NULL)
 			ExecOpenIndices(writer->resultRelInfo, true);
+		outerPlanState(writer)->ExecProcNode = each_added_row_under_its_own_command;
 	}
-	if (writer->operation != CMD_INSERT ||
-		copies_met_by(exec_rt_fetch(linitial_int(((ModifyTable *) node->plan)->resultRelations), estate), &rows_meet_each_other) == NULL)
+	if (writer->operation != CMD_INSERT)
+		return;
+	target = exec_rt_fetch(linitial_int(((ModifyTable *) node->plan)->resultRelations), estate);
+	if (copies_met_by(target, &rows_meet_each_other) == NULL)
 		return;
 	written = writer->resultRelInfo;
-	if (((ModifyTable *) node->plan)->onConflictAction == ONCONFLICT_UPDATE)
+	if (is_marked(target, UPSERT_MARK))
 		compute_every_generated_column(written, estate);
 	if (written->ri_IndexRelationDescs == NULL)
 		ExecOpenIndices(written, true);
@@ -3270,6 +3275,25 @@ each_row_under_its_own_command(PlanState *rows)
 	return row;
 }
 
+static TupleTableSlot *
+each_added_row_under_its_own_command(PlanState *rows)
+{
+	EState	   *estate = rows->state;
+	TupleTableSlot *row = compute_at_statement_command(rows);
+	bool		is_not_matched;
+
+	if (TupIsNull(row))
+		return row;
+	(void) ExecGetJunkAttribute(row, ExecFindJunkAttributeInTlist(rows->plan->targetlist, "ctid"), &is_not_matched);
+	estate->es_output_cid = estate->es_snapshot->curcid;
+	if (is_not_matched)
+	{
+		CommandCounterIncrement();
+		estate->es_output_cid = GetCurrentCommandId(true);
+	}
+	return row;
+}
+
 static void
 run_claims_of(QueryDesc *query_desc)
 {
@@ -3280,12 +3304,12 @@ run_claims_of(QueryDesc *query_desc)
 	CommandId  *command_now = NULL;
 	ListCell   *cell;
 
-	if (claims == NIL && puts == NIL)
-		return;
-	next_claim_command = GetCurrentCommandId(true);
 	meet_the_copies_first(query_desc->planstate, estate);
 	foreach(cell, estate->es_subplanstates)
 		meet_the_copies_first(lfirst(cell), estate);
+	if (claims == NIL && puts == NIL)
+		return;
+	next_claim_command = GetCurrentCommandId(true);
 	foreach(cell, claims)
 	{
 		CommandCounterIncrement();

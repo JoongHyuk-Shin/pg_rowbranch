@@ -114,6 +114,17 @@ SELECT * FROM asked($$INSERT INTO later VALUES (2, 2, 2, '[2,3)') ON CONFLICT ON
 SELECT * FROM asked($$INSERT INTO later VALUES (2, 2, 2, '[7,8)', 1) ON CONFLICT ((later IS NULL), whole) DO NOTHING RETURNING *$$);
 SELECT * FROM asked($$INSERT INTO later VALUES (2, 1, 1, '[7,8)', 2) ON CONFLICT (a, b) DO UPDATE SET whole = 9 RETURNING *$$);
 
+SELECT * FROM asked($$INSERT INTO account VALUES (70, 'r@x', 'R1', 1), (70, 's@x', 'R2', 2) RETURNING *$$);
+SELECT * FROM asked($$INSERT INTO account VALUES (70, 'r@x', 'R1', 1), (71, 'r@x', 'R2', 2) RETURNING *$$);
+SELECT * FROM asked($$WITH added AS (INSERT INTO account VALUES (70, 'r@x', 'R1', 1)) INSERT INTO account VALUES (70, 's@x', 'R2', 2) RETURNING *$$);
+SELECT * FROM asked($$WITH gone AS (DELETE FROM account WHERE id IN (1, 4, 10) RETURNING *) INSERT INTO account SELECT id, email, name || ' again', n + 1 FROM gone ORDER BY id RETURNING *$$,
+                    $$WITH changed AS (UPDATE account SET n = n + 1 WHERE id IN (1, 4, 10) RETURNING *) SELECT * FROM changed ORDER BY id$$);
+SELECT * FROM asked($$WITH changed AS (UPDATE account SET n = 8 WHERE id = 2 RETURNING id) INSERT INTO account SELECT id, 'r@x', 'R1', 1 FROM changed RETURNING *$$);
+COPY account (id, email, name) FROM stdin;
+70	r@x	R1
+70	s@x	R2
+\.
+
 SET plan_cache_mode = force_generic_plan;
 PREPARE met(integer, text) AS INSERT INTO account VALUES ($1, $2, 'P' || $1, 1) ON CONFLICT (email) DO UPDATE SET n = account.n + 1 RETURNING *;
 EXECUTE met(30, 'a@x');
