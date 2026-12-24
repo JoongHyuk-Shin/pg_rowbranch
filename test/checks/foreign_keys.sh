@@ -20,16 +20,23 @@ SQL
 
 export PGOPTIONS="-c rowbranch.branch=b"
 wrong=0
+until_the_second_waits="do \$\$ begin
+  for i in 1..600 loop
+    perform pg_sleep(0.05), pg_stat_clear_snapshot();
+    if exists (select from pg_stat_activity where application_name = 'second' and wait_event_type = 'Lock') then return; end if;
+  end loop;
+  raise exception 'the second statement did not wait';
+end \$\$"
 beside() {
-  local first=$1 end=$2 second=$3 expected=$4 waiting
-  PGAPPNAME=first q -c "begin" -c "$first" -c "select pg_sleep(1.5)" -c "$end" > /dev/null &
-  for i in $(seq 100); do
+  local first=$1 end=$2 second=$3 expected=$4 waiting=1 first_session
+  PGAPPNAME=first q -c "begin" -c "$first" -c "$until_the_second_waits" -c "$end" > /dev/null 2>&1 &
+  first_session=$!
+  for i in $(seq 600); do
     [ "$(q -c "select count(*) from pg_stat_activity where application_name = 'first' and wait_event = 'PgSleep'")" = 1 ] && break
     sleep 0.05
   done
   PGAPPNAME=second q -v VERBOSITY=sqlstate -c "$second" > "$w/second" 2>&1 &
-  sleep 0.5
-  waiting=$(q -c "select count(*) from pg_stat_activity where application_name = 'second' and wait_event_type = 'Lock'")
+  wait "$first_session" || waiting=0
   wait
   if [ "$waiting" != 1 ] || [ "$(cat "$w/second")" != "$expected" ]; then
     echo "foreign_keys: after '$first; $end' the statement '$second' waited=$waiting and answered '$(cat "$w/second")'"

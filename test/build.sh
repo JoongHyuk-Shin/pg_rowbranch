@@ -389,14 +389,14 @@ case "$mutation" in
     sed -i 's/^\t(void) move_walker(outerPlanState(put), NULL);$/\t(void) move_walker;/' src/routing.c
     grep -c '^	(void) move_walker;$' src/routing.c ;;
   rows_put_at_the_command_of_the_move)
-    sed -i 's/^\testate->es_output_cid = estate->es_snapshot->curcid + 1;$/\testate->es_output_cid = estate->es_snapshot->curcid;/' src/routing.c
-    echo $(($(grep -c '^	estate->es_output_cid = estate->es_snapshot->curcid;$' src/routing.c) - 2)) ;;
+    OLD='estate->es_snapshot->curcid + 1;' NEW='estate->es_snapshot->curcid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   no_command_kept_for_the_rows_put)
-    sed -i '/^run_claims_of(/,/^}$/s/^\t\tCommandCounterIncrement();$/\t\t(void) 0;/' src/routing.c
-    grep -c '^		(void) 0;$' src/routing.c ;;
-  rows_moved_again_for_each_row_returned)
-    sed -i 's/ && !reader->leader->eof_cte)$/)/' src/routing.c
-    grep -c 'is_write_marked(reader->cteplanstate, node->state, CMD_UPDATE, MOVED_MARK))$' src/routing.c ;;
+    OLD='	if (puts != NIL)
+	{
+		CommandCounterIncrement();
+' NEW='	if (puts != NIL)
+	{
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_put_not_counted_for_explain)
     sed -i '/^put_after_the_move(/,/^}/s/^\t\tInstrStopNode(put->instrument, TupIsNull(row) ? 0.0 : 1.0);$/\t\t(void) 0;/' src/routing.c
     grep -c '^		(void) 0;$' src/routing.c ;;
@@ -445,9 +445,6 @@ case "$mutation" in
   columns_of_a_subquery_taken_for_other_values_returned)
     sed -i '/^other_value_walker(/,/^}/s/^\t\tsearch->sublevels_up++;$/\t\t(void) 0;/' src/routing.c
     grep -c '^		(void) 0;$' src/routing.c ;;
-  rows_of_a_claim_computed_at_its_command)
-    sed -i 's/^\touterPlanState(claim)->ExecProcNode = compute_at_statement_command;$/\t(void) compute_at_statement_command;/' src/routing.c
-    grep -c '(void) compute_at_statement_command;' src/routing.c ;;
   claims_in_the_reverse_order)
     sed -i 's/^\t\t\tclaims = lappend(claims, writer);$/\t\t\tclaims = lcons(writer, claims);/' src/routing.c
     grep -c 'claims = lcons(writer, claims);' src/routing.c ;;
@@ -1821,9 +1818,96 @@ case "$mutation" in
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_share_kept_on_a_branch)
     OLD='if (row_mark->strength == LCS_FORKEYSHARE)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  claim_asks_a_locking_subquery_too)
-    OLD=' &&
-		!query_tree_walker(reach_of(write), row_lock_walker, NULL, 0))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claim_reads_a_source_the_write_reads_again)
+    OLD='rowbranch_read_sources_once(write, context->outer_with_queries);' NEW='true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  locks_read_a_source_again)
+    OLD='context->depth == 0 && !rowbranch_read_sources_once(query, NIL))' NEW='false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  with_query_not_materialized_read_twice)
+    OLD='	materialize_with_queries(outer_with_queries);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  samples_drawn_once_for_the_claim_and_once_for_the_write)
+    OLD='		return ((TableSampleClause *) node)->repeatable == NULL;
+' NEW='		return false;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  locking_subquery_read_again_for_the_write)
+    OLD='return ((Query *) node)->rowMarks != NIL || query_tree_walker((Query *) node, read_again_walker' NEW='return query_tree_walker((Query *) node, read_again_walker' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  with_queries_see_the_rows_a_claim_copied)
+    OLD='	estate->es_snapshot->curcid = read->command;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  with_query_that_locks_read_as_before_its_claim)
+    OLD='		read->command = InvalidCommandId;
+' NEW='		;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  with_query_that_locks_read_behind_every_claim)
+    OLD='		read->command = *read->command_now;
+' NEW='		read->command = GetCurrentCommandId(false);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_locked_at_the_command_of_the_reader)
+    OLD='	estate->es_output_cid = read->command;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  write_in_with_read_as_before_the_claims)
+    OLD='	if (IsA(rows, ModifyTableState))
+		read->command = node->state->es_snapshot->curcid;
+	else if' NEW='	if' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  write_in_with_left_half_done_as_rows_are_copied)
+    OLD='	(void) write_read_walker(&claim->ps, NULL);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  subquery_of_a_condition_not_read_once)
+    OLD='		if (can_be_read_once(source, place))
+' NEW='		if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  source_that_locks_rows_read_apart)
+    OLD='	if (!is_absent(source->limitCount, false)' NEW='	if (source->rowMarks != NIL || !is_absent(source->limitCount, false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  source_with_an_offset_of_zero_read_apart)
+    OLD='(is_offset && DatumGetInt64(count->constvalue) == 0)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  chance_inside_a_with_query_not_seen)
+    OLD=' || query_tree_walker((Query *) node, chance_walker, context, 0)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  window_over_every_row_read_twice)
+    OLD='return source->hasWindowFuncs && has_a_window_over_every_row(source) && !are_windows_ordered_by_a_key(source);' NEW='return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  limit_in_a_with_query_of_a_subquery_read_twice)
+    OLD='	if (source->cteList != NIL &&' NEW='	if (false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  aggregate_beside_a_window_read_twice)
+    OLD='	if (source->hasAggs && source->groupClause == NIL)' NEW='	if (source->hasAggs && !source->hasWindowFuncs && source->groupClause == NIL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  aggregate_over_an_empty_grouping_read_twice)
+    OLD='	if (source->hasAggs && source->groupClause == NIL)' NEW='	if (source->hasAggs && source->groupingSets == NIL && source->groupClause == NIL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  window_beside_a_partitioned_one_read_twice)
+    OLD='		if (window->partitionClause == NIL)
+			return true;
+	}
+	return false;' NEW='		if (window->partitionClause != NIL)
+			return false;
+	}
+	return true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  group_column_taken_for_a_key)
+    OLD=' && column->varno == ((RangeTblRef *) from)->rtindex)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  source_of_a_lock_moved_ahead_of_what_it_reaches)
+    OLD='	reach_can_be_read = !reaches_what_a_claim_cannot_read(query, statement, context->depth);
+	if (context->depth == 0 && !rowbranch_read_sources_once(query, NIL))
+		reach_can_be_read = false;
+' NEW='	reach_can_be_read = context->depth > 0 || rowbranch_read_sources_once(query, NIL);
+	reach_can_be_read = !reaches_what_a_claim_cannot_read(query, statement, context->depth) && reach_can_be_read;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  window_over_a_key_read_apart)
+    OLD=' && !are_windows_ordered_by_a_key(source);' NEW=' && (are_windows_ordered_by_a_key(source) || true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  source_moved_past_a_with_query_between)
+    OLD='levels_above > 0 && levels_above < between->depth_of_the_source' NEW='false && levels_above' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  source_left_behind_not_noted)
+    OLD='	place->leaves_one_read_twice = true;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  source_moved_with_the_levels_it_had)
+    OLD='	IncrementVarSublevelsUp((Node *) *source, 1 - place->depth, 1);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  source_of_an_outer_row_moved)
+    OLD='		if (contain_vars_of_level((Node *) source, above))
+' NEW='		if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  source_that_writes_read_ahead_of_the_write)
+    OLD=' || contain_volatile_functions((Node *) source))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  aggregates_that_keep_the_order_of_rows_read_twice)
+    OLD='	if (source->hasAggs && source->groupClause' NEW='	if (false && source->groupClause' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/sources.c ;;
+  claim_sees_the_rows_it_has_copied)
+    OLD='	estate->es_snapshot->curcid = claim_command;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   lock_not_obtained_names_the_layer)
     OLD='			raise_lock_of_the_table(raised, holder->eref->colnames);
 ' NEW='			(void) raise_lock_of_the_table;
@@ -1880,7 +1964,7 @@ case "$mutation" in
   key_moved_beside_a_lock_of_its_rows)
     OLD='if (moves_keys && (branch_row_lock_walker((Node *) write->targetList, NULL) ||' NEW='if (moves_keys && (false ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_moved_beside_a_with_query_that_locks)
-    OLD='(with_query_reference_walker((Node *) write->targetList, NULL) &&' NEW='(false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='(rowbranch_with_query_walker((Node *) write->targetList, NULL) &&' NEW='(false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_not_moved_beside_a_lock_of_a_plain_table)
     OLD='(rowbranch_is_enabled_table(locked->relid) || is_layer(locked->relid))' NEW='OidIsValid(locked->relid)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   snapshot_of_a_raw_lock_not_behind_the_lock)

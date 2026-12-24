@@ -170,7 +170,16 @@ typedef struct MoveUnderWay
 	int			nest_level;
 } MoveUnderWay;
 
+typedef struct WithQueryRead
+{
+	PlanState  *rows;
+	ExecProcNodeMtd read_next;
+	CommandId	command;
+	CommandId  *command_now;
+} WithQueryRead;
+
 static List *moves_under_way = NIL;
+static List *with_queries_read = NIL;
 
 static const char *const template_functions[] = {"branch_sql", "claim_sql", "write_sql", "claim_given_sql", "move_sql", "claim_given_values_sql"};
 
@@ -214,7 +223,7 @@ static Oid	lock_relation_of_the_branch_now(void);
 static RangeTblEntry *branch_lock_holder_of(Oid lock_oid, LOCKMODE mode);
 static CommonTableExpr *claim_of(Query *write, Relation table, bool reach_can_be_read, RouteContext *context);
 static Query *reach_of(Query *write);
-static bool row_lock_walker(Node *node, void *context);
+static bool read_again_walker(Node *node, void *context);
 static void claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, Query *write, Relation table,
 											 RouteContext *context);
 static bool raise_cte_levels_walker(Node *node, void *context_pointer);
@@ -262,7 +271,6 @@ static bool is_read_of_enabled_table(Query *query, Index range_table_index, Rout
 static void lock_rows_of_the_branch(Query *query, RouteContext *context);
 static bool reaches_what_a_claim_cannot_read(Query *query, Query *statement, int depth);
 static bool merge_support_walker(Node *node, void *context);
-static bool with_query_reference_walker(Node *node, void *context);
 static Query *claim_ahead_of_lock(Query *query, Index locked_index, bool reach_can_be_read, RouteContext *context);
 static void number_columns_as_in_the_layer(Query *query, Index locked_index);
 static void lock_the_layer_instead(Query *query, Index locked_index, RouteContext *context);
@@ -328,6 +336,13 @@ static void refuse_rows_of_branches_under_a_move(PlannedStmt *statement);
 static void forget_move(PlanState *put);
 static TupleTableSlot *put_after_the_move(PlanState *put);
 static bool move_walker(PlanState *node, void *context);
+static CommandId *keep_with_queries_from_seeing_claims(QueryDesc *query_desc, CommandId first_claim_command);
+static bool with_query_walker(PlanState *node, void *context);
+static bool locking_walker(PlanState *node, void *context);
+static TupleTableSlot *read_at_its_command(PlanState *rows);
+static void forget_with_queries_of(void *estate);
+static bool write_read_walker(PlanState *node, void *context);
+static void read_to_the_end(CteScanState *reader);
 static bool is_write_marked(PlanState *node, EState *estate, CmdType operation, const char *mark);
 static void run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command);
 static TupleTableSlot *compute_at_statement_command(PlanState *rows);
@@ -581,7 +596,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	if (moves_keys)
 		refuse_to_move_keys_an_action_follows(table);
 	if (moves_keys && (branch_row_lock_walker((Node *) write->targetList, NULL) ||
-					   (with_query_reference_walker((Node *) write->targetList, NULL) &&
+					   (rowbranch_with_query_walker((Node *) write->targetList, NULL) &&
 						branch_row_lock_walker((Node *) list_concat_copy(context->outer_with_queries, write->cteList), NULL))))
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -591,7 +606,11 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	branch_lock = lock_branch_for_write(lock_mode);
 	layer_write = template_of(RelationGetRelid(table), moves_keys ? LAYER_MOVE : LAYER_WRITE);
 	if (write->commandType != CMD_INSERT)
-		claim = claim_of(write, table, true, context);
+	{
+		bool		reads_once = rowbranch_read_sources_once(write, context->outer_with_queries);
+
+		claim = claim_of(write, table, reads_once, context);
+	}
 	else if (write->onConflict != NULL)
 	{
 		met = conflict_target_of(write, table);
@@ -906,7 +925,7 @@ claim_of(Query *write, Relation table, bool reach_can_be_read, RouteContext *con
 	claim->canSetTag = false;
 	context->routed_reads = lappend(context->routed_reads, inherited->subquery);
 	if (reach_can_be_read && !contain_volatile_functions((Node *) reach_of(write)) &&
-		!query_tree_walker(reach_of(write), row_lock_walker, NULL, 0))
+		!read_again_walker((Node *) reach_of(write), NULL))
 		claim_what_the_statement_reaches(claimed_rows, inherited, write, table, context);
 	with_query->ctename = CLAIM_ALIAS;
 	with_query->ctematerialized = CTEMaterializeDefault;
@@ -927,17 +946,15 @@ reach_of(Query *write)
 }
 
 static bool
-row_lock_walker(Node *node, void *context)
+read_again_walker(Node *node, void *context)
 {
 	if (node == NULL)
 		return false;
+	if (IsA(node, TableSampleClause))
+		return ((TableSampleClause *) node)->repeatable == NULL;
 	if (IsA(node, Query))
-	{
-		if (((Query *) node)->rowMarks != NIL)
-			return true;
-		return query_tree_walker((Query *) node, row_lock_walker, context, 0);
-	}
-	return expression_tree_walker(node, row_lock_walker, context);
+		return ((Query *) node)->rowMarks != NIL || query_tree_walker((Query *) node, read_again_walker, context, 0);
+	return expression_tree_walker(node, read_again_walker, context);
 }
 
 static void
@@ -1974,6 +1991,8 @@ lock_rows_of_the_branch(Query *query, RouteContext *context)
 	if (OidIsValid(branch_lock))
 		statement->rtable = lappend(statement->rtable, branch_lock_holder_of(branch_lock, RowExclusiveLock));
 	reach_can_be_read = !reaches_what_a_claim_cannot_read(query, statement, context->depth);
+	if (context->depth == 0 && !rowbranch_read_sources_once(query, NIL))
+		reach_can_be_read = false;
 	foreach(cell, locked_indexes)
 	{
 		Query	   *claim = claim_ahead_of_lock(query, lfirst_int(cell), reach_can_be_read, context);
@@ -1999,7 +2018,7 @@ reaches_what_a_claim_cannot_read(Query *query, Query *statement, int depth)
 	if (merge_support_walker((Node *) reach, NULL))
 		return true;
 	return (depth > 0 || statement->hasModifyingCTE) &&
-		query_tree_walker(reach, with_query_reference_walker, NULL, QTW_EXAMINE_RTES_BEFORE);
+		query_tree_walker(reach, rowbranch_with_query_walker, NULL, QTW_EXAMINE_RTES_BEFORE);
 }
 
 static bool
@@ -2014,16 +2033,16 @@ merge_support_walker(Node *node, void *context)
 	return expression_tree_walker(node, merge_support_walker, context);
 }
 
-static bool
-with_query_reference_walker(Node *node, void *context)
+bool
+rowbranch_with_query_walker(Node *node, void *context)
 {
 	if (node == NULL)
 		return false;
 	if (IsA(node, RangeTblEntry))
 		return ((RangeTblEntry *) node)->rtekind == RTE_CTE;
 	if (IsA(node, Query))
-		return query_tree_walker((Query *) node, with_query_reference_walker, context, QTW_EXAMINE_RTES_BEFORE);
-	return expression_tree_walker(node, with_query_reference_walker, context);
+		return query_tree_walker((Query *) node, rowbranch_with_query_walker, context, QTW_EXAMINE_RTES_BEFORE);
+	return expression_tree_walker(node, rowbranch_with_query_walker, context);
 }
 
 static Query *
@@ -2918,15 +2937,21 @@ run_claims_of(QueryDesc *query_desc)
 	EState	   *estate = query_desc->estate;
 	List	   *claims = claims_not_run(estate);
 	List	   *puts = puts_not_prepared(query_desc);
-	CommandId	claim_command = estate->es_output_cid;
+	CommandId	next_claim_command;
+	CommandId  *command_now = NULL;
 	ListCell   *cell;
 
 	if (claims == NIL && puts == NIL)
 		return;
+	next_claim_command = GetCurrentCommandId(true);
 	meet_the_copies_first(query_desc->planstate, estate);
 	foreach(cell, estate->es_subplanstates)
 		meet_the_copies_first(lfirst(cell), estate);
-	CommandCounterIncrement();
+	foreach(cell, claims)
+	{
+		CommandCounterIncrement();
+		(void) GetCurrentCommandId(true);
+	}
 	estate->es_output_cid = GetCurrentCommandId(true);
 	estate->es_snapshot->curcid = estate->es_output_cid;
 	if (puts != NIL)
@@ -2945,18 +2970,22 @@ run_claims_of(QueryDesc *query_desc)
 		rowbranch_hide_from_the_statement_triggers(lfirst_node(ModifyTableState, cell));
 		rowbranch_ask_no_check(lfirst_node(ModifyTableState, cell));
 	}
+	if (claims != NIL)
+		command_now = keep_with_queries_from_seeing_claims(query_desc, next_claim_command);
 	if (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)
 		AfterTriggerBeginQuery();
 	for (int nth = list_length(claims) - 1; nth >= 0; nth--)
 	{
 		if (is_claim_ahead_of_lock(list_nth(claims, nth), estate))
-			run_claim(list_nth(claims, nth), estate, claim_command);
+			run_claim(list_nth(claims, nth), estate, *command_now = next_claim_command++);
 	}
 	foreach(cell, claims)
 	{
 		if (!is_claim_ahead_of_lock(lfirst(cell), estate))
-			run_claim(lfirst(cell), estate, claim_command);
+			run_claim(lfirst(cell), estate, *command_now = next_claim_command++);
 	}
+	if (claims != NIL)
+		*command_now = estate->es_snapshot->curcid;
 	if (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)
 		AfterTriggerEndQuery(estate);
 }
@@ -3266,22 +3295,138 @@ move_walker(PlanState *node, void *context)
 		return false;
 	if (IsA(node, CteScanState))
 	{
-		CteScanState *reader = (CteScanState *) node;
-
-		if (is_write_marked(reader->cteplanstate, node->state, CMD_UPDATE, MOVED_MARK) && !reader->leader->eof_cte)
-		{
-			MemoryContext caller_context = MemoryContextSwitchTo(node->state->es_query_cxt);
-			TupleTableSlot *row;
-
-			do
-				row = ExecProcNode(node);
-			while (!TupIsNull(row));
-			ExecReScan(node);
-			MemoryContextSwitchTo(caller_context);
-		}
+		if (is_write_marked(((CteScanState *) node)->cteplanstate, node->state, CMD_UPDATE, MOVED_MARK))
+			read_to_the_end((CteScanState *) node);
 		return false;
 	}
 	return planstate_tree_walker(node, move_walker, context);
+}
+
+static CommandId *
+keep_with_queries_from_seeing_claims(QueryDesc *query_desc, CommandId first_claim_command)
+{
+	EState	   *estate = query_desc->estate;
+	WithQueryRead commands = {.command = first_claim_command,.command_now = MemoryContextAlloc(estate->es_query_cxt, sizeof(CommandId))};
+	MemoryContextCallback *at_the_end = MemoryContextAlloc(estate->es_query_cxt, sizeof(MemoryContextCallback));
+	ListCell   *cell;
+
+	at_the_end->func = forget_with_queries_of;
+	at_the_end->arg = estate;
+	MemoryContextRegisterResetCallback(estate->es_query_cxt, at_the_end);
+	(void) with_query_walker(query_desc->planstate, &commands);
+	foreach(cell, estate->es_subplanstates)
+		(void) with_query_walker(lfirst(cell), &commands);
+	return commands.command_now;
+}
+
+static bool
+with_query_walker(PlanState *node, void *context)
+{
+	WithQueryRead *read;
+	PlanState  *rows;
+	MemoryContext caller_context;
+
+	if (node == NULL)
+		return false;
+	if (!IsA(node, CteScanState))
+		return planstate_tree_walker(node, with_query_walker, context);
+	rows = ((CteScanState *) node)->cteplanstate;
+	if (rows->ExecProcNode == read_at_its_command)
+		return false;
+	read = MemoryContextAlloc(node->state->es_query_cxt, sizeof(WithQueryRead));
+	*read = *(WithQueryRead *) context;
+	read->rows = rows;
+	read->read_next = rows->ExecProcNode;
+	if (IsA(rows, ModifyTableState))
+		read->command = node->state->es_snapshot->curcid;
+	else if (locking_walker(rows, NULL))
+		read->command = InvalidCommandId;
+	rows->ExecProcNode = read_at_its_command;
+	caller_context = MemoryContextSwitchTo(TopMemoryContext);
+	with_queries_read = lcons(read, with_queries_read);
+	MemoryContextSwitchTo(caller_context);
+	return false;
+}
+
+static bool
+locking_walker(PlanState *node, void *context)
+{
+	return node != NULL && (IsA(node, LockRowsState) || planstate_tree_walker(node, locking_walker, context));
+}
+
+static TupleTableSlot *
+read_at_its_command(PlanState *rows)
+{
+	EState	   *estate = rows->state;
+	CommandId	command_read_at = estate->es_snapshot->curcid;
+	CommandId	command_of_the_caller = estate->es_output_cid;
+	WithQueryRead *read = NULL;
+	TupleTableSlot *row;
+	ListCell   *cell;
+
+	foreach(cell, with_queries_read)
+	{
+		read = lfirst(cell);
+		if (read->rows == rows)
+			break;
+	}
+	if (read->command == InvalidCommandId)
+		read->command = *read->command_now;
+	estate->es_snapshot->curcid = read->command;
+	estate->es_output_cid = read->command;
+	rows->ExecProcNode = read->read_next;
+	row = ExecProcNode(rows);
+	read->read_next = rows->ExecProcNode;
+	rows->ExecProcNode = read_at_its_command;
+	estate->es_output_cid = command_of_the_caller;
+	estate->es_snapshot->curcid = command_read_at;
+	return row;
+}
+
+static void
+forget_with_queries_of(void *estate)
+{
+	ListCell   *cell;
+
+	foreach(cell, with_queries_read)
+	{
+		if (((WithQueryRead *) lfirst(cell))->rows->state == estate)
+			with_queries_read = foreach_delete_current(with_queries_read, cell);
+	}
+}
+
+static bool
+write_read_walker(PlanState *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, CteScanState))
+	{
+		CteScanState *reader = (CteScanState *) node;
+
+		if (!IsA(reader->cteplanstate, ModifyTableState))
+			return write_read_walker(reader->cteplanstate, context);
+		read_to_the_end(reader);
+		return false;
+	}
+	return planstate_tree_walker(node, write_read_walker, context);
+}
+
+static void
+read_to_the_end(CteScanState *reader)
+{
+	CteScanState *leader = reader->leader;
+	MemoryContext caller_context;
+	TupleTableSlot *row;
+
+	if (leader->eof_cte)
+		return;
+	caller_context = MemoryContextSwitchTo(leader->ss.ps.state->es_query_cxt);
+	tuplestore_select_read_pointer(leader->cte_table, tuplestore_alloc_read_pointer(leader->cte_table, 0));
+	for (row = ExecProcNode(leader->cteplanstate); !TupIsNull(row); row = ExecProcNode(leader->cteplanstate))
+		tuplestore_puttupleslot(leader->cte_table, row);
+	leader->eof_cte = true;
+	MemoryContextSwitchTo(caller_context);
 }
 
 static bool
@@ -3303,12 +3448,14 @@ run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command)
 	RowbranchWriteKind write_of_the_statement = rowbranch_statement.writes;
 	MemoryContext caller_context = MemoryContextSwitchTo(estate->es_query_cxt);
 
-	outerPlanState(claim)->ExecProcNode = compute_at_statement_command;
+	(void) write_read_walker(&claim->ps, NULL);
+	estate->es_snapshot->curcid = claim_command;
 	estate->es_output_cid = claim_command;
 	rowbranch_statement.writes = ROWS_ARE_COPIED;
 	while (!TupIsNull(ExecProcNode(&claim->ps)))
 		;
 	rowbranch_statement.writes = write_of_the_statement;
+	estate->es_snapshot->curcid = statement_command;
 	estate->es_output_cid = statement_command;
 	MemoryContextSwitchTo(caller_context);
 }

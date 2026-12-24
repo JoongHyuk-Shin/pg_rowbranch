@@ -706,7 +706,7 @@ SELECT rowbranch.enable('pin');
  
 (1 row)
 
-SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass;
+SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass ORDER BY trigger;
  trigger 
 ---------
 (0 rows)
@@ -722,7 +722,7 @@ PREPARE weigh(integer) AS UPDATE pin SET weight = weight + 1 WHERE id = $1;
 EXECUTE weigh(1);
 CREATE FUNCTION hold_weight() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.held := NEW.weight; RETURN NEW; END $$;
 CREATE TRIGGER hold_weight BEFORE UPDATE ON pin FOR EACH ROW EXECUTE FUNCTION hold_weight();
-SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass;
+SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass ORDER BY trigger;
      trigger     
 -----------------
  rb_relay_before
@@ -744,7 +744,7 @@ SELECT * FROM pin ORDER BY id;
 
 DROP FUNCTION hold_weight CASCADE;
 NOTICE:  drop cascades to trigger hold_weight on table pin
-SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass;
+SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass ORDER BY trigger;
  trigger 
 ---------
 (0 rows)
@@ -796,11 +796,11 @@ SELECT current_setting('rowbranch.branch');
 ROLLBACK;
 DROP FUNCTION copy_a_pinned_row CASCADE;
 NOTICE:  drop cascades to trigger copied on table pin
-SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass;
+SELECT trigger FROM layer_triggers WHERE relid = 'pin'::regclass ORDER BY trigger;
        trigger       
 ---------------------
- rb_relay_rows
  rb_relay_moved_keys
+ rb_relay_rows
 (2 rows)
 
 RESET rowbranch.branch;
