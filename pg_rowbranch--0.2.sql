@@ -1289,14 +1289,17 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_rows_as';
 CREATE FUNCTION rowbranch.keep_rows(running_role oid, statement text, path text, past_forced_policies boolean DEFAULT false) RETURNS text
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_keep_rows';
 
+CREATE FUNCTION rowbranch.delete_row(beside regclass, at tid) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_delete_row';
+
 CREATE FUNCTION rowbranch.empty_layer(layer_id integer) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
     storage rowbranch.enabled;
 BEGIN
     FOR storage IN SELECT * FROM rowbranch.enabled LOOP
-        EXECUTE format('DELETE FROM %s WHERE rb_layer = $1', storage.layer) USING layer_id;
-        EXECUTE format('DELETE FROM %s WHERE rb_layer = $1', storage.layer_history) USING layer_id;
+        EXECUTE format('SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s', storage.layer, layer_id);
+        EXECUTE format('SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s', storage.layer_history, layer_id);
         PERFORM rowbranch.forget_plans(storage.layer);
     END LOOP;
 END
@@ -2013,7 +2016,7 @@ BEGIN
             PERFORM 1 FROM rowbranch.rows_as(caller, format(
                 'WITH d AS (DELETE FROM %1$s l WHERE l.rb_layer = %2$s AND NOT EXISTS (SELECT 1 FROM %3$I x WHERE %4$s) RETURNING 1) SELECT count(*) FROM d',
                 storage.layer, taker.layer, kept, rowbranch.key_list(storage.relid, 'rowbranch.same_key(x.%1$I, l.%1$I)', ' AND ') || format(' AND %s IS NOT TRUE', holds_no_change)), caller_path, false) AS counted(c1 bigint);
-            EXECUTE format('DELETE FROM %s WHERE rb_layer = %s AND rb_died_xid <> pg_current_xact_id()', storage.layer_history, taker.layer);
+            EXECUTE format('SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s AND rb_died_xid <> pg_current_xact_id()', storage.layer_history, taker.layer);
         ELSE
             PERFORM 1 FROM rowbranch.rows_as(caller, format(
                 'WITH i AS (INSERT INTO %1$s (rb_layer, rb_dead, %5$s) SELECT %6$s, l.rb_dead, %7$s FROM %1$s l'
@@ -2507,7 +2510,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text),
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.delete_row(regclass, tid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.defer_layer_trigger(regclass, oid, boolean), rowbranch.relay_before(), rowbranch.relay_rows(), rowbranch.relay_to_constraint_trigger(), rowbranch.relay_moved_keys(), rowbranch.sort_inserted_rows(), rowbranch.sort_updated_rows(), rowbranch.call_triggers_ahead(), rowbranch.call_triggers_behind(), rowbranch.follow_triggers(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[]), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(regclass, regclass), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid) FROM PUBLIC;

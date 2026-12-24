@@ -1634,7 +1634,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   layer_a_branch_reads_rewritten_in_place)
     in_function take_from_source '        new_layer := rowbranch.next_layer();' '        NULL;' ;;
   history_of_the_layer_kept_when_the_branch_takes)
-    in_function take_from_source 'EXECUTE format('"'"'DELETE FROM %s WHERE rb_layer = %s AND rb_died_xid <> pg_current_xact_id()'"'"', storage.layer_history, taker.layer);' 'NULL;' ;;
+    in_function take_from_source 'EXECUTE format('"'"'SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s AND rb_died_xid <> pg_current_xact_id()'"'"', storage.layer_history, taker.layer);' 'NULL;' ;;
   history_of_the_own_transaction_dropped_when_the_branch_takes)
     in_function take_from_source ' AND rb_died_xid <> pg_current_xact_id()' '' ;;
   rows_the_source_took_and_gave_up_not_looked_at)
@@ -2803,6 +2803,14 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='rowbranch_mark_next_statement_own(true, path_of_the_caller, running_role);' NEW='rowbranch_mark_next_statement_own(true, NULL, running_role);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   action_kept_under_another_path)
     OLD='SPI_plan_is_valid(plan) && SearchPathMatchesCurrentEnvironment(source->search_path)' NEW='source != NULL && SPI_plan_is_valid(plan)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  records_of_a_layer_deleted_by_a_statement)
+    OLD="SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s', storage.layer_history, layer_id);" NEW="DELETE FROM %s WHERE rb_layer = %s', storage.layer_history, layer_id);" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  rows_of_a_layer_deleted_by_a_statement)
+    OLD="SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s', storage.layer, layer_id);" NEW="DELETE FROM %s WHERE rb_layer = %s', storage.layer, layer_id);" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  records_of_a_layer_not_deleted)
+    OLD='	simple_table_tuple_delete(beside, PG_GETARG_ITEMPOINTER(1), GetActiveSnapshot());' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  records_of_a_layer_taken_deleted_by_a_statement)
+    OLD="SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s AND rb_died_xid" NEW="DELETE FROM %s WHERE rb_layer = %s AND rb_died_xid" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
