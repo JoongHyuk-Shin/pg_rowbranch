@@ -1309,7 +1309,7 @@ case "$mutation" in
     sed -i 's/^\t\tfinish_with_the_errors_of_the_table(query_desc);$/\t\tstandard_ExecutorFinish(query_desc);/' src/routing.c
     grep -c '^		standard_ExecutorFinish(query_desc);$' src/routing.c ;;
   duplicate_of_the_layer_raised_as_it_is)
-    sed -i 's/^\t\traise_unique_of_the_table(raised, holder->eref->colnames);$/\t\t(void) raise_unique_of_the_table;/' src/routing.c
+    sed -i 's/^\t\traise_unique_of_the_table(raised, holder->eref->colnames, holder->relid);$/\t\t(void) raise_unique_of_the_table;/' src/routing.c
     grep -c '^		(void) raise_unique_of_the_table;$' src/routing.c ;;
   duplicate_of_the_layer_shown_with_its_layer)
     sed -i 's/^\t\t\tdetail = without_leading_values(without_leading_values(detail, "=(", 1), "(", 1);$/\t\t\t(void) without_leading_values;/' src/routing.c
@@ -1588,10 +1588,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/^\t\tdied_seq = rowbranch_seq_of_a_write(newest_seq_of_the_key, !overwrite_trailing);$/\t\tdied_seq = DatumGetInt64(DirectFunctionCall1(nextval_oid, ObjectIdGetDatum(get_relname_relid("write_seq", get_namespace_oid("rowbranch", false)))));/' src/history.c
     grep -c 'DirectFunctionCall1(nextval_oid' src/history.c ;;
   branch_draws_its_pin_with_nextval)
-    sed -i 's/^\t\tpin_seq = number_after_the_last_of(write_seq, SEQS_BETWEEN_PINS);$/\t\tpin_seq = SEQS_BETWEEN_PINS * DatumGetInt64(DirectFunctionCall1(nextval_oid, ObjectIdGetDatum(write_seq)));/' src/pins.c
+    sed -i 's/^\t\tpin_seq = number_after_the_last_of(write_seq, newest_pin_seq(pins), SEQS_BETWEEN_PINS);$/\t\tpin_seq = SEQS_BETWEEN_PINS * DatumGetInt64(DirectFunctionCall1(nextval_oid, ObjectIdGetDatum(write_seq)));/' src/pins.c
     grep -c 'SEQS_BETWEEN_PINS \* DatumGetInt64' src/pins.c ;;
   branch_draws_its_layer_with_nextval)
-    sed -i 's/^\tPG_RETURN_DATUM(DirectFunctionCall1(int84, Int64GetDatum(number_after_the_last_of(layer_seq, 1))));$/\tPG_RETURN_DATUM(DirectFunctionCall1(int84, DirectFunctionCall1(nextval_oid, ObjectIdGetDatum(layer_seq))));/' src/pins.c
+    sed -i 's/^\tPG_RETURN_DATUM(DirectFunctionCall1(int84, Int64GetDatum(number_after_the_last_of(layer_seq, 0, 1))));$/\tPG_RETURN_DATUM(DirectFunctionCall1(int84, DirectFunctionCall1(nextval_oid, ObjectIdGetDatum(layer_seq))));/' src/pins.c
     grep -c 'DirectFunctionCall1(int84, DirectFunctionCall1(nextval_oid' src/pins.c ;;
   records_of_a_key_share_a_number)
     sed -i 's/ + (adds_a_record ? 1 : 0);$/;/' src/pins.c
@@ -1600,8 +1600,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/ + (adds_a_record ? 1 : 0);$/ + 1;/' src/pins.c
     grep -c '^	int64		after_the_key = newest_seq_of_the_key + 1;$' src/pins.c ;;
   pins_one_number_apart)
-    sed -i 's/number_after_the_last_of(write_seq, SEQS_BETWEEN_PINS);$/number_after_the_last_of(write_seq, 1);/' src/pins.c
-    grep -c 'number_after_the_last_of(write_seq, 1);$' src/pins.c ;;
+    sed -i 's/number_after_the_last_of(write_seq, newest_pin_seq(pins), SEQS_BETWEEN_PINS);$/number_after_the_last_of(write_seq, newest_pin_seq(pins), 1);/' src/pins.c
+    grep -c 'number_after_the_last_of(write_seq, newest_pin_seq(pins), 1);$' src/pins.c ;;
   write_takes_the_number_of_the_next_pin)
     sed -i 's/^\tif (seq % SEQS_BETWEEN_PINS == 0)$/\tif (false)/' src/pins.c
     echo $((1 - $(grep -c 'seq % SEQS_BETWEEN_PINS == 0' src/pins.c))) ;;
@@ -2518,7 +2518,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 		ObjectAddressSet' NEW='	if (false)
 		ObjectAddressSet' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   exclusions_raised_with_the_names_of_the_layer)
-    OLD='		raise_exclusion_of_the_table(raised, holder->eref->colnames);
+    OLD='		raise_exclusion_of_the_table(raised, holder->eref->colnames, holder->relid);
 ' NEW='		(void) raise_exclusion_of_the_table;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   detail_of_an_exclusion_with_the_layer)
@@ -2589,6 +2589,12 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	CommandCounterIncrement();
 ' NEW='	CommandCounterIncrement();
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  pins_begin_anew_with_the_extension)
+    OLD='number_after_the_last_of(write_seq, newest_pin_seq(pins), SEQS_BETWEEN_PINS)' NEW='number_after_the_last_of(write_seq, 0, SEQS_BETWEEN_PINS)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
+  newest_pin_not_kept_by_a_new_extension)
+    OLD='FROM rowbranch.pin_state() WHERE newest_pin_seq > 0;' NEW='FROM rowbranch.pin_state() WHERE false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  database_entry_taken_by_a_new_extension)
+    OLD='slot_of_this_database(false)' NEW='slot_of_this_database(true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

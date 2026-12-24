@@ -1886,6 +1886,49 @@ SET client_min_messages = warning;
 DROP EXTENSION pg_rowbranch CASCADE;
 RESET client_min_messages;
 CREATE INDEX CONCURRENTLY beside_the_point_id ON beside_the_point (id);
+CREATE EXTENSION pg_rowbranch;
+SELECT last_value = newest_pin_seq AS number_kept_on_disk FROM rowbranch.write_seq, rowbranch.pin_state();
+ number_kept_on_disk 
+---------------------
+ t
+(1 row)
+
+CREATE TABLE made_anew (id integer PRIMARY KEY, n integer);
+INSERT INTO made_anew VALUES (1, 1);
+SELECT rowbranch.enable('made_anew');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('made_before');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE made_anew SET n = 2;
+SELECT rowbranch.create_branch('made_after');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'made_before';
+SELECT n FROM made_anew;
+ n 
+---
+ 1
+(1 row)
+
+SET rowbranch.branch = 'made_after';
+SELECT n FROM made_anew;
+ n 
+---
+ 2
+(1 row)
+
+RESET rowbranch.branch;
 \c :home :boot
 DROP DATABASE regress_rb_columns;
 DROP ROLE regress_rb_migrator;

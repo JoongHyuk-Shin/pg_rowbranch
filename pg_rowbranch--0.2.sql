@@ -2474,3 +2474,5 @@ ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 CREATE EVENT TRIGGER rowbranch_keep_rewrites_from_branches ON table_rewrite
     EXECUTE FUNCTION rowbranch.keep_rewrites_from_branches();
 ALTER EVENT TRIGGER rowbranch_keep_rewrites_from_branches ENABLE ALWAYS;
+
+SELECT setval('rowbranch.write_seq', newest_pin_seq) FROM rowbranch.pin_state() WHERE newest_pin_seq > 0;

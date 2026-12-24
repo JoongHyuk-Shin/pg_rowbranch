@@ -37,7 +37,7 @@ export FILL_SCRIPT="$(cd "$(dirname "$0")" && pwd)/fill_databases.sh"
 for db in rowbranch_low_a rowbranch_low_b "$KEEPER"; do
   dropdb --if-exists "$db" 2>/dev/null
   createdb "$db"
-  psql -X -q -At -d "$db" -c "create extension pg_rowbranch" -c "select rowbranch.pin_state()" > /dev/null
+  psql -X -q -At -d "$db" -c "create extension pg_rowbranch" -c "select rowbranch.create_branch('b')" > /dev/null
 done
 seen=$(psql -X -q -At -d "$KEEPER" 2>&1 <<'SQL'
 select 'attached ' || newest_pin_seq from rowbranch.pin_state();
@@ -47,13 +47,14 @@ SQL
 )
 filled=$(echo "$seen" | sed -n 's/^filled //p')
 new_session=$(echo "$seen" | sed -n 's/^new session //p')
+installed=$(echo "$seen" | sed -n 's/^installed beyond them //p')
 old_session=$(echo "$seen" | sed -n 's/^old session //p')
 for number in $(seq $((${filled:-0} + 1))); do
   dropdb --if-exists "rowbranch_fill_$number" 2>/dev/null
 done
 dropdb --if-exists "$KEEPER" 2>/dev/null
-echo "one_entry_per_database: databases_filled_until_refused=$filled newest_pin_seen_by_a_new_session=$new_session by_the_session_that_stayed=$old_session"
-if [ -z "$new_session" ] || [ "$new_session" != "$old_session" ] || [ "${filled:-70}" = 70 ]; then
+echo "one_entry_per_database: databases_filled_until_refused=$filled installed_in_one_more=$installed newest_pin_seen_by_a_new_session=$new_session by_the_session_that_stayed=$old_session"
+if [ "$installed" != 1 ] || [ -z "$new_session" ] || [ "$new_session" != "$old_session" ] || [ "${filled:-70}" = 70 ]; then
   echo "one_entry_per_database: FAIL"
   exit 1
 fi

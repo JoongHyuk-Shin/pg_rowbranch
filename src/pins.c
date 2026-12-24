@@ -62,10 +62,10 @@ static FullTransactionId own_pin_xid = {0};
 static int64 own_pin_seq = 0;
 static uint64 pins_taken = 0;
 
-static DatabasePins *slot_of_this_database(void);
+static DatabasePins *slot_of_this_database(bool is_wanted);
 static void free_slots_of_dropped_databases(void);
 static int64 newest_pin_seq(DatabasePins *pins);
-static int64 number_after_the_last_of(Oid sequence, int64 step);
+static int64 number_after_the_last_of(Oid sequence, int64 at_least, int64 step);
 
 static void
 request_shared_memory(void)
@@ -114,11 +114,11 @@ pins_of_this_database(void)
 		ereport(ERROR,
 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 				 errmsg("pg_rowbranch must be loaded through shared_preload_libraries")));
-	database_pins = slot_of_this_database();
+	database_pins = slot_of_this_database(true);
 	if (database_pins == NULL)
 	{
 		free_slots_of_dropped_databases();
-		database_pins = slot_of_this_database();
+		database_pins = slot_of_this_database(true);
 	}
 	if (database_pins == NULL)
 		ereport(ERROR,
@@ -128,7 +128,7 @@ pins_of_this_database(void)
 }
 
 static DatabasePins *
-slot_of_this_database(void)
+slot_of_this_database(bool is_wanted)
 {
 	DatabasePins *found = NULL;
 	int			slot;
@@ -139,7 +139,7 @@ slot_of_this_database(void)
 		if (shared_state->slots[slot].database == MyDatabaseId)
 			found = &shared_state->slots[slot];
 	}
-	for (slot = 0; slot < DATABASE_SLOTS && found == NULL; slot++)
+	for (slot = 0; is_wanted && slot < DATABASE_SLOTS && found == NULL; slot++)
 	{
 		if (shared_state->slots[slot].database == InvalidOid)
 		{
@@ -347,7 +347,7 @@ rowbranch_take_pin(PG_FUNCTION_ARGS)
 		snapshot_text = DatumGetCString(DirectFunctionCall1(pg_snapshot_out,
 															DirectFunctionCall1Coll(pg_current_snapshot, InvalidOid, (Datum) 0)));
 		PopActiveSnapshot();
-		pin_seq = number_after_the_last_of(write_seq, SEQS_BETWEEN_PINS);
+		pin_seq = number_after_the_last_of(write_seq, newest_pin_seq(pins), SEQS_BETWEEN_PINS);
 		publish_pin_seq(pins, pin_seq);
 	}
 	PG_FINALLY();
@@ -367,11 +367,11 @@ rowbranch_next_layer(PG_FUNCTION_ARGS)
 {
 	Oid			layer_seq = get_relname_relid("layer_seq", get_namespace_oid("rowbranch", false));
 
-	PG_RETURN_DATUM(DirectFunctionCall1(int84, Int64GetDatum(number_after_the_last_of(layer_seq, 1))));
+	PG_RETURN_DATUM(DirectFunctionCall1(int84, Int64GetDatum(number_after_the_last_of(layer_seq, 0, 1))));
 }
 
 static int64
-number_after_the_last_of(Oid sequence, int64 step)
+number_after_the_last_of(Oid sequence, int64 at_least, int64 step)
 {
 	LOCAL_FCINFO(last_value, 1);
 	Datum		last;
@@ -382,7 +382,7 @@ number_after_the_last_of(Oid sequence, int64 step)
 	last_value->args[0].value = ObjectIdGetDatum(sequence);
 	last_value->args[0].isnull = false;
 	last = pg_sequence_last_value(last_value);
-	number = (last_value->isnull ? 0 : DatumGetInt64(last)) + step;
+	number = Max(last_value->isnull ? 0 : DatumGetInt64(last), at_least) + step;
 	DirectFunctionCall2(setval_oid, ObjectIdGetDatum(sequence), Int64GetDatum(number));
 	UnlockRelationOid(sequence, ShareUpdateExclusiveLock);
 	return number;
@@ -391,14 +391,14 @@ number_after_the_last_of(Oid sequence, int64 step)
 Datum
 rowbranch_pin_state(PG_FUNCTION_ARGS)
 {
-	DatabasePins *pins = pins_of_this_database();
+	DatabasePins *pins = database_pins != NULL ? database_pins : slot_of_this_database(false);
 	TupleDesc	result_type;
 	Datum		values[2];
 	bool		nulls[2] = {false, false};
 
 	if (get_call_result_type(fcinfo, NULL, &result_type) != TYPEFUNC_COMPOSITE)
 		elog(ERROR, "rowbranch.pin_state() must return a row");
-	values[0] = Int64GetDatum((int64) pg_atomic_read_u64(&pins->newest_pin_seq));
-	values[1] = Int32GetDatum((int32) pg_atomic_read_u32(&pins->pins_being_taken));
+	values[0] = Int64GetDatum(pins == NULL ? 0 : (int64) pg_atomic_read_u64(&pins->newest_pin_seq));
+	values[1] = Int32GetDatum(pins == NULL ? 0 : (int32) pg_atomic_read_u32(&pins->pins_being_taken));
 	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(result_type), values, nulls)));
 }
