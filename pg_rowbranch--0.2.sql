@@ -465,7 +465,8 @@ BEGIN
                        rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name)
            INTO is_null_at_the_pin;
         IF is_null_at_the_pin THEN
-            RAISE EXCEPTION 'column "%" of table % is null in a row that branch "%" reads or changed', column_name, tbl, branch.name USING ERRCODE = '23502';
+            RAISE EXCEPTION 'column "%" of table % is null in a row that %', column_name, tbl,
+                CASE WHEN branch.is_tag THEN format('tag "%s" shows', branch.name) ELSE format('branch "%s" reads or changed', branch.name) END USING ERRCODE = '23502';
         END IF;
     END LOOP;
 END

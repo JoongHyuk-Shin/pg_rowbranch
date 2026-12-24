@@ -889,6 +889,12 @@ SELECT rowbranch.create_branch('unproved');
  
 (1 row)
 
+SELECT rowbranch.create_tag('unproven_before');
+ create_tag 
+------------
+ 
+(1 row)
+
 ALTER TABLE unproven ADD CONSTRAINT unproven_w NOT NULL w NOT VALID;
 UPDATE unproven SET w = 0, p = ROW(1, 1) WHERE id = 1;
 SET rowbranch.branch = 'unproved';
@@ -908,6 +914,14 @@ ERROR:  column "w" of table public.unproven is null in a row that branch "unprov
 SELECT rowbranch.drop_branch('unproved');
  drop_branch 
 -------------
+ 
+(1 row)
+
+ALTER TABLE unproven VALIDATE CONSTRAINT unproven_w;
+ERROR:  column "w" of table public.unproven is null in a row that tag "unproven_before" shows
+SELECT rowbranch.drop_tag('unproven_before');
+ drop_tag 
+----------
  
 (1 row)
 
