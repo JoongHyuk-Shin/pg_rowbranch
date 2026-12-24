@@ -707,6 +707,7 @@ BEGIN
         RAISE EXCEPTION 'table %, enabled for branching, cannot have a foreign key added or validated in a transaction above READ COMMITTED', held.conrelid::regclass
             USING ERRCODE = '0A000';
     END IF;
+    PERFORM rowbranch.refuse_a_broken_key(held, 'main', format('SELECT * FROM %s', held.conrelid::regclass), format('SELECT * FROM %s', held.confrelid::regclass));
     FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE NOT b.is_tag ORDER BY b.name LOOP
         PERFORM rowbranch.refuse_a_broken_key(held, branch.name,
                                               rowbranch.read_of_a_key_table_sql(held.conrelid, branch.pin, branch.layer, branch.layers_under, branch.pins_under),

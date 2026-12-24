@@ -3085,6 +3085,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   deferrable_triggers_called_behind_the_others)
     OLD='ELSE 0 END, t.tgname, t.tginitdeferred' NEW='ELSE 0 END, (CASE WHEN t.tgdeferrable THEN '"'"'zz_'"'"' ELSE '"'"''"'"' END || t.tgname)::name, t.tginitdeferred' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  broken_keys_of_main_not_asked)
+    OLD='    PERFORM rowbranch.refuse_a_broken_key(held, '\''main'\'',' NEW='    PERFORM format('\''%%s%%s%%s'\'',' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_of_partitions_asked)
     OLD="c.contype = 'f' AND c.conparentid = 0 AND NOT c.conperiod" NEW="c.contype = 'f' AND NOT c.conperiod" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   names_changed_between_triggers_not_followed)

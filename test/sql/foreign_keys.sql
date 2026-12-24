@@ -745,6 +745,19 @@ INSERT INTO of_whole VALUES (2, 50);
 ALTER TABLE whole ADD COLUMN added integer;
 SELECT rowbranch.drop_branch('beside_parts');
 
+CREATE TABLE mended (id integer PRIMARY KEY, mended_by integer);
+CREATE TABLE menders (id integer PRIMARY KEY);
+INSERT INTO menders VALUES (1);
+INSERT INTO mended VALUES (1, 1);
+SELECT rowbranch.enable('mended'), rowbranch.enable('menders'), rowbranch.create_branch('mending');
+INSERT INTO mended VALUES (2, 2);
+SET rowbranch.branch = 'mending';
+ALTER TABLE mended ADD CONSTRAINT broken_on_main FOREIGN KEY (mended_by) REFERENCES menders;
+ALTER TABLE mended ADD CONSTRAINT broken_on_main FOREIGN KEY (mended_by) REFERENCES menders NOT VALID;
+ALTER TABLE mended VALIDATE CONSTRAINT broken_on_main;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('mending');
+
 BEGIN;
 SET LOCAL rowbranch.branch = 'defaulting';
 DELETE FROM read_parent WHERE id = 7;

@@ -1409,6 +1409,30 @@ SELECT rowbranch.drop_branch('beside_parts');
  
 (1 row)
 
+CREATE TABLE mended (id integer PRIMARY KEY, mended_by integer);
+CREATE TABLE menders (id integer PRIMARY KEY);
+INSERT INTO menders VALUES (1);
+INSERT INTO mended VALUES (1, 1);
+SELECT rowbranch.enable('mended'), rowbranch.enable('menders'), rowbranch.create_branch('mending');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
+(1 row)
+
+INSERT INTO mended VALUES (2, 2);
+SET rowbranch.branch = 'mending';
+ALTER TABLE mended ADD CONSTRAINT broken_on_main FOREIGN KEY (mended_by) REFERENCES menders;
+ERROR:  insert or update on table "mended" violates foreign key constraint "broken_on_main"
+ALTER TABLE mended ADD CONSTRAINT broken_on_main FOREIGN KEY (mended_by) REFERENCES menders NOT VALID;
+ALTER TABLE mended VALIDATE CONSTRAINT broken_on_main;
+ERROR:  insert or update on table "mended" violates foreign key constraint "broken_on_main"
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('mending');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 BEGIN;
 SET LOCAL rowbranch.branch = 'defaulting';
 DELETE FROM read_parent WHERE id = 7;
@@ -1470,7 +1494,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    54
+    56
 (1 row)
 
 RESET search_path;
