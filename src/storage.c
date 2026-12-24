@@ -794,6 +794,11 @@ rowbranch_method_that_excludes(PG_FUNCTION_ARGS)
 	Oid			access_method = index->rd_rel->relam;
 	const char *method = NULL;
 
+	if (!index->rd_index->indisexclusion)
+	{
+		index_close(index, AccessShareLock);
+		PG_RETURN_NULL();
+	}
 	if (access_method == GIST_AM_OID || access_method == BTREE_AM_OID)
 		method = access_method == GIST_AM_OID ? "gist" : "btree";
 	else if (every_operator_is_of(index, BTREE_AM_OID, BTEqualStrategyNumber))

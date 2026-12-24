@@ -2832,6 +2832,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_left_by_pg_upgrade_dropped_by_enable)
     OLD="    PERFORM rowbranch.refuse_left_behind(NULL);
 " NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  index_that_excludes_nothing_asked_for_its_operators)
+    OLD='	if (!index->rd_index->indisexclusion)
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
