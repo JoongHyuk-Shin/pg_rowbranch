@@ -54,6 +54,7 @@ PG_FUNCTION_INFO_V1(rowbranch_enable);
 PG_FUNCTION_INFO_V1(rowbranch_disable);
 PG_FUNCTION_INFO_V1(rowbranch_bind_to_table);
 PG_FUNCTION_INFO_V1(rowbranch_unbind_from_table);
+PG_FUNCTION_INFO_V1(rowbranch_drop_beside);
 PG_FUNCTION_INFO_V1(rowbranch_add_system_triggers);
 PG_FUNCTION_INFO_V1(rowbranch_copy_missing_value);
 PG_FUNCTION_INFO_V1(rowbranch_copy_generation_expression);
@@ -133,7 +134,8 @@ rowbranch_bind_to_table(PG_FUNCTION_ARGS)
 
 	rowbranch_require_own_storage_relation(beside.objectId);
 	require_owner(table.objectId);
-	recordDependencyOn(&beside, &table, DEPENDENCY_INTERNAL);
+	recordDependencyOn(&beside, &table, getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false) ?
+					   DEPENDENCY_INTERNAL : DEPENDENCY_AUTO);
 	PG_RETURN_VOID();
 }
 
@@ -144,6 +146,23 @@ rowbranch_unbind_from_table(PG_FUNCTION_ARGS)
 
 	rowbranch_require_own_storage_relation(beside_oid);
 	deleteDependencyRecordsForClass(RelationRelationId, beside_oid, RelationRelationId, DEPENDENCY_INTERNAL);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_drop_beside(PG_FUNCTION_ARGS)
+{
+	ObjectAddresses *beside = new_object_addresses();
+
+	for (int nth = 0; nth < PG_NARGS(); nth++)
+	{
+		ObjectAddress relation = {RelationRelationId, PG_GETARG_OID(nth), 0};
+
+		rowbranch_require_own_storage_relation(relation.objectId);
+		add_exact_object_address(&relation, beside);
+	}
+	performMultipleDeletions(beside, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
+	free_object_addresses(beside);
 	PG_RETURN_VOID();
 }
 

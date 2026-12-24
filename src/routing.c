@@ -193,6 +193,7 @@ static ExecutorStart_hook_type previous_executor_start_hook = NULL;
 static ExecutorRun_hook_type previous_executor_run_hook = NULL;
 static ExecutorFinish_hook_type previous_executor_finish_hook = NULL;
 static char *session_branch = NULL;
+static bool extension_was_here = false;
 static HTAB *cached_reads = NULL;
 static MemoryContext cached_reads_context = NULL;
 static uint64 cached_reads_generation = 0;
@@ -3998,7 +3999,14 @@ rowbranch_is_enabled_table(Oid table_oid)
 	char		layer_name[NAMEDATALEN];
 
 	if (!OidIsValid(storage_namespace))
+	{
+		if (extension_was_here && is_on_branch() && table_oid >= FirstNormalObjectId)
+			ereport(ERROR,
+					(errcode(MAKE_SQLSTATE('R', 'B', '4', '0', '4')),
+					 errmsg("branch \"%s\" does not exist", session_branch)));
 		return false;
+	}
+	extension_was_here = true;
 	snprintf(layer_name, sizeof(layer_name), "layer_%u", table_oid);
 	return OidIsValid(get_relname_relid(layer_name, storage_namespace));
 }

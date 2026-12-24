@@ -111,8 +111,10 @@ case "$mutation" in
     sed -i "s/format('0 AS rb_gone_%s', attnum)/format('NULL::integer AS rb_gone_%s', attnum)/" pg_rowbranch--0.2.sql
     echo $(($(grep -c "format('NULL::integer AS rb_gone_%s', attnum)" pg_rowbranch--0.2.sql) - 5)) ;;
   leave_relations_of_a_dropped_table)
-    sed -i 's/^\trecordDependencyOn(&beside, &table, DEPENDENCY_INTERNAL);$/\t(void) table;/' src/storage.c
-    grep -c '(void) table;' src/storage.c ;;
+    OLD='	recordDependencyOn(&beside, &table, getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false) ?
+					   DEPENDENCY_INTERNAL : DEPENDENCY_AUTO);
+' NEW='	(void) table;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   take_a_free_slot_before_the_own)
     sed -i 's/^\t\tif (shared_state->slots\[slot\].database == MyDatabaseId)$/\t\tif (shared_state->slots[slot].database == InvalidOid) break; else if (shared_state->slots[slot].database == MyDatabaseId)/' src/pins.c
     grep -c 'database == InvalidOid) break; else if' src/pins.c ;;
@@ -599,13 +601,13 @@ case "$mutation" in
     grep -c '^        NULL;$' pg_rowbranch--0.2.sql ;;
   rewrite_gate_off_in_replica)
     sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_rewrites_from_branches ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
-    echo $((3 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
+    echo $((4 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
   column_gate_off_in_replica)
     sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
-    echo $((3 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
+    echo $((4 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
   tables_joined_in_replica)
     sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_enabled_tables_apart ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
-    echo $((3 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
+    echo $((4 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
   columns_followed_as_the_caller)
     sed -i '/^rowbranch_call_as_the_owner_of_the_schema(/,/^}$/s/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\t(void) rowbranch_owner_of_the_extension_schema;/' src/columns.c
     grep -c '(void) rowbranch_owner_of_the_extension_schema;' src/columns.c ;;
@@ -2611,6 +2613,18 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END' NEW='c.reloptions' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   values_compared_at_a_cost_that_compiles_the_plan)
     OLD='COST 1000 SUPPORT' NEW='COST 1000000 SUPPORT' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  table_dropped_with_the_extension)
+    OLD='DEPENDENCY_INTERNAL : DEPENDENCY_AUTO' NEW='DEPENDENCY_INTERNAL : DEPENDENCY_INTERNAL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_dropped_on_its_own)
+    OLD='dropped.object_type = '"'"'table'"'"'' NEW='dropped.object_type = '"'"'view'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  storage_moved_on_its_own)
+    OLD='WHERE e.relid = recorded.oid)' NEW='WHERE e.relid IS NOT NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  branch_refused_where_the_extension_never_was)
+    OLD='extension_was_here && is_on_branch()' NEW='is_on_branch()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  table_of_another_extension_kept_as_its_own)
+    OLD='getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false)' NEW='OidIsValid(getExtensionOfObject(RelationRelationId, table.objectId))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  write_of_a_branch_that_went_with_the_extension)
+    OLD='is_on_branch() && table_oid >= FirstNormalObjectId' NEW='false && table_oid >= FirstNormalObjectId' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   database_entry_taken_by_a_new_extension)
     OLD='slot_of_this_database(false)' NEW='slot_of_this_database(true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;

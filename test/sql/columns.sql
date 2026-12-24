@@ -824,15 +824,38 @@ CALL rolls_back($1) \bind 2 \g
 SELECT count(*) AS rows_beside_the_point FROM beside_the_point;
 
 SELECT evtname, evtevent, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'rowbranch%' ORDER BY evtname;
+DROP TABLE :shaped_layer;
+DROP TABLE :shaped_history, :shaped_layer, :shaped_layer_history CASCADE;
+ALTER TABLE :shaped_layer_history SET SCHEMA public;
+CREATE TABLE rowbranch_storage.hist_1 (id integer);
+DROP TABLE rowbranch_storage.hist_1;
+INSERT INTO shaped (id, b) VALUES (-1, 77);
 SET client_min_messages = warning;
 DROP EXTENSION pg_rowbranch CASCADE;
 RESET client_min_messages;
+SET rowbranch.branch = 'gone_with_the_extension';
+UPDATE shaped SET b = 78 WHERE id = -1;
+RESET rowbranch.branch;
+SELECT id, b FROM shaped WHERE id = -1;
+SELECT count(*) AS triggers_left FROM pg_trigger WHERE tgrelid = 'shaped'::regclass AND tgname LIKE 'rowbranch%';
+\c -
+SET rowbranch.branch = 'of_another_database';
+SELECT id, b FROM shaped WHERE id = -1;
+RESET rowbranch.branch;
 CREATE INDEX CONCURRENTLY beside_the_point_id ON beside_the_point (id);
 CREATE EXTENSION pg_rowbranch;
 SELECT last_value = newest_pin_seq AS number_kept_on_disk FROM rowbranch.write_seq, rowbranch.pin_state();
 CREATE TABLE made_anew (id integer PRIMARY KEY, n integer);
 INSERT INTO made_anew VALUES (1, 1);
 SELECT rowbranch.enable('made_anew');
+CREATE TABLE of_another_extension (id integer PRIMARY KEY);
+ALTER EXTENSION plpgsql ADD TABLE of_another_extension;
+SELECT rowbranch.enable('of_another_extension');
+ALTER TABLE of_another_extension ALTER COLUMN id TYPE bigint;
+SELECT rowbranch.disable('of_another_extension');
+ALTER EXTENSION plpgsql DROP TABLE of_another_extension;
+CREATE TRIGGER rowbranch_history_1 AFTER INSERT ON of_another_extension FOR EACH ROW EXECUTE FUNCTION tsvector_update_trigger();
+DROP TRIGGER rowbranch_history_1 ON of_another_extension;
 SELECT rowbranch.create_branch('made_before');
 UPDATE made_anew SET n = 2;
 SELECT rowbranch.create_branch('made_after');
