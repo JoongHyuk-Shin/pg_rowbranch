@@ -1951,20 +1951,6 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='permission_holder_of(locked->relid, locked->perminfoindex)' NEW='permission_holder_of(locked->relid, 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claims_of_a_cursor_run_at_its_first_fetch)
     OLD='claims_as_it_starts = query_desc->operation == CMD_SELECT &&' NEW='claims_as_it_starts = false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  errors_of_a_claim_name_the_layer)
-    OLD='		run_claims_of(query_desc);
-	}
-' NEW='		run_claims_of(query_desc);
-	}
-	PG_CATCH();
-	{
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
-	PG_TRY();
-	{
-	}
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claim_of_a_lock_reads_merge_action)
     OLD='if (merge_support_walker((Node *) reach, NULL))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_moved_beside_a_lock_of_its_rows)

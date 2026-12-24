@@ -332,7 +332,6 @@ static bool read_listed_branch(Snapshot snapshot, int64 *listed_pin, int32 *list
 static void refuse_write_on_a_tag(void);
 static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
 static bool is_layer(Oid relation_oid);
-static void claim_as_the_cursor_opens(QueryDesc *query_desc);
 static void run_with_the_statement_noted(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void finish_with_the_statement_noted(QueryDesc *query_desc);
 static RowbranchStatement statement_of(QueryDesc *query_desc, RowbranchStatement *caller);
@@ -2930,26 +2929,9 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 	}
 	if (claims_as_it_starts)
 	{
-		claim_as_the_cursor_opens(query_desc);
+		run_claims_of(query_desc);
 		AfterTriggerEndQuery(query_desc->estate);
 	}
-}
-
-static void
-claim_as_the_cursor_opens(QueryDesc *query_desc)
-{
-	MemoryContext caller_context = CurrentMemoryContext;
-
-	PG_TRY();
-	{
-		run_claims_of(query_desc);
-	}
-	PG_CATCH();
-	{
-		raise_as_of_the_table(query_desc, caller_context);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
 }
 
 static void
