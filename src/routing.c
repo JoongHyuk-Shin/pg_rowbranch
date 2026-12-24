@@ -3786,7 +3786,7 @@ raise_unique_of_the_table(ErrorData *raised, List *names, Oid table_oid)
 			continue;
 		if (check_enable_rls(table_oid, InvalidOid, true) == RLS_ENABLED)
 			detail = NULL;
-		if (detail != NULL && strstr(detail, "(rb_layer, ") != NULL)
+		if (detail != NULL && (strstr(detail, "(rb_layer, ") != NULL || strstr(detail, "(\"rb_layer\", ") != NULL))
 			detail = without_leading_values(without_leading_values(detail, "=(", 1), "(", 1);
 		FlushErrorState();
 		ereport(ERROR,
@@ -3802,16 +3802,17 @@ raise_unique_of_the_table(ErrorData *raised, List *names, Oid table_oid)
 static void
 raise_exclusion_of_the_table(ErrorData *raised, List *names, Oid table_oid)
 {
+	static const char *const layer_names[] = {"(rb_layer, ", "(int4range(rb_layer, rb_layer, '[]'::text), ",
+	"(\"rb_layer\", ", "(\"int4range\"(\"rb_layer\", \"rb_layer\", '[]'::\"text\"), "};
+
 	for (int nth = 3; raised->sqlerrcode == ERRCODE_EXCLUSION_VIOLATION && raised->constraint_name != NULL && nth + 1 < list_length(names); nth += 2)
 	{
 		char	   *detail = raised->detail;
-		const char *layer_name;
 
 		if (strcmp(strVal(list_nth(names, nth)), raised->constraint_name) != 0)
 			continue;
-		layer_name = detail != NULL && strstr(detail, "(int4range(rb_layer, rb_layer, '[]'::text), ") != NULL ? "(int4range(rb_layer, rb_layer, '[]'::text), " : "(rb_layer, ";
-		if (detail != NULL)
-			detail = without_the_layer_of_a_key(without_the_layer_of_a_key(detail, layer_name, " conflicts with existing key "), layer_name, "Key ");
+		for (int form = 0; detail != NULL && form < lengthof(layer_names); form++)
+			detail = without_the_layer_of_a_key(without_the_layer_of_a_key(detail, layer_names[form], " conflicts with existing key "), layer_names[form], "Key ");
 		if (check_enable_rls(table_oid, InvalidOid, true) == RLS_ENABLED)
 			detail = _("Key conflicts with existing key.");
 		FlushErrorState();

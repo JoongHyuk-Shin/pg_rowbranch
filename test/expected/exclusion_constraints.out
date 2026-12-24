@@ -526,6 +526,14 @@ DETAIL:  Key (code)=(6) already exists.
 INSERT INTO packed VALUES (7, 7, '[4,9)');
 ERROR:  conflicting key value violates exclusion constraint "packed_apart"
 DETAIL:  Key (during)=([4,9)) conflicts with existing key (during)=([4,5)).
+SET quote_all_identifiers = on;
+INSERT INTO packed VALUES (7, 6, '[8,9)');
+ERROR:  duplicate key value violates unique constraint "packed_code"
+DETAIL:  Key ("code")=(6) already exists.
+INSERT INTO packed VALUES (7, 7, '[4,9)');
+ERROR:  conflicting key value violates exclusion constraint "packed_apart"
+DETAIL:  Key ("during")=([4,9)) conflicts with existing key ("during")=([4,5)).
+RESET quote_all_identifiers;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('packing');
  drop_branch 

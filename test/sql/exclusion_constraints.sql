@@ -192,6 +192,10 @@ INSERT INTO packed VALUES (7, 6, '[8,9)') ON CONFLICT (code) DO UPDATE SET durin
 INSERT INTO packed VALUES (7, 7, '[1,9)') ON CONFLICT ON CONSTRAINT packed_apart DO NOTHING;
 INSERT INTO packed VALUES (7, 6, '[8,9)');
 INSERT INTO packed VALUES (7, 7, '[4,9)');
+SET quote_all_identifiers = on;
+INSERT INTO packed VALUES (7, 6, '[8,9)');
+INSERT INTO packed VALUES (7, 7, '[4,9)');
+RESET quote_all_identifiers;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('packing');
 DROP TABLE packed;

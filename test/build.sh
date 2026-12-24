@@ -2485,9 +2485,13 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='		(void) raise_exclusion_of_the_table;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   detail_of_an_exclusion_with_the_layer)
-    OLD='			detail = without_the_layer_of_a_key(without_the_layer_of_a_key(detail, layer_name, " conflicts with existing key "), layer_name, "Key ");
+    OLD='			detail = without_the_layer_of_a_key(without_the_layer_of_a_key(detail, layer_names[form], " conflicts with existing key "), layer_names[form], "Key ");
 ' NEW='			(void) without_the_layer_of_a_key;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  quoted_layer_left_in_the_detail_of_an_exclusion)
+    OLD='form < lengthof(layer_names)' NEW='form < 2' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  quoted_layer_left_in_the_detail_of_a_unique_value)
+    OLD=' || strstr(detail, "(\"rb_layer\", ") != NULL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   inherited_rows_not_asked_for_exclusions)
     OLD='WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0)' NEW='WHERE false AND rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   exclusions_read_without_the_index)
