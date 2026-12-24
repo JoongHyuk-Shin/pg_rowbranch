@@ -646,7 +646,8 @@ $$;
 
 CREATE FUNCTION rowbranch.layer_trigger_sql(layer regclass, relay text, held_by oid, is_deferred boolean, keys_asked text) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT format('CREATE %sTRIGGER rb_%s %s ON %s %s FOR EACH ROW WHEN (rowbranch.%s()) EXECUTE FUNCTION rowbranch.%I(%L)', CASE WHEN held_by <> 0 THEN 'CONSTRAINT ' END, relay,
+    SELECT format('CREATE %sTRIGGER rb_%s %s ON %s %s FOR EACH ROW WHEN (rowbranch.%s()) EXECUTE FUNCTION rowbranch.%I(%L)', CASE WHEN held_by <> 0 THEN 'CONSTRAINT ' END,
+                  CASE WHEN held_by <> 0 THEN CASE relay WHEN 'relay_rows' THEN 'relay_to_key' WHEN 'relay_moved_keys' THEN 'relay_to_moved_key' ELSE relay END ELSE relay END,
                   CASE relay WHEN 'relay_before' THEN 'BEFORE INSERT OR UPDATE' ELSE 'AFTER INSERT OR UPDATE' END,
                   layer,
                   CASE WHEN held_by <> 0 THEN 'DEFERRABLE INITIALLY ' || CASE WHEN is_deferred THEN 'DEFERRED' ELSE 'IMMEDIATE' END END,

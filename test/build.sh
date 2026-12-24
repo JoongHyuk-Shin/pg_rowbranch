@@ -3022,6 +3022,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='        CONTINUE WHEN call <> '"'"'drop_branch'"'"' AND NOT rowbranch.hold(storage.relid, call IN ('"'"'merge'"'"', '"'"'merge_from'"'"'));
 ' NEW='        PERFORM rowbranch.hold(storage.relid, call IN ('"'"'merge'"'"', '"'"'merge_from'"'"')) WHERE call <> '"'"'drop_branch'"'"';
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  deferrable_key_asked_ahead_of_the_actions)
+    OLD="WHEN 'relay_rows' THEN 'relay_to_key'" NEW="WHEN 'relay_rows' THEN 'relay_ahead'" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

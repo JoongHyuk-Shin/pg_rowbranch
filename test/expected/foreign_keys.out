@@ -285,7 +285,7 @@ SELECT rowbranch.enable('added_parent'), rowbranch.enable('added_child');
 (1 row)
 
 CREATE VIEW key_triggers AS SELECT count(*) AS made, count(*) FILTER (WHERE tgdeferrable) AS deferrable, count(*) FILTER (WHERE tginitdeferred) AS deferred
-  FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid IN ('added_parent'::regclass, 'added_child'::regclass) AND t.tgname ~ '^rb_relay_(rows|moved_keys)';
+  FROM pg_trigger t JOIN rowbranch.enabled e ON t.tgrelid = e.layer WHERE e.relid IN ('added_parent'::regclass, 'added_child'::regclass) AND t.tgname ~ '^rb_relay_(rows|moved_keys|to_key|to_moved_key)';
 SET rowbranch.branch = 'keys';
 INSERT INTO added_child VALUES (2, 9);
 RESET rowbranch.branch;
@@ -1233,6 +1233,33 @@ SELECT rowbranch.drop_branch('defaulting');
 (1 row)
 
 COMMIT;
+CREATE TABLE named_twice (id integer PRIMARY KEY);
+CREATE TABLE names_twice (id integer PRIMARY KEY, taken_along integer REFERENCES named_twice ON DELETE CASCADE, left_alone integer REFERENCES named_twice DEFERRABLE);
+INSERT INTO named_twice VALUES (1), (2);
+INSERT INTO names_twice VALUES (1, 1, 1), (2, 2, 1);
+SELECT rowbranch.enable('named_twice'), rowbranch.enable('names_twice'), rowbranch.create_branch('naming');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
+(1 row)
+
+SET rowbranch.branch = 'naming';
+DELETE FROM named_twice WHERE id = 1;
+ERROR:  update or delete on table "named_twice" violates foreign key constraint "names_twice_left_alone_fkey" on table "names_twice"
+DELETE FROM names_twice WHERE id = 2;
+DELETE FROM named_twice WHERE id = 1;
+SELECT id FROM names_twice;
+ id 
+----
+(0 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('naming');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 SELECT count(rowbranch.drop_branch(name)) FROM (VALUES ('under_reading'), ('reading'), ('owned')) AS made(name);
  count 
 -------
@@ -1256,7 +1283,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    48
+    50
 (1 row)
 
 RESET search_path;
