@@ -11,6 +11,7 @@
 #include "catalog/pg_namespace.h"
 #include "catalog/pg_attrdef.h"
 #include "catalog/pg_collation.h"
+#include "catalog/pg_depend.h"
 #include "catalog/pg_constraint.h"
 #include "storage/lmgr.h"
 #include "tcop/pquery.h"
@@ -137,6 +138,41 @@ rowbranch_bind_to_table(PG_FUNCTION_ARGS)
 	recordDependencyOn(&beside, &table, getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false) ?
 					   DEPENDENCY_INTERNAL : DEPENDENCY_AUTO);
 	PG_RETURN_VOID();
+}
+
+bool
+rowbranch_is_bound_to_table(Oid beside_oid, Oid table_oid)
+{
+	static HTAB *bound = NULL;
+	ScanKeyData beside_is[2];
+	Relation	dependencies;
+	SysScanDesc scan;
+	HeapTuple	dependency;
+
+	if (!OidIsValid(beside_oid))
+		return false;
+	if (bound == NULL)
+	{
+		HASHCTL		control = {.keysize = sizeof(Oid), .entrysize = sizeof(Oid)};
+
+		bound = hash_create("pg_rowbranch relations beside tables", 64, &control, HASH_ELEM | HASH_BLOBS);
+	}
+	if (hash_search(bound, &beside_oid, HASH_FIND, NULL) != NULL)
+		return true;
+	dependencies = table_open(DependRelationId, AccessShareLock);
+	ScanKeyInit(&beside_is[0], Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
+	ScanKeyInit(&beside_is[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(beside_oid));
+	scan = systable_beginscan(dependencies, DependDependerIndexId, true, NULL, 2, beside_is);
+	while (HeapTupleIsValid(dependency = systable_getnext(scan)))
+	{
+		Form_pg_depend named = (Form_pg_depend) GETSTRUCT(dependency);
+
+		if (named->refclassid == RelationRelationId && named->refobjid == table_oid && named->deptype == DEPENDENCY_AUTO)
+			hash_search(bound, &beside_oid, HASH_ENTER, NULL);
+	}
+	systable_endscan(scan);
+	table_close(dependencies, AccessShareLock);
+	return hash_search(bound, &beside_oid, HASH_FIND, NULL) != NULL;
 }
 
 Datum

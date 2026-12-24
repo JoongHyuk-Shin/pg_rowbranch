@@ -4027,5 +4027,5 @@ rowbranch_is_enabled_table(Oid table_oid)
 	}
 	extension_was_here = true;
 	snprintf(layer_name, sizeof(layer_name), "layer_%u", table_oid);
-	return OidIsValid(get_relname_relid(layer_name, storage_namespace));
+	return rowbranch_is_bound_to_table(get_relname_relid(layer_name, storage_namespace), table_oid);
 }

@@ -1912,11 +1912,11 @@ SELECT evtname, evtevent, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'r
 (4 rows)
 
 DROP TABLE :shaped_layer;
-ERROR:  a relation that pg_rowbranch keeps beside a table cannot be dropped on its own
+ERROR:  a relation that pg_rowbranch keeps beside a table cannot be dropped, renamed or moved on its own
 DROP TABLE :shaped_history, :shaped_layer, :shaped_layer_history CASCADE;
-ERROR:  a relation that pg_rowbranch keeps beside a table cannot be dropped on its own
+ERROR:  a relation that pg_rowbranch keeps beside a table cannot be dropped, renamed or moved on its own
 ALTER TABLE :shaped_layer_history SET SCHEMA public;
-ERROR:  a relation that pg_rowbranch keeps beside a table cannot be renamed or moved
+ERROR:  a relation that pg_rowbranch keeps beside a table cannot be dropped, renamed or moved on its own
 CREATE TABLE rowbranch_storage.hist_1 (id integer);
 DROP TABLE rowbranch_storage.hist_1;
 INSERT INTO shaped (id, b) VALUES (-1, 77);
@@ -1958,6 +1958,30 @@ SELECT last_value = newest_pin_seq AS number_kept_on_disk FROM rowbranch.write_s
 
 CREATE TABLE made_anew (id integer PRIMARY KEY, n integer);
 INSERT INTO made_anew VALUES (1, 1);
+DO $$ BEGIN EXECUTE (SELECT string_agg(format('CREATE TABLE rowbranch_storage.%s (left_by integer)', beside || 'made_anew'::regclass::oid), ';') FROM unnest(ARRAY['hist_', 'layer_', 'lhist_']) AS beside); END $$;
+CREATE VIEW rowbranch.branch_1 AS SELECT true AS writes_wait_here;
+DO $$ BEGIN EXECUTE format('ALTER TABLE rowbranch_storage.hist_%s OWNER TO regress_rb_migrator', 'made_anew'::regclass::oid); END $$;
+CREATE TABLE of_any_kind ();
+SELECT relowner::regrole AS owner_the_dump_gave FROM pg_class WHERE relname = 'hist_' || 'made_anew'::regclass::oid;
+ owner_the_dump_gave 
+---------------------
+ regress_rb_migrator
+(1 row)
+
+SELECT count(*) AS taken_as_enabled FROM rowbranch.enabled;
+ taken_as_enabled 
+------------------
+                0
+(1 row)
+
+SET rowbranch.branch = 'of_the_dumped_database';
+SELECT n FROM made_anew;
+ n 
+---
+ 1
+(1 row)
+
+RESET rowbranch.branch;
 SELECT rowbranch.enable('made_anew');
  enable 
 --------

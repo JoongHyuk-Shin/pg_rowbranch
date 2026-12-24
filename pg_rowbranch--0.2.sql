@@ -13,7 +13,10 @@ SELECT tbl.oid::regclass AS relid,
   JOIN pg_class layer ON layer.relname = 'layer_' || tbl.oid
   JOIN pg_class history ON history.relnamespace = layer.relnamespace AND history.relname = 'hist_' || tbl.oid
   JOIN pg_class layer_history ON layer_history.relnamespace = layer.relnamespace AND layer_history.relname = 'lhist_' || tbl.oid
- WHERE layer.relnamespace = 'rowbranch_storage'::regnamespace;
+ WHERE layer.relnamespace = 'rowbranch_storage'::regnamespace
+   AND EXISTS (SELECT 1 FROM pg_depend bound
+                WHERE bound.classid = 'pg_class'::regclass AND bound.objid = layer.oid
+                  AND bound.refclassid = 'pg_class'::regclass AND bound.refobjid = tbl.oid AND bound.deptype = 'a');
 
 CREATE FUNCTION rowbranch.bind_to_table(beside regclass, tbl regclass) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_bind_to_table';
@@ -88,6 +91,7 @@ DECLARE
     key_columns text;
     table_columns text;
     last_made_as constant text := 'lhist_' || tbl::oid || '_making';
+    left_by_a_dump regclass;
     placeholders integer[];
     loosened record;
     placeholder record;
@@ -122,6 +126,10 @@ BEGIN
     IF rowbranch.has_column_made_from_tableoid(tbl) THEN
         RAISE EXCEPTION 'table % has a generated column that reads tableoid', shown USING ERRCODE = 'RB400';
     END IF;
+    FOR left_by_a_dump IN SELECT c.oid FROM pg_class c
+                           WHERE c.relnamespace = 'rowbranch_storage'::regnamespace AND c.relname IN (history_name, layer_name, layer_history_name) LOOP
+        EXECUTE format('DROP TABLE %s', left_by_a_dump);
+    END LOOP;
     table_columns := rowbranch.columns_like(tbl);
     placeholders := ARRAY(SELECT attnum::integer FROM pg_attribute WHERE attrelid = tbl AND attnum > 0 AND attgenerated <> '' ORDER BY attnum);
     EXECUTE format('CREATE TABLE rowbranch_storage.%I (%s, %s) WITH (fillfactor = 85)', history_name, stamp_columns, table_columns);
@@ -220,8 +228,9 @@ BEGIN
             UNION ALL
            SELECT i.inhrelid FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = command.objid AND c.relispartition) link
      WHERE command.classid = 'pg_class'::regclass
-       AND EXISTS (SELECT 1 FROM pg_class layer
-                    WHERE layer.relnamespace = 'rowbranch_storage'::regnamespace AND layer.relname = 'layer_' || link.enabled_table::oid)
+       AND EXISTS (SELECT 1 FROM pg_class layer JOIN pg_depend bound ON bound.classid = 'pg_class'::regclass AND bound.objid = layer.oid
+                    WHERE layer.relnamespace = 'rowbranch_storage'::regnamespace AND layer.relname = 'layer_' || link.enabled_table::oid
+                      AND bound.refclassid = 'pg_class'::regclass AND bound.refobjid = link.enabled_table AND bound.deptype = 'a')
      LIMIT 1;
     IF joined IS NOT NULL THEN
         RAISE EXCEPTION 'table % is enabled for branching and cannot be a partition or have children', joined USING ERRCODE = '42809';
@@ -930,7 +939,8 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_trigger recording JOIN pg_class recorded ON recorded.oid = recording.tgrelid
                 WHERE recording.tgfoid = 'rowbranch.record_history'::regproc AND recorded.relnamespace <> 'rowbranch_storage'::regnamespace
                   AND NOT EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = recorded.oid)) THEN
-        RAISE EXCEPTION 'a relation that pg_rowbranch keeps beside a table cannot be renamed or moved' USING ERRCODE = '2BP01';
+        RAISE EXCEPTION 'a relation that pg_rowbranch keeps beside a table cannot be dropped, renamed or moved on its own'
+            USING ERRCODE = '2BP01', HINT = 'rowbranch.disable() of the table drops it.';
     END IF;
     FOR storage IN SELECT e.* FROM rowbranch.enabled e JOIN pg_class c ON c.oid = e.relid WHERE c.relpersistence <> 'p' LOOP
         RAISE EXCEPTION 'table %, enabled for branching, cannot be made unlogged', storage.relid USING ERRCODE = '0A000';
@@ -966,9 +976,10 @@ BEGIN
         PERFORM rowbranch.note_rows_without_history();
     END LOOP;
     PERFORM rowbranch.give_to_the_owner_of(enabled_table.oid, beside.oid)
-       FROM pg_class beside
-       JOIN pg_class enabled_table ON enabled_table.oid = substring(beside.relname from '[0-9]+$')::oid
-      WHERE beside.relnamespace = 'rowbranch_storage'::regnamespace AND beside.relkind = 'r' AND beside.relowner <> enabled_table.relowner;
+       FROM rowbranch.enabled e
+       JOIN pg_class enabled_table ON enabled_table.oid = e.relid
+       JOIN pg_class beside ON beside.oid IN (e.history, e.layer, e.layer_history)
+      WHERE beside.relowner <> enabled_table.relowner;
     PERFORM rowbranch.refuse_values_held_twice(e.relid, out_of_step.to_copy)
        FROM rowbranch.enabled e
       CROSS JOIN LATERAL rowbranch.copies_out_of_step(e.relid, e.history, e.layer, e.layer_history) AS out_of_step
@@ -989,9 +1000,10 @@ CREATE FUNCTION rowbranch.keep_what_is_beside_a_table() RETURNS event_trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_event_trigger_dropped_objects() AS dropped
-                 JOIN pg_class tbl ON tbl.oid::text = substring(dropped.object_name from '^(?:l?hist|layer)_([0-9]+)$')
-                WHERE dropped.schema_name = 'rowbranch_storage' AND dropped.object_type = 'table') THEN
-        RAISE EXCEPTION 'a relation that pg_rowbranch keeps beside a table cannot be dropped on its own'
+                 JOIN pg_class tbl ON tbl.relname = dropped.address_names[2]
+                 JOIN pg_namespace n ON n.oid = tbl.relnamespace AND n.nspname = dropped.address_names[1]
+                WHERE dropped.object_type = 'trigger' AND dropped.address_names[3] = 'rowbranch_history_' || dropped.objid) THEN
+        RAISE EXCEPTION 'a relation that pg_rowbranch keeps beside a table cannot be dropped, renamed or moved on its own'
             USING ERRCODE = '2BP01', HINT = 'rowbranch.disable() of the table drops it.';
     END IF;
 END

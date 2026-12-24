@@ -2610,13 +2610,22 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   table_dropped_with_the_extension)
     OLD='DEPENDENCY_INTERNAL : DEPENDENCY_AUTO' NEW='DEPENDENCY_INTERNAL : DEPENDENCY_INTERNAL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   storage_dropped_on_its_own)
-    OLD='dropped.object_type = '"'"'table'"'"'' NEW='dropped.object_type = '"'"'view'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='dropped.object_type = '"'"'trigger'"'"'' NEW='dropped.object_type = '"'"'view'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   storage_moved_on_its_own)
     OLD='WHERE e.relid = recorded.oid)' NEW='WHERE e.relid IS NOT NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   branch_refused_where_the_extension_never_was)
     OLD='extension_was_here && is_on_branch()' NEW='is_on_branch()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   table_of_another_extension_kept_as_its_own)
     OLD='getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false)' NEW='OidIsValid(getExtensionOfObject(RelationRelationId, table.objectId))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  trigger_known_by_the_look_of_its_name)
+    OLD='dropped.address_names[3] = '\''rowbranch_history_'\'' || dropped.objid' NEW='dropped.address_names[3] ~ '\''^rowbranch_history_[0-9]+$'\''' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  restored_storage_given_to_another_owner)
+    OLD='       FROM rowbranch.enabled e
+       JOIN pg_class enabled_table ON enabled_table.oid = e.relid
+       JOIN pg_class beside ON beside.oid IN (e.history, e.layer, e.layer_history)
+      WHERE beside' NEW='       FROM pg_class beside
+       JOIN pg_class enabled_table ON enabled_table.oid = substring(beside.relname from '\''[0-9]+$'\'')::oid
+      WHERE beside.relnamespace = '\''rowbranch_storage'\''::regnamespace AND beside.relkind = '\''r'\'' AND beside' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   write_of_a_branch_that_went_with_the_extension)
     OLD='is_on_branch() && table_oid >= FirstNormalObjectId' NEW='false && table_oid >= FirstNormalObjectId' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   subquery_of_an_upsert_run_for_a_deleted_key)
@@ -2629,6 +2638,14 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='format('"'"'concat(rb_row.%I)'"'"'' NEW='format('"'"'NULL::text'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   own_key_not_shown_in_the_error)
     OLD='format('"'"'concat(excluded.%I)'"'"'' NEW='format('"'"'NULL::text'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  restored_storage_taken_for_an_enabled_table)
+    OLD='bound.deptype = '"'"'a'"'"');' NEW='bound.deptype = '"'"'a'"'"') IS NOT NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  restored_storage_read_on_a_branch)
+    OLD='return hash_search(bound, &beside_oid, HASH_FIND, NULL) != NULL;' NEW='return true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  restored_storage_in_the_way_of_enable)
+    OLD=''"'"'DROP TABLE %s'"'"', left_by_a_dump' NEW=''"'"'SELECT 1'"'"', left_by_a_dump' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  restored_view_in_the_way_of_a_branch)
+    OLD='CREATE OR REPLACE VIEW' NEW='CREATE VIEW' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
   key_shown_by_its_cast)
     OLD='format('"'"'concat(excluded.%I)'"'"'' NEW='format('"'"'excluded.%I::text'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   inherited_key_shown_by_its_cast)

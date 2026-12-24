@@ -51,7 +51,7 @@ rowbranch_keep_in_step_ahead_of_a_branch(PG_FUNCTION_ARGS)
 Datum
 rowbranch_make_view_of_a_branch(PG_FUNCTION_ARGS)
 {
-	run_past_the_gate(psprintf("CREATE VIEW rowbranch.branch_%d AS SELECT true AS writes_wait_here", PG_GETARG_INT32(0)));
+	run_past_the_gate(psprintf("CREATE OR REPLACE VIEW rowbranch.branch_%d AS SELECT true AS writes_wait_here", PG_GETARG_INT32(0)));
 	PG_RETURN_VOID();
 }
 

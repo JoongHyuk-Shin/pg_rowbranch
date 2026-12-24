@@ -66,7 +66,7 @@ A key type whose equality function calls another function without naming its sch
 
 `DROP EXTENSION pg_rowbranch` is refused while a table is enabled. With `CASCADE` it drops every branch and tag, and the enabled tables stay as plain tables with the rows of `main`. A session that still has `rowbranch.branch` set gets `RB404` for every table until it resets it.
 
-`pg_dump` does not carry branches. In the restored database an enabled table is a plain table with the rows of `main`, there is no branch and no tag, and the extension's storage relations arrive as plain tables, with a view `rowbranch.branch_<number>` for each branch that the first calls of `create_branch` stop at (`42P07`), one call for each: drop those views first; a session that sets `rowbranch.branch` to a branch's old name reads the rows of `main` there.
+`pg_dump` does not carry branches. In the restored database an enabled table is a plain table with the rows of `main`, there is no branch and no tag, and the extension's storage relations arrive as plain tables and views that nothing reads, which `enable` and `create_branch` replace where they need the name; a session that sets `rowbranch.branch` to a branch's old name reads the rows of `main` there.
 
 These go through on a branch and differ from a plain table:
 
