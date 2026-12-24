@@ -115,7 +115,6 @@ static void relay_key(RowbranchRowEvent *event, Trigger *trigger, bool of_a_key_
 static void ask_for_key_plans_of_a_branch(void);
 static bool is_key_trigger_to_relay(Trigger *trigger, Oid only_key);
 static void call_key_function(RowbranchRowEvent *event, Trigger *trigger, bool is_update, bool without_the_action);
-static bool is_key_still_there(RowbranchRowEvent *event, Oid key_oid);
 static void check_referenced_row_exists(RowbranchRowEvent *event, Oid key_oid);
 static bool has_values_to_check(RowbranchRowEvent *event, ForeignKey *key, Datum *values);
 static bool is_same_value(RowbranchRowEvent *event, AttrNumber attno, Datum value);
@@ -596,16 +595,16 @@ relay_key(RowbranchRowEvent *event, Trigger *trigger, bool of_a_key_move)
 			table_tuple_satisfies_snapshot(event->layer, event->new_layer_row, SnapshotSelf))
 			check_referenced_row_exists(event, trigger->tgconstraint);
 	}
-	else if (event->old_row == NULL)
+	else if (event->old_row == NULL || !RI_FKey_pk_upd_check_required(trigger, event->table, event->old_row, event->new_row))
 		return;
 	else if (is_update)
 	{
-		if (TRIGGER_FOR_UPDATE(trigger->tgtype) && RI_FKey_pk_upd_check_required(trigger, event->table, event->old_row, event->new_row))
+		if (TRIGGER_FOR_UPDATE(trigger->tgtype))
 			call_key_function(event, trigger, true, !rowbranch_is_enabled_table(trigger->tgconstrrelid));
 	}
 	else if (of_a_key_move && TRIGGER_FOR_UPDATE(trigger->tgtype))
 	{
-		if (trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || !is_key_still_there(event, trigger->tgconstraint))
+		if (trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || !rowbranch_is_key_still_there(event->table, event->old_row, trigger->tgconstraint))
 			call_key_function(event, trigger, true, true);
 	}
 	else if (!of_a_key_move && TRIGGER_FOR_DELETE(trigger->tgtype))
@@ -635,8 +634,6 @@ call_key_function(RowbranchRowEvent *event, Trigger *trigger, bool is_update, bo
 {
 	TriggerData relayed = {.type = T_TriggerData};
 	TupleTableSlot *row_after = event->new_row != NULL ? event->new_row : event->old_row;
-	FmgrInfo	function;
-	LOCAL_FCINFO(call, 0);
 
 	relayed.tg_event = (is_update ? TRIGGER_EVENT_UPDATE : TRIGGER_EVENT_DELETE) | TRIGGER_EVENT_ROW | TRIGGER_EVENT_AFTER;
 	relayed.tg_relation = event->table;
@@ -646,15 +643,13 @@ call_key_function(RowbranchRowEvent *event, Trigger *trigger, bool is_update, bo
 	relayed.tg_newslot = is_update ? row_after : NULL;
 	relayed.tg_newtuple = is_update ? ExecFetchSlotHeapTuple(row_after, true, NULL) : NULL;
 	if (without_the_action && trigger->tgfoid != F_RI_FKEY_RESTRICT_DEL && trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD)
-		fmgr_info(is_update ? F_RI_FKEY_NOACTION_UPD : F_RI_FKEY_NOACTION_DEL, &function);
+		rowbranch_call_key_action(&relayed, is_update ? F_RI_FKEY_NOACTION_UPD : F_RI_FKEY_NOACTION_DEL);
 	else
-		fmgr_info(trigger->tgfoid, &function);
-	InitFunctionCallInfoData(*call, &function, 0, InvalidOid, (Node *) &relayed, NULL);
-	FunctionCallInvoke(call);
+		rowbranch_call_key_action(&relayed, trigger->tgfoid);
 }
 
-static bool
-is_key_still_there(RowbranchRowEvent *event, Oid key_oid)
+bool
+rowbranch_is_key_still_there(Relation table, TupleTableSlot *old_row, Oid key_oid)
 {
 	HeapTuple	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(key_oid));
 	Datum		values[INDEX_MAX_KEYS];
@@ -668,8 +663,8 @@ is_key_still_there(RowbranchRowEvent *event, Oid key_oid)
 	DeconstructFkConstraintRow(constraint, &key.column_count, key.referencing, key.referenced, NULL, key.equality, NULL, NULL, NULL);
 	for (int nth = 0; nth < key.column_count && !is_there; nth++)
 	{
-		values[nth] = slot_getattr(event->old_row, key.referenced[nth], &is_there);
-		key.types[nth] = TupleDescAttr(RelationGetDescr(event->table), key.referenced[nth] - 1)->atttypid;
+		values[nth] = slot_getattr(old_row, key.referenced[nth], &is_there);
+		key.types[nth] = TupleDescAttr(RelationGetDescr(table), key.referenced[nth] - 1)->atttypid;
 	}
 	is_there = is_there || is_row_there(&key, values);
 	ReleaseSysCache(constraint);

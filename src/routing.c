@@ -76,6 +76,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define BRANCH_LIST_IS_TAG 5
 #define BRANCH_LOCK_MARK "rb_lock: the entry that holds the lock of the branch for a write, as named by pg_rowbranch"
 #define MAIN_ARM_MARK "rb_main: the arm of a branch read over the table itself, as named by pg_rowbranch"
+#define GIVER_ARM_MARK "rb_giver: the table itself in the rows the branch given by a merge reads, as named by pg_rowbranch"
 #define CLAIM_MARK "rb_claim: the copy of inherited rows ahead of a branch write, as named by pg_rowbranch"
 #define LOCK_CLAIM_MARK "rb_claim: the copy of inherited rows ahead of a row lock on a branch, as named by pg_rowbranch"
 #define PERMISSION_HOLDER_MARK "rb_checked: the entry that keeps the privileges of the table checked, as named by pg_rowbranch"
@@ -91,6 +92,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 StaticAssertDecl(sizeof(MOVED_MARK) > NAMEDATALEN, "a statement must not be able to name a WITH query as the moved rows are named");
 StaticAssertDecl(sizeof(NEW_KEYS_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the rows at their new keys");
 StaticAssertDecl(sizeof(MAIN_ARM_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the table arm");
+StaticAssertDecl(sizeof(GIVER_ARM_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the table arm of the branch given");
 StaticAssertDecl(sizeof(CLAIM_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the claim");
 StaticAssertDecl(sizeof(LOCK_CLAIM_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the claim ahead of a lock");
 StaticAssertDecl(sizeof(PERMISSION_HOLDER_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the privilege holder");
@@ -512,6 +514,11 @@ own_statement_walker(Node *node, void *context)
 			else if (OidIsValid(role_to_run_as) &&
 					 object_aclcheck(NamespaceRelationId, schema_of_relation, role_to_run_as, ACL_USAGE) != ACLCHECK_OK)
 				aclcheck_error(ACLCHECK_NO_PRIV, OBJECT_SCHEMA, get_namespace_name(schema_of_relation));
+		}
+		foreach_node(RangeTblEntry, reference, statement->rtable)
+		{
+			if (reference->rtekind == RTE_RELATION && is_marked(reference, MAIN_ARM_ALIAS))
+				reference->eref->aliasname = pstrdup(GIVER_ARM_MARK);
 		}
 		return query_tree_walker(statement, own_statement_walker, context, 0);
 	}
@@ -2377,7 +2384,7 @@ is_read_of_enabled_table(Query *query, Index range_table_index, RouteContext *co
 
 	if (reference->rtekind != RTE_RELATION || reference->relkind != RELKIND_RELATION ||
 		range_table_index == query->resultRelation || !rowbranch_is_enabled_table(reference->relid) ||
-		list_member_ptr(context->permission_holders, reference))
+		is_marked(reference, GIVER_ARM_MARK) || list_member_ptr(context->permission_holders, reference))
 		return false;
 	if (names_system_column(query, range_table_index))
 		ereport(ERROR,
@@ -2887,7 +2894,7 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 			if (reference->rtekind != RTE_RELATION || reference->relkind != RELKIND_RELATION ||
 				!rowbranch_is_enabled_table(reference->relid))
 				continue;
-			if (is_marked(reference, PERMISSION_HOLDER_MARK))
+			if (is_marked(reference, PERMISSION_HOLDER_MARK) || is_marked(reference, GIVER_ARM_MARK))
 				continue;
 			if (list_member_int(statement->resultRelations, range_table_index) && !IsParallelWorker() &&
 				read_listed_branch(query_desc->snapshot, &listed_pin, &listed_layer, &is_tag) && is_tag)
@@ -2917,7 +2924,10 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 	else
 		standard_ExecutorStart(query_desc, eflags);
 	if (is_of_a_merge(query_desc, eflags))
+	{
 		rowbranch_silence_triggers(query_desc->estate);
+		rowbranch_leave_rows_given_to_their_parents(query_desc->estate);
+	}
 	if (claims_as_it_starts)
 	{
 		claim_as_the_cursor_opens(query_desc);

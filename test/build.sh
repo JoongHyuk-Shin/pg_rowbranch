@@ -2145,9 +2145,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='		(void) lfirst_oid(cell);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   merges_into_main_fire_triggers)
-    OLD='	if (is_of_a_merge(query_desc, eflags))
-		rowbranch_silence_triggers' NEW='	if (false)
-		rowbranch_silence_triggers' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='		rowbranch_silence_triggers(query_desc->estate);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merges_into_a_branch_fire_triggers)
     OLD=' && !rowbranch_statement.is_of_a_merge);
 }' NEW=');
@@ -2719,7 +2718,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   changed_row_of_an_earlier_wait_given_again)
     OLD='bms_is_member(recheck->epqParam, state->ss.ps.chgParam)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
   restricted_key_written_again_refused)
-    OLD='trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || !is_key_still_there(event, trigger->tgconstraint)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || !rowbranch_is_key_still_there(event->table, event->old_row, trigger->tgconstraint)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   branch_of_the_configuration_file_not_noted)
     OLD='	if (!OidIsValid(*storage_the_branch_is_of))
 		*storage_the_branch_is_of = storage_last_seen;' NEW='	if (!OidIsValid(*storage_the_branch_is_of))
@@ -2760,6 +2759,48 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	if (rows->setOperations != NULL)
 		return rows->limitOffset != NULL;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_given_follow_their_old_parent)
+    OLD='!is_action(function_oid) || !act_past_the_rows_given(fired)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  rows_given_on_main_follow_their_old_parent)
+    OLD='			written->ri_TrigFunctions[nth].fn_addr = act_on_the_children_there_were;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  no_child_follows_a_key_handed_over)
+    OLD='is_done = run_action(&key, fired) == 0 || !only_asks(&key)' NEW='is_done = true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  restricted_children_left_without_a_parent)
+    OLD=' || !only_asks(&key);' NEW=' || true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  restricted_key_handed_over_refused)
+    OLD='run_action(&key, fired) == 0 || ' NEW='(run_action(&key, fired), false) || ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  one_row_given_keeps_every_child)
+    OLD='"%srowbranch.same_key(g.%s, x.%s)"' NEW='"%strue OR rowbranch.same_key(g.%s, x.%s)"' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  rows_given_with_another_value_kept)
+    OLD='	appendStringInfoString(&text, " AND ");
+	append_key_condition(&text, key, "g");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  columns_to_set_null_not_told_apart)
+    OLD='bool		sets_some = key->column_count_to_set > 0 &&' NEW='bool		sets_some = false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  columns_of_a_delete_set_by_an_update)
+    OLD='key->column_count_to_set > 0 && (key->action == F_RI_FKEY_SETNULL_DEL || key->action == F_RI_FKEY_SETDEFAULT_DEL)' NEW='key->column_count_to_set > 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  actions_of_a_merge_run_as_the_owner_of_the_extension)
+    OLD='	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), security_context);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  actions_of_a_merge_run_as_the_caller)
+    OLD='SetUserIdAndSecContext(rowbranch_owner_of_relation(key->form->conrelid), caller_context | SECURITY_LOCAL_USERID_CHANGE | SECURITY_NOFORCE_RLS);' NEW='SetUserIdAndSecContext(caller, caller_context | SECURITY_LOCAL_USERID_CHANGE | SECURITY_NOFORCE_RLS);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  rows_given_told_by_the_layer_alone)
+    OLD='rows_the_giver_reads(RelationGetRelid(table))' NEW='psprintf("SELECT l.* FROM rowbranch_storage.layer_%u l JOIN rowbranch.branch_list b ON b.layer = l.rb_layer WHERE NOT l.rb_dead AND b.name = '\''%s'\''", RelationGetRelid(table), rowbranch_rows_given->branch)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  rows_given_read_as_the_branch_that_takes)
+    OLD='is_marked(reference, GIVER_ARM_MARK) || list_member_ptr(' NEW='list_member_ptr(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  table_in_the_rows_given_refused)
+    OLD='is_marked(reference, PERMISSION_HOLDER_MARK) || is_marked(reference, GIVER_ARM_MARK)' NEW='is_marked(reference, PERMISSION_HOLDER_MARK)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  action_undone_by_a_rule_not_told)
+    OLD='InvalidSnapshot, false, false, 0) != expected' NEW='InvalidSnapshot, false, false, 0) < 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  children_of_a_change_decided_against_moved)
+    OLD='if (!is_key_there && !rowbranch_rows_given->leaves_some_out)' NEW='if (!is_key_there)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  children_of_a_change_decided_against_left_alone)
+    OLD='if (is_done && !is_key_there)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  null_key_deleted_on_a_branch_asked)
+    OLD=' || !RI_FKey_pk_upd_check_required(trigger, event->table, event->old_row, event->new_row))
+		return;' NEW=')
+		return;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   copied_rows_stored_at_the_command_of_the_write)
     OLD='		;
 	CommandCounterIncrement();
@@ -2767,6 +2808,13 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	rowbranch_statement.writes' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_index_of_a_history_found_once)
     OLD='	if (!list_member_oid(indexes_of_the_history, target->key_index_oid))' NEW='	if (!OidIsValid(target->key_index_oid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  text_of_an_action_read_under_the_path_of_the_caller)
+    OLD='	(void) set_config_option("search_path", "pg_catalog, pg_temp", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	text = action_text(key);' NEW='	text = action_text(key);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  functions_of_an_action_run_under_a_fixed_path)
+    OLD='rowbranch_mark_next_statement_own(true, path_of_the_caller, running_role);' NEW='rowbranch_mark_next_statement_own(true, NULL, running_role);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  action_kept_under_another_path)
+    OLD='SPI_plan_is_valid(plan) && SearchPathMatchesCurrentEnvironment(source->search_path)' NEW='source != NULL && SPI_plan_is_valid(plan)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

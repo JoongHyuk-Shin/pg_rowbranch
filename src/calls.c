@@ -76,6 +76,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	Datum		returned = (Datum) 0;
 	uint64		kept_before = kept_rows_named;
 	bool		merge_in_the_caller = merge_is_under_way;
+	RowsGiven  *given_in_the_caller = rowbranch_rows_given;
 	Oid			caller;
 	int			caller_security_context;
 	FmgrInfo	body;
@@ -87,6 +88,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
 	merge_is_under_way = merges(body_name_of(fcinfo));
+	rowbranch_rows_given = NULL;
 	PG_TRY();
 	{
 		fmgr_info(LookupFuncName(list_make2(makeString("rowbranch"), makeString(body_name_of(fcinfo))), given + 2, argument_types, false), &body);
@@ -103,6 +105,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	PG_FINALLY();
 	{
 		merge_is_under_way = merge_in_the_caller;
+		rowbranch_end_giving(given_in_the_caller);
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
 	PG_END_TRY();

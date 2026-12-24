@@ -672,7 +672,7 @@ SELECT id, seen FROM counted ORDER BY id;
 RESET rowbranch.branch;
 SELECT rowbranch.merge('shapes');
 ERROR:  branch "shapes" changed a GENERATED ALWAYS identity column in 1 row(s), which rowbranch.merge() does not write yet
-CONTEXT:  PL/pgSQL function rowbranch.take_from_branch(text,text,oid,text) line 60 at RAISE
+CONTEXT:  PL/pgSQL function rowbranch.take_from_branch(text,text,oid,text) line 61 at RAISE
 PL/pgSQL function rowbranch.merge_body(text,oid,text) line 3 during statement block local variable initialization
 SELECT id, seen FROM counted ORDER BY id;
  id | seen 

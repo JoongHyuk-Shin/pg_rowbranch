@@ -30,6 +30,8 @@ typedef struct RowbranchStatement
 	struct RowbranchStatement *caller;
 } RowbranchStatement;
 
+typedef struct RowsGiven RowsGiven;
+
 typedef struct RowbranchRowEvent
 {
 	Relation	layer;
@@ -46,6 +48,7 @@ typedef struct RowbranchRowEvent
 extern RowbranchStatement rowbranch_statement;
 extern bool rowbranch_writes_are_copies;
 extern DestReceiver *rowbranch_destination_of_a_merge;
+extern RowsGiven *rowbranch_rows_given;
 
 extern void rowbranch_install_shared_memory_hooks(void);
 extern void rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid);
@@ -67,6 +70,10 @@ extern Oid	rowbranch_table_of_the_layer(Relation layer);
 extern bool rowbranch_is_dead(TupleTableSlot *layer_row);
 extern TupleTableSlot *rowbranch_store_row_of_the_table(TupleTableSlot *row, TupleTableSlot *layer_row);
 extern Bitmapset *rowbranch_columns_of_the_table(const Bitmapset *layer_columns);
+extern bool rowbranch_is_key_still_there(Relation table, TupleTableSlot *old_row, Oid key_oid);
+extern void rowbranch_leave_rows_given_to_their_parents(EState *estate);
+extern void rowbranch_end_giving(RowsGiven *given_next);
+extern void rowbranch_call_key_action(TriggerData *fired, Oid function_oid);
 extern void rowbranch_ask_no_check(ModifyTableState *writer);
 extern int	rowbranch_commands_stated(ModifyTableState *writer);
 extern bool rowbranch_fires_in_the_session(Trigger *trigger);
