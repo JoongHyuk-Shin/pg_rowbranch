@@ -2646,6 +2646,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD=''"'"'DROP TABLE %s'"'"', left_by_a_dump' NEW=''"'"'SELECT 1'"'"', left_by_a_dump' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   restored_view_in_the_way_of_a_branch)
     OLD='CREATE OR REPLACE VIEW' NEW='CREATE VIEW' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  a_unique_value_planned_as_a_third_of_the_table)
+    OLD='IsA(request, SupportRequestSelectivity)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/keys.c ;;
   key_shown_by_its_cast)
     OLD='format('"'"'concat(excluded.%I)'"'"'' NEW='format('"'"'excluded.%I::text'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   inherited_key_shown_by_its_cast)

@@ -168,6 +168,13 @@ $$;
 CREATE TABLE just_enabled (LIKE account INCLUDING ALL);
 SELECT rowbranch.enable('just_enabled');
 SELECT cost_of($$INSERT INTO just_enabled VALUES (20, 'a@x') ON CONFLICT (email) DO NOTHING$$) < current_setting('jit_above_cost')::numeric AS runs_without_compiling;
+CREATE TABLE changed_since (id integer PRIMARY KEY, code integer UNIQUE);
+INSERT INTO changed_since SELECT n, n FROM generate_series(1, 5000) AS n;
+SELECT rowbranch.enable('changed_since');
+RESET rowbranch.branch;
+UPDATE changed_since SET code = code;
+SET rowbranch.branch = 'upserting';
+EXPLAIN (COSTS OFF) INSERT INTO changed_since VALUES (5001, 7) ON CONFLICT (code) DO NOTHING \g (format=unaligned tuples_only=on) | grep -c 'Seq Scan on hist_'
 
 CREATE FUNCTION say_low() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE WARNING '% of %', TG_NAME, NEW.id; RETURN NULL; END $$;
 CREATE TRIGGER of_low AFTER UPDATE OF low ON named FOR EACH ROW EXECUTE FUNCTION say_low();

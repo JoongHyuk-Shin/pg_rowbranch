@@ -481,6 +481,19 @@ SELECT cost_of($$INSERT INTO just_enabled VALUES (20, 'a@x') ON CONFLICT (email)
  t
 (1 row)
 
+CREATE TABLE changed_since (id integer PRIMARY KEY, code integer UNIQUE);
+INSERT INTO changed_since SELECT n, n FROM generate_series(1, 5000) AS n;
+SELECT rowbranch.enable('changed_since');
+ enable 
+--------
+ 
+(1 row)
+
+RESET rowbranch.branch;
+UPDATE changed_since SET code = code;
+SET rowbranch.branch = 'upserting';
+EXPLAIN (COSTS OFF) INSERT INTO changed_since VALUES (5001, 7) ON CONFLICT (code) DO NOTHING \g (format=unaligned tuples_only=on) | grep -c 'Seq Scan on hist_'
+0
 CREATE FUNCTION say_low() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE WARNING '% of %', TG_NAME, NEW.id; RETURN NULL; END $$;
 CREATE TRIGGER of_low AFTER UPDATE OF low ON named FOR EACH ROW EXECUTE FUNCTION say_low();
 CREATE TRIGGER of_name AFTER UPDATE OF name ON named FOR EACH ROW EXECUTE FUNCTION say_low();

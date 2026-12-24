@@ -18,6 +18,7 @@ PG_FUNCTION_INFO_V1(rowbranch_same_key_support);
 PG_FUNCTION_INFO_V1(rowbranch_same_value_support);
 PG_FUNCTION_INFO_V1(rowbranch_same_key);
 
+static Selectivity share_of_a_unique_value(SupportRequestSelectivity *asked);
 static Expr *as_operand(Node *key, Oid operand_type);
 
 Datum
@@ -55,6 +56,11 @@ rowbranch_same_value_support(PG_FUNCTION_ARGS)
 	Oid			indexed_type;
 	Oid			equality;
 
+	if (IsA(request, SupportRequestSelectivity))
+	{
+		((SupportRequestSelectivity *) request)->selectivity = share_of_a_unique_value((SupportRequestSelectivity *) request);
+		PG_RETURN_POINTER(request);
+	}
 	if (!IsA(request, SupportRequestIndexCondition))
 		PG_RETURN_POINTER(NULL);
 	asked = (SupportRequestIndexCondition *) request;
@@ -70,6 +76,20 @@ rowbranch_same_value_support(PG_FUNCTION_ARGS)
 	asked->lossy = false;
 	PG_RETURN_POINTER(list_make1(make_opclause(equality, BOOLOID, false, as_operand(indexed, indexed_type), as_operand(other, indexed_type),
 											   InvalidOid, call->inputcollid)));
+}
+
+static Selectivity
+share_of_a_unique_value(SupportRequestSelectivity *asked)
+{
+	Relids		compared = pull_varnos(asked->root, (Node *) asked->args);
+	double		most_rows = 1;
+
+	for (int relid = -1; (relid = bms_next_member(compared, relid)) > 0;)
+	{
+		if (asked->root->simple_rel_array[relid] != NULL)
+			most_rows = Max(most_rows, asked->root->simple_rel_array[relid]->tuples);
+	}
+	return 1 / most_rows;
 }
 
 Datum
