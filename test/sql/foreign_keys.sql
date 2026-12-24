@@ -415,6 +415,21 @@ SELECT * FROM unproven_child ORDER BY id;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('unproving');
 
+CREATE TABLE kept_parent (id integer PRIMARY KEY, code integer UNIQUE);
+CREATE TABLE kept_child (id integer PRIMARY KEY, pid bigint REFERENCES kept_parent ON DELETE RESTRICT ON UPDATE RESTRICT, code bigint REFERENCES kept_parent (code) ON UPDATE RESTRICT);
+INSERT INTO kept_parent VALUES (1, 1), (5, 6);
+INSERT INTO kept_child VALUES (1, 1, NULL), (2, NULL, 6);
+SELECT rowbranch.enable('kept_parent');
+SELECT rowbranch.create_branch('keeping');
+SET rowbranch.branch = 'keeping';
+DELETE FROM kept_parent WHERE id = 1;
+UPDATE kept_parent SET id = 2 WHERE id = 1;
+UPDATE kept_parent SET id = 1 WHERE id = 1;
+UPDATE kept_parent SET id = 7 WHERE id = 5;
+UPDATE kept_parent SET id = 8, code = 9 WHERE id = 7;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('keeping');
+
 BEGIN;
 SET LOCAL rowbranch.branch = 'defaulting';
 DELETE FROM read_parent WHERE id = 7;

@@ -51,7 +51,7 @@ PG_FUNCTION_INFO_V1(rowbranch_has_pending_trigger_events);
 
 typedef struct KeptCheck
 {
-	Oid			key_oid;
+	Oid			asked_for[2];
 	SPIPlanPtr	plan;
 } KeptCheck;
 
@@ -63,6 +63,7 @@ typedef struct ForeignKey
 	AttrNumber	referenced[INDEX_MAX_KEYS];
 	Oid			equality[INDEX_MAX_KEYS];
 	Oid			types[INDEX_MAX_KEYS];
+	bool		is_asked_for_a_referenced_row;
 } ForeignKey;
 
 typedef enum KeyPlansAskedFor
@@ -114,6 +115,7 @@ static void relay_key(RowbranchRowEvent *event, Trigger *trigger, bool of_a_key_
 static void ask_for_key_plans_of_a_branch(void);
 static bool is_key_trigger_to_relay(Trigger *trigger, Oid only_key);
 static void call_key_function(RowbranchRowEvent *event, Trigger *trigger, bool is_update, bool without_the_action);
+static bool is_key_still_there(RowbranchRowEvent *event, Oid key_oid);
 static void check_referenced_row_exists(RowbranchRowEvent *event, Oid key_oid);
 static bool has_values_to_check(RowbranchRowEvent *event, ForeignKey *key, Datum *values);
 static bool is_same_value(RowbranchRowEvent *event, AttrNumber attno, Datum value);
@@ -602,7 +604,10 @@ relay_key(RowbranchRowEvent *event, Trigger *trigger, bool of_a_key_move)
 			call_key_function(event, trigger, true, !rowbranch_is_enabled_table(trigger->tgconstrrelid));
 	}
 	else if (of_a_key_move && TRIGGER_FOR_UPDATE(trigger->tgtype))
-		call_key_function(event, trigger, true, true);
+	{
+		if (trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || !is_key_still_there(event, trigger->tgconstraint))
+			call_key_function(event, trigger, true, true);
+	}
 	else if (!of_a_key_move && TRIGGER_FOR_DELETE(trigger->tgtype))
 		call_key_function(event, trigger, false, !rowbranch_is_enabled_table(trigger->tgconstrrelid));
 }
@@ -640,12 +645,35 @@ call_key_function(RowbranchRowEvent *event, Trigger *trigger, bool is_update, bo
 	relayed.tg_trigtuple = ExecFetchSlotHeapTuple(event->old_row, true, NULL);
 	relayed.tg_newslot = is_update ? row_after : NULL;
 	relayed.tg_newtuple = is_update ? ExecFetchSlotHeapTuple(row_after, true, NULL) : NULL;
-	if (without_the_action)
+	if (without_the_action && trigger->tgfoid != F_RI_FKEY_RESTRICT_DEL && trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD)
 		fmgr_info(is_update ? F_RI_FKEY_NOACTION_UPD : F_RI_FKEY_NOACTION_DEL, &function);
 	else
 		fmgr_info(trigger->tgfoid, &function);
 	InitFunctionCallInfoData(*call, &function, 0, InvalidOid, (Node *) &relayed, NULL);
 	FunctionCallInvoke(call);
+}
+
+static bool
+is_key_still_there(RowbranchRowEvent *event, Oid key_oid)
+{
+	HeapTuple	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(key_oid));
+	Datum		values[INDEX_MAX_KEYS];
+	ForeignKey	key;
+	bool		is_there = false;
+
+	if (!HeapTupleIsValid(constraint))
+		elog(ERROR, "cache lookup failed for constraint %u", key_oid);
+	key.form = (Form_pg_constraint) GETSTRUCT(constraint);
+	key.is_asked_for_a_referenced_row = true;
+	DeconstructFkConstraintRow(constraint, &key.column_count, key.referencing, key.referenced, NULL, key.equality, NULL, NULL, NULL);
+	for (int nth = 0; nth < key.column_count && !is_there; nth++)
+	{
+		values[nth] = slot_getattr(event->old_row, key.referenced[nth], &is_there);
+		key.types[nth] = TupleDescAttr(RelationGetDescr(event->table), key.referenced[nth] - 1)->atttypid;
+	}
+	is_there = is_there || is_row_there(&key, values);
+	ReleaseSysCache(constraint);
+	return is_there;
 }
 
 static void
@@ -658,6 +686,7 @@ check_referenced_row_exists(RowbranchRowEvent *event, Oid key_oid)
 	if (!HeapTupleIsValid(constraint))
 		elog(ERROR, "cache lookup failed for constraint %u", key_oid);
 	key.form = (Form_pg_constraint) GETSTRUCT(constraint);
+	key.is_asked_for_a_referenced_row = false;
 	DeconstructFkConstraintRow(constraint, &key.column_count, key.referencing, key.referenced, key.equality, NULL, NULL, NULL, NULL);
 	for (int nth = 0; nth < key.column_count; nth++)
 		key.types[nth] = TupleDescAttr(RelationGetDescr(event->table), key.referencing[nth] - 1)->atttypid;
@@ -731,16 +760,17 @@ is_row_there(ForeignKey *key, Datum *values)
 static SPIPlanPtr
 check_of_the_key(ForeignKey *key)
 {
+	Oid			asked_for[] = {key->form->oid, key->is_asked_for_a_referenced_row};
 	KeptCheck  *kept;
 	bool		is_kept;
 
 	if (kept_checks == NULL)
 	{
-		HASHCTL		shape = {.keysize = sizeof(Oid),.entrysize = sizeof(KeptCheck)};
+		HASHCTL		shape = {.keysize = 2 * sizeof(Oid),.entrysize = sizeof(KeptCheck)};
 
 		kept_checks = hash_create("pg_rowbranch foreign key checks", 32, &shape, HASH_ELEM | HASH_BLOBS);
 	}
-	kept = hash_search(kept_checks, &key->form->oid, HASH_ENTER, &is_kept);
+	kept = hash_search(kept_checks, asked_for, HASH_ENTER, &is_kept);
 	if (!is_kept)
 		kept->plan = NULL;
 	if (kept->plan != NULL && !SPI_plan_is_valid(kept->plan))

@@ -743,6 +743,38 @@ SELECT rowbranch.drop_branch('unproving');
  
 (1 row)
 
+CREATE TABLE kept_parent (id integer PRIMARY KEY, code integer UNIQUE);
+CREATE TABLE kept_child (id integer PRIMARY KEY, pid bigint REFERENCES kept_parent ON DELETE RESTRICT ON UPDATE RESTRICT, code bigint REFERENCES kept_parent (code) ON UPDATE RESTRICT);
+INSERT INTO kept_parent VALUES (1, 1), (5, 6);
+INSERT INTO kept_child VALUES (1, 1, NULL), (2, NULL, 6);
+SELECT rowbranch.enable('kept_parent');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('keeping');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'keeping';
+DELETE FROM kept_parent WHERE id = 1;
+ERROR:  update or delete on table "kept_parent" violates RESTRICT setting of foreign key constraint "kept_child_pid_fkey" on table "kept_child"
+UPDATE kept_parent SET id = 2 WHERE id = 1;
+ERROR:  update or delete on table "kept_parent" violates RESTRICT setting of foreign key constraint "kept_child_pid_fkey" on table "kept_child"
+UPDATE kept_parent SET id = 1 WHERE id = 1;
+UPDATE kept_parent SET id = 7 WHERE id = 5;
+UPDATE kept_parent SET id = 8, code = 9 WHERE id = 7;
+ERROR:  update or delete on table "kept_parent" violates RESTRICT setting of foreign key constraint "kept_child_code_fkey" on table "kept_child"
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('keeping');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 BEGIN;
 SET LOCAL rowbranch.branch = 'defaulting';
 DELETE FROM read_parent WHERE id = 7;
@@ -777,7 +809,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    34
+    35
 (1 row)
 
 RESET search_path;

@@ -2693,6 +2693,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 		bms_free' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   copies_of_an_earlier_transaction_counted)
     OLD='commands_that_copied.transaction != MyProc->vxid.lxid ||' NEW='false ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  restricted_delete_refused_as_no_action)
+    OLD=' && trigger->tgfoid != F_RI_FKEY_RESTRICT_DEL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  restricted_update_refused_as_no_action)
+    OLD=' && trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   source_of_a_user_held)
     OLD=' &&
 				rt_fetch(mark->rti, statement->rtable)->relkind == RELKIND_RELATION)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
@@ -2708,6 +2712,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
   changed_row_of_an_earlier_wait_given_again)
     OLD='bms_is_member(recheck->epqParam, state->ss.ps.chgParam)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  restricted_key_written_again_refused)
+    OLD='trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || !is_key_still_there(event, trigger->tgconstraint)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   union_of_a_merge_read_again)
     OLD='		if (tells_rows_without_a_match(query))
 			keep_unions_of_the_user_apart(query);
