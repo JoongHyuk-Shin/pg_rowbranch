@@ -51,7 +51,8 @@ static HTAB *history_targets = NULL;
 static HistoryTarget *history_target_of(Trigger *trigger);
 static void mark_as_emptied(Oid table_oid);
 static Oid	relation_named(char *qualified_name);
-static void record_superseded_version(HistoryTarget *target, Relation source, HeapTuple superseded, bool was_absent);
+static Relation open_key_index(HistoryTarget *target, Trigger *trigger, Relation history);
+static void record_superseded_version(HistoryTarget *target, Trigger *trigger, Relation source, HeapTuple superseded, bool was_absent);
 static bool has_columns_of(Relation history, Relation source);
 static bool find_trailing_record(Relation history, Relation key_index, Relation source, HeapTuple source_tuple, TupleTableSlot *found);
 static bool has_same_key(HistoryTarget *target, Relation source, HeapTuple left, HeapTuple right);
@@ -72,14 +73,14 @@ rowbranch_record_history(PG_FUNCTION_ARGS)
 	source = trigdata->tg_relation;
 	target = history_target_of(trigdata->tg_trigger);
 	if (TRIGGER_FIRED_BY_INSERT(trigdata->tg_event))
-		record_superseded_version(target, source, trigdata->tg_trigtuple, true);
+		record_superseded_version(target, trigdata->tg_trigger, source, trigdata->tg_trigtuple, true);
 	else if (TRIGGER_FIRED_BY_DELETE(trigdata->tg_event))
-		record_superseded_version(target, source, trigdata->tg_trigtuple, false);
+		record_superseded_version(target, trigdata->tg_trigger, source, trigdata->tg_trigtuple, false);
 	else
 	{
-		record_superseded_version(target, source, trigdata->tg_trigtuple, false);
+		record_superseded_version(target, trigdata->tg_trigger, source, trigdata->tg_trigtuple, false);
 		if (!has_same_key(target, source, trigdata->tg_trigtuple, trigdata->tg_newtuple))
-			record_superseded_version(target, source, trigdata->tg_newtuple, true);
+			record_superseded_version(target, trigdata->tg_trigger, source, trigdata->tg_newtuple, true);
 	}
 	return PointerGetDatum(NULL);
 }
@@ -124,7 +125,7 @@ rowbranch_record_truncate(PG_FUNCTION_ARGS)
 		bool		is_copy;
 		HeapTuple	truncated = ExecFetchSlotHeapTuple(row, false, &is_copy);
 
-		record_superseded_version(target, source, truncated, false);
+		record_superseded_version(target, trigdata->tg_trigger, source, truncated, false);
 		if (is_copy)
 			heap_freetuple(truncated);
 	}
@@ -193,7 +194,6 @@ history_target_of(Trigger *trigger)
 {
 	HistoryTarget *target;
 	Oid			history_oid;
-	Oid			key_index_oid;
 
 	if (history_targets == NULL)
 	{
@@ -211,10 +211,9 @@ history_target_of(Trigger *trigger)
 				(errcode(ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED),
 				 errmsg("rowbranch.record_history() takes the history relation and its key index")));
 	history_oid = relation_named(trigger->tgargs[0]);
-	key_index_oid = relation_named(trigger->tgargs[1]);
 	target = hash_search(history_targets, &trigger->tgoid, HASH_ENTER, NULL);
 	target->history_oid = history_oid;
-	target->key_index_oid = key_index_oid;
+	target->key_index_oid = InvalidOid;
 	return target;
 }
 
@@ -233,11 +232,22 @@ relation_named(char *qualified_name)
 	return relation_oid;
 }
 
+static Relation
+open_key_index(HistoryTarget *target, Trigger *trigger, Relation history)
+{
+	List	   *indexes_of_the_history = RelationGetIndexList(history);
+
+	if (!list_member_oid(indexes_of_the_history, target->key_index_oid))
+		target->key_index_oid = relation_named(trigger->tgargs[1]);
+	list_free(indexes_of_the_history);
+	return index_open(target->key_index_oid, RowExclusiveLock);
+}
+
 static void
-record_superseded_version(HistoryTarget *target, Relation source, HeapTuple superseded, bool was_absent)
+record_superseded_version(HistoryTarget *target, Trigger *trigger, Relation source, HeapTuple superseded, bool was_absent)
 {
 	Relation	history = table_open(target->history_oid, RowExclusiveLock);
-	Relation	key_index = index_open(target->key_index_oid, RowExclusiveLock);
+	Relation	key_index = open_key_index(target, trigger, history);
 	EState	   *estate = CreateExecutorState();
 	ResultRelInfo *history_info = makeNode(ResultRelInfo);
 	TupleTableSlot *record = MakeSingleTupleTableSlot(RelationGetDescr(history), &TTSOpsVirtual);

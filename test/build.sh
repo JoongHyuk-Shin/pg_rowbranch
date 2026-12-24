@@ -534,13 +534,13 @@ case "$mutation" in
     sed -i 's/add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ALWAYS, &history);/add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ON_ORIGIN, \&history);/' src/storage.c
     grep -c 'truncating, TRIGGER_FIRES_ON_ORIGIN' src/storage.c ;;
   truncate_records_nothing)
-    sed -i 's/^\t\trecord_superseded_version(target, source, truncated, false);$/\t\t(void) target;/' src/history.c
+    sed -i 's/^\t\trecord_superseded_version(target, trigdata->tg_trigger, source, truncated, false);$/\t\t(void) target;/' src/history.c
     grep -c '(void) target;' src/history.c ;;
   truncate_records_the_rows_of_its_snapshot)
     sed -i 's/rows_at_the_truncation = RegisterSnapshot(GetLatestSnapshot());/rows_at_the_truncation = RegisterSnapshot(GetTransactionSnapshot());/' src/history.c
     grep -c 'rows_at_the_truncation = RegisterSnapshot(GetTransactionSnapshot());' src/history.c ;;
   truncate_records_absent_rows)
-    sed -i 's/^\t\trecord_superseded_version(target, source, truncated, false);$/\t\trecord_superseded_version(target, source, truncated, true);/' src/history.c
+    sed -i 's/^\t\trecord_superseded_version(target, trigdata->tg_trigger, source, truncated, false);$/\t\trecord_superseded_version(target, trigdata->tg_trigger, source, truncated, true);/' src/history.c
     grep -c 'truncated, true);' src/history.c ;;
   truncate_reaches_the_table_from_a_branch)
     sed -i 's/^\tif (rowbranch_branch_of_the_session() != NULL)$/\tif (false)/' src/history.c
@@ -2765,6 +2765,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	CommandCounterIncrement();
 	rowbranch_statement.writes' NEW='		;
 	rowbranch_statement.writes' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_index_of_a_history_found_once)
+    OLD='	if (!list_member_oid(indexes_of_the_history, target->key_index_oid))' NEW='	if (!OidIsValid(target->key_index_oid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

@@ -1528,3 +1528,61 @@ SELECT rowbranch.drop_branch('older');
 (1 row)
 
 DROP TABLE beside_a_truncate;
+CREATE TABLE reindexed (id integer PRIMARY KEY, v text);
+INSERT INTO reindexed VALUES (1, 'one'), (2, 'two'), (3, 'three'), (4, 'four');
+SELECT rowbranch.enable('reindexed'), rowbranch.create_branch('beside_a_reindex'), rowbranch.create_tag('before_a_reindex');
+ enable | create_branch | create_tag 
+--------+---------------+------------
+        |               | 
+(1 row)
+
+UPDATE reindexed SET v = 'main' WHERE id = 1;
+SET rowbranch.branch = 'beside_a_reindex';
+UPDATE reindexed SET v = 'branch' WHERE id = 3;
+RESET rowbranch.branch;
+REINDEX SCHEMA CONCURRENTLY rowbranch_storage;
+UPDATE reindexed SET v = 'main again' WHERE id IN (1, 2);
+SET rowbranch.branch = 'beside_a_reindex';
+UPDATE reindexed SET v = 'branch again' WHERE id IN (3, 4);
+SELECT * FROM reindexed ORDER BY id;
+ id |      v       
+----+--------------
+  1 | one
+  2 | two
+  3 | branch again
+  4 | branch again
+(4 rows)
+
+SET rowbranch.branch = 'before_a_reindex';
+SELECT * FROM reindexed ORDER BY id;
+ id |   v   
+----+-------
+  1 | one
+  2 | two
+  3 | three
+  4 | four
+(4 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.merge('beside_a_reindex');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT * FROM reindexed ORDER BY id;
+ id |      v       
+----+--------------
+  1 | main again
+  2 | main again
+  3 | branch again
+  4 | branch again
+(4 rows)
+
+SELECT rowbranch.drop_branch('beside_a_reindex'), rowbranch.drop_tag('before_a_reindex');
+ drop_branch | drop_tag 
+-------------+----------
+             | 
+(1 row)
+
+DROP TABLE reindexed;
