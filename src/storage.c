@@ -104,6 +104,7 @@ static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named,
 static void exclude_among_one_branch(IndexStmt *copy, const char *excludes_by, Oid beside_oid);
 static bool every_operator_is_of(Relation index, Oid access_method, int strategy);
 static AttrMap *places_beside(Relation table, Oid beside_oid);
+static Relation table_under_check(Oid constraint_oid);
 static Node *check_of_the_layer(Oid constraint_oid, Oid layer_oid);
 static Node *check_expression(Oid constraint_oid, Oid *relation_oid);
 
@@ -473,11 +474,11 @@ rowbranch_generation_expression_is_copied(PG_FUNCTION_ARGS)
 	int			table_attnum = PG_GETARG_INT32(1);
 	Oid			beside_oid = PG_GETARG_OID(2);
 	int			fixed = PG_GETARG_INT32(3);
-	Relation	table = table_open(table_oid, AccessShareLock);
-	Relation	beside = table_open(beside_oid, AccessShareLock);
-	bool		is_copied = false;
+	Relation	table = try_table_open(table_oid, AccessShareLock);
+	Relation	beside = try_table_open(beside_oid, AccessShareLock);
+	bool		is_copied = table == NULL || beside == NULL;
 
-	if (table_attnum >= 1 && table_attnum <= RelationGetDescr(table)->natts && fixed >= 0 &&
+	if (!is_copied && table_attnum >= 1 && table_attnum <= RelationGetDescr(table)->natts && fixed >= 0 &&
 		table_attnum + fixed <= RelationGetDescr(beside)->natts)
 	{
 		Node	   *expression_of_table = TupleDescGetDefault(RelationGetDescr(table), table_attnum);
@@ -493,8 +494,10 @@ rowbranch_generation_expression_is_copied(PG_FUNCTION_ARGS)
 			is_copied = equal(map_variable_attnos(expression_of_table, 1, 0, places, InvalidOid, &found_whole_row), expression_beside);
 		}
 	}
-	table_close(beside, AccessShareLock);
-	table_close(table, AccessShareLock);
+	if (beside != NULL)
+		table_close(beside, AccessShareLock);
+	if (table != NULL)
+		table_close(table, AccessShareLock);
 	PG_RETURN_BOOL(is_copied);
 }
 
@@ -522,10 +525,34 @@ rowbranch_copy_check(PG_FUNCTION_ARGS)
 Datum
 rowbranch_check_is_copied(PG_FUNCTION_ARGS)
 {
-	Oid			layer_oid;
-	Node	   *copy = check_expression(PG_GETARG_OID(1), &layer_oid);
+	Oid			constraint_oid = PG_GETARG_OID(0);
+	Oid			copy_oid = PG_GETARG_OID(1);
+	Relation	table = table_under_check(constraint_oid);
+	bool		is_copied = true;
 
-	PG_RETURN_BOOL(equal(check_of_the_layer(PG_GETARG_OID(0), layer_oid), copy));
+	if (table != NULL && SearchSysCacheExists1(CONSTROID, ObjectIdGetDatum(copy_oid)))
+	{
+		Oid			layer_oid;
+		Node	   *copy = check_expression(copy_oid, &layer_oid);
+
+		is_copied = equal(check_of_the_layer(constraint_oid, layer_oid), copy);
+	}
+	if (table != NULL)
+		table_close(table, AccessShareLock);
+	PG_RETURN_BOOL(is_copied);
+}
+
+static Relation
+table_under_check(Oid constraint_oid)
+{
+	HeapTuple	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(constraint_oid));
+	Oid			table_oid;
+
+	if (!HeapTupleIsValid(constraint))
+		return NULL;
+	table_oid = ((Form_pg_constraint) GETSTRUCT(constraint))->conrelid;
+	ReleaseSysCache(constraint);
+	return try_table_open(table_oid, AccessShareLock);
 }
 
 static Node *

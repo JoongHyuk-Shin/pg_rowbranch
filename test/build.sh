@@ -346,7 +346,7 @@ case "$mutation" in
     sed -i '/^CREATE FUNCTION rowbranch.disable_body(/,/^\$\$;/s/^    IF EXISTS (SELECT 1 FROM rowbranch.branch_list) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
   keep_plans_of_dropped_branch)
-    sed -i 's/^\tCacheInvalidateRelcacheByRelid(PG_GETARG_OID(0));$/\t(void) fcinfo;/' src/routing.c
+    sed -i 's/^\t\tCacheInvalidateRelcacheByRelid(PG_GETARG_OID(0));$/\t\t(void) fcinfo;/' src/routing.c
     grep -c '(void) fcinfo;' src/routing.c ;;
   keep_reads_after_relation_change)
     sed -i '/^forget_on_relation_change(Datum arg, Oid relation_oid)$/,/^}$/s/^\tforget_cached_reads();$/\t(void) arg;/' src/routing.c
@@ -1637,7 +1637,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   history_of_the_own_transaction_dropped_when_the_branch_takes)
     in_function take_from_source ' AND rb_died_xid <> pg_current_xact_id()' '' ;;
   rows_the_source_took_and_gave_up_not_looked_at)
-    in_function keys_changed_under_sql 'IF taker.common_pin IS NOT NULL THEN' 'IF false THEN' ;;
+    in_function places_changed_under 'IF taker.common_pin IS NOT NULL THEN' 'IF false THEN' ;;
   what_the_branch_read_kept_when_it_takes)
     in_function take_from_source 'array_remove(taker.common_pin || (taker.pin || taker.pins_under), NULL)' ''"'"'{}'"'"'' ;;
   policies_passed_over_when_the_branch_takes)
@@ -1649,11 +1649,11 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   source_compared_as_it_is_now_when_the_branch_takes)
     in_function take_from_source 'rowbranch.read_sql(storage.relid, new_pin, NULL, true, new_layers, new_pins_under)' 'CASE WHEN taker.source = '"'"'main'"'"' THEN format('"'"'SELECT * FROM %s'"'"', storage.relid) ELSE rowbranch.branch_sql(storage.relid, taker.source) END' ;;
   rows_under_a_moved_layer_not_looked_at)
-    in_function keys_changed_under_sql 'IF taker.layers_under[level] <> new_layers[level] THEN' 'IF false THEN' ;;
+    in_function places_changed_under 'IF taker.layers_under[level] <> new_layers[level] THEN' 'IF false THEN' ;;
   rows_changed_in_a_layer_under_it_not_looked_at)
-    in_function keys_changed_under_sql 'ELSIF old_pins[level] <> new_pins[level] THEN' 'ELSIF false THEN' ;;
+    in_function places_changed_under 'ELSIF old_pins[level] <> new_pins[level] THEN' 'ELSIF false THEN' ;;
   rows_changed_in_main_not_looked_at)
-    in_function keys_changed_under_sql 'IF old_pins[levels + 1] <> new_pins[levels + 1] THEN' 'IF false THEN' ;;
+    in_function places_changed_under 'IF old_pins[levels + 1] <> new_pins[levels + 1] THEN' 'IF false THEN' ;;
   rows_the_branch_changed_too_counted_as_taken)
     in_function count_rows_to_take ' k%2$s%3$s%4$s WHERE NOT %5$s AND %6$s' ' k%2$s%3$s%4$s WHERE NOT %5$s' ;;
   deletes_taken_without_the_privilege)
@@ -2787,6 +2787,159 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   keys_of_whole_tables_looked_up_one_by_one)
     OLD="    PERFORM set_config('enable_nestloop', looks_up_each_key::text, true);
 " NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  read_moved_on_by_a_lock_alone)
+    OLD='	return !reads_for_a_statement || is_altered' NEW='	return true || is_altered' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  altered_table_waited_for_read_as_before)
+    OLD='	return !reads_for_a_statement || is_altered' NEW='	return !reads_for_a_statement && is_altered' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  policies_asked_ahead_of_the_wait_of_a_resolve)
+    perl -0pi -e '$places += s/(    IF NOT rowbranch\.hold\(tbl, keep = .theirs.\) THEN\n.*?    END IF;\n)(    IF rowbranch\.is_policed\(tbl, caller\) THEN\n.*?    END IF;\n)/$2$1/gs; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  ddl_waited_for_not_noticed)
+    OLD='	bool		is_changed = wait_for_the_lock(relation_oid, mode);' NEW='	bool		is_changed = (wait_for_the_lock(relation_oid, mode), false);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  ddl_on_a_layer_waited_for_not_noticed)
+    OLD='	if (is_changed)
+		snapshot_is_outdated = true;
+	if (relation == NULL)
+' NEW='	if (false)
+		snapshot_is_outdated = true;
+	if (relation == NULL)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  rows_written_beside_the_ddl_not_looked_at)
+    OLD='PushActiveSnapshot(is_changed && !IsolationUsesXactSnapshot() ? GetLatestSnapshot() : GetActiveSnapshot());' NEW='PushActiveSnapshot(GetActiveSnapshot());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  layer_kept_locked_while_a_table_is_waited_for)
+    OLD='	PopActiveSnapshot();
+	relation_close(relation, AccessShareLock);' NEW='	PopActiveSnapshot();
+	relation_close(relation, NoLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  dropped_layer_looked_into)
+    OLD='	Relation	relation = try_relation_open(relation_oid, NoLock);
+	Oid			index_by_layer' NEW='	Relation	relation = relation_open(relation_oid, NoLock);
+	Oid			index_by_layer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  rows_of_every_layer_looked_at)
+    OLD='layer_id != 0 ? 1 : 0, &in_the_layer' NEW='0, &in_the_layer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  every_death_taken_for_a_later_one)
+    OLD='is_found = died_after == NULL || died_after_the_pin(row, RelationGetDescr(relation), died_seq, died_xid, died_after);' NEW='is_found = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  death_ahead_of_the_pin_by_its_transaction_counted)
+    OLD='	return !FullTransactionIdEquals(DatumGetFullTransactionId(xid), pin->xid) &&
+		!Datum' NEW='	return !Datum' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  death_unfinished_at_the_pin_not_counted)
+    OLD='	return !FullTransactionIdEquals(DatumGetFullTransactionId(xid), pin->xid) &&
+' NEW='	return false &&
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  death_after_the_pin_told_by_the_snapshot_alone)
+    OLD='columns, &is_null)) > pin->seq)' NEW='columns, &is_null)) > pin->seq && false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  tables_changed_by_the_source_not_held_first)
+    OLD='           OR (by_the_source_too AND rowbranch.is_changed_under' NEW='           OR (false AND rowbranch.is_changed_under' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  table_dropped_beside_a_merge_from_the_source_kept)
+    OLD='        CONTINUE WHEN NOT rowbranch.hold(storage.relid, false);
+' NEW='        PERFORM rowbranch.hold(storage.relid, false);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  table_renamed_beside_a_merge_from_the_source_not_held)
+    OLD='        CONTINUE WHEN NOT rowbranch.hold(storage.relid, false);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  missing_pin_taken_for_no_change)
+    OLD='pinned.snapshot), true) END);' NEW='pinned.snapshot), false) END);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  columns_changed_under_a_read_not_noticed)
+    OLD='rowbranch_is_enabled_table(relation_oid) && !shows_the_columns(GetActiveSnapshot(), relation)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  read_beside_ddl_not_run_again)
+    OLD='			if (!snapshot_is_outdated)
+				break;' NEW='			break;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  columns_changed_above_read_committed_not_told)
+    OLD='			if (IsolationUsesXactSnapshot())
+				ereport(ERROR,
+						(errcode(ERRCODE_T_R' NEW='			if (IsolationUsesXactSnapshot())
+				PG_RETURN_BOOL(true);
+			if (false)
+				ereport(ERROR,
+						(errcode(ERRCODE_T_R' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  merge_above_read_committed)
+    OLD='if (merges(body_name_of(fcinfo)) && IsolationUsesXactSnapshot())' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  key_check_written_ahead_of_the_lock)
+    OLD='	LockRelationOid(key->form->confrelid, RowShareLock);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  plans_of_a_dropped_table_forgotten)
+    OLD='	if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(PG_GETARG_OID(0))))
+' NEW='	if (true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  generated_column_of_a_dropped_table_compared)
+    OLD='Relation	table = try_table_open(table_oid, AccessShareLock);
+	Relation	beside' NEW='Relation	table = table_open(table_oid, AccessShareLock);
+	Relation	beside' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  generated_column_of_a_dropped_layer_compared)
+    OLD='beside = try_table_open(beside_oid, AccessShareLock);' NEW='beside = table_open(beside_oid, AccessShareLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  check_of_a_dropped_table_compared)
+    OLD='return try_table_open(table_oid, AccessShareLock);' NEW='return table_open(table_oid, AccessShareLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  dropped_check_compared)
+    OLD='if (table != NULL && SearchSysCacheExists1(CONSTROID, ObjectIdGetDatum(copy_oid)))' NEW='if (table != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  truncate_of_a_renamed_table)
+    OLD='		if (rowbranch_is_enabled_table(named))
+			named = RangeVarGetRelid' NEW='		if (false)
+			named = RangeVarGetRelid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  tables_of_a_deferred_key_not_held)
+    OLD='        PERFORM rowbranch.hold(joined, false) FROM unnest(ARRAY[held.conrelid, held.confrelid]) AS joined;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  source_locked_ahead_of_the_step)
+    OLD='    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
+    IF create_branch.source <> '"'"'main'"'"' THEN
+' NEW='    UPDATE rowbranch.branch_list b SET name = b.name WHERE b.name = create_branch.source;
+    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
+    IF create_branch.source <> '"'"'main'"'"' THEN
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  drop_locks_the_branch_ahead_of_the_tables)
+    OLD='    PERFORM rowbranch.hold_changed_tables(branch, false, NULL);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  merge_locks_the_branch_ahead_of_the_tables)
+    OLD='    PERFORM rowbranch.hold_changed_tables(merge_body.branch, false, true);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  merge_from_locks_the_branch_ahead_of_the_tables)
+    OLD='        PERFORM rowbranch.hold_changed_tables(giver, false, true);
+' NEW='        NULL;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  merge_from_locks_the_branch_ahead_of_the_step)
+    OLD='        PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
+        PERFORM rowbranch.hold_changed_tables(taker, true, false);
+' NEW='        PERFORM rowbranch.lock_branches_of_one_branch_of_main(taker);
+        PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
+        PERFORM rowbranch.hold_changed_tables(taker, true, false);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  merge_from_the_source_holds_no_table_first)
+    OLD='        PERFORM rowbranch.hold_changed_tables(taker, true, false);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  diff_written_from_an_old_snapshot)
+    OLD='caller, '"'"'diff'"'"') LOOP
+        EXIT WHEN rowbranch.snapshot_is_outdated();
+' NEW='caller, '"'"'diff'"'"') LOOP
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  conflicts_written_from_an_old_snapshot)
+    OLD='caller, '"'"'conflicts'"'"') LOOP
+        EXIT WHEN rowbranch.snapshot_is_outdated();
+' NEW='caller, '"'"'conflicts'"'"') LOOP
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  conflicts_from_written_from_an_old_snapshot)
+    OLD='caller, '"'"'conflicts_from'"'"') LOOP
+        EXIT WHEN rowbranch.snapshot_is_outdated();
+' NEW='caller, '"'"'conflicts_from'"'"') LOOP
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  history_written_from_an_old_snapshot)
+    OLD='    IF rowbranch.snapshot_is_outdated() THEN
+        RETURN;
+    END IF;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  history_written_ahead_of_the_lock)
+    OLD='    IF NOT rowbranch.hold(tbl, false) THEN
+' NEW='    IF false THEN
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  resolve_written_ahead_of_the_lock)
+    OLD='    IF NOT rowbranch.hold(tbl, keep = '"'"'theirs'"'"') THEN
+' NEW='    IF false THEN
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  table_renamed_beside_a_merge_not_held)
+    OLD='        CONTINUE WHEN call <> '"'"'drop_branch'"'"' AND NOT rowbranch.hold(storage.relid, call IN ('"'"'merge'"'"', '"'"'merge_from'"'"'));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  tables_held_inside_the_text_of_a_merge)
+    OLD='    held := ARRAY(SELECT e FROM rowbranch.held_tables(merged.layer, caller, call) e);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; s/FROM unnest\(held\) e/FROM rowbranch.held_tables(merged.layer, caller, call) e/; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  layer_dropped_beside_a_drop_emptied)
+    OLD='        CONTINUE WHEN NOT rowbranch.hold(storage.layer, true);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   copied_rows_stored_at_the_command_of_the_write)
     OLD='		;
 	CommandCounterIncrement();
@@ -2865,6 +3018,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='		written->ri_extraUpdatedCols = rowbranch_columns_of_the_table(' NEW='		(void) rowbranch_columns_of_the_table(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   old_rows_of_an_update_left_out)
     OLD='ExecARUpdateTriggers(estate, written, NULL, NULL, NULL, tuple_of(event->table, event->old_row), event->new_row' NEW='ExecARUpdateTriggers(estate, written, NULL, NULL, NULL, NULL, event->new_row' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  table_dropped_beside_a_merge_kept)
+    OLD='        CONTINUE WHEN call <> '"'"'drop_branch'"'"' AND NOT rowbranch.hold(storage.relid, call IN ('"'"'merge'"'"', '"'"'merge_from'"'"'));
+' NEW='        PERFORM rowbranch.hold(storage.relid, call IN ('"'"'merge'"'"', '"'"'merge_from'"'"')) WHERE call <> '"'"'drop_branch'"'"';
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

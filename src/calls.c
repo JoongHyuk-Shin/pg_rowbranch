@@ -1,6 +1,13 @@
 #include "postgres.h"
 
+#include "access/genam.h"
+#include "access/htup_details.h"
+#include "access/relation.h"
+#include "access/table.h"
+#include "access/xact.h"
+#include "catalog/indexing.h"
 #include "catalog/namespace.h"
+#include "catalog/pg_attribute.h"
 #include "catalog/pg_type.h"
 #include "executor/spi.h"
 #include "fmgr.h"
@@ -9,20 +16,30 @@
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "parser/parse_func.h"
+#include "storage/lmgr.h"
 #include "tcop/dest.h"
 #include "utils/builtins.h"
+#include "utils/fmgroids.h"
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/queryenvironment.h"
+#include "utils/rel.h"
 #include "utils/resowner.h"
 #include "utils/rls.h"
+#include "utils/snapmgr.h"
+#include "utils/syscache.h"
 #include "utils/tuplestore.h"
+#include "utils/xid8.h"
 
 #include "rowbranch.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_call_body);
 PG_FUNCTION_INFO_V1(rowbranch_rows_of_body);
+PG_FUNCTION_INFO_V1(rowbranch_hold);
+PG_FUNCTION_INFO_V1(rowbranch_snapshot_is_outdated);
+PG_FUNCTION_INFO_V1(rowbranch_has_rows_of);
+PG_FUNCTION_INFO_V1(rowbranch_has_rows_died_after);
 PG_FUNCTION_INFO_V1(rowbranch_rows_as);
 PG_FUNCTION_INFO_V1(rowbranch_keep_rows);
 PG_FUNCTION_INFO_V1(rowbranch_is_policed);
@@ -45,13 +62,27 @@ typedef struct RowsReceiver
 	TupleDesc	columns;
 } RowsReceiver;
 
+typedef struct Pin
+{
+	int64		seq;
+	FullTransactionId xid;
+	Datum		snapshot;
+} Pin;
+
 static dlist_head kept_rows = DLIST_STATIC_INIT(kept_rows);
 static uint64 kept_rows_named = 0;
 static bool merge_is_under_way = false;
+static bool snapshot_is_outdated = false;
+static bool reads_for_a_statement = false;
 DestReceiver *rowbranch_destination_of_a_merge = NULL;
 
 static char *body_name_of(FunctionCallInfo fcinfo);
 static bool merges(const char *body_name);
+static bool shows_the_columns(Snapshot snapshot, Relation table);
+static bool wait_for_the_lock(Oid relation_oid, LOCKMODE mode);
+static bool is_altered_since(Snapshot snapshot, Oid relation_oid);
+static bool has_rows(Oid relation_oid, int32 layer_id, const Pin *died_after);
+static bool died_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber died_seq, AttrNumber died_xid, const Pin *pin);
 static void drop_rows_kept_after(uint64 number);
 static void refuse_other_columns(TupleDesc returned, TupleDesc named);
 static KeptRows *new_kept_rows(void);
@@ -76,11 +107,16 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	Datum		returned = (Datum) 0;
 	uint64		kept_before = kept_rows_named;
 	bool		merge_in_the_caller = merge_is_under_way;
+	bool		reads_in_the_caller = reads_for_a_statement;
 	RowsGiven  *given_in_the_caller = rowbranch_rows_given;
 	Oid			caller;
 	int			caller_security_context;
 	FmgrInfo	body;
 
+	if (merges(body_name_of(fcinfo)) && IsolationUsesXactSnapshot())
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("rowbranch.%s() runs under READ COMMITTED only", get_func_name(fcinfo->flinfo->fn_oid))));
 	(void) get_func_signature(fcinfo->flinfo->fn_oid, &given_types, &declared);
 	memcpy(argument_types, given_types, sizeof(Oid) * given);
 	argument_types[given] = OIDOID;
@@ -88,6 +124,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
 	merge_is_under_way = merges(body_name_of(fcinfo));
+	reads_for_a_statement = false;
 	rowbranch_rows_given = NULL;
 	PG_TRY();
 	{
@@ -105,6 +142,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	PG_FINALLY();
 	{
 		merge_is_under_way = merge_in_the_caller;
+		reads_for_a_statement = reads_in_the_caller;
 		rowbranch_end_giving(given_in_the_caller);
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
@@ -125,6 +163,8 @@ rowbranch_rows_of_body(PG_FUNCTION_ARGS)
 	StringInfoData call_of_body;
 	Oid			caller;
 	int			caller_security_context;
+	bool		reads_a_newer_snapshot = false;
+	bool		reads_in_the_caller = reads_for_a_statement;
 
 	InitMaterializedSRF(fcinfo, 0);
 	GetUserIdAndSecContext(&caller, &caller_security_context);
@@ -146,11 +186,22 @@ rowbranch_rows_of_body(PG_FUNCTION_ARGS)
 	nulls[given + 1] = ' ';
 	appendStringInfo(&call_of_body, "$%d, $%d)", given + 1, given + 2);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
+	reads_for_a_statement = true;
 	PG_TRY();
 	{
 		SPI_connect();
-		if (SPI_execute_with_args(call_of_body.data, given + 2, argument_types, arguments, nulls, true, 0) != SPI_OK_SELECT)
-			elog(ERROR, "could not run \"%s\"", call_of_body.data);
+		for (;;)
+		{
+			snapshot_is_outdated = false;
+			if (SPI_execute_with_args(call_of_body.data, given + 2, argument_types, arguments, nulls, true, 0) != SPI_OK_SELECT)
+				elog(ERROR, "could not run \"%s\"", call_of_body.data);
+			if (reads_a_newer_snapshot)
+				PopActiveSnapshot();
+			if (!snapshot_is_outdated)
+				break;
+			PushActiveSnapshot(GetTransactionSnapshot());
+			reads_a_newer_snapshot = true;
+		}
 		refuse_other_columns(SPI_tuptable->tupdesc, rsinfo->setDesc);
 		for (uint64 row = 0; row < SPI_processed; row++)
 			tuplestore_puttuple(rsinfo->setResult, SPI_tuptable->vals[row]);
@@ -158,10 +209,56 @@ rowbranch_rows_of_body(PG_FUNCTION_ARGS)
 	}
 	PG_FINALLY();
 	{
+		reads_for_a_statement = reads_in_the_caller;
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
 	PG_END_TRY();
 	return (Datum) 0;
+}
+
+Datum
+rowbranch_hold(PG_FUNCTION_ARGS)
+{
+	Oid			relation_oid = PG_GETARG_OID(0);
+	LOCKMODE	mode = PG_GETARG_BOOL(1) ? RowExclusiveLock : AccessShareLock;
+	bool		is_changed = wait_for_the_lock(relation_oid, mode);
+	Relation	relation = try_relation_open(relation_oid, NoLock);
+
+	if (relation != NULL)
+	{
+		if (rowbranch_is_enabled_table(relation_oid) && !shows_the_columns(GetActiveSnapshot(), relation))
+		{
+			if (IsolationUsesXactSnapshot())
+				ereport(ERROR,
+						(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+						 errmsg("could not serialize access to \"%s\" due to a concurrent ALTER TABLE", RelationGetRelationName(relation))));
+			is_changed = true;
+		}
+		relation_close(relation, NoLock);
+	}
+	if (is_changed)
+		snapshot_is_outdated = true;
+	PG_RETURN_BOOL(relation != NULL);
+}
+
+Datum
+rowbranch_snapshot_is_outdated(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_BOOL(snapshot_is_outdated);
+}
+
+Datum
+rowbranch_has_rows_of(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_BOOL(has_rows(PG_GETARG_OID(0), PG_GETARG_INT32(1), NULL));
+}
+
+Datum
+rowbranch_has_rows_died_after(PG_FUNCTION_ARGS)
+{
+	Pin			pin = {.seq = PG_GETARG_INT64(2),.xid = PG_GETARG_FULLTRANSACTIONID(3),.snapshot = PointerGetDatum(PG_DETOAST_DATUM(PG_GETARG_DATUM(4)))};
+
+	PG_RETURN_BOOL(has_rows(PG_GETARG_OID(0), PG_GETARG_INT32(1), &pin));
 }
 
 Datum
@@ -219,6 +316,108 @@ static bool
 merges(const char *body_name)
 {
 	return strcmp(body_name, "merge_body") == 0 || strcmp(body_name, "merge_from_body") == 0;
+}
+
+static bool
+shows_the_columns(Snapshot snapshot, Relation table)
+{
+	TupleDesc	columns = RelationGetDescr(table);
+	Relation	attributes = table_open(AttributeRelationId, AccessShareLock);
+	ScanKeyData of_the_table[2];
+	SysScanDesc scan;
+	HeapTuple	attribute;
+	int			columns_shown = 0;
+
+	ScanKeyInit(&of_the_table[0], Anum_pg_attribute_attrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationGetRelid(table)));
+	ScanKeyInit(&of_the_table[1], Anum_pg_attribute_attnum, BTGreaterStrategyNumber, F_INT2GT, Int16GetDatum(0));
+	scan = systable_beginscan(attributes, AttributeRelidNumIndexId, true, snapshot, 2, of_the_table);
+	while (HeapTupleIsValid(attribute = systable_getnext(scan)))
+	{
+		Form_pg_attribute shown = (Form_pg_attribute) GETSTRUCT(attribute);
+
+		if (strcmp(NameStr(shown->attname), NameStr(TupleDescAttr(columns, shown->attnum - 1)->attname)) == 0)
+			columns_shown++;
+	}
+	systable_endscan(scan);
+	table_close(attributes, AccessShareLock);
+	return columns_shown == columns->natts;
+}
+
+static bool
+wait_for_the_lock(Oid relation_oid, LOCKMODE mode)
+{
+	if (ConditionalLockRelationOid(relation_oid, mode))
+		return false;
+	LockRelationOid(relation_oid, mode);
+	return !reads_for_a_statement || is_altered_since(GetActiveSnapshot(), relation_oid);
+}
+
+static bool
+is_altered_since(Snapshot snapshot, Oid relation_oid)
+{
+	HeapTuple	relation = SearchSysCache1(RELOID, ObjectIdGetDatum(relation_oid));
+	TransactionId writer;
+	bool		is_altered = true;
+
+	if (HeapTupleIsValid(relation))
+	{
+		writer = HeapTupleHeaderGetXmin(relation->t_data);
+		is_altered = TransactionIdIsNormal(writer) && !TransactionIdIsCurrentTransactionId(writer) && XidInMVCCSnapshot(writer, snapshot);
+		ReleaseSysCache(relation);
+	}
+	return is_altered;
+}
+
+static bool
+has_rows(Oid relation_oid, int32 layer_id, const Pin *died_after)
+{
+	bool		is_changed = wait_for_the_lock(relation_oid, AccessShareLock);
+	Relation	relation = try_relation_open(relation_oid, NoLock);
+	Oid			index_by_layer = InvalidOid;
+	AttrNumber	died_seq;
+	AttrNumber	died_xid;
+	ScanKeyData in_the_layer;
+	SysScanDesc scan;
+	HeapTuple	row;
+	bool		is_found = false;
+
+	if (is_changed)
+		snapshot_is_outdated = true;
+	if (relation == NULL)
+		return false;
+	if (layer_id != 0)
+	{
+		index_by_layer = RelationGetPrimaryKeyIndex(relation, false);
+		if (!OidIsValid(index_by_layer))
+			index_by_layer = get_relname_relid(psprintf("%s_key", RelationGetRelationName(relation)), RelationGetNamespace(relation));
+		ScanKeyInit(&in_the_layer, get_attnum(relation_oid, "rb_layer"), BTEqualStrategyNumber, F_INT4EQ, Int32GetDatum(layer_id));
+	}
+	died_seq = get_attnum(relation_oid, "rb_died_seq");
+	died_xid = get_attnum(relation_oid, "rb_died_xid");
+	PushActiveSnapshot(is_changed && !IsolationUsesXactSnapshot() ? GetLatestSnapshot() : GetActiveSnapshot());
+	scan = systable_beginscan(relation, index_by_layer, OidIsValid(index_by_layer), GetActiveSnapshot(), layer_id != 0 ? 1 : 0, &in_the_layer);
+	while (!is_found && HeapTupleIsValid(row = systable_getnext(scan)))
+	{
+		CHECK_FOR_INTERRUPTS();
+		is_found = died_after == NULL || died_after_the_pin(row, RelationGetDescr(relation), died_seq, died_xid, died_after);
+	}
+	systable_endscan(scan);
+	PopActiveSnapshot();
+	relation_close(relation, AccessShareLock);
+	return is_found;
+}
+
+static bool
+died_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber died_seq, AttrNumber died_xid, const Pin *pin)
+{
+	bool		is_null;
+	Datum		xid;
+
+	if (DatumGetInt64(heap_getattr(record, died_seq, columns, &is_null)) > pin->seq)
+		return true;
+	xid = heap_getattr(record, died_xid, columns, &is_null);
+	return !FullTransactionIdEquals(DatumGetFullTransactionId(xid), pin->xid) &&
+		!DatumGetBool(DirectFunctionCall2(pg_visible_in_snapshot, xid, pin->snapshot));
 }
 
 static void

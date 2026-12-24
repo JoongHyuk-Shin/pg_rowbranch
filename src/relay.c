@@ -20,6 +20,7 @@
 #include "optimizer/optimizer.h"
 #include "parser/parser.h"
 #include "rewrite/rewriteHandler.h"
+#include "storage/lmgr.h"
 #include "storage/proc.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
@@ -764,6 +765,7 @@ check_of_the_key(ForeignKey *key)
 	KeptCheck  *kept;
 	bool		is_kept;
 
+	LockRelationOid(key->form->confrelid, RowShareLock);
 	if (kept_checks == NULL)
 	{
 		HASHCTL		shape = {.keysize = 2 * sizeof(Oid),.entrysize = sizeof(KeptCheck)};

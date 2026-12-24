@@ -427,6 +427,8 @@ enabled_tables_reached(TruncateStmt *truncate, bool *reaches_plain_table, List *
 	{
 		Oid			named = RangeVarGetRelid(lfirst_node(RangeVar, cell), NoLock, true);
 
+		if (rowbranch_is_enabled_table(named))
+			named = RangeVarGetRelid(lfirst_node(RangeVar, cell), RowExclusiveLock, true);
 		if (!OidIsValid(named))
 			return NIL;
 		reached = list_append_unique_oid(reached, named);
