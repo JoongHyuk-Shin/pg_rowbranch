@@ -396,6 +396,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
      ORDER BY 4 NULLS LAST
 $$;
 
+CREATE FUNCTION rowbranch.alter_as_the_owner(beside regclass, change text) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_alter_as_the_owner';
+
 CREATE FUNCTION rowbranch.follow_columns(storage rowbranch.enabled) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -407,7 +410,7 @@ BEGIN
                         FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
                         JOIN pg_attribute a ON a.attrelid = beside.relid AND a.attnum = o.attnum + beside.fixed
                        WHERE o.kind = 'dropped' HAVING count(*) > 0 LOOP
-            EXECUTE format('ALTER TABLE %s %s', beside.relid, change.drops);
+            PERFORM rowbranch.alter_as_the_owner(beside.relid, change.drops);
         END LOOP;
         FOR change IN SELECT * FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o WHERE o.kind = 'renamed' LOOP
             EXECUTE format('ALTER TABLE %s RENAME COLUMN %I TO %I', beside.relid, change.beside_name, 'rb_moving_' || change.attnum);
@@ -420,8 +423,8 @@ BEGIN
                         JOIN pg_attribute a ON a.attrelid = storage.relid AND a.attnum = o.attnum
                        WHERE o.kind = 'retyped' LOOP
             BEGIN
-                EXECUTE format('ALTER TABLE %s ALTER COLUMN %I TYPE %s%s', beside.relid, change.table_name, format_type(change.atttypid, change.atttypmod),
-                               CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END);
+                PERFORM rowbranch.alter_as_the_owner(beside.relid, format('ALTER COLUMN %I TYPE %s%s', change.table_name, format_type(change.atttypid, change.atttypmod),
+                                                                            CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END));
             EXCEPTION WHEN SQLSTATE 'RB001' THEN
                 NULL;
             END;
@@ -432,12 +435,12 @@ BEGIN
                        WHERE o.beside_name IS NULL
                        ORDER BY o.attnum LOOP
             EXIT WHEN change.kind <> 'added';
-            EXECUTE format('ALTER TABLE %s ADD COLUMN %I %s%s', beside.relid, change.table_name, format_type(change.atttypid, change.atttypmod),
-                           CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END);
+            PERFORM rowbranch.alter_as_the_owner(beside.relid, format('ADD COLUMN %I %s%s', change.table_name, format_type(change.atttypid, change.atttypmod),
+                                                                        CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END));
             PERFORM rowbranch.copy_missing_value(storage.relid, change.attnum, beside.relid, change.attnum + beside.fixed);
         END LOOP;
         FOR change IN SELECT * FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o WHERE o.kind = 'expression' LOOP
-            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I DROP NOT NULL', beside.relid, change.table_name);
+            PERFORM rowbranch.alter_as_the_owner(beside.relid, format('ALTER COLUMN %I DROP NOT NULL', change.table_name));
             PERFORM rowbranch.copy_generation_expression(storage.relid, change.attnum, beside.relid, beside.fixed);
         END LOOP;
     END LOOP;
@@ -451,12 +454,12 @@ DECLARE
 BEGIN
     FOR change IN SELECT * FROM rowbranch.not_null_out_of_step(storage.relid, storage.layer) LOOP
         IF NOT change.table_holds THEN
-            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I DROP NOT NULL', storage.layer, change.layer_name);
+            PERFORM rowbranch.alter_as_the_owner(storage.layer, format('ALTER COLUMN %I DROP NOT NULL', change.layer_name));
             CONTINUE;
         END IF;
         PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name);
         BEGIN
-            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I SET NOT NULL', storage.layer, change.layer_name);
+            PERFORM rowbranch.alter_as_the_owner(storage.layer, format('ALTER COLUMN %I SET NOT NULL', change.layer_name));
         EXCEPTION WHEN not_null_violation THEN
             RAISE EXCEPTION 'column "%" of table % would be null in a row of a branch', change.layer_name, storage.relid USING ERRCODE = '23502';
         END;
@@ -487,9 +490,11 @@ BEGIN
     END IF;
     LOCK TABLE rowbranch.branch_list IN SHARE MODE;
     FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false ORDER BY b.name LOOP
-        EXECUTE format('SELECT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) rb_read_at_the_pin OFFSET 0) at_the_pin WHERE at_the_pin.%I IS NOT DISTINCT FROM NULL)',
-                       rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name)
-           INTO is_null_at_the_pin;
+        SELECT found.is_any INTO is_null_at_the_pin
+          FROM rowbranch.rows_as((SELECT c.relowner FROM pg_class c WHERE c.oid = tbl),
+                                 format('SELECT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) rb_read_at_the_pin OFFSET 0) at_the_pin WHERE at_the_pin.%I IS NOT DISTINCT FROM NULL)',
+                                        rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name),
+                                 'pg_catalog, pg_temp', true, past_forced_policies => true) AS found(is_any boolean);
         IF is_null_at_the_pin THEN
             RAISE EXCEPTION 'column "%" of table % is null in a row that %', column_name, tbl,
                 CASE WHEN branch.is_tag THEN format('tag "%s" shows', branch.name) ELSE format('branch "%s" reads or changed', branch.name) END USING ERRCODE = '23502';
@@ -522,7 +527,7 @@ DECLARE
     drops text := (SELECT string_agg(format('DROP CONSTRAINT %I', o.to_drop), ', ') FROM rowbranch.checks_out_of_step(storage.relid, storage.layer) o WHERE o.to_drop IS NOT NULL);
 BEGIN
     IF drops IS NOT NULL THEN
-        EXECUTE format('ALTER TABLE %s %s', storage.layer, drops);
+        PERFORM rowbranch.alter_as_the_owner(storage.layer, drops);
     END IF;
 END
 $$;
@@ -1386,8 +1391,8 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_rows_as';
 CREATE FUNCTION rowbranch.keep_rows(running_role oid, statement text, path text, past_forced_policies boolean DEFAULT false) RETURNS text
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_keep_rows';
 
-CREATE FUNCTION rowbranch.delete_row(beside regclass, at tid) RETURNS void
-LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_delete_row';
+CREATE FUNCTION rowbranch.delete_rows_of(beside regclass, layer_id integer, but_those_that_died_now boolean DEFAULT false) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_delete_rows_of';
 
 CREATE FUNCTION rowbranch.empty_layer(layer_id integer) RETURNS void
 LANGUAGE plpgsql AS $$
@@ -1397,8 +1402,8 @@ BEGIN
     PERFORM rowbranch.refuse_rows_under_a_lock(layer_id);
     FOR storage IN SELECT * FROM rowbranch.enabled_tables() LOOP
         CONTINUE WHEN NOT rowbranch.hold(storage.layer, true);
-        EXECUTE format('SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s', storage.layer, layer_id);
-        EXECUTE format('SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s', storage.layer_history, layer_id);
+        PERFORM rowbranch.delete_rows_of(storage.layer, layer_id);
+        PERFORM rowbranch.delete_rows_of(storage.layer_history, layer_id);
         PERFORM rowbranch.forget_plans(storage.layer);
     END LOOP;
 END
@@ -2153,7 +2158,7 @@ BEGIN
             PERFORM 1 FROM rowbranch.rows_as(caller, format(
                 'WITH d AS (DELETE FROM %1$s l WHERE l.rb_layer = %2$s AND NOT EXISTS (SELECT 1 FROM %3$I x WHERE %4$s) RETURNING 1) SELECT count(*) FROM d',
                 storage.layer, taker.layer, kept, rowbranch.key_list(storage.relid, 'rowbranch.same_key(x.%1$I, l.%1$I)', ' AND ') || format(' AND %s IS NOT TRUE', holds_no_change)), caller_path, false) AS counted(c1 bigint);
-            EXECUTE format('SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s AND rb_died_xid <> pg_current_xact_id()', storage.layer_history, taker.layer);
+            PERFORM rowbranch.delete_rows_of(storage.layer_history, taker.layer, but_those_that_died_now => true);
         ELSE
             PERFORM 1 FROM rowbranch.rows_as(caller, format(
                 'WITH i AS (INSERT INTO %1$s (rb_layer, rb_dead, %5$s) SELECT %6$s, l.rb_dead, %7$s FROM %1$s l'
@@ -2673,7 +2678,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_
 REVOKE EXECUTE ON FUNCTION rowbranch.hold(regclass, boolean), rowbranch.snapshot_is_outdated(), rowbranch.hold_changed_tables(text, boolean, boolean), rowbranch.has_rows_of(regclass, integer), rowbranch.has_rows_died_after(regclass, integer, bigint, xid8, pg_snapshot), rowbranch.is_changed_under(rowbranch.enabled, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_row(regclass, tid) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_rows_of(regclass, integer, boolean), rowbranch.alter_as_the_owner(regclass, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[]), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(regclass, regclass), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid) FROM PUBLIC;

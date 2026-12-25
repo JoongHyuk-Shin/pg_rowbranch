@@ -39,6 +39,7 @@ PG_FUNCTION_INFO_V1(rowbranch_rows_of_body);
 PG_FUNCTION_INFO_V1(rowbranch_hold);
 PG_FUNCTION_INFO_V1(rowbranch_snapshot_is_outdated);
 PG_FUNCTION_INFO_V1(rowbranch_has_rows_of);
+PG_FUNCTION_INFO_V1(rowbranch_delete_rows_of);
 PG_FUNCTION_INFO_V1(rowbranch_has_rows_died_after);
 PG_FUNCTION_INFO_V1(rowbranch_rows_as);
 PG_FUNCTION_INFO_V1(rowbranch_keep_rows);
@@ -82,6 +83,7 @@ static bool shows_the_columns(Snapshot snapshot, Relation table);
 static bool wait_for_the_lock(Oid relation_oid, LOCKMODE mode);
 static bool is_altered_since(Snapshot snapshot, Oid relation_oid);
 static bool has_rows(Oid relation_oid, int32 layer_id, const Pin *died_after);
+static Oid	index_by_layer_of(Relation relation);
 static bool died_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber died_seq, AttrNumber died_xid, const Pin *pin);
 static void drop_rows_kept_after(uint64 number);
 static void refuse_other_columns(TupleDesc returned, TupleDesc named);
@@ -254,6 +256,32 @@ rowbranch_has_rows_of(PG_FUNCTION_ARGS)
 }
 
 Datum
+rowbranch_delete_rows_of(PG_FUNCTION_ARGS)
+{
+	Relation	beside = table_open(PG_GETARG_OID(0), RowExclusiveLock);
+	bool		leaves_some = PG_GETARG_BOOL(2);
+	AttrNumber	died_xid = get_attnum(RelationGetRelid(beside), "rb_died_xid");
+	Oid			index_by_layer = index_by_layer_of(beside);
+	ScanKeyData in_the_layer;
+	SysScanDesc scan;
+	HeapTuple	row;
+	bool		is_null;
+
+	ScanKeyInit(&in_the_layer, get_attnum(RelationGetRelid(beside), "rb_layer"), BTEqualStrategyNumber, F_INT4EQ, PG_GETARG_DATUM(1));
+	scan = systable_beginscan(beside, index_by_layer, OidIsValid(index_by_layer), GetActiveSnapshot(), 1, &in_the_layer);
+	while (HeapTupleIsValid(row = systable_getnext(scan)))
+	{
+		CHECK_FOR_INTERRUPTS();
+		if (leaves_some && FullTransactionIdEquals(DatumGetFullTransactionId(heap_getattr(row, died_xid, RelationGetDescr(beside), &is_null)), GetTopFullTransactionId()))
+			continue;
+		simple_table_tuple_delete(beside, &row->t_self, GetActiveSnapshot());
+	}
+	systable_endscan(scan);
+	table_close(beside, NoLock);
+	PG_RETURN_VOID();
+}
+
+Datum
 rowbranch_has_rows_died_after(PG_FUNCTION_ARGS)
 {
 	Pin			pin = {.seq = PG_GETARG_INT64(2),.xid = PG_GETARG_FULLTRANSACTIONID(3),.snapshot = PointerGetDatum(PG_DETOAST_DATUM(PG_GETARG_DATUM(4)))};
@@ -283,7 +311,7 @@ rowbranch_rows_as(PG_FUNCTION_ARGS)
 	}
 	PG_END_TRY();
 	refuse_other_columns(returned, rsinfo->setDesc);
-	AtEOXact_GUC(true, settings_level);
+	AtEOXact_GUC(false, settings_level);
 	return (Datum) 0;
 }
 
@@ -295,7 +323,7 @@ rowbranch_keep_rows(PG_FUNCTION_ARGS)
 
 	kept->columns = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), text_to_cstring(PG_GETARG_TEXT_PP(2)), false, PG_GETARG_BOOL(3), kept->rows,
 						   kept->context);
-	AtEOXact_GUC(true, settings_level);
+	AtEOXact_GUC(false, settings_level);
 	remember_kept_rows(kept);
 	PG_RETURN_TEXT_P(cstring_to_text(kept->name));
 }
@@ -387,9 +415,7 @@ has_rows(Oid relation_oid, int32 layer_id, const Pin *died_after)
 		return false;
 	if (layer_id != 0)
 	{
-		index_by_layer = RelationGetPrimaryKeyIndex(relation, false);
-		if (!OidIsValid(index_by_layer))
-			index_by_layer = get_relname_relid(psprintf("%s_key", RelationGetRelationName(relation)), RelationGetNamespace(relation));
+		index_by_layer = index_by_layer_of(relation);
 		ScanKeyInit(&in_the_layer, get_attnum(relation_oid, "rb_layer"), BTEqualStrategyNumber, F_INT4EQ, Int32GetDatum(layer_id));
 	}
 	died_seq = get_attnum(relation_oid, "rb_died_seq");
@@ -405,6 +431,16 @@ has_rows(Oid relation_oid, int32 layer_id, const Pin *died_after)
 	PopActiveSnapshot();
 	relation_close(relation, AccessShareLock);
 	return is_found;
+}
+
+static Oid
+index_by_layer_of(Relation relation)
+{
+	Oid			index_by_layer = RelationGetPrimaryKeyIndex(relation, false);
+
+	if (OidIsValid(index_by_layer))
+		return index_by_layer;
+	return get_relname_relid(psprintf("%s_key", RelationGetRelationName(relation)), RelationGetNamespace(relation));
 }
 
 static bool

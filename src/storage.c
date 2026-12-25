@@ -15,6 +15,7 @@
 #include "catalog/pg_constraint.h"
 #include "storage/lmgr.h"
 #include "tcop/pquery.h"
+#include "tcop/utility.h"
 #include "utils/memutils.h"
 #include "utils/snapmgr.h"
 #include "rewrite/rewriteManip.h"
@@ -31,6 +32,8 @@
 #include "catalog/pg_trigger.h"
 #include "catalog/pg_type.h"
 #include "commands/defrem.h"
+#include "commands/event_trigger.h"
+#include "commands/tablecmds.h"
 #include "commands/trigger.h"
 #include "executor/spi.h"
 #include "fmgr.h"
@@ -40,10 +43,12 @@
 #include "optimizer/optimizer.h"
 #include "parser/parse_func.h"
 #include "parser/parse_utilcmd.h"
+#include "parser/parser.h"
 #include "replication/logicalworker.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
+#include "utils/guc.h"
 #include "utils/fmgrprotos.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
@@ -60,6 +65,7 @@ PG_FUNCTION_INFO_V1(rowbranch_unbind_from_table);
 PG_FUNCTION_INFO_V1(rowbranch_drop_beside);
 PG_FUNCTION_INFO_V1(rowbranch_add_system_triggers);
 PG_FUNCTION_INFO_V1(rowbranch_leave_applied_row_out);
+PG_FUNCTION_INFO_V1(rowbranch_alter_as_the_owner);
 PG_FUNCTION_INFO_V1(rowbranch_copy_missing_value);
 PG_FUNCTION_INFO_V1(rowbranch_copy_generation_expression);
 PG_FUNCTION_INFO_V1(rowbranch_generation_expression_is_copied);
@@ -406,6 +412,44 @@ call_body_for_the_owner_of(Oid table_oid, char *body_name)
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
 	PG_END_TRY();
+}
+
+Datum
+rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
+{
+	Oid			beside_oid = PG_GETARG_OID(0);
+	char	   *alteration = psprintf("ALTER TABLE %s %s", quote_qualified_identifier(get_namespace_name(get_rel_namespace(beside_oid)), get_rel_name(beside_oid)),
+								text_to_cstring(PG_GETARG_TEXT_PP(1)));
+	RawStmt    *parsed = linitial_node(RawStmt, raw_parser(alteration, RAW_PARSE_DEFAULT));
+	AlterTableStmt *statement = castNode(AlterTableStmt, parsed->stmt);
+	PlannedStmt *wrapper = makeNode(PlannedStmt);
+	LOCKMODE	mode = AlterTableGetLockLevel(statement->cmds);
+	AlterTableUtilityContext context = {.pstmt = wrapper,.queryString = alteration,.relid = beside_oid};
+	int			settings_level = NewGUCNestLevel();
+	Oid			caller;
+	int			caller_context;
+
+	wrapper->commandType = CMD_UTILITY;
+	wrapper->utilityStmt = (Node *) statement;
+	wrapper->stmt_len = parsed->stmt_len;
+	LockRelationOid(beside_oid, mode);
+	GetUserIdAndSecContext(&caller, &caller_context);
+	SetUserIdAndSecContext(rowbranch_owner_of_relation(beside_oid), caller_context | SECURITY_RESTRICTED_OPERATION);
+	RestrictSearchPath();
+	EventTriggerInhibitCommandCollection();
+	PG_TRY();
+	{
+		AlterTable(statement, mode, &context);
+	}
+	PG_FINALLY();
+	{
+		EventTriggerUndoInhibitCommandCollection();
+	}
+	PG_END_TRY();
+	AtEOXact_GUC(false, settings_level);
+	SetUserIdAndSecContext(caller, caller_context);
+	CommandCounterIncrement();
+	PG_RETURN_VOID();
 }
 
 Datum

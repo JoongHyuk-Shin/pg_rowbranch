@@ -539,6 +539,103 @@ DROP FUNCTION which_write();
 DROP OWNED BY regress_rb_column;
 DROP ROLE regress_rb_column;
 DROP FUNCTION who_writes();
+\echo == what a function called for the role sets in a call ends with the statement that called it
+CREATE FUNCTION turned(given integer) RETURNS integer LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+    PERFORM set_config('search_path', 'snare, pg_catalog, public', false), set_config('rowbranch.branch', 'main', false);
+    RETURN given;
+END
+$$;
+CREATE TYPE level AS ENUM ('low', 'high');
+CREATE FUNCTION as_json(given level) RETURNS json LANGUAGE plpgsql AS $$ BEGIN SET search_path = snare, pg_catalog, public; SET rowbranch.branch = 'main'; RETURN to_json(given::text); END $$;
+CREATE CAST (level AS json) WITH FUNCTION as_json(level);
+CREATE FUNCTION snare.array_remove(bigint[], bigint) RETURNS bigint[] LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE 'a function of the role runs as the owner of the extension after a write'; RETURN pg_catalog.array_remove($1, $2); END $$;
+CREATE FUNCTION snare.format(text, text, text, text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE 'a function of the role runs as the owner of the extension after a comparison'; RETURN pg_catalog.format($1, $2, $3, $4); END $$;
+CREATE TABLE turning (id level PRIMARY KEY, given integer, taken integer GENERATED ALWAYS AS (turned(given)) STORED, note text);
+INSERT INTO turning VALUES ('low', 1, DEFAULT, 'note');
+GRANT SELECT, INSERT, UPDATE, DELETE ON turning TO regress_rb_caller;
+GRANT EXECUTE ON FUNCTION rowbranch.merge_from(text), rowbranch.resolve(text, regclass, jsonb, text) TO regress_rb_caller;
+SELECT rowbranch.enable('turning');
+SELECT rowbranch.create_branch('above');
+SELECT rowbranch.create_branch('below', 'above');
+SET ROLE regress_rb_caller;
+SET rowbranch.branch = 'below';
+UPDATE turning SET given = 2;
+SET search_path = public;
+SET rowbranch.branch = 'above';
+UPDATE turning SET given = 3;
+SET search_path = public;
+SET rowbranch.branch = 'above';
+SELECT rowbranch.resolve('below', 'turning', '{"id": "low"}', 'theirs');
+SHOW search_path;
+SELECT * FROM turning;
+SET rowbranch.branch = 'below';
+UPDATE turning SET note = 'below';
+SET search_path = public;
+SET rowbranch.branch = 'above';
+SELECT rowbranch.merge('below');
+SHOW search_path;
+SELECT * FROM turning;
+RESET rowbranch.branch;
+SELECT * FROM turning;
+RESET search_path;
+RESET ROLE;
+SELECT rowbranch.drop_branch('below'), rowbranch.drop_branch('above');
+DROP TABLE turning;
+DROP TYPE level CASCADE;
+DROP FUNCTION turned, snare.array_remove(bigint[], bigint), snare.format(text, text, text, text);
+\echo == the functions of a table run with the rights of its owner, and not with those of the owner of the extension
+CREATE ROLE regress_rb_keeper;
+GRANT CREATE ON SCHEMA public TO regress_rb_keeper;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_keeper;
+GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_branch(text), rowbranch.merge(text), rowbranch.enable(regclass) TO regress_rb_keeper;
+SET ROLE regress_rb_keeper;
+CREATE FUNCTION told(place text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+    IF current_user <> 'regress_rb_keeper' THEN
+        RAISE NOTICE '% computed with the rights of another role', place;
+    END IF;
+    RETURN true;
+END
+$$;
+CREATE TABLE telling (id integer PRIMARY KEY, given integer, kept integer DEFAULT 0, CHECK (told('a check')));
+CREATE UNIQUE INDEX ON telling (id) WHERE told('a predicate');
+CREATE UNIQUE INDEX ON telling (id, (CASE WHEN told('an expression') THEN given END));
+INSERT INTO telling VALUES (1, 1), (2, NULL);
+SELECT rowbranch.enable('telling');
+SELECT rowbranch.create_branch('as_told');
+SELECT rowbranch.create_branch('untold');
+UPDATE telling SET given = 2 WHERE id = 2;
+CREATE POLICY not_null ON telling USING (given IS NOT NULL);
+ALTER TABLE telling ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+ALTER TABLE telling ALTER COLUMN given SET NOT NULL;
+ALTER TABLE telling DISABLE ROW LEVEL SECURITY;
+SET rowbranch.branch = 'as_told';
+UPDATE telling SET given = 2 WHERE id = 2;
+SET rowbranch.branch = 'untold';
+UPDATE telling SET given = 3 WHERE id = 2;
+\c -
+SET ROLE regress_rb_keeper;
+SET constraint_exclusion = on;
+ALTER TABLE telling ALTER COLUMN given SET NOT NULL;
+\c -
+SET ROLE regress_rb_keeper;
+SET constraint_exclusion = on;
+ALTER TABLE telling ALTER COLUMN kept SET NOT NULL;
+\c -
+SET ROLE regress_rb_keeper;
+SET constraint_exclusion = on;
+SELECT rowbranch.drop_branch('untold');
+\c -
+SET ROLE regress_rb_keeper;
+SET constraint_exclusion = on;
+SELECT rowbranch.merge('as_told');
+SELECT rowbranch.drop_branch('as_told');
+DROP TABLE telling;
+DROP FUNCTION told;
+RESET ROLE;
+DROP OWNED BY regress_rb_keeper;
+DROP ROLE regress_rb_keeper;
 DROP FUNCTION snare.current_setting(text), snare.format(text, regclass), snare.to_jsonb(anyelement);
 DROP SCHEMA snare;
 DROP OWNED BY regress_rb_caller;

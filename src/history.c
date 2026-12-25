@@ -33,7 +33,6 @@
 
 PG_FUNCTION_INFO_V1(rowbranch_record_history);
 PG_FUNCTION_INFO_V1(rowbranch_record_truncate);
-PG_FUNCTION_INFO_V1(rowbranch_delete_row);
 
 #define FIXED_COLUMNS 5
 #define COL_BORN_XID 0
@@ -440,14 +439,4 @@ has_same_key(HistoryTarget *target, Relation source, HeapTuple left, HeapTuple r
 	}
 	index_close(key_index, AccessShareLock);
 	return is_same;
-}
-
-Datum
-rowbranch_delete_row(PG_FUNCTION_ARGS)
-{
-	Relation	beside = table_open(PG_GETARG_OID(0), RowExclusiveLock);
-
-	simple_table_tuple_delete(beside, PG_GETARG_ITEMPOINTER(1), GetActiveSnapshot());
-	table_close(beside, NoLock);
-	PG_RETURN_VOID();
 }

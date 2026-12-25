@@ -273,10 +273,10 @@ case "$mutation" in
     sed -i 's/^\tnext_statement_is_own = false;$/\t(void) is_own;/' src/routing.c
     grep -c '^	(void) is_own;$' src/routing.c ;;
   path_of_the_caller_kept_past_its_statement)
-    sed -i '/^rowbranch_rows_as(/,/^}$/s/^\tAtEOXact_GUC(true, settings_level);$/\t(void) settings_level;/' src/calls.c
+    sed -i '/^rowbranch_rows_as(/,/^}$/s/^\tAtEOXact_GUC(false, settings_level);$/\t(void) settings_level;/' src/calls.c
     grep -c '^	(void) settings_level;$' src/calls.c ;;
   path_of_the_caller_kept_past_the_kept_read)
-    sed -i '/^rowbranch_keep_rows(/,/^}$/s/^\tAtEOXact_GUC(true, settings_level);$/\t(void) settings_level;/' src/calls.c
+    sed -i '/^rowbranch_keep_rows(/,/^}$/s/^\tAtEOXact_GUC(false, settings_level);$/\t(void) settings_level;/' src/calls.c
     grep -c '^	(void) settings_level;$' src/calls.c ;;
   statements_of_a_call_parsed_under_the_path_of_the_caller)
     sed -i 's/^\trowbranch_mark_next_statement_own(true, path_to_run_under, running_role);$/\tif (path_to_run_under != NULL) (void) set_config_option("search_path", path_to_run_under, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);\n\trowbranch_mark_next_statement_own(true, NULL, running_role);/' src/calls.c
@@ -638,10 +638,10 @@ case "$mutation" in
     sed -i 's/^\t\tTupleDescAttr(RelationGetDescr(table), table_attnum - 1)->atttypid != TupleDescAttr(RelationGetDescr(beside), beside_attnum - 1)->atttypid)$/\t\tfalse)/' src/storage.c
     grep -c '^		false)$' src/storage.c ;;
   null_in_a_not_null_column_of_a_layer)
-    sed -i "s/^            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I SET NOT NULL', storage.layer, change.layer_name);\$/            NULL;/" pg_rowbranch--0.2.sql
+    sed -i "s/^            PERFORM rowbranch.alter_as_the_owner(storage.layer, format('ALTER COLUMN %I SET NOT NULL', change.layer_name));\$/            NULL;/" pg_rowbranch--0.2.sql
     grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
   not_null_dropped_on_the_table_kept_on_the_layer)
-    sed -i "s/^            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I DROP NOT NULL', storage.layer, change.layer_name);\$/            NULL;/" pg_rowbranch--0.2.sql
+    sed -i "s/^            PERFORM rowbranch.alter_as_the_owner(storage.layer, format('ALTER COLUMN %I DROP NOT NULL', change.layer_name));\$/            NULL;/" pg_rowbranch--0.2.sql
     grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
   not_null_set_beside_a_null_at_a_pin)
     sed -i 's/^        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name);$/        NULL;/' pg_rowbranch--0.2.sql
@@ -684,14 +684,14 @@ case "$mutation" in
   only_the_first_branch_asked_for_a_null)
     OLD='IS NOT false ORDER BY b.name LOOP' NEW='IS NOT false ORDER BY b.name LIMIT 1 LOOP' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   null_asked_of_the_rows_a_branch_reads)
-    sed -i 's/rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name)$/rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), column_name)/' pg_rowbranch--0.2.sql
-    grep -c 'rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), column_name)$' pg_rowbranch--0.2.sql ;;
+    sed -i 's/rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name),$/rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), column_name),/' pg_rowbranch--0.2.sql
+    grep -c 'rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), column_name),$' pg_rowbranch--0.2.sql ;;
   not_null_dropped_only_after_the_pins_are_asked)
     sed -i 's/^        IF NOT change.table_holds THEN$/        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name); IF NOT change.table_holds THEN/' pg_rowbranch--0.2.sql
     grep -c '^        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name); IF NOT change.table_holds THEN$' pg_rowbranch--0.2.sql ;;
   collation_of_a_new_column_not_followed)
-    sed -i "s/^                           CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END);\$/                           '');/" pg_rowbranch--0.2.sql
-    grep -c "^                           '');\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/^ \{76\}CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END));\$/                                                                            ''));/" pg_rowbranch--0.2.sql
+    grep -c "^ \{76\}''));\$" pg_rowbranch--0.2.sql ;;
   columns_named_like_ours_followed)
     sed -i "s/^\(           CASE WHEN s.attnum IS NULL\) AND t.attname NOT LIKE 'rb._%'\$/\1/" pg_rowbranch--0.2.sql
     grep -c "^           CASE WHEN s.attnum IS NULL\$" pg_rowbranch--0.2.sql ;;
@@ -750,8 +750,8 @@ case "$mutation" in
     sed -i "s/ = (s.atttypid, s.atttypmod, s.attcollation) THEN 'expression'\$/ = (s.atttypid, s.atttypmod, s.attcollation) THEN 'other'/" pg_rowbranch--0.2.sql
     grep -c " = (s.atttypid, s.atttypmod, s.attcollation) THEN 'other'\$" pg_rowbranch--0.2.sql ;;
   collation_of_a_retyped_column_not_followed)
-    sed -i "s/^                               CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END);\$/                               '');/" pg_rowbranch--0.2.sql
-    grep -c "^                               '');\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/^ \{72\}CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END));\$/                                                                        ''));/" pg_rowbranch--0.2.sql
+    grep -c "^ \{72\}''));\$" pg_rowbranch--0.2.sql ;;
   refused_rewrite_of_a_relation_not_caught)
     sed -i "s/^            EXCEPTION WHEN SQLSTATE 'RB001' THEN\$/            EXCEPTION WHEN SQLSTATE 'RB002' THEN/" pg_rowbranch--0.2.sql
     grep -c "^            EXCEPTION WHEN SQLSTATE 'RB002' THEN\$" pg_rowbranch--0.2.sql ;;
@@ -810,7 +810,7 @@ case "$mutation" in
     sed -i '/^                       WHERE o.beside_name IS NULL$/d' pg_rowbranch--0.2.sql
     echo $((1 - $(grep -c '^                       WHERE o.beside_name IS NULL$' pg_rowbranch--0.2.sql))) ;;
   not_null_of_the_layer_kept_under_a_new_expression)
-    sed -i "s/^            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I DROP NOT NULL', beside.relid, change.table_name);\$/            NULL;/" pg_rowbranch--0.2.sql
+    sed -i "s/^            PERFORM rowbranch.alter_as_the_owner(beside.relid, format('ALTER COLUMN %I DROP NOT NULL', change.table_name));\$/            NULL;/" pg_rowbranch--0.2.sql
     grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
   expressions_compared_by_their_text)
     sed -i "s/^                  OR coalesce(rowbranch.generation_expression_is_copied(tbl, t.attnum, beside, fixed), false)\$/                  OR (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = t.attrelid AND d.adnum = t.attnum) IS NOT DISTINCT FROM (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = s.attrelid AND d.adnum = s.attnum)/" pg_rowbranch--0.2.sql
@@ -1197,8 +1197,8 @@ case "$mutation" in
   merged_branch_reads_its_parent_without_the_pins_under_it)
     in_function merge_body 'ELSE parent.pin || parent.pins_under END' 'ELSE ARRAY[parent.pin] END' ;;
   null_under_a_branch_of_a_branch_looked_for_in_the_table_alone)
-    sed -i 's/rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name)$/rowbranch.as_of_sql(tbl, branch.pin), column_name)/' pg_rowbranch--0.2.sql
-    grep -c 'rowbranch.as_of_sql(tbl, branch.pin), column_name)$' pg_rowbranch--0.2.sql ;;
+    sed -i 's/rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name),$/rowbranch.as_of_sql(tbl, branch.pin), column_name),/' pg_rowbranch--0.2.sql
+    grep -c 'rowbranch.as_of_sql(tbl, branch.pin), column_name),$' pg_rowbranch--0.2.sql ;;
   rows_claimed_by_a_branch_of_a_branch_from_the_table_alone)
     sed -i "/^CREATE FUNCTION rowbranch.claim_sql(/,/^\\\$\\\$;/s/written.layers_under, written.pins_under), key_columns);\$/'{}', '{}'), key_columns);/" pg_rowbranch--0.2.sql
     grep -c "'{}', '{}'), key_columns);\$" pg_rowbranch--0.2.sql ;;
@@ -1649,9 +1649,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   layer_a_branch_reads_rewritten_in_place)
     in_function take_from_source '        new_layer := rowbranch.next_layer();' '        NULL;' ;;
   history_of_the_layer_kept_when_the_branch_takes)
-    in_function take_from_source 'EXECUTE format('"'"'SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s AND rb_died_xid <> pg_current_xact_id()'"'"', storage.layer_history, taker.layer);' 'NULL;' ;;
+    in_function take_from_source 'PERFORM rowbranch.delete_rows_of(storage.layer_history, taker.layer, but_those_that_died_now => true);' 'NULL;' ;;
   history_of_the_own_transaction_dropped_when_the_branch_takes)
-    in_function take_from_source ' AND rb_died_xid <> pg_current_xact_id()' '' ;;
+    in_function take_from_source ', but_those_that_died_now => true' '' ;;
   rows_the_source_took_and_gave_up_not_looked_at)
     in_function places_changed_under 'IF taker.common_pin IS NOT NULL THEN' 'IF false THEN' ;;
   what_the_branch_read_kept_when_it_takes)
@@ -2946,13 +2946,13 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   action_kept_under_another_path)
     OLD='SPI_plan_is_valid(plan) && SearchPathMatchesCurrentEnvironment(source->search_path)' NEW='source != NULL && SPI_plan_is_valid(plan)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   records_of_a_layer_deleted_by_a_statement)
-    OLD="SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s', storage.layer_history, layer_id);" NEW="DELETE FROM %s WHERE rb_layer = %s', storage.layer_history, layer_id);" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD="PERFORM rowbranch.delete_rows_of(storage.layer_history, layer_id);" NEW="EXECUTE format('DELETE FROM %s WHERE rb_layer = %s', storage.layer_history, layer_id);" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   rows_of_a_layer_deleted_by_a_statement)
-    OLD="SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s', storage.layer, layer_id);" NEW="DELETE FROM %s WHERE rb_layer = %s', storage.layer, layer_id);" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD="PERFORM rowbranch.delete_rows_of(storage.layer, layer_id);" NEW="EXECUTE format('DELETE FROM %s WHERE rb_layer = %s', storage.layer, layer_id);" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   records_of_a_layer_not_deleted)
-    OLD='	simple_table_tuple_delete(beside, PG_GETARG_ITEMPOINTER(1), GetActiveSnapshot());' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+    OLD='		simple_table_tuple_delete(beside, &row->t_self, GetActiveSnapshot());' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   records_of_a_layer_taken_deleted_by_a_statement)
-    OLD="SELECT count(rowbranch.delete_row(tableoid, ctid)) FROM %s WHERE rb_layer = %s AND rb_died_xid" NEW="DELETE FROM %s WHERE rb_layer = %s AND rb_died_xid" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD="PERFORM rowbranch.delete_rows_of(storage.layer_history, taker.layer, but_those_that_died_now => true);" NEW="EXECUTE format('DELETE FROM %s WHERE rb_layer = %s AND rb_died_xid <> pg_current_xact_id()', storage.layer_history, taker.layer);" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   branch_left_by_pg_upgrade_reads_main)
     OLD="if (OidIsValid(layer_oid) && is_on_branch() && was_kept_beside(table_oid))" NEW="if (false)" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   branches_made_after_pg_upgrade_refused)
@@ -3110,6 +3110,19 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='IsLogicalWorker() && rowbranch_statement.caller == NULL' NEW='IsLogicalWorker()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   rows_written_by_a_default_left_out)
     OLD='IsLogicalWorker() && rowbranch_statement.caller == NULL' NEW='IsLogicalWorker() && DatumGetInt32(pg_trigger_depth(fcinfo)) == 1' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  settings_of_a_function_of_the_caller_kept_after_a_write)
+    perl -0pi -e 's/(\nrowbranch_rows_as\(.*?AtEOXact_GUC\()false/$places++; "$1true"/se; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  settings_of_a_function_of_the_caller_kept_after_a_comparison)
+    perl -0pi -e 's/(\nrowbranch_keep_rows\(.*?AtEOXact_GUC\()false/$places++; "$1true"/se; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  rows_of_a_layer_read_by_the_owner_of_the_extension)
+    in_function empty_layer 'PERFORM rowbranch.delete_rows_of(storage.layer, layer_id);' 'PERFORM rowbranch.delete_rows_of(storage.layer, layer_id); EXECUTE format('"'"'SELECT count(*) FROM %s WHERE rb_layer = %s'"'"', storage.layer, layer_id);' ;;
+  nulls_looked_for_by_the_owner_of_the_extension)
+    in_function refuse_null_at_a_pin '(SELECT c.relowner FROM pg_class c WHERE c.oid = tbl)' 'current_user::regrole' ;;
+  nulls_hidden_by_forced_policies)
+    in_function refuse_null_at_a_pin 'past_forced_policies => true' 'past_forced_policies => false' ;;
+  relations_beside_a_table_altered_by_the_owner_of_the_extension)
+    OLD='	SetUserIdAndSecContext(rowbranch_owner_of_relation(beside_oid), caller_context | SECURITY_RESTRICTED_OPERATION);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   parallel_plans_while_a_branch_is_passed_over)
     OLD='	if (is_a_branch_named() && !is_on_branch())
 		cursor_options &= ~CURSOR_OPT_PARALLEL_OK;
