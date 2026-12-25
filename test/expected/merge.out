@@ -1415,11 +1415,7 @@ SELECT rowbranch.create_branch('untold');
 (1 row)
 
 UPDATE telling SET given = 2 WHERE id = 2;
-CREATE POLICY not_null ON telling USING (given IS NOT NULL);
-ALTER TABLE telling ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
-ALTER TABLE telling ALTER COLUMN given SET NOT NULL;
-ERROR:  column "given" of table public.telling is null in a row that branch "as_told" reads or changed
-ALTER TABLE telling DISABLE ROW LEVEL SECURITY;
+ALTER TABLE telling ADD CHECK (told('an added check'));
 SET rowbranch.branch = 'as_told';
 UPDATE telling SET given = 2 WHERE id = 2;
 SET rowbranch.branch = 'untold';
@@ -1432,7 +1428,11 @@ ERROR:  column "given" of table public.telling is null in a row that branch "as_
 \c -
 SET ROLE regress_rb_keeper;
 SET constraint_exclusion = on;
+CREATE FUNCTION asked(id integer) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE 'a policy is asked about row %', id; RETURN true; END $$;
+CREATE POLICY not_to_be_asked ON telling USING (asked(id));
+ALTER TABLE telling ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 ALTER TABLE telling ALTER COLUMN kept SET NOT NULL;
+ALTER TABLE telling DISABLE ROW LEVEL SECURITY;
 \c -
 SET ROLE regress_rb_keeper;
 SET constraint_exclusion = on;
@@ -1458,7 +1458,7 @@ SELECT rowbranch.drop_branch('as_told');
 (1 row)
 
 DROP TABLE telling;
-DROP FUNCTION told;
+DROP FUNCTION told, asked;
 RESET ROLE;
 DROP OWNED BY regress_rb_keeper;
 DROP ROLE regress_rb_keeper;
