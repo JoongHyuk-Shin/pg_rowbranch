@@ -96,6 +96,7 @@ DECLARE
     layer_history_name text := 'lhist_' || tbl::oid;
     stamp_columns constant text := 'rb_born_xid xid8 NOT NULL, rb_born_seq bigint NOT NULL, rb_died_xid xid8 NOT NULL, rb_died_seq bigint NOT NULL, rb_absent boolean NOT NULL';
     key_columns text;
+    key_count integer;
     table_columns text;
     last_made_as constant text := 'lhist_' || tbl::oid || '_making';
     left_by_a_dump regclass;
@@ -118,8 +119,8 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = tbl AND contype = 'p' AND condeferrable) THEN
         RAISE EXCEPTION 'the primary key of table % is deferrable', shown USING ERRCODE = 'RB400';
     END IF;
-    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position)
-      INTO key_columns
+    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position), count(*)
+      INTO key_columns, key_count
       FROM pg_index i
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
@@ -143,7 +144,7 @@ BEGIN
     EXECUTE format('CREATE TABLE rowbranch_storage.%I (%s, %s) WITH (fillfactor = 85)', history_name, stamp_columns, table_columns);
     PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch_storage.%I', history_name)::regclass, 5)
        FROM unnest(placeholders) AS placeholder_attnum;
-    EXECUTE format('CREATE INDEX %I ON rowbranch_storage.%I (%s)', history_name || '_key', history_name, key_columns);
+    EXECUTE format('CREATE INDEX %I ON rowbranch_storage.%I (%s, rb_died_seq DESC) WITH (deduplicate_items = off)', history_name || '_key', history_name, key_columns);
     PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch_storage', 'relname', history_name, 'attname', a.attname::text, 'inherited', false,
                                        'null_frac', 0::real, 'avg_width', CASE WHEN a.attlen > 0 THEN a.attlen::integer ELSE 32 END, 'n_distinct', -1::real)
        FROM pg_index i
@@ -159,7 +160,8 @@ BEGIN
     PERFORM rowbranch.copy_generation_expression(tbl, placeholder_attnum, format('rowbranch_storage.%I', last_made_as)::regclass, 7)
        FROM unnest(placeholders) AS placeholder_attnum;
     EXECUTE format('ALTER TABLE rowbranch_storage.%I RENAME TO %I', last_made_as, layer_history_name);
-    EXECUTE format('CREATE INDEX %I ON rowbranch_storage.%I (rb_layer, %s)', layer_history_name || '_key', layer_history_name, key_columns);
+    EXECUTE format('CREATE INDEX %I ON rowbranch_storage.%I (rb_layer, %s%s', layer_history_name || '_key', layer_history_name, key_columns,
+                   CASE WHEN key_count + 2 <= current_setting('max_index_keys')::integer THEN ', rb_died_seq DESC) WITH (deduplicate_items = off)' ELSE ')' END);
     EXECUTE format('ALTER TABLE rowbranch_storage.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_name);
     EXECUTE format('ALTER TABLE rowbranch_storage.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_history_name);
     PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch_storage', 'relname', layer_name, 'attname', 'rb_layer', 'inherited', false, 'null_frac', 0::real, 'avg_width', 4, 'n_distinct', 1::real);
@@ -318,7 +320,7 @@ LANGUAGE sql STABLE AS $$
       LEFT JOIN (pg_index of_the_history JOIN pg_class key_index ON key_index.oid = of_the_history.indexrelid)
              ON of_the_history.indrelid = e.history AND key_index.relname = 'hist_' || e.relid::oid || '_key'
      WHERE NOT coalesce(
-           (SELECT string_agg((k.attnum + 5)::text, ' ' ORDER BY k.position)
+           (SELECT string_agg((k.attnum + 5)::text, ' ' ORDER BY k.position) || CASE WHEN count(*) < of_the_history.indnkeyatts THEN ' 4' ELSE '' END
               FROM unnest(of_the_table.indkey) WITH ORDINALITY AS k(attnum, position)
              WHERE k.position <= of_the_table.indnkeyatts)
            =

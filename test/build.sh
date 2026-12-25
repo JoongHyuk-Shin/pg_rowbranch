@@ -3064,6 +3064,28 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	rowbranch_statement.writes' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_index_of_a_history_found_once)
     OLD='	if (!list_member_oid(indexes_of_the_history, target->key_index_oid))' NEW='	if (!OidIsValid(target->key_index_oid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_of_a_row_read_to_its_start)
+    OLD='		if (is_in_order)
+			break;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  oldest_record_of_a_row_taken_for_the_last)
+    OLD='index_getnext_slot(scan, ForwardScanDirection' NEW='index_getnext_slot(scan, BackwardScanDirection' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  records_of_main_not_kept_in_order)
+    OLD='(%s, rb_died_seq DESC) WITH (deduplicate_items = off)'"'"', history_name' NEW='(%s)'"'"', history_name' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  records_of_the_layers_not_kept_in_order)
+    OLD='current_setting('"'"'max_index_keys'"'"')::integer THEN' NEW='0 THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  widest_keys_refused)
+    OLD='current_setting('"'"'max_index_keys'"'"')::integer THEN' NEW='100 THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  records_out_of_order_taken_as_in_order)
+    OLD='		if (is_in_order)
+' NEW='		if (is_in_order || true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  order_of_the_records_taken_for_a_part_of_the_key)
+    in_function keys_out_of_step " || CASE WHEN count(*) < of_the_history.indnkeyatts THEN ' 4' ELSE '' END" '' ;;
+  records_without_an_order_taken_for_those_of_another_key)
+    in_function keys_out_of_step "CASE WHEN count(*) < of_the_history.indnkeyatts THEN ' 4' ELSE '' END" "' 4'" ;;
+  records_in_order_searched_for_equal_ones)
+    OLD='(%s, rb_died_seq DESC) WITH (deduplicate_items = off)'"'"', history_name' NEW='(%s, rb_died_seq DESC)'"'"', history_name' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   text_of_an_action_read_under_the_path_of_the_caller)
     OLD='	(void) set_config_option("search_path", "pg_catalog, pg_temp", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 	text = action_text(key);' NEW='	text = action_text(key);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;

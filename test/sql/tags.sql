@@ -4,6 +4,7 @@ SELECT current_user AS boot, current_database() AS home \gset
 CREATE DATABASE regress_rb_tags;
 \c regress_rb_tags :boot
 \setenv PGDATABASE regress_rb_tags
+\setenv PGOPTIONS '-c lock_timeout=20s'
 CREATE EXTENSION pg_rowbranch;
 CREATE TABLE item (id integer PRIMARY KEY, qty integer NOT NULL, note text);
 CREATE INDEX item_qty ON item (qty);
@@ -407,6 +408,106 @@ SELECT tag, row_seen FROM rowbranch.history('enabled_later', '{"id": 1}');
 ALTER TABLE enabled_later ALTER COLUMN v SET NOT NULL;
 SELECT rowbranch.drop_tag(name) FROM rowbranch.tags();
 SELECT rowbranch.disable('enabled_late'), rowbranch.disable('enabled_later');
+
+\echo == a write finds the last record of its row without reading the ones before it
+CREATE TABLE rewritten (id integer PRIMARY KEY, v integer);
+INSERT INTO rewritten VALUES (1, 0);
+SELECT rowbranch.enable('rewritten'), rowbranch.create_branch('rewritten_too');
+CREATE FUNCTION pg_temp.write_after_each_pin(branch text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    FOR n IN 1..20 LOOP
+        PERFORM rowbranch.create_branch(branch || n, branch);
+        UPDATE rewritten SET v = n;
+    END LOOP;
+END
+$$;
+CREATE FUNCTION pg_temp.records_read_by_an_update(kept text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+    key_index regclass := format('rowbranch_storage.%s_%s_key', kept, 'rewritten'::regclass::oid);
+    read_ahead bigint := pg_stat_get_xact_tuples_returned(key_index);
+BEGIN
+    UPDATE rewritten SET v = v + 1;
+    RETURN pg_stat_get_xact_tuples_returned(key_index) - read_ahead;
+END
+$$;
+SELECT pg_temp.write_after_each_pin('main');
+SELECT pg_temp.records_read_by_an_update('hist') < 5 AS reads_few_records_of_main;
+SET rowbranch.branch = 'rewritten_too';
+SELECT pg_temp.write_after_each_pin('rewritten_too');
+SELECT pg_temp.records_read_by_an_update('lhist') < 5 AS reads_few_records_of_a_branch;
+SELECT v FROM rewritten;
+SET rowbranch.branch = 'main7';
+SELECT v FROM rewritten;
+SET rowbranch.branch = 'rewritten_too7';
+SELECT v FROM rewritten;
+RESET rowbranch.branch;
+
+\echo == the records of a key of as many columns as a branch can hold
+SELECT format('CREATE TABLE widest (%s, v integer, PRIMARY KEY (%s))', string_agg(format('k%s integer DEFAULT 0', n), ', '), string_agg('k' || n, ', '))
+  FROM generate_series(1, 31) AS n \gexec
+INSERT INTO widest (k1, v) VALUES (1, 0);
+SELECT rowbranch.enable('widest'), rowbranch.create_branch('wide');
+SET rowbranch.branch = 'wide';
+UPDATE widest SET v = 1;
+SELECT rowbranch.create_branch('wide_at_1', 'wide');
+UPDATE widest SET v = 2;
+SELECT rowbranch.create_branch('wide_at_2', 'wide');
+UPDATE widest SET v = 3;
+SET rowbranch.branch = 'wide_at_1';
+SELECT k1, v FROM widest;
+SET rowbranch.branch = 'wide_at_2';
+SELECT k1, v FROM widest;
+RESET rowbranch.branch;
+
+\echo == a table enabled when the index of the records on the key did not keep them in order
+CREATE TABLE enabled_before (id integer PRIMARY KEY, v integer);
+INSERT INTO enabled_before VALUES (1, 0);
+SELECT rowbranch.enable('enabled_before');
+CREATE VIEW indexes_of_the_records AS
+    SELECT i.indrelid::regclass AS records, i.indexrelid::regclass AS made, c.relname AS named, pg_get_indexdef(i.indexrelid) LIKE '%rb_died_seq DESC%' AS keeps_an_order
+      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+     WHERE i.indrelid IN (SELECT unnest(ARRAY[history, layer_history]) FROM rowbranch.enabled WHERE relid = 'enabled_before'::regclass) AND c.relname LIKE '%\_key';
+SELECT count(*), bool_and(keeps_an_order) FROM indexes_of_the_records;
+\set ECHO none
+SET event_triggers = off;
+SELECT format('DROP INDEX %s', made), format('CREATE INDEX %I ON %s (%s)', named, records, CASE WHEN named LIKE 'l%' THEN 'rb_layer, id' ELSE 'id' END) FROM indexes_of_the_records \gexec
+RESET event_triggers;
+\set ECHO all
+SELECT rowbranch.create_branch('before_0');
+UPDATE enabled_before SET v = 1;
+SELECT rowbranch.create_branch('before_1');
+UPDATE enabled_before SET v = 2;
+SELECT rowbranch.create_branch('before_2');
+UPDATE enabled_before SET v = 3;
+CREATE TABLE made_beside_it (id integer);
+SET rowbranch.branch = 'before_1';
+SELECT v FROM enabled_before;
+SET rowbranch.branch = 'before_2';
+SELECT v FROM enabled_before;
+RESET rowbranch.branch;
+SELECT count(*), bool_or(keeps_an_order) FROM indexes_of_the_records;
+
+\echo == the longest key that a write of an enabled table takes, on main and on a branch
+CREATE FUNCTION pg_temp.key_of(bytes integer) RETURNS bytea LANGUAGE sql AS $$
+    SELECT substr(string_agg(sha512(format('%s %s', bytes, n)::bytea), '' ORDER BY n), 1, bytes) FROM generate_series(1, 43) AS n
+$$;
+CREATE TABLE lengthy (id bytea PRIMARY KEY, v integer);
+INSERT INTO lengthy SELECT pg_temp.key_of(bytes), 0 FROM unnest('{2680, 2681, 2684, 2685}'::integer[]) AS bytes;
+SELECT rowbranch.enable('lengthy'), rowbranch.create_branch('long');
+\set VERBOSITY sqlstate
+UPDATE lengthy SET v = 1 WHERE length(id) = 2684;
+UPDATE lengthy SET v = 1 WHERE length(id) = 2685;
+DELETE FROM lengthy WHERE length(id) = 2685;
+TRUNCATE lengthy;
+SET rowbranch.branch = 'long';
+UPDATE lengthy SET v = 2 WHERE length(id) = 2680;
+SELECT rowbranch.create_branch('longer', 'long');
+UPDATE lengthy SET v = 3 WHERE length(id) = 2680;
+UPDATE lengthy SET v = 3 WHERE length(id) = 2681;
+SELECT length(id), v FROM lengthy ORDER BY 1;
+RESET rowbranch.branch;
+SELECT length(id), v FROM lengthy ORDER BY 1;
+\set VERBOSITY terse
 \c :home :boot
 DROP DATABASE regress_rb_tags;
 DROP ROLE regress_rb_tagger, regress_rb_stranger, regress_rb_outsider;

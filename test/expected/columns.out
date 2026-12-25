@@ -1383,15 +1383,15 @@ SELECT rowbranch.enable('indexed');
 (1 row)
 
 SELECT made_as FROM copies WHERE of_table = 'indexed'::regclass ORDER BY made_as COLLATE "C";
-                                                     made_as                                                     
------------------------------------------------------------------------------------------------------------------
+                                                             made_as                                                             
+---------------------------------------------------------------------------------------------------------------------------------
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (email)
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING hash (h)
- CREATE INDEX hist_N_key ON rowbranch_storage.hist_N USING btree (id)
+ CREATE INDEX hist_N_key ON rowbranch_storage.hist_N USING btree (id, rb_died_seq DESC) WITH (deduplicate_items=off)
  CREATE INDEX layer_N_copy ON rowbranch_storage.layer_N USING hash (h)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, email)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING hash (h)
- CREATE INDEX lhist_N_key ON rowbranch_storage.lhist_N USING btree (rb_layer, id)
+ CREATE INDEX lhist_N_key ON rowbranch_storage.lhist_N USING btree (rb_layer, id, rb_died_seq DESC) WITH (deduplicate_items=off)
  CREATE UNIQUE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, email) WHERE (NOT rb_dead)
  CREATE UNIQUE INDEX layer_N_pkey ON rowbranch_storage.layer_N USING btree (rb_layer, id)
 (9 rows)
@@ -1546,13 +1546,13 @@ SELECT made_as FROM copies WHERE of_table = 'singled'::regclass ORDER BY made_as
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (id, code)
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (note)
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (tag)
- CREATE INDEX hist_N_key ON rowbranch_storage.hist_N USING btree (id)
+ CREATE INDEX hist_N_key ON rowbranch_storage.hist_N USING btree (id, rb_died_seq DESC) WITH (deduplicate_items=off)
  CREATE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, id, code)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, code)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, id, code)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, note)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, tag)
- CREATE INDEX lhist_N_key ON rowbranch_storage.lhist_N USING btree (rb_layer, id)
+ CREATE INDEX lhist_N_key ON rowbranch_storage.lhist_N USING btree (rb_layer, id, rb_died_seq DESC) WITH (deduplicate_items=off)
  CREATE UNIQUE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, ((N / (id - N)))) WHERE ((NOT rb_dead) AND (id <> N))
  CREATE UNIQUE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, code) WHERE (NOT rb_dead)
  CREATE UNIQUE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, lower(code)) WHERE (NOT rb_dead)

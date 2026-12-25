@@ -1,5 +1,6 @@
 \set VERBOSITY terse
 \setenv PGDATABASE :DBNAME
+\setenv PGOPTIONS '-c lock_timeout=20s'
 SELECT '/tmp/rowbranch_beside_ddl_' || pg_backend_pid() AS scratch \gset
 \setenv ROWBRANCH_SCRATCH :scratch
 \setenv ASIDE 'answer=$ROWBRANCH_SCRATCH.$1; shift; psql -X -q -At -v VERBOSITY=terse "$@" > $answer.part 2>&1; mv $answer.part $answer'

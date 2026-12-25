@@ -62,6 +62,7 @@ static Oid	relation_named(char *qualified_name);
 static Relation open_key_index(HistoryTarget *target, Trigger *trigger, Relation history);
 static void record_superseded_version(HistoryTarget *target, Trigger *trigger, Relation source, HeapTuple superseded, bool was_absent);
 static bool has_columns_of(Relation history, Relation source);
+static int	key_columns_of(Relation key_index);
 static bool find_trailing_record(Relation history, Relation key_index, Relation source, HeapTuple source_tuple, TupleTableSlot *found);
 static bool has_same_key(HistoryTarget *target, Relation source, HeapTuple left, HeapTuple right);
 static Trigger *history_trigger_of(Relation layer_table);
@@ -385,7 +386,8 @@ has_columns_of(Relation history, Relation source)
 static bool
 find_trailing_record(Relation history, Relation key_index, Relation source, HeapTuple source_tuple, TupleTableSlot *found)
 {
-	int			key_count = IndexRelationGetNumberOfKeyAttributes(key_index);
+	int			key_count = key_columns_of(key_index);
+	bool		is_in_order = key_count < IndexRelationGetNumberOfKeyAttributes(key_index);
 	ScanKeyData keys[INDEX_MAX_KEYS];
 	IndexScanDesc scan;
 	TupleTableSlot *candidate = table_slot_create(history, NULL);
@@ -420,17 +422,27 @@ find_trailing_record(Relation history, Relation key_index, Relation source, Heap
 			ExecCopySlot(found, candidate);
 			found->tts_tid = candidate->tts_tid;
 		}
+		if (is_in_order)
+			break;
 	}
 	index_endscan(scan);
 	ExecDropSingleTupleTableSlot(candidate);
 	return newest_died_seq >= 0;
 }
 
+static int
+key_columns_of(Relation key_index)
+{
+	int			last_column = IndexRelationGetNumberOfKeyAttributes(key_index) - 1;
+
+	return key_index->rd_index->indkey.values[last_column] == COL_DIED_SEQ + 1 ? last_column : last_column + 1;
+}
+
 static bool
 has_same_key(HistoryTarget *target, Relation source, HeapTuple left, HeapTuple right)
 {
 	Relation	key_index = index_open(target->key_index_oid, AccessShareLock);
-	int			key_count = IndexRelationGetNumberOfKeyAttributes(key_index);
+	int			key_count = key_columns_of(key_index);
 	bool		is_same = true;
 	int			i;
 
