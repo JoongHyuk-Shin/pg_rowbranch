@@ -975,6 +975,27 @@ BEGIN
        FROM rowbranch.enabled e
       CROSS JOIN LATERAL rowbranch.copies_out_of_step(e.relid, e.history, e.layer, e.layer_history) AS out_of_step
       WHERE rowbranch.table_is_held(e.relid);
+    PERFORM rowbranch.leave_applied_rows_out();
+END
+$$;
+
+CREATE FUNCTION rowbranch.leave_applied_row_out() RETURNS trigger
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_leave_applied_row_out';
+
+CREATE FUNCTION rowbranch.leave_applied_rows_out() RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    relation regclass;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_subscription s JOIN pg_database d ON d.oid = s.subdbid WHERE d.datname = current_database()) THEN
+        RETURN;
+    END IF;
+    FOR relation IN SELECT c.oid FROM pg_class c
+                     WHERE c.relkind = 'r' AND c.relnamespace IN ('rowbranch'::regnamespace, 'rowbranch_storage'::regnamespace)
+                       AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgfoid = 'rowbranch.leave_applied_row_out'::regproc) LOOP
+        EXECUTE format('CREATE TRIGGER rowbranch_applied BEFORE INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION rowbranch.leave_applied_row_out()', relation);
+        EXECUTE format('ALTER TABLE %s ENABLE ALWAYS TRIGGER rowbranch_applied', relation);
+    END LOOP;
 END
 $$;
 
@@ -1938,13 +1959,16 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION rowbranch.session_branch() RETURNS text
+LANGUAGE c STABLE AS 'MODULE_PATHNAME', 'rowbranch_session_branch';
+
 CREATE FUNCTION rowbranch.merge_from(branch text) RETURNS bigint
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_call_body';
 
 CREATE FUNCTION rowbranch.merge_from_body(branch text, caller oid, caller_path text) RETURNS bigint
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    RETURN rowbranch.merge_between(coalesce(nullif(current_setting('rowbranch.branch', true), ''), 'main'), merge_from_body.branch, caller, caller_path);
+    RETURN rowbranch.merge_between(rowbranch.session_branch(), merge_from_body.branch, caller, caller_path);
 END
 $$;
 
@@ -2283,7 +2307,7 @@ CREATE FUNCTION rowbranch.conflicts_from_body(branch text, caller oid, caller_pa
 RETURNS TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[])
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    RETURN QUERY SELECT * FROM rowbranch.conflicts_between(coalesce(nullif(current_setting('rowbranch.branch', true), ''), 'main'),
+    RETURN QUERY SELECT * FROM rowbranch.conflicts_between(rowbranch.session_branch(),
                                                            conflicts_from_body.branch, caller, caller_path);
 END
 $$;
@@ -2319,7 +2343,7 @@ BEGIN
     IF keep IS NULL OR keep NOT IN ('mine', 'theirs', 'undecided') THEN
         RAISE EXCEPTION 'a row in conflict is kept as ''mine'' or ''theirs'', or left ''undecided''' USING ERRCODE = 'RB400';
     END IF;
-    PERFORM rowbranch.decide_between(coalesce(nullif(current_setting('rowbranch.branch', true), ''), 'main'), branch, tbl, pk, keep, caller, caller_path);
+    PERFORM rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, pk, keep, caller, caller_path);
 END
 $$;
 
@@ -2653,7 +2677,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer),
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[]), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(regclass, regclass), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.key_out_of_step(regclass, regclass), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(regclass),rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass),rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass),rowbranch.refuse_beside_a_branch(regclass, text), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.key_out_of_step(regclass, regclass), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(regclass),rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass),rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass),rowbranch.refuse_beside_a_branch(regclass, text), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.leave_applied_row_out(), rowbranch.leave_applied_rows_out(), rowbranch.session_branch(), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
 
 CREATE EVENT TRIGGER rowbranch_keep_in_step ON ddl_command_end
     EXECUTE FUNCTION rowbranch.keep_in_step();

@@ -25,6 +25,8 @@ extension_control_path = '\$system:$run/ext$share'
 dynamic_library_path = '\$libdir:$run/ext$lib'
 shared_preload_libraries = 'pg_rowbranch'
 max_prepared_transactions = 4
+wal_level = logical
+wal_retrieve_retry_interval = 200ms
 fsync = off
 listen_addresses = ''
 unix_socket_directories = '$run'
@@ -56,6 +58,7 @@ PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/fore
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/conflict_targets.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/merge_sources.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/many_databases.sh" || status=1
+PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/subscriptions.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/pg_upgrade.sh" || status=1
 "$bin/pg_ctl" -D "$run/data" -l "$run/server.log" -w -m fast -o "-c shared_preload_libraries=" restart > /dev/null
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/not_preloaded.sh" || status=1

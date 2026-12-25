@@ -11,6 +11,7 @@
 #include "catalog/dependency.h"
 #include "catalog/indexing.h"
 #include "catalog/namespace.h"
+#include "catalog/pg_publication.h"
 #include "commands/trigger.h"
 #include "executor/executor.h"
 #include "executor/tuptable.h"
@@ -245,6 +246,17 @@ open_key_index(HistoryTarget *target, Trigger *trigger, Relation history)
 	return index_open(target->key_index_oid, RowExclusiveLock);
 }
 
+static bool
+has_published_updates(Relation history)
+{
+	PublicationDesc published;
+
+	if (!RelationIsLogicallyLogged(history))
+		return false;
+	RelationBuildPublicationDesc(history, &published);
+	return published.pubactions.pubupdate;
+}
+
 static void
 record_superseded_version(HistoryTarget *target, Trigger *trigger, Relation source, HeapTuple superseded, bool was_absent)
 {
@@ -317,6 +329,11 @@ record_superseded_version(HistoryTarget *target, Trigger *trigger, Relation sour
 			record->tts_isnull[FIXED_COLUMNS + column] = true;
 	}
 	ExecStoreVirtualTuple(record);
+	if (overwrite_trailing && has_published_updates(history))
+	{
+		simple_table_tuple_delete(history, &trailing->tts_tid, GetActiveSnapshot());
+		overwrite_trailing = false;
+	}
 	if (overwrite_trailing)
 	{
 		TU_UpdateIndexes update_indexes;

@@ -40,6 +40,8 @@
 #include "parser/parse_oper.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
+#include "replication/logicalworker.h"
+#include "replication/walsender.h"
 #include "rewrite/rewriteHandler.h"
 #include "rewrite/rewriteManip.h"
 #include "storage/bufpage.h"
@@ -66,6 +68,7 @@
 
 PG_FUNCTION_INFO_V1(rowbranch_forget_plans);
 PG_FUNCTION_INFO_V1(rowbranch_kept_key);
+PG_FUNCTION_INFO_V1(rowbranch_session_branch);
 PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 
 #define MAIN_ARM_ALIAS "rb_main"
@@ -197,6 +200,12 @@ static List *with_queries_read = NIL;
 
 static const char *const template_functions[] = {"branch_sql", "claim_sql", "write_sql", "claim_given_sql", "move_sql", "claim_given_values_sql"};
 
+typedef struct BranchSetting
+{
+	Oid			storage;
+	bool		is_set_by_a_statement;
+} BranchSetting;
+
 static post_parse_analyze_hook_type previous_post_parse_analyze_hook = NULL;
 static planner_hook_type previous_planner_hook = NULL;
 static get_relation_info_hook_type previous_get_relation_info_hook = NULL;
@@ -207,6 +216,7 @@ static ExecutorFinish_hook_type previous_executor_finish_hook = NULL;
 static char *session_branch = NULL;
 static Oid	storage_last_seen = InvalidOid;
 static Oid *storage_the_branch_is_of = NULL;
+static bool branch_is_set_by_a_statement = false;
 static HTAB *cached_reads = NULL;
 static MemoryContext cached_reads_context = NULL;
 static uint64 cached_reads_generation = 0;
@@ -399,6 +409,7 @@ static bool is_claim_ahead_of_lock(ModifyTableState *claim, EState *estate);
 static bool is_marked(RangeTblEntry *reference, const char *mark);
 static int	column_count_of(Oid relation_oid);
 static bool is_on_branch(void);
+static bool is_a_branch_named(void);
 static bool was_kept_beside(Oid table_oid);
 static void refuse_table_left_behind(Oid table_oid);
 
@@ -444,17 +455,18 @@ rowbranch_raise_check_of_view(PG_FUNCTION_ARGS)
 static bool
 note_the_extension(char **new_value, void **extra, GucSource source)
 {
-	Oid		   *storage = guc_malloc(LOG, sizeof(Oid));
+	BranchSetting *setting = guc_malloc(LOG, sizeof(BranchSetting));
 
-	if (storage == NULL)
+	if (setting == NULL)
 		return false;
-	*storage = InvalidOid;
+	setting->storage = InvalidOid;
+	setting->is_set_by_a_statement = source >= PGC_S_SESSION;
 	if (IsTransactionState() && OidIsValid(MyDatabaseId))
 	{
 		note_the_storage(get_namespace_oid("rowbranch_storage", true));
-		*storage = storage_last_seen;
+		setting->storage = storage_last_seen;
 	}
-	*extra = storage;
+	*extra = setting;
 	return true;
 }
 
@@ -474,7 +486,8 @@ rowbranch_tie_the_branch_to_the_extension_there_is(void)
 static void
 branch_changed(const char *new_value, void *extra)
 {
-	storage_the_branch_is_of = extra;
+	storage_the_branch_is_of = &((BranchSetting *) extra)->storage;
+	branch_is_set_by_a_statement = ((BranchSetting *) extra)->is_set_by_a_statement;
 	ResetPlanCache();
 }
 
@@ -566,6 +579,8 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 		foreach(cell, context.lock_claims)
 			route_walker(lfirst(cell), &context);
 	}
+	if (is_a_branch_named() && !is_on_branch())
+		cursor_options &= ~CURSOR_OPT_PARALLEL_OK;
 	if (previous_planner_hook)
 		plan = previous_planner_hook(parse, query_string, cursor_options, bound_params);
 	else
@@ -807,6 +822,12 @@ branch_row_lock_walker(Node *node, void *context)
 		return query_tree_walker(query, branch_row_lock_walker, context, 0);
 	}
 	return expression_tree_walker(node, branch_row_lock_walker, context);
+}
+
+Datum
+rowbranch_session_branch(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_TEXT_P(cstring_to_text(is_on_branch() ? session_branch : "main"));
 }
 
 Datum
@@ -4228,6 +4249,14 @@ column_count_of(Oid relation_oid)
 
 static bool
 is_on_branch(void)
+{
+	if (!branch_is_set_by_a_statement && (IsLogicalWorker() || am_walsender))
+		return false;
+	return is_a_branch_named();
+}
+
+static bool
+is_a_branch_named(void)
 {
 	return session_branch != NULL && session_branch[0] != '\0' && strcmp(session_branch, "main") != 0;
 }

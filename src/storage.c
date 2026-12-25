@@ -40,9 +40,11 @@
 #include "optimizer/optimizer.h"
 #include "parser/parse_func.h"
 #include "parser/parse_utilcmd.h"
+#include "replication/logicalworker.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
+#include "utils/fmgrprotos.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
@@ -57,6 +59,7 @@ PG_FUNCTION_INFO_V1(rowbranch_bind_to_table);
 PG_FUNCTION_INFO_V1(rowbranch_unbind_from_table);
 PG_FUNCTION_INFO_V1(rowbranch_drop_beside);
 PG_FUNCTION_INFO_V1(rowbranch_add_system_triggers);
+PG_FUNCTION_INFO_V1(rowbranch_leave_applied_row_out);
 PG_FUNCTION_INFO_V1(rowbranch_copy_missing_value);
 PG_FUNCTION_INFO_V1(rowbranch_copy_generation_expression);
 PG_FUNCTION_INFO_V1(rowbranch_generation_expression_is_copied);
@@ -201,6 +204,16 @@ rowbranch_drop_beside(PG_FUNCTION_ARGS)
 	performMultipleDeletions(beside, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
 	free_object_addresses(beside);
 	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_leave_applied_row_out(PG_FUNCTION_ARGS)
+{
+	TriggerData *call = (TriggerData *) fcinfo->context;
+
+	if (IsLogicalWorker() && rowbranch_statement.caller == NULL)
+		return PointerGetDatum(NULL);
+	return PointerGetDatum(TRIGGER_FIRED_BY_UPDATE(call->tg_event) ? call->tg_newtuple : call->tg_trigtuple);
 }
 
 Datum

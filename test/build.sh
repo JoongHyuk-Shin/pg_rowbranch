@@ -2608,7 +2608,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   subquery_of_an_upsert_run_for_every_row)
     OLD='if (contain_vars_of_level(read->subselect, 1))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   extension_not_noted_when_the_branch_is_set)
-    OLD='		*storage = storage_last_seen;
+    OLD='		setting->storage = storage_last_seen;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   source_read_again_after_a_wait)
     OLD='	if (is_on_branch())
@@ -2685,8 +2685,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 		*storage_the_branch_is_of = storage_last_seen;' NEW='	if (!OidIsValid(*storage_the_branch_is_of))
 		*storage_the_branch_is_of = storage_namespace;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   branch_of_a_reload_taken_for_one_of_the_dropped_extension)
-    OLD='	*storage = InvalidOid;
-' NEW='	*storage = storage_last_seen;
+    OLD='	setting->storage = InvalidOid;
+' NEW='	setting->storage = storage_last_seen;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   extension_not_made_by_a_session_on_a_branch)
     OLD=' && !creating_extension' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
@@ -3087,6 +3087,30 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='    PERFORM rowbranch.refuse_a_broken_key(held, '\''main'\'',' NEW='    PERFORM format('\''%%s%%s%%s'\'',' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_of_partitions_asked)
     OLD="c.contype = 'f' AND c.conparentid = 0 AND NOT c.conperiod" NEW="c.contype = 'f' AND NOT c.conperiod" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  history_updates_published)
+    OLD='	return published.pubactions.pubupdate;' NEW='	return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  applied_rows_kept)
+    OLD='IsLogicalWorker() && rowbranch_statement.caller == NULL' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  rows_written_by_an_applied_row_left_out)
+    OLD='IsLogicalWorker() && rowbranch_statement.caller == NULL' NEW='IsLogicalWorker()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  rows_written_by_a_default_left_out)
+    OLD='IsLogicalWorker() && rowbranch_statement.caller == NULL' NEW='IsLogicalWorker() && DatumGetInt32(pg_trigger_depth(fcinfo)) == 1' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  parallel_plans_while_a_branch_is_passed_over)
+    OLD='	if (is_a_branch_named() && !is_on_branch())
+		cursor_options &= ~CURSOR_OPT_PARALLEL_OK;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  branch_passed_over_taken_by_merge_from)
+    OLD='is_on_branch() ? session_branch : "main"' NEW='is_a_branch_named() ? session_branch : "main"' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  applied_branches_kept)
+    OLD="c.relnamespace IN ('rowbranch'::regnamespace, 'rowbranch_storage'::regnamespace)" NEW="c.relnamespace = 'rowbranch_storage'::regnamespace" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  applied_history_kept)
+    OLD="c.relnamespace IN ('rowbranch'::regnamespace, 'rowbranch_storage'::regnamespace)" NEW="c.relnamespace = 'rowbranch'::regnamespace" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  rows_applied_to_the_branch_of_the_database)
+    OLD='(IsLogicalWorker() || am_walsender)' NEW='am_walsender' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_copied_from_the_branch_of_the_database)
+    OLD='(IsLogicalWorker() || am_walsender)' NEW='IsLogicalWorker()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  branch_of_a_statement_passed_over_by_a_subscription)
+    OLD='source >= PGC_S_SESSION;' NEW='false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   partitions_taken_off_asked_as_new_keys)
     OLD='	run_the_gate(false, !takes_a_partition_off(((EventTriggerData *) fcinfo->context)->parsetree));' NEW='	run_the_gate(false, !takes_a_partition_off(((EventTriggerData *) fcinfo->context)->parsetree) || true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
   storage_locked_ahead_of_its_table)
