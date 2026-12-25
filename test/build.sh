@@ -650,7 +650,7 @@ case "$mutation" in
     sed -i "/^CREATE FUNCTION rowbranch.refuse_null_at_a_pin(/,/^\\\$\\\$;/s/^    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
   not_null_alone_not_looked_at)
-    in_function bring_in_step 'OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(e.relid, e.layer))' '' ;;
+    in_function bring_in_step 'OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(storage.relid, storage.layer))' '' ;;
   not_null_followed_before_the_columns_are_in_step)
     sed -i '/^CREATE FUNCTION rowbranch.bring_in_step(/,/^\$\$;/s/^        PERFORM rowbranch.follow_columns(storage);$/        PERFORM rowbranch.follow_columns(storage); PERFORM rowbranch.follow_not_null(storage);/' pg_rowbranch--0.2.sql
     grep -c '^        PERFORM rowbranch.follow_columns(storage); PERFORM rowbranch.follow_not_null(storage);$' pg_rowbranch--0.2.sql ;;
@@ -759,7 +759,7 @@ case "$mutation" in
     sed -i 's/^\tif (is_kept_beside_a_table(table_oid))$/\tif (false)/' src/columns.c
     grep -c 'if (false)' src/columns.c ;;
   table_without_a_key_in_step)
-    sed -i '/^CREATE FUNCTION rowbranch.key_out_of_step(/,/^\$\$;/s/^           =$/           IS NOT DISTINCT FROM/' pg_rowbranch--0.2.sql
+    sed -i '/^CREATE FUNCTION rowbranch.keys_out_of_step(/,/^\$\$;/s/^           =$/           IS NOT DISTINCT FROM/' pg_rowbranch--0.2.sql
     grep -c '^           IS NOT DISTINCT FROM$' pg_rowbranch--0.2.sql ;;
   history_key_compared_by_a_bare_operator)
     sed -i "s/format('rowbranch.same_key(h.%1.I, rb_main.%1.I)', a.attname)/format('h.%1\$I = rb_main.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
@@ -831,11 +831,9 @@ case "$mutation" in
     sed -i "/^CREATE FUNCTION rowbranch.refuse_beside_a_branch(/,/^\\\$\\\$;/s/^    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
   key_not_kept_in_step)
-    sed -i 's/^                    WHERE rowbranch.key_out_of_step(e.relid, e.history)$/                    WHERE false/' pg_rowbranch--0.2.sql
-    grep -c '^                    WHERE false$' pg_rowbranch--0.2.sql ;;
+    in_function bring_in_step 'AND (EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))' 'AND (false' ;;
   enabled_table_made_unlogged)
-    sed -i "s/ WHERE c.relpersistence <> 'p' LOOP\$/ WHERE false LOOP/" pg_rowbranch--0.2.sql
-    grep -c ' WHERE false LOOP$' pg_rowbranch--0.2.sql ;;
+    in_function bring_in_step "WHERE c.relpersistence <> 'p' LIMIT 1" 'WHERE false LIMIT 1' ;;
   column_functions_open_to_every_role)
     sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), .* FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
     grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
@@ -861,8 +859,7 @@ case "$mutation" in
     sed -i '/^CREATE FUNCTION rowbranch.create_branch(/,/^\$\$;$/ s/^    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();$/    PERFORM rowbranch.bring_in_step(true, true);/' pg_rowbranch--0.2.sql
     grep -c '^    PERFORM rowbranch.bring_in_step(true, true);$' pg_rowbranch--0.2.sql ;;
   followed_tables_refused_ahead_of_a_branch)
-    sed -i 's/^        IF NOT rowbranch.key_out_of_step(storage.relid, storage.history)$/        IF NOT ahead_of_a_branch AND NOT rowbranch.key_out_of_step(storage.relid, storage.history)/' pg_rowbranch--0.2.sql
-    grep -c '^        IF NOT ahead_of_a_branch AND NOT ' pg_rowbranch--0.2.sql ;;
+    in_function bring_in_step 'IF NOT EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))' 'IF NOT ahead_of_a_branch AND NOT EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))' ;;
   indexes_not_copied)
     sed -i 's/^      WHERE rowbranch.table_is_held(e.relid);$/      WHERE false;/' pg_rowbranch--0.2.sql
     grep -c '^      WHERE false;$' pg_rowbranch--0.2.sql ;;
@@ -1766,7 +1763,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   two_empty_values_taken_as_a_clash)
     in_function clash_sql 'ROW(%1$s)::record OPERATOR(pg_catalog.*=) ROW(%3$s)::record) THEN' 'coalesce(%1$s::text = %3$s::text, false)) THEN' ;;
   check_alone_not_looked_at)
-    in_function bring_in_step 'OR EXISTS (SELECT 1 FROM rowbranch.checks_out_of_step(e.relid, e.layer))' '' ;;
+    in_function bring_in_step 'OR EXISTS (SELECT 1 FROM rowbranch.checks_out_of_step(ARRAY[storage]))' '' ;;
   checks_kept_while_the_columns_are_followed)
     in_function bring_in_step 'PERFORM rowbranch.drop_checks_out_of_step(storage);' '' ;;
   check_gained_not_copied)
@@ -2016,7 +2013,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   actions_followed_into_plain_tables)
     OLD='of_a_key_move || !rowbranch_is_enabled_table(trigger->tgconstrrelid));' NEW='of_a_key_move);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   deferrable_keys_checked_at_the_statement)
-    OLD='SELECT '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable THEN' NEW='SELECT '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable AND NOT t.tgisinternal THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='SELECT t.relid, '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable THEN' NEW='SELECT t.relid, '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable AND NOT t.tgisinternal THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   deferrable_keys_not_checked)
     OLD='FROM of_the_table t WHERE t.is_for_rows AND NOT t.is_before' NEW='FROM of_the_table t WHERE t.is_for_rows AND NOT t.is_before AND NOT (t.tgisinternal AND t.tgdeferrable)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   deferred_keys_checked_on_the_branch_of_the_session)
@@ -2044,9 +2041,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_that_break_an_added_key_kept)
     OLD='PERFORM rowbranch.refuse_rows_that_break_a_key(k.held_by)' NEW='PERFORM k.held_by' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_not_validated_asked_of_branches)
-    OLD='c.convalidated AND (c.conrelid = tbl' NEW='true AND (c.conrelid = tbl' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='c.convalidated AND (c.conrelid = joined.relid' NEW='true AND (c.conrelid = joined.relid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_added_later_not_followed)
-    OLD='                       OR EXISTS (SELECT 1 FROM rowbranch.layer_triggers_out_of_step(e.relid, e.layer)) LOOP' NEW='                       LOOP' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    in_function bring_in_step 'OR EXISTS (SELECT 1 FROM rowbranch.layer_triggers_out_of_step(ARRAY[storage]))' '' ;;
   keys_asked_under_an_old_snapshot)
     OLD='    IF current_setting('"'"'transaction_isolation'"'"') NOT IN ('"'"'read committed'"'"', '"'"'read uncommitted'"'"') THEN
         RAISE EXCEPTION '"'"'table %, enabled for branching, cannot have a foreign key' NEW='    IF false THEN
@@ -2167,7 +2164,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='	return trigger->tgenabled != TRIGGER_DISABLED || true ||
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   constraint_triggers_called_at_once)
-    OLD='SELECT '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable THEN' NEW='SELECT '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable AND t.tgisinternal THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='SELECT t.relid, '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable THEN' NEW='SELECT t.relid, '"'"'relay_row'"'"', t.oid, CASE WHEN t.tgdeferrable AND t.tgisinternal THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   values_a_trigger_returns_not_written)
     OLD='	if (is_kept && returned != NULL)
 ' NEW='	if (false)
@@ -2582,7 +2579,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   trigger_known_by_the_look_of_its_name)
     OLD='dropped.address_names[3] = '\''rowbranch_history_'\'' || dropped.objid' NEW='dropped.address_names[3] ~ '\''^rowbranch_history_[0-9]+$'\''' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   restored_storage_given_to_another_owner)
-    OLD='       FROM rowbranch.enabled e
+    OLD='       FROM unnest(tables) e
        JOIN pg_class enabled_table ON enabled_table.oid = e.relid
        JOIN pg_class beside ON beside.oid IN (e.history, e.layer, e.layer_history)
       WHERE beside' NEW='       FROM pg_class beside
@@ -2991,7 +2988,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   null_looked_for_at_branches_alone)
     OLD='WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false' NEW='WHERE NOT b.is_tag' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   rows_of_a_statement_kept_from_its_triggers)
-    OLD='WHERE num_nonnulls(tgoldtable, tgnewtable) > 0' NEW='WHERE is_for_rows AND num_nonnulls(tgoldtable, tgnewtable) > 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='WHERE num_nonnulls(t.tgoldtable, t.tgnewtable) > 0' NEW='WHERE t.is_for_rows AND num_nonnulls(t.tgoldtable, t.tgnewtable) > 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   moved_keys_put_in_the_transition_tables)
     OLD='	PG_RETURN_BOOL(rowbranch_statement.writes == ROWS_ARE_WRITTEN_AS_STATED && !rowbranch' NEW='	PG_RETURN_BOOL(rowbranch_statement.writes != ROWS_ARE_COPIED && !rowbranch' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   rows_of_a_dropped_branch_kept_from_the_transition_tables)
@@ -3171,6 +3168,74 @@ BEGIN
     OLD='		get_rel_namespace(reference->relid) != get_namespace_oid("rowbranch_storage", true))' NEW='		false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_of_main_planned_as_inherited)
     OLD='		get_rel_namespace(reference->relid) != get_namespace_oid("rowbranch_storage", true))' NEW='		(get_rel_namespace(reference->relid) != get_namespace_oid("rowbranch_storage", true) && !rowbranch_is_enabled_table(reference->relid)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  columns_not_seen_by_the_look)
+    in_function tables_to_look_at 'WHERE columns.differ' 'WHERE false' ;;
+  name_of_a_column_not_seen_by_the_look)
+    in_function tables_to_look_at 'a.attname, ' '' ;;
+  type_of_a_column_not_seen_by_the_look)
+    in_function tables_to_look_at 'a.atttypid, ' '' ;;
+  length_of_a_column_not_seen_by_the_look)
+    in_function tables_to_look_at 'a.atttypmod, ' '' ;;
+  collation_of_a_column_not_seen_by_the_look)
+    in_function tables_to_look_at 'a.attcollation, ' '' ;;
+  generated_column_taken_for_a_plain_one_by_the_look)
+    in_function tables_to_look_at 'a.attcollation, a.attgenerated' 'a.attcollation' ;;
+  dropped_column_seen_by_its_name_by_the_look)
+    in_function tables_to_look_at 'CASE WHEN a.attisdropped THEN' 'CASE WHEN false THEN' ;;
+  dropped_column_not_seen_by_the_look)
+    in_function tables_to_look_at 'hashint4extended(a.attnum - relation.fixed, 1)' 'NULL' ;;
+  history_not_seen_by_the_look)
+    in_function tables_to_look_at '(e.history, 5), ' '' ;;
+  layer_not_seen_by_the_look)
+    in_function tables_to_look_at '(e.layer, 2), ' '' ;;
+  history_of_the_layer_not_seen_by_the_look)
+    in_function tables_to_look_at ', (e.layer_history, 7)' '' ;;
+  not_null_not_seen_by_the_look)
+    in_function tables_to_look_at 'bit_xor(seen.not_null) FILTER (WHERE relation.fixed IN (0, 2)) <> 0' 'false' ;;
+  not_null_of_the_histories_seen_by_the_look)
+    in_function tables_to_look_at ' FILTER (WHERE relation.fixed IN (0, 2))' '' ;;
+  not_null_not_validated_not_seen_by_the_look)
+    in_function tables_to_look_at 'WHERE c.contype = '"'"'n'"'"' AND NOT c.convalidated' 'WHERE false' ;;
+  expression_not_seen_by_the_look)
+    in_function tables_to_look_at 'bool_or(seen.has_another_expression)' 'false' ;;
+  key_not_seen_by_the_look)
+    in_function tables_to_look_at 'SELECT o.relid FROM rowbranch.keys_out_of_step(tables) o' 'SELECT NULL::regclass' ;;
+  checks_not_seen_by_the_look)
+    in_function tables_to_look_at 'SELECT o.relid FROM rowbranch.checks_out_of_step(tables) o' 'SELECT NULL::regclass' ;;
+  triggers_not_seen_by_the_look)
+    in_function tables_to_look_at 'SELECT o.relid FROM rowbranch.layer_triggers_out_of_step(tables) o' 'SELECT NULL::regclass' ;;
+  key_taken_from_its_included_columns)
+    in_function keys_out_of_step 'WHERE k.position <= of_the_table.indnkeyatts' '' ;;
+  key_left_deferrable)
+    in_function keys_out_of_step ' AND of_the_table.indimmediate' '' ;;
+  any_index_of_the_history_taken_for_its_key)
+    in_function keys_out_of_step 'key_index.relname = '"'"'hist_'"'"' || e.relid::oid || '"'"'_key'"'"'' 'true' ;;
+  checks_of_two_tables_matched_by_name)
+    in_function checks_out_of_step 'made.relid = held.relid AND ' '' ;;
+  checks_followed_in_no_order)
+    in_function checks_out_of_step '     ORDER BY held.conname
+' '' ;;
+  checks_of_the_same_name_elsewhere_compared)
+    in_function checks_out_of_step 'WITH held AS MATERIALIZED' 'WITH held AS' ;;
+  key_of_a_table_to_itself_relayed_twice)
+    in_function keys_relayed 'nullif(c.confrelid, c.conrelid)' 'c.confrelid' ;;
+  keys_of_every_table_asked_for_one)
+    in_function follow_triggers ' AND k.relid = storage.relid' '' ;;
+  key_relayed_for_the_other_table_too)
+    in_function layer_triggers_wanted 'k.relid = t.tgrelid AND ' '' ;;
+  one_relay_for_each_trigger_ahead_of_the_row)
+    in_function layer_triggers_wanted 'SELECT DISTINCT t.relid, '"'"'relay_before' 'SELECT t.relid, '"'"'relay_before' ;;
+  one_relay_for_each_trigger_with_transition_tables)
+    in_function layer_triggers_wanted 'SELECT DISTINCT t.relid, '"'"'relay_to' 'SELECT t.relid, '"'"'relay_to' ;;
+  triggers_of_two_tables_matched)
+    in_function layer_triggers_out_of_step 'rowbranch.layer_triggers_made(tables) m USING (relid, relay' '(SELECT made, relay, followed, held_by, named, is_deferred, key_asked FROM rowbranch.layer_triggers_made(tables)) m USING (relay' ;;
+  storage_made_again_not_read_again)
+    in_function bring_in_step '        tables := ARRAY(SELECT e FROM rowbranch.enabled e);
+    END LOOP;' '    END LOOP;' ;;
+  table_no_longer_enabled_brought_in_step)
+    in_function bring_in_step 'WHERE e = storage' 'WHERE true' ;;
+  enabled_tables_read_ahead_of_their_triggers)
+    in_function bring_in_step 'WITH enabled AS MATERIALIZED (SELECT * FROM rowbranch.enabled)' 'tables := ARRAY(SELECT e FROM rowbranch.enabled e); WITH enabled AS MATERIALIZED (SELECT * FROM unnest(tables))' ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

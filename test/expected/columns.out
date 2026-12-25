@@ -2226,6 +2226,75 @@ SELECT n FROM made_anew;
 (1 row)
 
 RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('made_after'), rowbranch.drop_branch('made_before');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+CREATE FUNCTION pass_through() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN new; END';
+CREATE TABLE changed_unseen (what text PRIMARY KEY, seen text, unseen text);
+INSERT INTO changed_unseen VALUES
+    ('name', NULL, 'ALTER TABLE %1$s RENAME word TO words'),
+    ('type', NULL, 'ALTER TABLE %1$s ALTER word TYPE char(5) COLLATE "C"'),
+    ('length', NULL, 'ALTER TABLE %1$s ALTER word TYPE varchar(9) COLLATE "C"'),
+    ('collation', NULL, 'ALTER TABLE %1$s ALTER word TYPE varchar(5) COLLATE "POSIX"'),
+    ('not generated beside', NULL, 'ALTER TABLE rowbranch_storage.hist_%2$s ALTER twice DROP EXPRESSION'),
+    ('added and dropped', NULL, 'ALTER TABLE %1$s ADD gone integer; ALTER TABLE %1$s DROP gone'),
+    ('dropped', NULL, 'ALTER TABLE %1$s DROP word'),
+    ('history', NULL, 'ALTER TABLE rowbranch_storage.hist_%2$s RENAME word TO words'),
+    ('layer', NULL, 'ALTER TABLE rowbranch_storage.layer_%2$s RENAME word TO words'),
+    ('history of the layer', NULL, 'ALTER TABLE rowbranch_storage.lhist_%2$s RENAME word TO words'),
+    ('expression', NULL, 'ALTER TABLE %1$s ALTER twice SET EXPRESSION AS (id + id)'),
+    ('not null', NULL, 'ALTER TABLE %1$s ALTER word SET NOT NULL'),
+    ('not null beside', 'ALTER TABLE rowbranch_storage.hist_%2$s ALTER word SET NOT NULL', 'ALTER TABLE %1$s ALTER word SET NOT NULL'),
+    ('not null no longer validated', 'ALTER TABLE %1$s ALTER word SET NOT NULL', 'ALTER TABLE %1$s ALTER word DROP NOT NULL, ADD NOT NULL word NOT VALID'),
+    ('key', NULL, 'ALTER TABLE %1$s DROP CONSTRAINT %1$s_pkey'),
+    ('deferrable key', NULL, 'ALTER TABLE %1$s DROP CONSTRAINT %1$s_pkey, ADD PRIMARY KEY (id) DEFERRABLE'),
+    ('another key', 'ALTER TABLE %1$s ADD other integer NOT NULL', 'ALTER TABLE %1$s DROP CONSTRAINT %1$s_pkey, ADD PRIMARY KEY (other)'),
+    ('check', NULL, 'ALTER TABLE %1$s ADD CONSTRAINT bounded CHECK (id > 0)'),
+    ('check under its old name', 'ALTER TABLE %1$s ADD CONSTRAINT bounded CHECK (id > 0)', 'ALTER TABLE %1$s DROP CONSTRAINT bounded, ADD CONSTRAINT bounded CHECK (id > 1)'),
+    ('triggers', NULL, 'CREATE TRIGGER one BEFORE INSERT ON %1$s FOR EACH ROW EXECUTE FUNCTION pass_through(); CREATE TRIGGER two BEFORE UPDATE ON %1$s FOR EACH ROW EXECUTE FUNCTION pass_through()'),
+    ('triggers with rows', NULL, 'CREATE TRIGGER one AFTER INSERT ON %1$s REFERENCING NEW TABLE AS given EXECUTE FUNCTION pass_through(); CREATE TRIGGER two AFTER DELETE ON %1$s REFERENCING OLD TABLE AS taken EXECUTE FUNCTION pass_through()'),
+    ('foreign key to itself', NULL, 'ALTER TABLE %1$s ADD FOREIGN KEY (id) REFERENCES %1$s'),
+    ('nothing', NULL, 'COMMENT ON TABLE %1$s IS ''as it was''');
+CREATE VIEW looked_at AS
+SELECT what, EXISTS (SELECT 1 FROM rowbranch.tables_to_look_at(ARRAY(SELECT e FROM rowbranch.enabled e)) AS found WHERE found.relid = named.tbl) AS is_looked_at
+  FROM changed_unseen CROSS JOIN LATERAL (SELECT replace('changed ' || what, ' ', '_')::regclass) AS named(tbl);
+DO $$
+DECLARE
+    changed changed_unseen;
+    tbl text;
+BEGIN
+    FOR changed IN SELECT * FROM changed_unseen LOOP
+        tbl := replace('changed ' || changed.what, ' ', '_');
+        EXECUTE format('CREATE TABLE %s (id integer PRIMARY KEY, word varchar(5) COLLATE "C", twice integer GENERATED ALWAYS AS (id * 2) STORED)', tbl);
+        PERFORM rowbranch.enable(tbl::regclass);
+        IF changed.seen IS NOT NULL THEN
+            EXECUTE format(changed.seen, tbl, tbl::regclass::oid);
+        END IF;
+    END LOOP;
+    SET LOCAL event_triggers = off;
+    FOR changed IN SELECT * FROM changed_unseen LOOP
+        tbl := replace('changed ' || changed.what, ' ', '_');
+        EXECUTE format(changed.unseen, tbl, tbl::regclass::oid);
+    END LOOP;
+END
+$$;
+SELECT * FROM looked_at WHERE NOT is_looked_at ORDER BY what COLLATE "C";
+  what   | is_looked_at 
+---------+--------------
+ nothing | f
+(1 row)
+
+DELETE FROM changed_unseen WHERE what IN ('key', 'deferrable key');
+DROP TABLE changed_key, changed_deferrable_key;
+SELECT * FROM looked_at WHERE is_looked_at ORDER BY what COLLATE "C";
+             what             | is_looked_at 
+------------------------------+--------------
+ not null no longer validated | t
+(1 row)
+
 \c :home :boot
 DROP DATABASE regress_rb_columns;
 DROP ROLE regress_rb_migrator;

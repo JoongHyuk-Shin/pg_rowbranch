@@ -56,6 +56,7 @@ PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) ROUNDS="${ROUNDS:-10}" WRITER_S
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) WRITER_SECS="${WRITER_SECS:-3}" bash "$run/src/test/checks/branches_of_branches.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/foreign_keys.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/conflict_targets.sh" || status=1
+PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/ddl_beside_enable.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/merge_sources.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/many_databases.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/subscriptions.sh" || status=1

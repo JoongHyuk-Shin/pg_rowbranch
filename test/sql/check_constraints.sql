@@ -172,6 +172,44 @@ RESET ROLE;
 RESET regress.most;
 RESET rowbranch.branch;
 
+CREATE TABLE twice_checked (id integer PRIMARY KEY, v integer);
+INSERT INTO twice_checked VALUES (1, 1);
+SELECT rowbranch.enable('twice_checked');
+SELECT rowbranch.create_branch('breaking');
+SET rowbranch.branch = 'breaking';
+UPDATE twice_checked SET v = -1;
+RESET rowbranch.branch;
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
+ALTER TABLE twice_checked ADD CONSTRAINT z CHECK (v > 0), ADD CONSTRAINT c CHECK (v > 0), ADD CONSTRAINT y CHECK (v > 0), ADD CONSTRAINT b CHECK (v > 0), ADD CONSTRAINT x CHECK (v > 0);
+RESET enable_bitmapscan;
+RESET enable_indexscan;
+SELECT rowbranch.drop_branch('breaking');
+DROP TABLE twice_checked;
+
+CREATE TABLE orders (id integer PRIMARY KEY, v integer CHECK (v > 0));
+SELECT rowbranch.enable('orders');
+SET track_functions = 'all';
+BEGIN;
+SELECT coalesce(sum(calls), 0) AS compared FROM pg_stat_xact_user_functions WHERE funcname = 'check_is_copied' \gset
+ALTER TABLE orders ADD COLUMN counted integer;
+SELECT sum(calls) - :compared AS compared_alone FROM pg_stat_xact_user_functions WHERE funcname = 'check_is_copied' \gset
+ROLLBACK;
+SELECT format('CREATE SCHEMA tenant_%1$s; CREATE TABLE tenant_%1$s.orders (id integer PRIMARY KEY, v integer CHECK (v > 0))', n) FROM generate_series(1, 5) n \gexec
+BEGIN;
+SELECT coalesce(sum(calls), 0) AS compared FROM pg_stat_xact_user_functions WHERE funcname = 'check_is_copied' \gset
+ALTER TABLE orders ADD COLUMN counted integer;
+SELECT :compared_alone > 0 AS compared, sum(calls) - :compared - :compared_alone AS more_beside_checks_of_the_same_name FROM pg_stat_xact_user_functions WHERE funcname = 'check_is_copied';
+ROLLBACK;
+RESET track_functions;
+BEGIN;
+ALTER TABLE tenant_3.orders DROP CONSTRAINT orders_v_check;
+\! psql -X -q -At -v VERBOSITY=terse -c "SET lock_timeout = '300ms'" -c "ALTER TABLE orders ADD COLUMN note text" -c "CREATE TRIGGER unchanged BEFORE UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()" -c "ALTER TABLE orders ADD CONSTRAINT noted CHECK (note <> '')"
+COMMIT;
+SELECT * FROM checks_beside('orders');
+DROP TABLE orders;
+SELECT format('DROP TABLE tenant_%1$s.orders; DROP SCHEMA tenant_%1$s', n) FROM generate_series(1, 5) n \gexec
+
 SELECT rowbranch.drop_branch('made_beside');
 SELECT rowbranch.drop_branch('owning');
 SELECT rowbranch.drop_branch('gate');
