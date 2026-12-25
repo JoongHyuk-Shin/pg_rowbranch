@@ -659,9 +659,6 @@ case "$mutation" in
   not_null_of_a_column_held_back_by_another)
     sed -i 's/^                                      AND unproven.conkey = ARRAY\[t.attnum\]$/                                      AND true/' pg_rowbranch--0.2.sql
     grep -c '^                                      AND true$' pg_rowbranch--0.2.sql ;;
-  null_at_a_pin_read_on_the_branch_of_the_session)
-    sed -i "/^CREATE FUNCTION rowbranch.refuse_null_at_a_pin(/,/^\\\$\\\$;/s/^LANGUAGE plpgsql SET rowbranch.branch = 'main' SET search_path/LANGUAGE plpgsql  SET search_path/" pg_rowbranch--0.2.sql
-    grep -c '^LANGUAGE plpgsql  SET search_path' pg_rowbranch--0.2.sql ;;
   null_of_a_row_of_nulls_refused)
     sed -i 's/ WHERE at_the_pin.%I IS NOT DISTINCT FROM NULL)/ WHERE at_the_pin.%I IS NULL)/' pg_rowbranch--0.2.sql
     grep -c ' WHERE at_the_pin.%I IS NULL)' pg_rowbranch--0.2.sql ;;
@@ -677,8 +674,7 @@ case "$mutation" in
   only_the_first_branch_asked_for_a_null)
     OLD='IS NOT false ORDER BY b.name LOOP' NEW='IS NOT false ORDER BY b.name LIMIT 1 LOOP' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   null_asked_of_the_rows_a_branch_reads)
-    sed -i 's/rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name),$/rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), column_name),/' pg_rowbranch--0.2.sql
-    grep -c 'rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), column_name),$' pg_rowbranch--0.2.sql ;;
+    in_function refuse_null_at_a_pin 'branch.pin, NULL, true,' 'branch.pin, branch.layer, true,' ;;
   not_null_dropped_only_after_the_pins_are_asked)
     sed -i 's/^        IF NOT change.table_holds THEN$/        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name); IF NOT change.table_holds THEN/' pg_rowbranch--0.2.sql
     grep -c '^        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name); IF NOT change.table_holds THEN$' pg_rowbranch--0.2.sql ;;
@@ -1184,8 +1180,7 @@ case "$mutation" in
   merged_branch_reads_its_parent_without_the_pins_under_it)
     in_function merge_body 'ELSE parent.pin || parent.pins_under END' 'ELSE ARRAY[parent.pin] END' ;;
   null_under_a_branch_of_a_branch_looked_for_in_the_table_alone)
-    sed -i 's/rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under), column_name),$/rowbranch.as_of_sql(tbl, branch.pin), column_name),/' pg_rowbranch--0.2.sql
-    grep -c 'rowbranch.as_of_sql(tbl, branch.pin), column_name),$' pg_rowbranch--0.2.sql ;;
+    in_function refuse_null_at_a_pin 'branch.layers_under, branch.pins_under,' "'{}', '{}'," ;;
   rows_claimed_by_a_branch_of_a_branch_from_the_table_alone)
     sed -i "/^CREATE FUNCTION rowbranch.claim_sql(/,/^\\\$\\\$;/s/written.layers_under, written.pins_under), key_columns);\$/'{}', '{}'), key_columns);/" pg_rowbranch--0.2.sql
     grep -c "'{}', '{}'), key_columns);\$" pg_rowbranch--0.2.sql ;;
@@ -1359,8 +1354,9 @@ case "$mutation" in
     sed -i 's/^\t\tbms_is_member(asked->index->rel->relid, pull_varnos(asked->root, other)) || contain_volatile_functions(other))$/\t\tbms_is_member(asked->index->rel->relid, pull_varnos(asked->root, other)))/' src/keys.c
     grep -c '^		bms_is_member(asked->index->rel->relid, pull_varnos(asked->root, other)))$' src/keys.c ;;
   unique_index_asks_the_branches_about_rows_outside_its_predicate)
-    sed -i 's/^\( *held.value_names, rowbranch.held_values_sql(held_by,\) true),$/\1 false),/' pg_rowbranch--0.2.sql
-    grep -c 'held.value_names, rowbranch.held_values_sql(held_by, false),$' pg_rowbranch--0.2.sql ;;
+    in_function refuse_values_held_twice 'rowbranch.held_values_sql(held_by, true),
+                                                  rowbranch' 'rowbranch.held_values_sql(held_by, false),
+                                                  rowbranch' ;;
   duplicate_raised_under_the_search_path_of_the_session)
     OLD='existing text[], key_names text) RETURNS boolean
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS' NEW='existing text[], key_names text) RETURNS boolean
@@ -1773,11 +1769,11 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   check_asks_the_tags)
     in_function refuse_rows_that_break_a_check ' WHERE NOT b.is_tag' '' ;;
   check_not_asked_of_the_rows_a_branch_wrote)
-    in_function refuse_rows_that_break_a_check 'branch.layer, true,' 'branch.layer, false,' ;;
+    in_function refuse_rows_that_break_a_check 'ELSE rowbranch.read_sql(storage.relid, branch.pin, branch.layer, true,' 'ELSE rowbranch.read_sql(storage.relid, branch.pin, branch.layer, false,' ;;
   check_evaluated_on_rows_no_branch_reads)
-    in_function refuse_rows_that_break_a_check ' OFFSET 0' '' ;;
+    in_function refuse_rows_that_break_a_check 'AS rb_all OFFSET 0' 'AS rb_all' ;;
   check_evaluated_as_the_owner_of_the_extension)
-    in_function refuse_rows_that_break_a_check 'rowbranch.rows_as(held.relowner,' 'rowbranch.rows_as(current_user::regrole::oid,' ;;
+    in_function refuse_rows_that_break_a_check 't.relowner' 'current_user::regrole::oid AS relowner' ;;
   check_asked_above_read_committed)
     in_function refuse_rows_that_break_a_check 'IF current_setting('"'"'transaction_isolation'"'"') NOT IN ('"'"'read committed'"'"', '"'"'read uncommitted'"'"') THEN' 'IF false THEN' ;;
   check_asks_the_branches_of_a_table_just_enabled)
@@ -3106,8 +3102,6 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function empty_layer 'PERFORM rowbranch.delete_rows_of(storage.layer, layer_id);' 'PERFORM rowbranch.delete_rows_of(storage.layer, layer_id); EXECUTE format('"'"'SELECT count(*) FROM %s WHERE rb_layer = %s'"'"', storage.layer, layer_id);' ;;
   nulls_looked_for_by_the_owner_of_the_extension)
     in_function refuse_null_at_a_pin '(SELECT c.relowner FROM pg_class c WHERE c.oid = tbl)' 'current_user::regrole' ;;
-  nulls_hidden_by_forced_policies)
-    in_function refuse_null_at_a_pin 'past_policies => true' 'past_policies => false' ;;
   relations_beside_a_table_altered_by_the_owner_of_the_extension)
     OLD='	SetUserIdAndSecContext(rowbranch_owner_of_relation(beside_oid), caller_context | SECURITY_RESTRICTED_OPERATION);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
@@ -3559,6 +3553,70 @@ BEGIN
     OLD='if (get_typtype(compared_type) != TYPTYPE_COMPOSITE)' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/keys.c ;;
   dropped_attribute_taken_for_a_part_of_the_key)
     OLD='!TupleDescAttr(attributes, nth)->attisdropped && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/keys.c ;;
+  rows_a_branch_wrote_read_as_those_of_main)
+    in_function read_sql "IF with_own_rows AND kept <> 'in_main' THEN" 'IF with_own_rows THEN' ;;
+  rows_of_the_history_read_as_those_of_main)
+    in_function read_sql "    IF kept <> 'in_main' THEN" '    IF true THEN' ;;
+  rows_of_a_parent_read_as_those_of_main)
+    in_function read_sql "CASE WHEN kept = 'in_main' THEN '' ELSE" "CASE WHEN false THEN '' ELSE" ;;
+  rows_of_main_asked_for_a_null_for_each_branch)
+    in_function refuse_null_at_a_pin "branch.pins_under, 'apart')" 'branch.pins_under)' ;;
+  rows_of_main_asked_of_a_check_for_each_branch)
+    in_function refuse_rows_that_break_a_check 'WHEN branch.layer = ANY (near_main)' 'WHEN false' ;;
+  rows_of_main_not_asked_of_a_check_beside_another_branch)
+    in_function refuse_rows_that_break_a_check 'WHERE %s OFFSET 0) AS rb_same' 'WHERE %s AND false OFFSET 0) AS rb_same' ;;
+  rows_a_branch_reads_apart_not_asked_of_a_check)
+    in_function refuse_rows_that_break_a_check "branch.pins_under, 'apart')" "branch.pins_under, 'in_main')" ;;
+  rows_the_nearest_branch_wrote_not_asked_of_a_check)
+    in_function refuse_rows_that_break_a_check 'WHERE l.rb_layer = %5$s' 'WHERE false AND l.rb_layer = %5$s' ;;
+  rows_written_after_the_nearest_branch_not_asked_of_a_check)
+    in_function refuse_rows_that_break_a_check 'h WHERE %3$s UNION' 'h WHERE false AND %3$s UNION' ;;
+  check_asked_of_the_nearest_branch_ahead_of_the_others)
+    in_function refuse_rows_that_break_a_check 'ORDER BY b.name LOOP' 'ORDER BY b.layer IS DISTINCT FROM layer_compared, b.name LOOP' ;;
+  rows_looked_up_by_a_key_not_yet_used)
+    in_function refuse_rows_that_break_a_check 'NOT i.indcheckxmin AND ' '' ;;
+  rows_looked_up_by_a_key_without_overlaps)
+    in_function refuse_rows_that_break_a_check ' AND NOT i.indisexclusion' '' ;;
+  keys_looked_up_as_the_session_is_set)
+    in_function refuse_rows_that_break_a_check ' SET enable_indexscan = on' '' ;;
+  rows_of_a_transaction_open_at_the_pin_not_counted)
+    in_function branches_near_main 'c.place >= p.place OR c.not_seen_by_the_next_pin <> p.xid AND NOT pg_visible_in_snapshot(c.not_seen_by_the_next_pin, p.snapshot)' 'c.place >= p.place' ;;
+  values_of_a_branch_not_looked_for_in_main)
+    in_function refuse_values_held_twice 'FROM rb_new WHERE rb_new.rb_in AND EXISTS' 'FROM rb_new WHERE false AND EXISTS' ;;
+  values_of_a_branch_not_looked_for_among_themselves)
+    in_function refuse_values_held_twice 'FROM rb_new WHERE rb_in%4$s' 'FROM rb_new WHERE false%4$s' ;;
+  values_of_main_read_for_each_branch)
+    in_function refuse_values_held_twice 'IF held.finds_by_the_index AND' 'IF false AND' ;;
+  nulls_that_are_not_distinct_not_looked_for_in_main)
+    in_function refuse_values_held_twice ' AND NOT i.indnullsnotdistinct' '' ;;
+  values_looked_up_in_an_index_not_yet_used)
+    in_function refuse_values_held_twice 'NOT i.indcheckxmin AND ' '' ;;
+  values_of_main_wrapped_in_the_predicate)
+    in_function refuse_values_held_twice 'rowbranch.held_values_sql(held_by, false)' 'rowbranch.held_values_sql(held_by, true)' ;;
+  expression_of_a_partial_index_looked_up_in_main)
+    in_function refuse_values_held_twice ' AND (i.indpred IS NULL OR i.indexprs IS NULL)' '' ;;
+  function_of_a_user_computed_by_a_lookup)
+    in_function refuse_values_held_twice "'pg_proc'::regclass, " '' ;;
+  operator_of_a_user_computed_by_a_lookup)
+    in_function refuse_values_held_twice "'pg_operator'::regclass, " '' ;;
+  domain_of_a_user_computed_by_a_lookup)
+    in_function refuse_values_held_twice ", 'pg_type'::regclass" '' ;;
+  lookups_left_to_the_settings_of_the_session)
+    in_function refuse_values_held_twice ' SET enable_indexscan = on' '' ;;
+  lookups_beside_the_joins_of_the_session)
+    in_function refuse_values_held_twice ' SET enable_nestloop = on' '' ;;
+  rows_written_by_the_transaction_of_the_branch_counted)
+    in_function branches_near_main 'c.not_seen_by_the_next_pin <> p.xid AND ' '' ;;
+  many_rows_apart_looked_up)
+    in_function branches_near_main 'rows_worth_a_lookup constant integer := 8' 'rows_worth_a_lookup constant integer := 0' ;;
+  small_table_looked_up)
+    in_function branches_near_main 'integer := 5000' 'integer := 0' ;;
+  rows_changed_in_main_not_counted)
+    in_function branches_near_main 'p.held + coalesce' 'coalesce' ;;
+  rows_of_a_branch_not_counted)
+    in_function branches_near_main 'b.layer || b.layers_under' 'b.layers_under' ;;
+  rows_of_a_parent_not_counted)
+    in_function branches_near_main 'b.layer || b.layers_under' 'ARRAY[b.layer]' ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

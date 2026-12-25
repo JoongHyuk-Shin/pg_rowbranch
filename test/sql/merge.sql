@@ -611,6 +611,7 @@ SET rowbranch.branch = 'as_told';
 UPDATE telling SET given = 2 WHERE id = 2;
 SET rowbranch.branch = 'untold';
 UPDATE telling SET given = 3 WHERE id = 2;
+SELECT rowbranch.create_branch('retold', 'as_told');
 \c -
 SET ROLE regress_rb_keeper;
 SET constraint_exclusion = on;
@@ -626,7 +627,7 @@ ALTER TABLE telling DISABLE ROW LEVEL SECURITY;
 \c -
 SET ROLE regress_rb_keeper;
 SET constraint_exclusion = on;
-SELECT rowbranch.drop_branch('untold');
+SELECT rowbranch.drop_branch('untold'), rowbranch.drop_branch('retold');
 \c -
 SET ROLE regress_rb_keeper;
 SET constraint_exclusion = on;
