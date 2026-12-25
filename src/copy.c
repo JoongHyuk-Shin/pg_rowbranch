@@ -13,6 +13,7 @@
 #include "commands/copyfrom_internal.h"
 #include "commands/defrem.h"
 #include "commands/prepare.h"
+#include "commands/trigger.h"
 #include "executor/executor.h"
 #include "executor/spi.h"
 #include "executor/tuptable.h"
@@ -28,6 +29,8 @@
 #include "parser/parse_node.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
+#include "rewrite/prs2lock.h"
+#include "rewrite/rewriteDefine.h"
 #include "tcop/utility.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
@@ -69,6 +72,7 @@ static bool may_write_enabled_table(Node *query);
 static bool may_reach_enabled_table(Oid relation_oid);
 static List *enabled_tables_reached(TruncateStmt *truncate, bool *reaches_plain_table, List **cascaded_to);
 static void delete_rows_of_the_branch(Oid table_oid);
+static void refuse_rules(Relation table, CmdType command, const char *statement);
 static Oid	relation_named(RangeVar *name);
 static uint64 copy_into_the_branch(CopyStmt *copy, const char *query_string);
 static void check_role_may_read_the_source(CopyStmt *copy);
@@ -465,6 +469,7 @@ delete_rows_of_the_branch(Oid table_oid)
 	int			settings = NewGUCNestLevel();
 	SPIPlanPtr	delete_of_every_row;
 
+	refuse_rules(table, CMD_DELETE, "TRUNCATE");
 	table_close(table, NoLock);
 	GetUserIdAndSecContext(&caller, &caller_context);
 	SetUserIdAndSecContext(owner, caller_context | SECURITY_LOCAL_USERID_CHANGE);
@@ -481,6 +486,22 @@ delete_rows_of_the_branch(Oid table_oid)
 	SPI_finish();
 	AtEOXact_GUC(true, settings);
 	SetUserIdAndSecContext(caller, caller_context);
+}
+
+static void
+refuse_rules(Relation table, CmdType command, const char *statement)
+{
+	char		enabled_elsewhere = SessionReplicationRole == SESSION_REPLICATION_ROLE_REPLICA ? RULE_FIRES_ON_ORIGIN : RULE_FIRES_ON_REPLICA;
+
+	for (int number = 0; table->rd_rules != NULL && number < table->rd_rules->numLocks; number++)
+	{
+		RewriteRule *rule = table->rd_rules->rules[number];
+
+		if (rule->event == command && rule->enabled != RULE_DISABLED && rule->enabled != enabled_elsewhere)
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("%s on a branch cannot pass over a rule of \"%s\"", statement, RelationGetRelationName(table))));
+	}
 }
 
 static Oid
@@ -529,6 +550,7 @@ copy_into_the_branch(CopyStmt *copy, const char *query_string)
 	parse_state->p_sourcetext = query_string;
 	check_role_may_read_the_source(copy);
 	table = table_openrv(copy->relation, RowExclusiveLock);
+	refuse_rules(table, CMD_INSERT, "COPY FROM");
 	table_item = addRangeTableEntryForRelation(parse_state, table, RowExclusiveLock, NULL, false, false);
 	condition = condition_of(parse_state, table_item, table, copy->whereClause);
 	check_role_may_insert(parse_state, table_item, table, copy->attlist);

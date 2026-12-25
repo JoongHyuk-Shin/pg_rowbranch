@@ -3967,3 +3967,57 @@ SELECT rowbranch.drop_branch('drawer'), rowbranch.drop_branch('desk');
 
 DROP TABLE letters, plain_letters;
 DROP FUNCTION rows_unlike_plain_letters, long_text;
+CREATE TABLE ruled (id integer PRIMARY KEY);
+INSERT INTO ruled VALUES (1);
+CREATE RULE keeps_out AS ON INSERT TO ruled DO INSTEAD NOTHING;
+CREATE RULE keeps_in AS ON DELETE TO ruled DO INSTEAD NOTHING;
+CREATE FUNCTION folded(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower($1)';
+CREATE TABLE folding (name text);
+INSERT INTO folding VALUES ('Ann');
+CREATE UNIQUE INDEX ON folding (folded(name));
+SELECT rowbranch.enable('ruled'), rowbranch.create_branch('ruling');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+SET rowbranch.branch = 'ruling';
+SELECT count(*) FROM folding;
+ count 
+-------
+     1
+(1 row)
+
+COPY ruled FROM PROGRAM 'echo 2';
+ERROR:  COPY FROM on a branch cannot pass over a rule of "ruled"
+TRUNCATE ruled;
+ERROR:  TRUNCATE on a branch cannot pass over a rule of "ruled"
+SET session_replication_role = replica;
+COPY ruled FROM PROGRAM 'echo 3';
+RESET session_replication_role;
+ALTER TABLE ruled ENABLE REPLICA RULE keeps_in, DISABLE RULE keeps_out;
+COPY ruled FROM PROGRAM 'echo 2';
+SELECT * FROM ruled ORDER BY id;
+ id 
+----
+  1
+  2
+  3
+(3 rows)
+
+TRUNCATE ruled;
+SELECT * FROM ruled;
+ id 
+----
+(0 rows)
+
+RESET rowbranch.branch;
+INSERT INTO folding VALUES ('ANN') ON CONFLICT (folded(name)) DO NOTHING;
+SELECT rowbranch.drop_branch('ruling');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE ruled, folding;
+DROP FUNCTION folded;

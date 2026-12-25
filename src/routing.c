@@ -3076,7 +3076,7 @@ static bool
 keeps_sql_function_whole(Oid function_oid)
 {
 	HeapTuple	function_tuple;
-	bool		is_sql_language;
+	bool		may_read_a_table;
 
 	if (previous_needs_fmgr_hook && previous_needs_fmgr_hook(function_oid))
 		return true;
@@ -3085,9 +3085,10 @@ keeps_sql_function_whole(Oid function_oid)
 	function_tuple = SearchSysCache1(PROCOID, ObjectIdGetDatum(function_oid));
 	if (!HeapTupleIsValid(function_tuple))
 		return false;
-	is_sql_language = ((Form_pg_proc) GETSTRUCT(function_tuple))->prolang == SQLlanguageId;
+	may_read_a_table = ((Form_pg_proc) GETSTRUCT(function_tuple))->prolang == SQLlanguageId &&
+		((Form_pg_proc) GETSTRUCT(function_tuple))->proretset;
 	ReleaseSysCache(function_tuple);
-	return is_sql_language;
+	return may_read_a_table;
 }
 
 static void

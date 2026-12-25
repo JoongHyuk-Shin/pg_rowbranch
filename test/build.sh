@@ -125,8 +125,23 @@ case "$mutation" in
     sed -i 's/if (pg_atomic_read_u32(&pins->newest_pin_seq_loaded) == 0)/if (false)/' src/pins.c
     grep -c 'if (false)' src/pins.c ;;
   inline_sql_functions)
-    sed -i 's/return is_sql_language;/return false \&\& is_sql_language;/' src/routing.c
-    grep -c 'return false && is_sql_language;' src/routing.c ;;
+    sed -i 's/return may_read_a_table;/return false \&\& may_read_a_table;/' src/routing.c
+    grep -c 'return false && may_read_a_table;' src/routing.c ;;
+  sql_functions_of_one_value_kept_whole)
+    OLD='SQLlanguageId &&
+		((Form_pg_proc) GETSTRUCT(function_tuple))->proretset;' NEW='SQLlanguageId;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rules_run_by_a_copy)
+    OLD='	refuse_rules(table, CMD_INSERT, "COPY FROM");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  rules_run_by_a_truncate)
+    OLD='	refuse_rules(table, CMD_DELETE, "TRUNCATE");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  disabled_rules_refused)
+    OLD=' && rule->enabled != RULE_DISABLED &&' NEW=' &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  rules_of_the_other_replication_role_refused)
+    OLD=' && rule->enabled != enabled_elsewhere' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  rules_of_an_origin_refused_to_a_replica)
+    OLD='SessionReplicationRole == SESSION_REPLICATION_ROLE_REPLICA ? RULE_FIRES_ON_ORIGIN : RULE_FIRES_ON_REPLICA' NEW='RULE_FIRES_ON_REPLICA' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   keep_plans_across_branches)
     sed -i '/^branch_changed(/,/^}$/s/^\tResetPlanCache();$/\t(void) new_value;/' src/routing.c
     grep -c '(void) new_value;' src/routing.c ;;
