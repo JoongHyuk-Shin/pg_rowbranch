@@ -379,14 +379,14 @@ prepare_action(ActingKey *key)
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), security_context);
 	(void) set_config_option("search_path", "pg_catalog, pg_temp", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 	text = action_text(key);
-	rowbranch_mark_next_statement_own(true, path_of_the_caller, running_role);
+	rowbranch_mark_next_statement_own(true, path_of_the_caller, running_role, READS_AS_THE_ROLE);
 	PG_TRY();
 	{
 		prepared = SPI_prepare(text, 2 * key->column_count, key->types);
 	}
 	PG_FINALLY();
 	{
-		rowbranch_mark_next_statement_own(false, NULL, InvalidOid);
+		rowbranch_mark_next_statement_own(false, NULL, InvalidOid, READS_AS_THE_ROLE);
 		SetUserIdAndSecContext(running_role, security_context);
 	}
 	PG_END_TRY();

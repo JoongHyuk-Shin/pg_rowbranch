@@ -135,6 +135,22 @@ ALTER TABLE harbour ADD CONSTRAINT width_is_large CHECK (width > 0);
 COMMIT;
 \! sh -c "$ANSWERS" - create_branch
 
+CREATE ROLE regress_rb_stranger;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_stranger;
+GRANT EXECUTE ON FUNCTION rowbranch.drop_branch(text) TO regress_rb_stranger;
+SET rowbranch.branch = 'm';
+UPDATE harbour SET depth = 60 WHERE id = 6;
+RESET rowbranch.branch;
+BEGIN;
+LOCK TABLE harbour;
+\! sh -c "$ASIDE" - drop_branch -c "SET ROLE regress_rb_stranger" -c "SELECT rowbranch.drop_branch('m')" &
+SELECT waiters('relation', 1) AS drops_waiting;
+ALTER TABLE harbour ADD CONSTRAINT width_is_known CHECK (width < 2000);
+COMMIT;
+\! sh -c "$ANSWERS" - drop_branch
+DROP OWNED BY regress_rb_stranger;
+DROP ROLE regress_rb_stranger;
+
 BEGIN;
 ALTER TABLE harbour DROP COLUMN mooring;
 \! sh -c "$ASIDE" - drop_branch -c "SELECT rowbranch.drop_branch('m')" &

@@ -11,17 +11,21 @@
 #include "catalog/dependency.h"
 #include "catalog/indexing.h"
 #include "catalog/namespace.h"
+#include "catalog/pg_class.h"
 #include "catalog/pg_publication.h"
+#include "catalog/pg_type.h"
 #include "commands/trigger.h"
 #include "executor/executor.h"
 #include "executor/tuptable.h"
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
+#include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/fmgrprotos.h"
+#include "utils/guc.h"
 #include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 #include "utils/regproc.h"
@@ -33,6 +37,8 @@
 
 PG_FUNCTION_INFO_V1(rowbranch_record_history);
 PG_FUNCTION_INFO_V1(rowbranch_record_truncate);
+PG_FUNCTION_INFO_V1(rowbranch_copy_rows);
+PG_FUNCTION_INFO_V1(rowbranch_refuse_rows_newer_than_the_snapshot);
 
 #define FIXED_COLUMNS 5
 #define COL_BORN_XID 0
@@ -58,6 +64,9 @@ static void record_superseded_version(HistoryTarget *target, Trigger *trigger, R
 static bool has_columns_of(Relation history, Relation source);
 static bool find_trailing_record(Relation history, Relation key_index, Relation source, HeapTuple source_tuple, TupleTableSlot *found);
 static bool has_same_key(HistoryTarget *target, Relation source, HeapTuple left, HeapTuple right);
+static Trigger *history_trigger_of(Relation layer_table);
+static void copy_row(ResultRelInfo *layer_info, EState *estate, TupleTableSlot *kept, TupleTableSlot *copied, Datum newer_layer);
+static bool holds_newer_rows(Oid layer_table_oid, Datum layer_number);
 
 Datum
 rowbranch_record_history(PG_FUNCTION_ARGS)
@@ -439,4 +448,124 @@ has_same_key(HistoryTarget *target, Relation source, HeapTuple left, HeapTuple r
 	}
 	index_close(key_index, AccessShareLock);
 	return is_same;
+}
+
+Datum
+rowbranch_copy_rows(PG_FUNCTION_ARGS)
+{
+	Relation	layer_table = table_open(PG_GETARG_OID(0), RowExclusiveLock);
+	ResultRelInfo *layer_info = makeNode(ResultRelInfo);
+	EState	   *estate = CreateExecutorState();
+	TupleTableSlot *kept = table_slot_create(layer_table, NULL);
+	TupleTableSlot *copied = MakeSingleTupleTableSlot(RelationGetDescr(layer_table), &TTSOpsVirtual);
+	int			settings_level = NewGUCNestLevel();
+	Datum	   *places;
+	int			place_count;
+	Oid			owner;
+	int			security_context;
+
+	deconstruct_array_builtin(PG_GETARG_ARRAYTYPE_P(1), TIDOID, &places, NULL, &place_count);
+	InitResultRelInfo(layer_info, layer_table, 0, NULL, 0);
+	GetUserIdAndSecContext(&owner, &security_context);
+	SetUserIdAndSecContext(PG_GETARG_OID(3), security_context | SECURITY_LOCAL_USERID_CHANGE);
+	(void) set_config_option("search_path", text_to_cstring(PG_GETARG_TEXT_PP(4)), PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	ExecOpenIndices(layer_info, false);
+	for (int nth = 0; nth < place_count; nth++)
+	{
+		if (!table_tuple_fetch_row_version(layer_table, DatumGetItemPointer(places[nth]), SnapshotAny, kept))
+			elog(ERROR, "a row to copy is gone from \"%s\"", RelationGetRelationName(layer_table));
+		copy_row(layer_info, estate, kept, copied, PG_GETARG_DATUM(2));
+	}
+	AtEOXact_GUC(false, settings_level);
+	SetUserIdAndSecContext(owner, security_context);
+	ExecCloseIndices(layer_info);
+	ExecDropSingleTupleTableSlot(copied);
+	ExecDropSingleTupleTableSlot(kept);
+	FreeExecutorState(estate);
+	table_close(layer_table, NoLock);
+	PG_RETURN_VOID();
+}
+
+static void
+copy_row(ResultRelInfo *layer_info, EState *estate, TupleTableSlot *kept, TupleTableSlot *copied, Datum newer_layer)
+{
+	Relation	layer_table = layer_info->ri_RelationDesc;
+	Trigger    *trigger = history_trigger_of(layer_table);
+	MemoryContext caller_context = MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
+	bool		is_new_tuple;
+
+	slot_getallattrs(kept);
+	ExecClearTuple(copied);
+	memcpy(copied->tts_values, kept->tts_values, RelationGetDescr(layer_table)->natts * sizeof(Datum));
+	memcpy(copied->tts_isnull, kept->tts_isnull, RelationGetDescr(layer_table)->natts * sizeof(bool));
+	copied->tts_values[get_attnum(RelationGetRelid(layer_table), "rb_layer") - 1] = newer_layer;
+	ExecStoreVirtualTuple(copied);
+	simple_table_tuple_insert(layer_table, copied);
+	(void) ExecInsertIndexTuples(layer_info, copied, estate, false, false, NULL, NIL, false);
+	record_superseded_version(history_target_of(trigger), trigger, layer_table, ExecFetchSlotHeapTuple(copied, false, &is_new_tuple), true);
+	MemoryContextSwitchTo(caller_context);
+	ResetPerTupleExprContext(estate);
+}
+
+static Trigger *
+history_trigger_of(Relation layer_table)
+{
+	TriggerDesc *triggers = layer_table->trigdesc;
+
+	for (int nth = 0; triggers != NULL && nth < triggers->numtriggers; nth++)
+	{
+		if (strcmp(triggers->triggers[nth].tgname, "rowbranch_history") == 0)
+			return &triggers->triggers[nth];
+	}
+	elog(ERROR, "\"%s\" has no trigger that records its history", RelationGetRelationName(layer_table));
+}
+
+Datum
+rowbranch_refuse_rows_newer_than_the_snapshot(PG_FUNCTION_ARGS)
+{
+	Relation	classes;
+	ScanKeyData in_the_storage;
+	SysScanDesc scan;
+	HeapTuple	class_tuple;
+
+	if (!IsolationUsesXactSnapshot())
+		PG_RETURN_VOID();
+	classes = table_open(RelationRelationId, AccessShareLock);
+	ScanKeyInit(&in_the_storage, Anum_pg_class_relnamespace, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(get_namespace_oid("rowbranch_storage", false)));
+	scan = systable_beginscan(classes, InvalidOid, false, NULL, 1, &in_the_storage);
+	while (HeapTupleIsValid(class_tuple = systable_getnext(scan)))
+	{
+		Form_pg_class class_form = (Form_pg_class) GETSTRUCT(class_tuple);
+
+		if (class_form->relkind == RELKIND_RELATION && strncmp(NameStr(class_form->relname), "layer_", strlen("layer_")) == 0 &&
+			holds_newer_rows(class_form->oid, PG_GETARG_DATUM(1)))
+			ereport(ERROR,
+					(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+					 errmsg("could not serialize access to branch \"%s\" due to a concurrent write", text_to_cstring(PG_GETARG_TEXT_PP(0)))));
+	}
+	systable_endscan(scan);
+	table_close(classes, AccessShareLock);
+	PG_RETURN_VOID();
+}
+
+static bool
+holds_newer_rows(Oid layer_table_oid, Datum layer_number)
+{
+	Relation	layer_table = try_table_open(layer_table_oid, AccessShareLock);
+	Snapshot	latest;
+	ScanKeyData of_the_layer;
+	SysScanDesc scan;
+	bool		has_found_one = false;
+
+	if (layer_table == NULL)
+		return false;
+	latest = RegisterSnapshot(GetLatestSnapshot());
+	ScanKeyInit(&of_the_layer, get_attnum(layer_table_oid, "rb_layer"), BTEqualStrategyNumber, F_INT4EQ, layer_number);
+	scan = systable_beginscan(layer_table, RelationGetPrimaryKeyIndex(layer_table, false), true, latest, 1, &of_the_layer);
+	while (!has_found_one && HeapTupleIsValid(systable_getnext(scan)))
+		has_found_one = !table_tuple_satisfies_snapshot(layer_table, scan->slot, GetTransactionSnapshot());
+	systable_endscan(scan);
+	UnregisterSnapshot(latest);
+	table_close(layer_table, AccessShareLock);
+	return has_found_one;
 }

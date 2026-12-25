@@ -415,7 +415,7 @@ RESET rowbranch.branch;
 CREATE RULE keep_out AS ON UPDATE TO axle DO INSTEAD UPDATE beside_axle SET qty = NEW.qty WHERE id = OLD.id RETURNING beside_axle.*;
 SET statement_timeout = '20s';
 SELECT rowbranch.merge_from('b_axle');
-ERROR:  rowbranch.merge_from() could not write 3 row(s) of branch "b_axle": a rule or a policy of the table kept them out
+ERROR:  rowbranch.merge_from() could not write 3 row(s) of branch "b_axle": a rule of the table kept them out
 RESET statement_timeout;
 DROP RULE keep_out ON axle;
 SELECT rowbranch.merge_from('b_axle');

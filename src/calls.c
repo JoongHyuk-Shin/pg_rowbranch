@@ -90,7 +90,8 @@ static void refuse_other_columns(TupleDesc returned, TupleDesc named);
 static KeptRows *new_kept_rows(void);
 static void remember_kept_rows(KeptRows *kept);
 static void forget_kept_rows(void *kept);
-static TupleDesc run_as(Oid running_role, const char *statement, const char *path_to_run_under, bool read_only, bool past_forced_policies, Tuplestorestate *into,
+static TableReads table_reads_asked_for(bool past_policies, bool past_rights);
+static TupleDesc run_as(Oid running_role, const char *statement, const char *path_to_run_under, bool read_only, TableReads table_reads, Tuplestorestate *into,
 						MemoryContext into_context);
 static void name_kept_rows(void);
 static void note_columns(DestReceiver *self, int operation, TupleDesc columns);
@@ -296,14 +297,14 @@ rowbranch_rows_as(PG_FUNCTION_ARGS)
 	int			settings_level = NewGUCNestLevel();
 	TupleDesc	returned;
 
-	if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(3) || PG_ARGISNULL(4) || PG_ARGISNULL(5))
-		elog(ERROR, "rowbranch.rows_as() takes a role, a statement, whether it only reads, whether its writes are checked against the foreign keys later and whether it reads past the policies forced on an owner");
+	if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(3) || PG_ARGISNULL(4) || PG_ARGISNULL(5) || PG_ARGISNULL(6))
+		elog(ERROR, "rowbranch.rows_as() takes a role, a statement, whether it only reads, whether its writes are checked against the foreign keys later and whether it reads past the policies and past the rights of the role");
 	InitMaterializedSRF(fcinfo, MAT_SRF_USE_EXPECTED_DESC);
 	rowbranch_writes_are_copies = PG_GETARG_BOOL(4);
 	PG_TRY();
 	{
 		returned = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), PG_ARGISNULL(2) ? NULL : text_to_cstring(PG_GETARG_TEXT_PP(2)),
-						  PG_GETARG_BOOL(3), PG_GETARG_BOOL(5), rsinfo->setResult, rsinfo->econtext->ecxt_per_query_memory);
+						  PG_GETARG_BOOL(3), table_reads_asked_for(PG_GETARG_BOOL(5), PG_GETARG_BOOL(6)), rsinfo->setResult, rsinfo->econtext->ecxt_per_query_memory);
 	}
 	PG_FINALLY();
 	{
@@ -321,8 +322,8 @@ rowbranch_keep_rows(PG_FUNCTION_ARGS)
 	int			settings_level = NewGUCNestLevel();
 	KeptRows   *kept = new_kept_rows();
 
-	kept->columns = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), text_to_cstring(PG_GETARG_TEXT_PP(2)), false, PG_GETARG_BOOL(3), kept->rows,
-						   kept->context);
+	kept->columns = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), text_to_cstring(PG_GETARG_TEXT_PP(2)), false,
+						   table_reads_asked_for(PG_GETARG_BOOL(3), false), kept->rows, kept->context);
 	AtEOXact_GUC(false, settings_level);
 	remember_kept_rows(kept);
 	PG_RETURN_TEXT_P(cstring_to_text(kept->name));
@@ -521,8 +522,16 @@ forget_kept_rows(void *kept)
 	dlist_delete(&((KeptRows *) kept)->node);
 }
 
+static TableReads
+table_reads_asked_for(bool past_policies, bool past_rights)
+{
+	if (past_rights)
+		return READS_PAST_RIGHTS;
+	return past_policies ? READS_PAST_POLICIES : READS_AS_THE_ROLE;
+}
+
 static TupleDesc
-run_as(Oid running_role, const char *statement, const char *path_to_run_under, bool read_only, bool past_forced_policies, Tuplestorestate *into, MemoryContext into_context)
+run_as(Oid running_role, const char *statement, const char *path_to_run_under, bool read_only, TableReads table_reads, Tuplestorestate *into, MemoryContext into_context)
 {
 	RowsReceiver receiver = {.pub = {.receiveSlot = put_row,.rStartup = note_columns,.rShutdown = nothing_to_end,.rDestroy = nothing_to_end,.mydest = DestTuplestore},
 	.into = into,.into_context = into_context};
@@ -532,9 +541,7 @@ run_as(Oid running_role, const char *statement, const char *path_to_run_under, b
 	int			owner_security_context;
 
 	GetUserIdAndSecContext(&owner, &owner_security_context);
-	rowbranch_mark_next_statement_own(true, path_to_run_under, running_role);
-	if (past_forced_policies)
-		SetUserIdAndSecContext(owner, owner_security_context | SECURITY_NOFORCE_RLS);
+	rowbranch_mark_next_statement_own(true, path_to_run_under, running_role, table_reads);
 	if (merge_is_under_way)
 		rowbranch_destination_of_a_merge = &receiver.pub;
 	PG_TRY();
@@ -547,7 +554,7 @@ run_as(Oid running_role, const char *statement, const char *path_to_run_under, b
 	}
 	PG_FINALLY();
 	{
-		rowbranch_mark_next_statement_own(false, NULL, InvalidOid);
+		rowbranch_mark_next_statement_own(false, NULL, InvalidOid, READS_AS_THE_ROLE);
 		rowbranch_destination_of_a_merge = destination_in_the_caller;
 		SetUserIdAndSecContext(owner, owner_security_context);
 	}

@@ -264,6 +264,24 @@ SELECT rowbranch.merge_from('main') AS rows_taken;
 SELECT seq_scan - :scans_before AS whole_reads_of_large FROM pg_stat_xact_user_tables WHERE relname = 'large';
 COMMIT;
 RESET rowbranch.branch;
+
+CREATE TABLE kept_rows (id integer PRIMARY KEY, v text);
+INSERT INTO kept_rows VALUES (1, 'main'), (2, 'main');
+SELECT rowbranch.enable('kept_rows');
+SELECT rowbranch.create_branch('keeper'), rowbranch.create_branch('made_before', 'keeper');
+SET rowbranch.branch = 'keeper';
+UPDATE kept_rows SET v = 'keeper' WHERE id = 1;
+BEGIN;
+SELECT rowbranch.merge_from('main') AS rows_taken;
+SELECT rowbranch.create_branch('made_after', 'keeper');
+UPDATE kept_rows SET v = 'later' WHERE id = 1;
+COMMIT;
+SELECT * FROM kept_rows ORDER BY id;
+SET rowbranch.branch = 'made_after';
+SELECT * FROM kept_rows ORDER BY id;
+SET rowbranch.branch = 'made_before';
+SELECT * FROM kept_rows ORDER BY id;
+RESET rowbranch.branch;
 SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['of_large', 'upper', 'lower', 'over_whole', 'whole', 'sibling', 'over_u', 'u']) AS name;
 DO $$
 DECLARE
@@ -274,7 +292,7 @@ BEGIN
     END LOOP;
 END
 $$;
-DROP TABLE goods, tagged, untouched, in_one, large CASCADE;
+DROP TABLE goods, tagged, untouched, in_one, large, kept_rows CASCADE;
 DROP OWNED BY regress_rb_taker;
 DROP ROLE regress_rb_taker;
 \set VERBOSITY default

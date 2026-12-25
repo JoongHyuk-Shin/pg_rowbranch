@@ -11,6 +11,7 @@
 #include "access/xact.h"
 #include "catalog/dependency.h"
 #include "catalog/namespace.h"
+#include "catalog/pg_authid.h"
 #include "commands/extension.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_collation.h"
@@ -45,6 +46,7 @@
 #include "replication/walsender.h"
 #include "rewrite/rewriteHandler.h"
 #include "rewrite/rewriteManip.h"
+#include "rewrite/rowsecurity.h"
 #include "storage/bufpage.h"
 #include "storage/lmgr.h"
 #include "tcop/tcopprot.h"
@@ -74,6 +76,8 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 
 #define MAIN_ARM_ALIAS "rb_main"
 #define CLAIM_ALIAS "rb_claim"
+#define POLICED_ALIAS "rb_policed "
+#define SHOWN_ALIAS "rb_shown "
 #define LAYER_PAGES_PLANNED_AT_LEAST 10
 #define GIVEN_ALIAS "rb_given"
 #define MOVED_ALIAS "rb_moved"
@@ -124,6 +128,12 @@ typedef struct ConflictTarget
 	bool		is_every_index;
 	List	   *other_indexes;
 } ConflictTarget;
+
+typedef struct OwnStatement
+{
+	Oid			role_to_run_as;
+	TableReads	table_reads;
+} OwnStatement;
 
 typedef struct RouteContext
 {
@@ -227,6 +237,7 @@ static uint64 pins_taken_before_this_transaction = 0;
 static bool next_statement_is_own = false;
 static const char *path_the_next_own_statement_runs_under = NULL;
 static Oid	role_the_next_own_statement_runs_as = InvalidOid;
+static TableReads table_reads_of_the_next_own_statement = READS_AS_THE_ROLE;
 
 static bool note_the_extension(char **new_value, void **extra, GucSource source);
 static void note_the_storage(Oid storage_namespace);
@@ -340,6 +351,10 @@ static void forget_on_subtransaction_abort(SubXactEvent event, SubTransactionId 
 static void forget_an_undone_branch(void);
 static Query *build_template(Oid table_oid, TemplateKind kind, int64 *built_for_pin);
 static bool own_statement_walker(Node *node, void *context);
+static void go_past_the_policies(Query *statement, OwnStatement *own);
+static void put_rows_to_the_policies(Query *statement, Index range_table_index, Oid asking_role);
+static Query *question_to_the_policies(const char *asked, Oid table_oid, Oid asking_role);
+static void compute_generated_columns(RangeTblEntry *row, Oid table_oid, char kind, bool has_every_column);
 static bool refuse_unpermitted_write_walker(Node *node, void *context);
 static bool is_closed_to_the_user(Query *query, RangeTblEntry *reference);
 static Snapshot snapshot_of_the_branch_list(void);
@@ -498,11 +513,12 @@ branch_changed(const char *new_value, void *extra)
 }
 
 void
-rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as)
+rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as, TableReads table_reads)
 {
 	next_statement_is_own = marked;
 	path_the_next_own_statement_runs_under = marked ? path_to_run_under : NULL;
 	role_the_next_own_statement_runs_as = marked ? role_to_run_as : InvalidOid;
+	table_reads_of_the_next_own_statement = table_reads;
 }
 
 static void
@@ -510,20 +526,20 @@ end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState 
 {
 	bool		is_own = next_statement_is_own;
 	const char *path_to_run_under = path_the_next_own_statement_runs_under;
-	Oid			role_to_run_as = role_the_next_own_statement_runs_as;
+	OwnStatement own = {.role_to_run_as = role_the_next_own_statement_runs_as,.table_reads = table_reads_of_the_next_own_statement};
 
 	next_statement_is_own = false;
 	path_the_next_own_statement_runs_under = NULL;
 	role_the_next_own_statement_runs_as = InvalidOid;
 	if (is_own)
-		(void) own_statement_walker((Node *) statement, &role_to_run_as);
-	if (OidIsValid(role_to_run_as))
+		(void) own_statement_walker((Node *) statement, &own);
+	if (OidIsValid(own.role_to_run_as))
 	{
 		Oid			analysing_role;
 		int			security_context;
 
 		GetUserIdAndSecContext(&analysing_role, &security_context);
-		SetUserIdAndSecContext(role_to_run_as, security_context | SECURITY_LOCAL_USERID_CHANGE);
+		SetUserIdAndSecContext(own.role_to_run_as, security_context | SECURITY_LOCAL_USERID_CHANGE);
 	}
 	if (path_to_run_under != NULL)
 		(void) set_config_option("search_path", path_to_run_under, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
@@ -541,7 +557,7 @@ own_statement_walker(Node *node, void *context)
 		Query	   *statement = (Query *) node;
 		Oid			extension_schema = get_namespace_oid("rowbranch", false);
 		Oid			storage_schema = get_namespace_oid("rowbranch_storage", false);
-		Oid			role_to_run_as = *(Oid *) context;
+		OwnStatement *own = context;
 		ListCell   *cell;
 
 		foreach(cell, statement->rteperminfos)
@@ -551,18 +567,136 @@ own_statement_walker(Node *node, void *context)
 
 			if (schema_of_relation == extension_schema || schema_of_relation == storage_schema)
 				permission->checkAsUser = rowbranch_owner_of_relation(permission->relid);
-			else if (OidIsValid(role_to_run_as) &&
-					 object_aclcheck(NamespaceRelationId, schema_of_relation, role_to_run_as, ACL_USAGE) != ACLCHECK_OK)
+			else if (OidIsValid(own->role_to_run_as) && own->table_reads != READS_PAST_RIGHTS &&
+					 object_aclcheck(NamespaceRelationId, schema_of_relation, own->role_to_run_as, ACL_USAGE) != ACLCHECK_OK)
 				aclcheck_error(ACLCHECK_NO_PRIV, OBJECT_SCHEMA, get_namespace_name(schema_of_relation));
 		}
+		if (own->table_reads != READS_AS_THE_ROLE)
+			go_past_the_policies(statement, own);
 		foreach_node(RangeTblEntry, reference, statement->rtable)
 		{
 			if (reference->rtekind == RTE_RELATION && is_marked(reference, MAIN_ARM_ALIAS))
 				reference->eref->aliasname = pstrdup(GIVER_ARM_MARK);
 		}
-		return query_tree_walker(statement, own_statement_walker, context, 0);
+		(void) query_tree_walker(statement, own_statement_walker, context, 0);
+		for (int index = 1; index <= list_length(statement->rtable); index++)
+			if (rt_fetch(index, statement->rtable)->rtekind == RTE_SUBQUERY && is_marked(rt_fetch(index, statement->rtable), POLICED_ALIAS))
+				put_rows_to_the_policies(statement, index, own->role_to_run_as);
+		foreach_node(RangeTblEntry, shown_row, statement->rtable)
+		{
+			if (shown_row->rtekind == RTE_SUBQUERY && is_marked(shown_row, SHOWN_ALIAS))
+				compute_generated_columns(shown_row, (Oid) strtoul(shown_row->eref->aliasname + strlen(SHOWN_ALIAS), NULL, 10), ATTRIBUTE_GENERATED_VIRTUAL, false);
+		}
+		return false;
 	}
 	return expression_tree_walker(node, own_statement_walker, context);
+}
+
+static void
+go_past_the_policies(Query *statement, OwnStatement *own)
+{
+	foreach_node(RTEPermissionInfo, permission, statement->rteperminfos)
+	{
+		if (OidIsValid(permission->checkAsUser))
+			continue;
+		permission->checkAsUser = own->role_to_run_as;
+		if (own->table_reads == READS_PAST_POLICIES && !ExecCheckOneRelPerms(permission))
+			aclcheck_error(ACLCHECK_NO_PRIV, OBJECT_TABLE, get_rel_name(permission->relid));
+		permission->checkAsUser = BOOTSTRAP_SUPERUSERID;
+	}
+}
+
+static void
+put_rows_to_the_policies(Query *statement, Index range_table_index, Oid asking_role)
+{
+	RangeTblEntry *rows = rt_fetch(range_table_index, statement->rtable);
+	char	   *asked = pstrdup(rows->eref->aliasname + strlen(POLICED_ALIAS));
+	char	   *table_behind = strrchr(asked, ' ');
+	Oid			table_oid = (Oid) strtoul(table_behind + 1, NULL, 10);
+	Query	   *question;
+
+	*table_behind = '\0';
+	if (strcmp(asked, "combined to") == 0)
+	{
+		compute_generated_columns(rows, table_oid, ATTRIBUTE_GENERATED_STORED, true);
+		asked = "updated to";
+	}
+	question = question_to_the_policies(asked, table_oid, asking_role);
+	rows->securityQuals = (List *) question->jointree->quals;
+	rows->security_barrier = true;
+	ChangeVarNodes((Node *) rows->securityQuals, 1, range_table_index, 0);
+	statement->hasSubLinks |= question->hasSubLinks;
+}
+
+static Query *
+question_to_the_policies(const char *asked, Oid table_oid, Oid asking_role)
+{
+	Query	   *question = makeNode(Query);
+	RangeTblEntry *row = makeNode(RangeTblEntry);
+	RTEPermissionInfo *permission;
+	bool		asks_about_a_new_row = strcmp(asked, "inserted") == 0 || strcmp(asked, "updated to") == 0;
+	List	   *conditions;
+	List	   *checks;
+	Relation	table;
+
+	row->rtekind = RTE_RELATION;
+	row->relid = table_oid;
+	row->relkind = get_rel_relkind(table_oid);
+	row->rellockmode = AccessShareLock;
+	row->eref = makeAlias(get_rel_name(table_oid), NIL);
+	question->rtable = list_make1(row);
+	permission = addRTEPermissionInfo(&question->rteperminfos, row);
+	permission->checkAsUser = asking_role;
+	question->commandType = CMD_SELECT;
+	if (strcmp(asked, "seen") != 0)
+	{
+		question->resultRelation = 1;
+		question->commandType = strcmp(asked, "inserted") == 0 ? CMD_INSERT : strncmp(asked, "updated", strlen("updated")) == 0 ? CMD_UPDATE : CMD_DELETE;
+	}
+	if (strcmp(asked, "inserted") != 0 && strcmp(asked, "dropped") != 0)
+		permission->requiredPerms = ACL_SELECT;
+	get_row_security_policies(question, row, 1, &conditions, &checks, &question->hasRowSecurity, &question->hasSubLinks);
+	if (asks_about_a_new_row)
+	{
+		conditions = NIL;
+		foreach_node(WithCheckOption, check, checks)
+			conditions = lappend(conditions, check->qual);
+	}
+	table = table_open(table_oid, AccessShareLock);
+	question->jointree = makeFromExpr(NIL, expand_generated_columns_in_expr((Node *) conditions, table, 1));
+	table_close(table, NoLock);
+	if (names_system_column(question, 1))
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("a row-level security policy of \"%s\" that reads a system column cannot be applied to the rows of a branch", get_rel_name(table_oid))));
+	if (question->hasSubLinks)
+		AcquireRewriteLocks(question, true, false);
+	return question;
+}
+
+static void
+compute_generated_columns(RangeTblEntry *row, Oid table_oid, char kind, bool has_every_column)
+{
+	Relation	table = table_open(table_oid, AccessShareLock);
+	List	   *stored_columns = NIL;
+
+	foreach_node(TargetEntry, column, row->subquery->targetList)
+	{
+		TargetEntry *numbered_as_in_the_table = copyObject(column);
+
+		if (!has_every_column)
+			numbered_as_in_the_table->resno = get_attnum(table_oid, column->resname);
+		stored_columns = lappend(stored_columns, numbered_as_in_the_table);
+	}
+	foreach_node(TargetEntry, column, row->subquery->targetList)
+	{
+		AttrNumber	attnum = has_every_column ? column->resno : get_attnum(table_oid, column->resname);
+
+		if (TupleDescAttr(RelationGetDescr(table), attnum - 1)->attgenerated == kind)
+			column->expr = (Expr *) ReplaceVarsFromTargetList(build_generation_expression(table, attnum), 1, 0, row, stored_columns,
+															  0, REPLACEVARS_REPORT_ERROR, 0, NULL);
+	}
+	table_close(table, NoLock);
 }
 
 static PlannedStmt *

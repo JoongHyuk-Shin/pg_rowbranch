@@ -509,7 +509,11 @@ SELECT rowbranch.merge_from('main') AS rows_u_took;
 ALTER TABLE tagged ENABLE ROW LEVEL SECURITY;
 SET ROLE regress_rb_taker;
 SELECT rowbranch.merge_from('main');
-ERROR:  rowbranch.merge_from() does not apply row-level security policies yet, and those of table public.tagged apply to role regress_rb_taker
+ merge_from 
+------------
+          0
+(1 row)
+
 RESET ROLE;
 ALTER TABLE tagged DISABLE ROW LEVEL SECURITY;
 BEGIN;
@@ -737,6 +741,61 @@ SELECT seq_scan - :scans_before AS whole_reads_of_large FROM pg_stat_xact_user_t
 
 COMMIT;
 RESET rowbranch.branch;
+CREATE TABLE kept_rows (id integer PRIMARY KEY, v text);
+INSERT INTO kept_rows VALUES (1, 'main'), (2, 'main');
+SELECT rowbranch.enable('kept_rows');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('keeper'), rowbranch.create_branch('made_before', 'keeper');
+ create_branch | create_branch 
+---------------+---------------
+               | 
+(1 row)
+
+SET rowbranch.branch = 'keeper';
+UPDATE kept_rows SET v = 'keeper' WHERE id = 1;
+BEGIN;
+SELECT rowbranch.merge_from('main') AS rows_taken;
+ rows_taken 
+------------
+          0
+(1 row)
+
+SELECT rowbranch.create_branch('made_after', 'keeper');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE kept_rows SET v = 'later' WHERE id = 1;
+COMMIT;
+SELECT * FROM kept_rows ORDER BY id;
+ id |   v   
+----+-------
+  1 | later
+  2 | main
+(2 rows)
+
+SET rowbranch.branch = 'made_after';
+SELECT * FROM kept_rows ORDER BY id;
+ id |   v    
+----+--------
+  1 | keeper
+  2 | main
+(2 rows)
+
+SET rowbranch.branch = 'made_before';
+SELECT * FROM kept_rows ORDER BY id;
+ id |  v   
+----+------
+  1 | main
+  2 | main
+(2 rows)
+
+RESET rowbranch.branch;
 SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['of_large', 'upper', 'lower', 'over_whole', 'whole', 'sibling', 'over_u', 'u']) AS name;
  drop_branch 
 -------------
@@ -759,7 +818,7 @@ BEGIN
     END LOOP;
 END
 $$;
-DROP TABLE goods, tagged, untouched, in_one, large CASCADE;
+DROP TABLE goods, tagged, untouched, in_one, large, kept_rows CASCADE;
 DROP OWNED BY regress_rb_taker;
 DROP ROLE regress_rb_taker;
 \set VERBOSITY default

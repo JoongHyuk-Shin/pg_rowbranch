@@ -436,7 +436,7 @@ RESET ROLE;
 ALTER TABLE decided ENABLE ROW LEVEL SECURITY;
 SET ROLE regress_rb_decider;
 SELECT rowbranch.resolve('main', 'decided', '{"id": 11}', 'mine');
-ERROR:  rowbranch.resolve() does not apply row-level security policies yet, and those of table public.decided apply to role regress_rb_decider
+ERROR:  row {"id": 11} of table public.decided is not in conflict between "b" and "main"
 RESET ROLE;
 ALTER TABLE decided DISABLE ROW LEVEL SECURITY;
 SELECT rowbranch.merge_from('main') AS rows_b_took;

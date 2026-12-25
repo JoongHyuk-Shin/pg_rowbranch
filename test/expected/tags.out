@@ -773,7 +773,18 @@ ALTER TABLE item ENABLE ROW LEVEL SECURITY;
 CREATE POLICY small ON item FOR SELECT TO regress_rb_tagger USING (qty < 30);
 SET ROLE regress_rb_tagger;
 SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 1}');
-ERROR:  rowbranch.history() does not apply row-level security policies yet, and those of table public.item apply to role regress_rb_tagger
+     tag     |              row_seen               
+-------------+-------------------------------------
+ v2          | {"id": 1, "qty": 12, "note": "one"}
+ before work | {"id": 1, "qty": 13, "note": "one"}
+ mid         | {"id": 1, "qty": 13, "note": "one"}
+ sp          | {"id": 1, "qty": 13, "note": "one"}
+ two phase   | {"id": 1, "qty": 14, "note": "one"}
+ from side   | {"id": 1, "qty": 15, "note": "one"}
+ by tagger   | {"id": 1, "qty": 15, "note": "one"}
+             | {"id": 1, "qty": 15, "note": "one"}
+(8 rows)
+
 SET rowbranch.branch = 'v2';
 SELECT * FROM item ORDER BY id;
  id | qty | note 

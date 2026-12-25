@@ -30,6 +30,13 @@ typedef struct RowbranchStatement
 	struct RowbranchStatement *caller;
 } RowbranchStatement;
 
+typedef enum TableReads
+{
+	READS_AS_THE_ROLE,
+	READS_PAST_POLICIES,
+	READS_PAST_RIGHTS
+} TableReads;
+
 typedef struct RowsGiven RowsGiven;
 
 typedef struct RowbranchRowEvent
@@ -92,7 +99,7 @@ extern void rowbranch_note_key_statement_of_the_table(void);
 extern bool rowbranch_is_enabled_table(Oid table_oid);
 extern void rowbranch_refuse_snapshot_older_than_the_mark(Snapshot snapshot, Oid table_oid);
 extern Oid	rowbranch_owner_of_the_extension_schema(void);
-extern void rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as);
+extern void rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as, TableReads table_reads);
 extern bool rowbranch_no_pin_can_need(int64 born_seq);
 extern int64 rowbranch_seq_of_a_write(int64 newest_seq_of_the_key, bool adds_a_record);
 extern bool rowbranch_this_transaction_pinned_after(int64 seq);
