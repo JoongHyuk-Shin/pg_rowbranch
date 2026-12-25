@@ -1483,9 +1483,10 @@ MERGE INTO descending t USING (VALUES (1)) s(x) ON t.id NOT IN (SELECT id FROM d
 SELECT n, count(*) FROM descending GROUP BY n ORDER BY n;
 ROLLBACK;
 BEGIN;
-MERGE INTO descending t USING (VALUES (1)) s(x) ON true WHEN MATCHED AND t.id NOT IN (SELECT id FROM descending LIMIT 9) THEN UPDATE SET n = 1;
+MERGE INTO descending t USING (VALUES (1)) s(x) ON true WHEN MATCHED AND t.id NOT IN (SELECT id FROM descending ORDER BY id DESC LIMIT 9) THEN UPDATE SET n = 1;
 SELECT n, count(*), min(id) FROM descending GROUP BY n ORDER BY n;
 ROLLBACK;
+SELECT count(*) AS subqueries_of_an_action_read_once FROM pg_temp.plan_of('MERGE INTO descending t USING (VALUES (1)) s(x) ON true WHEN MATCHED AND t.id NOT IN (SELECT id FROM descending ORDER BY id DESC LIMIT 9) THEN UPDATE SET n = 1') AS line WHERE line ~ '^ *CTE rb_source';
 BEGIN;
 WITH w AS (UPDATE descending SET n = 2 WHERE id > 20 RETURNING id), s AS MATERIALIZED (SELECT id FROM w)
 SELECT count(*) FROM s;
@@ -1588,3 +1589,35 @@ INSERT INTO folding VALUES ('ANN') ON CONFLICT (folded(name)) DO NOTHING;
 SELECT rowbranch.drop_branch('ruling');
 DROP TABLE ruled, folding;
 DROP FUNCTION folded;
+
+CREATE FUNCTION most_rows_of_a_step(statement text) RETURNS bigint LANGUAGE c AS 'rowbranch_test', 'most_rows_of_a_step';
+CREATE TABLE quartered (id integer PRIMARY KEY, v integer NOT NULL, w integer NOT NULL);
+INSERT INTO quartered SELECT g, 0, 0 FROM generate_series(1, 10000) g;
+SELECT rowbranch.enable('quartered');
+SELECT count(rowbranch.create_branch('quarter_' || g)) AS branches FROM generate_series(0, 3) g;
+\set ECHO none
+SELECT format('SET rowbranch.branch = %L', 'quarter_' || g), format('UPDATE quartered SET v = 1 WHERE id %% 4 = %s', g) FROM generate_series(0, 3) g \gexec
+\set ECHO all
+RESET rowbranch.branch;
+UPDATE quartered SET w = 1 WHERE id % 4 = 0;
+SELECT rowbranch.create_branch('under_a_quarter', 'quarter_0');
+UPDATE quartered SET v = 2 WHERE id % 10 = 0;
+SET rowbranch.branch = 'quarter_0';
+UPDATE quartered SET v = 2 WHERE id % 10 = 0;
+SET rowbranch.branch = 'under_a_quarter';
+UPDATE quartered SET v = 2 WHERE id % 10 < 4;
+UPDATE quartered SET v = 3 WHERE id % 10 < 4;
+RESET rowbranch.branch;
+\set ECHO none
+SELECT format('VACUUM (ANALYZE) quartered, %s, %s', layer, layer_history) FROM rowbranch.enabled WHERE relid = 'quartered'::regclass \gexec
+\set ECHO all
+SET rowbranch.branch = 'under_a_quarter';
+SELECT most_rows_of_a_step('UPDATE quartered SET w = 2 FROM generate_series(1, 10) g WHERE g = quartered.id') <= 20000 AS no_step_of_a_join_on_a_branch_of_a_branch_repeats_the_table;
+SET rowbranch.branch = 'quarter_0';
+SELECT most_rows_of_a_step('SELECT rowbranch.merge_from(''main'')') <= 20000 AS no_step_of_a_merge_from_likewise;
+SELECT v, w, count(*) FROM quartered GROUP BY v, w ORDER BY v, w;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('under_a_quarter');
+SELECT count(rowbranch.drop_branch('quarter_' || g)) AS branches FROM generate_series(0, 3) g;
+DROP TABLE quartered;
+DROP FUNCTION most_rows_of_a_step(text);

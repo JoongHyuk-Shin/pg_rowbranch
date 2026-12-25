@@ -3165,6 +3165,8 @@ BEGIN
     OLD='	row->tts_tableOid = RelationGetRelid(table);
 ' NEW='	(void) table;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  rows_a_branch_wrote_taken_out_of_the_estimate)
+    OLD='lfirst_node(RestrictInfo, cell)->outer_selec = 0;' NEW='(void) cell;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

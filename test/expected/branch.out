@@ -3789,7 +3789,7 @@ SELECT n, count(*) FROM descending GROUP BY n ORDER BY n;
 
 ROLLBACK;
 BEGIN;
-MERGE INTO descending t USING (VALUES (1)) s(x) ON true WHEN MATCHED AND t.id NOT IN (SELECT id FROM descending LIMIT 9) THEN UPDATE SET n = 1;
+MERGE INTO descending t USING (VALUES (1)) s(x) ON true WHEN MATCHED AND t.id NOT IN (SELECT id FROM descending ORDER BY id DESC LIMIT 9) THEN UPDATE SET n = 1;
 SELECT n, count(*), min(id) FROM descending GROUP BY n ORDER BY n;
  n | count | min 
 ---+-------+-----
@@ -3798,6 +3798,12 @@ SELECT n, count(*), min(id) FROM descending GROUP BY n ORDER BY n;
 (2 rows)
 
 ROLLBACK;
+SELECT count(*) AS subqueries_of_an_action_read_once FROM pg_temp.plan_of('MERGE INTO descending t USING (VALUES (1)) s(x) ON true WHEN MATCHED AND t.id NOT IN (SELECT id FROM descending ORDER BY id DESC LIMIT 9) THEN UPDATE SET n = 1') AS line WHERE line ~ '^ *CTE rb_source';
+ subqueries_of_an_action_read_once 
+-----------------------------------
+                                 1
+(1 row)
+
 BEGIN;
 WITH w AS (UPDATE descending SET n = 2 WHERE id > 20 RETURNING id), s AS MATERIALIZED (SELECT id FROM w)
 SELECT count(*) FROM s;
@@ -4021,3 +4027,73 @@ SELECT rowbranch.drop_branch('ruling');
 
 DROP TABLE ruled, folding;
 DROP FUNCTION folded;
+CREATE FUNCTION most_rows_of_a_step(statement text) RETURNS bigint LANGUAGE c AS 'rowbranch_test', 'most_rows_of_a_step';
+CREATE TABLE quartered (id integer PRIMARY KEY, v integer NOT NULL, w integer NOT NULL);
+INSERT INTO quartered SELECT g, 0, 0 FROM generate_series(1, 10000) g;
+SELECT rowbranch.enable('quartered');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT count(rowbranch.create_branch('quarter_' || g)) AS branches FROM generate_series(0, 3) g;
+ branches 
+----------
+        4
+(1 row)
+
+\set ECHO none
+RESET rowbranch.branch;
+UPDATE quartered SET w = 1 WHERE id % 4 = 0;
+SELECT rowbranch.create_branch('under_a_quarter', 'quarter_0');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE quartered SET v = 2 WHERE id % 10 = 0;
+SET rowbranch.branch = 'quarter_0';
+UPDATE quartered SET v = 2 WHERE id % 10 = 0;
+SET rowbranch.branch = 'under_a_quarter';
+UPDATE quartered SET v = 2 WHERE id % 10 < 4;
+UPDATE quartered SET v = 3 WHERE id % 10 < 4;
+RESET rowbranch.branch;
+\set ECHO none
+SET rowbranch.branch = 'under_a_quarter';
+SELECT most_rows_of_a_step('UPDATE quartered SET w = 2 FROM generate_series(1, 10) g WHERE g = quartered.id') <= 20000 AS no_step_of_a_join_on_a_branch_of_a_branch_repeats_the_table;
+ no_step_of_a_join_on_a_branch_of_a_branch_repeats_the_table 
+-------------------------------------------------------------
+ t
+(1 row)
+
+SET rowbranch.branch = 'quarter_0';
+SELECT most_rows_of_a_step('SELECT rowbranch.merge_from(''main'')') <= 20000 AS no_step_of_a_merge_from_likewise;
+ no_step_of_a_merge_from_likewise 
+----------------------------------
+ t
+(1 row)
+
+SELECT v, w, count(*) FROM quartered GROUP BY v, w ORDER BY v, w;
+ v | w | count 
+---+---+-------
+ 0 | 0 |  7000
+ 1 | 1 |  2000
+ 2 | 0 |   500
+ 2 | 1 |   500
+(4 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('under_a_quarter');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT count(rowbranch.drop_branch('quarter_' || g)) AS branches FROM generate_series(0, 3) g;
+ branches 
+----------
+        4
+(1 row)
+
+DROP TABLE quartered;
+DROP FUNCTION most_rows_of_a_step(text);

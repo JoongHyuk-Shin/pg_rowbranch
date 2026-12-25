@@ -31,6 +31,7 @@
 #include "nodes/nodeFuncs.h"
 #include "nodes/value.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/paths.h"
 #include "optimizer/plancat.h"
 #include "optimizer/planner.h"
 #include "optimizer/prep.h"
@@ -209,6 +210,7 @@ typedef struct BranchSetting
 static post_parse_analyze_hook_type previous_post_parse_analyze_hook = NULL;
 static planner_hook_type previous_planner_hook = NULL;
 static get_relation_info_hook_type previous_get_relation_info_hook = NULL;
+static set_rel_pathlist_hook_type previous_set_rel_pathlist_hook = NULL;
 static needs_fmgr_hook_type previous_needs_fmgr_hook = NULL;
 static ExecutorStart_hook_type previous_executor_start_hook = NULL;
 static ExecutorRun_hook_type previous_executor_run_hook = NULL;
@@ -359,6 +361,8 @@ static bool read_listed_branch(Snapshot snapshot, int64 *listed_pin, int32 *list
 static void refuse_write_on_a_tag(void);
 static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
 static bool is_layer(Oid relation_oid);
+static void plan_every_row_as_inherited(PlannerInfo *root, RelOptInfo *rel, Index range_table_index, RangeTblEntry *reference);
+static bool is_searched_for_absence(PlannerInfo *root, RelOptInfo *rel);
 static void run_with_the_statement_noted(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void finish_with_the_statement_noted(QueryDesc *query_desc);
 static RowbranchStatement statement_of(QueryDesc *query_desc, RowbranchStatement *caller);
@@ -425,6 +429,8 @@ rowbranch_install_routing(void)
 	planner_hook = route_planner;
 	previous_get_relation_info_hook = get_relation_info_hook;
 	get_relation_info_hook = plan_small_layer_as_ten_pages;
+	previous_set_rel_pathlist_hook = set_rel_pathlist_hook;
+	set_rel_pathlist_hook = plan_every_row_as_inherited;
 	previous_needs_fmgr_hook = needs_fmgr_hook;
 	needs_fmgr_hook = keeps_sql_function_whole;
 	previous_executor_start_hook = ExecutorStart_hook;
@@ -3350,6 +3356,35 @@ is_layer(Oid relation_oid)
 		return false;
 	relation_name = get_rel_name(relation_oid);
 	return relation_name != NULL && strncmp(relation_name, "layer_", strlen("layer_")) == 0;
+}
+
+static void
+plan_every_row_as_inherited(PlannerInfo *root, RelOptInfo *rel, Index range_table_index, RangeTblEntry *reference)
+{
+	ListCell   *cell;
+
+	if (previous_set_rel_pathlist_hook)
+		previous_set_rel_pathlist_hook(root, rel, range_table_index, reference);
+	if (reference->rtekind != RTE_RELATION || !is_searched_for_absence(root, rel) ||
+		get_rel_namespace(reference->relid) != get_namespace_oid("rowbranch_storage", true))
+		return;
+	foreach(cell, rel->joininfo)
+		lfirst_node(RestrictInfo, cell)->outer_selec = 0;
+}
+
+static bool
+is_searched_for_absence(PlannerInfo *root, RelOptInfo *rel)
+{
+	ListCell   *cell;
+
+	foreach(cell, root->join_info_list)
+	{
+		SpecialJoinInfo *join = lfirst_node(SpecialJoinInfo, cell);
+
+		if (join->jointype == JOIN_ANTI && bms_is_subset(rel->relids, join->syn_righthand))
+			return true;
+	}
+	return false;
 }
 
 static void
