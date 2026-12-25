@@ -115,6 +115,8 @@ static bool is_written_by_this_transaction(HeapTuple layer_row);
 static bool open_event(RowbranchRowEvent *event, TriggerData *fired);
 static void close_event(RowbranchRowEvent *event);
 static HeapTuple layer_tuple_of(TriggerData *fired, RowbranchRowEvent *event, HeapTuple returned);
+static bool changes_a_key(RowbranchRowEvent *event, HeapTuple returned);
+static void take_the_key(Relation layer, ItemPointerData place);
 static void refuse_a_key_set_by_a_trigger(RowbranchRowEvent *event, HeapTuple returned);
 static Datum relay(FunctionCallInfo fcinfo, bool of_a_key_move);
 static bool enter_the_branch_of(TupleTableSlot *layer_row, int *settings_level, bool *is_left_behind);
@@ -396,7 +398,11 @@ rowbranch_relay_before(PG_FUNCTION_ARGS)
 	if (open_event(&event, fired) && (event.old_row != NULL || !TRIGGER_FIRED_BY_UPDATE(fired->tg_event)))
 		is_kept = rowbranch_call_before_row_triggers(&event, &returned);
 	if (is_kept && returned != NULL)
+	{
 		stated = layer_tuple_of(fired, &event, returned);
+		if (event.old_row != NULL && changes_a_key(&event, returned))
+			take_the_key(event.layer, fired->tg_trigtuple->t_self);
+	}
 	close_event(&event);
 	return PointerGetDatum(is_kept ? stated : NULL);
 }
@@ -443,6 +449,38 @@ layer_tuple_of(TriggerData *fired, RowbranchRowEvent *event, HeapTuple returned)
 	heap_deform_tuple(TRIGGER_FIRED_BY_UPDATE(fired->tg_event) ? fired->tg_newtuple : fired->tg_trigtuple, layer_columns, values, nulls);
 	heap_deform_tuple(returned, RelationGetDescr(event->table), values + LAYER_FIXED_COLUMNS, nulls + LAYER_FIXED_COLUMNS);
 	return heap_form_tuple(layer_columns, values, nulls);
+}
+
+static bool
+changes_a_key(RowbranchRowEvent *event, HeapTuple returned)
+{
+	TupleDesc	columns = RelationGetDescr(event->table);
+	Bitmapset  *keys = RelationGetIndexAttrBitmap(event->table, INDEX_ATTR_BITMAP_KEY);
+
+	for (int member = -1; (member = bms_next_member(keys, member)) >= 0;)
+	{
+		AttrNumber	attno = member + FirstLowInvalidHeapAttributeNumber;
+		CompactAttribute *column = TupleDescCompactAttr(columns, attno - 1);
+		bool		was_null;
+		bool		is_null;
+		Datum		before = slot_getattr(event->old_row, attno, &was_null);
+		Datum		set = heap_getattr(returned, attno, columns, &is_null);
+
+		if (was_null != is_null || (!is_null && !datum_image_eq(before, set, column->attbyval, column->attlen)))
+			return true;
+	}
+	return false;
+}
+
+static void
+take_the_key(Relation layer, ItemPointerData place)
+{
+	TupleTableSlot *locked = table_slot_create(layer, NULL);
+	TM_FailureData unused;
+
+	(void) table_tuple_lock(layer, &place, GetActiveSnapshot(), locked, GetCurrentCommandId(true), LockTupleExclusive, LockWaitBlock,
+							TUPLE_LOCK_FLAG_FIND_LAST_VERSION, &unused);
+	ExecDropSingleTupleTableSlot(locked);
 }
 
 static void

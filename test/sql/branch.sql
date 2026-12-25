@@ -590,6 +590,8 @@ SELECT count(*) AS rows_of_the_branch_in_the_layer FROM tallied WHERE v = 1;
 SELECT rows_read_from_the_layer('SELECT count(*) FROM tallied WHERE grp = 7') <= 30 AS a_count_of_ten_inherited_rows_reads_few_rows_of_the_layer;
 SELECT rows_read_from_the_layer('SELECT count(*) FROM tallied WHERE grp = 10') <= 30 AS a_count_of_ten_rows_of_the_branch_likewise;
 SELECT rows_read_from_the_layer('UPDATE tallied SET v = 2 WHERE grp = 9') <= 30 AS an_update_of_ten_inherited_rows_likewise;
+SELECT rows_read_from_the_layer('UPDATE tallied SET v = 1 WHERE id = 10') AS read_by_an_update_of_one_row_of_the_branch,
+       rows_read_from_the_layer('INSERT INTO tallied VALUES (10, 10, 1) ON CONFLICT (id) DO UPDATE SET v = 1') AS read_by_an_upsert_of_it;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('half_written');
 DROP FUNCTION rows_read_from_the_layer(text);

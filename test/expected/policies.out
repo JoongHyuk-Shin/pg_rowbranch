@@ -1423,6 +1423,7 @@ SET search_path = regress_rb_own, public;
 SELECT shape, tried(format('UPDATE combined_%1$s SET memo = ''mine'' WHERE id = 1; DELETE FROM combined_%1$s WHERE id = 2', shape), format('UPDATE combined_%1$s SET note = ''main'' WHERE id = 1; DELETE FROM combined_%1$s WHERE id = 2', shape),
                     't', 'SELECT rowbranch.merge_from(''main'')', format('SELECT * FROM combined_%s', shape)) AS combined
   FROM (VALUES ('stored'), ('unique')) AS shapes(shape) ORDER BY shape;
+NOTICE:  given "open"
 NOTICE:  given "main"
  shape  |                 combined                  
 --------+-------------------------------------------

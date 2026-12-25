@@ -2045,12 +2045,19 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 CREATE FUNCTION rowbranch.claim_sql(tbl regclass, branch text) RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT rowbranch.claim_of_reached_rows_sql(tbl, branch, false) $$;
+
+CREATE FUNCTION rowbranch.claim_with_own_rows_sql(tbl regclass, branch text) RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT rowbranch.claim_of_reached_rows_sql(tbl, branch, true) $$;
+
+CREATE FUNCTION rowbranch.claim_of_reached_rows_sql(tbl regclass, branch text, with_own_rows boolean) RETURNS text
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     written rowbranch.branch_list;
     storage rowbranch.enabled;
     table_columns text;
     key_columns text;
+    is_own_row text;
 BEGIN
     SELECT * INTO written FROM rowbranch.branch_list b WHERE b.name = branch;
     IF NOT FOUND THEN
@@ -2064,15 +2071,18 @@ BEGIN
       INTO table_columns
       FROM pg_attribute
      WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
-    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position)
-      INTO key_columns
+    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position),
+           format('EXISTS (SELECT 1 FROM %s rb_own WHERE rb_own.rb_layer = %s AND %s OFFSET 0)', storage.layer, written.layer,
+                  string_agg(format('rowbranch.same_key(rb_own.%1$I, rb_inherited.%1$I)', a.attname), ' AND '))
+      INTO key_columns, is_own_row
       FROM pg_index i
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
      WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
-    RETURN format('INSERT INTO %1$s AS rb_claim (rb_layer, rb_dead, %2$s) SELECT %3$s, false, %2$s FROM (%4$s) AS rb_inherited ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = rb_claim.rb_dead',
+    RETURN format('INSERT INTO %1$s AS rb_claim (rb_layer, rb_dead, %2$s) SELECT %3$s, %6$s, %2$s FROM (%4$s) AS rb_inherited ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = rb_claim.rb_dead%7$s',
                   storage.layer, table_columns, written.layer,
-                  rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), key_columns);
+                  rowbranch.read_sql(tbl, written.pin, written.layer, with_own_rows, written.layers_under, written.pins_under), key_columns,
+                  CASE WHEN with_own_rows THEN is_own_row ELSE 'false' END, CASE WHEN with_own_rows THEN ' WHERE NOT excluded.rb_dead' END);
 END
 $$;
 
@@ -2087,12 +2097,18 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 CREATE FUNCTION rowbranch.claim_given_sql(tbl regclass, branch text) RETURNS text
-LANGUAGE sql STABLE AS $$ SELECT rowbranch.claim_of_given_rows_sql(tbl, branch, false) $$;
+LANGUAGE sql STABLE AS $$ SELECT rowbranch.claim_of_given_rows_sql(tbl, branch, false, false) $$;
+
+CREATE FUNCTION rowbranch.claim_given_with_own_rows_sql(tbl regclass, branch text) RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT rowbranch.claim_of_given_rows_sql(tbl, branch, false, true) $$;
 
 CREATE FUNCTION rowbranch.claim_given_values_sql(tbl regclass, branch text) RETURNS text
-LANGUAGE sql STABLE AS $$ SELECT rowbranch.claim_of_given_rows_sql(tbl, branch, true) $$;
+LANGUAGE sql STABLE AS $$ SELECT rowbranch.claim_of_given_rows_sql(tbl, branch, true, false) $$;
 
-CREATE FUNCTION rowbranch.claim_of_given_rows_sql(tbl regclass, branch text, by_values_too boolean) RETURNS text
+CREATE FUNCTION rowbranch.claim_given_values_with_own_rows_sql(tbl regclass, branch text) RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT rowbranch.claim_of_given_rows_sql(tbl, branch, true, true) $$;
+
+CREATE FUNCTION rowbranch.claim_of_given_rows_sql(tbl regclass, branch text, by_values_too boolean, with_own_rows boolean) RETURNS text
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     written rowbranch.branch_list;
@@ -2101,6 +2117,8 @@ DECLARE
     inherited_columns text;
     key_columns text;
     same_key text;
+    key_order text;
+    own_rows text := '';
     found_by_values text := '';
 BEGIN
     SELECT * INTO written FROM rowbranch.branch_list b WHERE b.name = branch;
@@ -2117,23 +2135,27 @@ BEGIN
       FROM pg_attribute
      WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
     SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position),
-           string_agg(format('rowbranch.same_key(rb_read.%1$I, rb_key.%1$I)', a.attname), ' AND ')
-      INTO key_columns, same_key
+           string_agg(format('rowbranch.same_key(rb_read.%1$I, rb_key.%1$I)', a.attname), ' AND '),
+           string_agg(format('rb_key.%I', a.attname), ', ' ORDER BY k.position)
+      INTO key_columns, same_key, key_order
       FROM pg_index i
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
      WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
     IF by_values_too THEN
-        found_by_values := rowbranch.keys_met_by_values_sql(tbl, rowbranch.read_sql(tbl, written.pin, NULL, false, written.layers_under, written.pins_under), key_columns);
+        found_by_values := rowbranch.keys_met_by_values_sql(tbl, rowbranch.read_sql(tbl, written.pin, CASE WHEN with_own_rows THEN written.layer END, with_own_rows, written.layers_under, written.pins_under), key_columns);
+    END IF;
+    IF with_own_rows THEN
+        own_rows := format(' UNION ALL SELECT true, %s FROM %s AS rb_read WHERE rb_read.rb_layer = %s AND %s', table_columns, storage.layer, written.layer, same_key);
     END IF;
     RETURN format('WITH rb_given AS (SELECT %8$s FROM %1$s WHERE false)'
-                  ' INSERT INTO %1$s AS rb_claim (rb_layer, rb_dead, %2$s) SELECT %3$s, false, %6$s'
+                  ' INSERT INTO %1$s AS rb_claim (rb_layer, rb_dead, %2$s) SELECT %3$s, rb_inherited.rb_is_own, %6$s'
                   ' FROM (SELECT DISTINCT %5$s FROM (SELECT %5$s FROM rb_given%9$s) AS rb_met) AS rb_key'
-                  ' CROSS JOIN LATERAL (SELECT * FROM (%4$s) AS rb_read WHERE %7$s OFFSET 0) AS rb_inherited'
-                  ' ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = rb_claim.rb_dead',
+                  ' CROSS JOIN LATERAL (SELECT false AS rb_is_own, %2$s FROM (%4$s) AS rb_read WHERE %7$s%10$s OFFSET 0) AS rb_inherited ORDER BY %11$s'
+                  ' ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = rb_claim.rb_dead%12$s',
                   storage.layer, table_columns, written.layer,
                   rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), key_columns, inherited_columns, same_key,
-                  rowbranch.given_columns_sql(tbl, false), found_by_values);
+                  rowbranch.given_columns_sql(tbl, false), found_by_values, own_rows, key_order, CASE WHEN with_own_rows THEN ' WHERE NOT excluded.rb_dead' END);
 END
 $$;
 

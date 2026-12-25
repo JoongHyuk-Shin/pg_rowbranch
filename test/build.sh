@@ -54,7 +54,7 @@ case "$mutation" in
     sed -i '/^CREATE FUNCTION rowbranch.read_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
     echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   included_columns_in_the_key_of_the_claim)
-    sed -i '/^CREATE FUNCTION rowbranch.claim_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
+    sed -i '/^CREATE FUNCTION rowbranch.claim_of_reached_rows_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
     echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   included_columns_in_the_key_of_the_write)
     sed -i '/^CREATE FUNCTION rowbranch.layer_write_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
@@ -375,7 +375,7 @@ case "$mutation" in
     sed -i 's/^\t\tkeep_leaky_conditions_above(inherited);$/\t\t(void) inherited;/' src/routing.c
     grep -c '(void) inherited;' src/routing.c ;;
   claim_without_touch)
-    sed -i 's/DO UPDATE SET rb_dead = rb_claim.rb_dead/DO NOTHING/' pg_rowbranch--0.2.sql
+    sed -i 's/DO UPDATE SET rb_dead = rb_claim.rb_dead%[0-9]*$s/DO NOTHING/' pg_rowbranch--0.2.sql
     grep -c 'AS rb_inherited ON CONFLICT .* DO NOTHING' pg_rowbranch--0.2.sql ;;
   claim_after_the_statement)
     sed -i 's/if (writer != NULL && IsA(writer, ModifyTableState) && !writer->mt_done && is_claim(writer, estate))/if (false)/' src/routing.c
@@ -468,10 +468,10 @@ case "$mutation" in
     sed -i 's/^\testate->es_snapshot->curcid = estate->es_output_cid;$/\t(void) estate;/' src/routing.c
     grep -c '(void) estate;' src/routing.c ;;
   claim_rows_twice)
-    sed -i 's/^\t\tkeep_one_row_per_key(claimed_rows, table, target_index);$/\t\t(void) table;/' src/routing.c
-    grep -c '(void) table;' src/routing.c ;;
+    sed -i 's/^\t\tkeep_one_row_per_key(claimed_rows);$/\t\t(void) keep_one_row_per_key;/' src/routing.c
+    grep -c '(void) keep_one_row_per_key;' src/routing.c ;;
   claim_through_volatile)
-    OLD='if (reach_can_be_read && !contain_volatile_functions((Node *) reach_of(write)) &&' NEW='if (reach_can_be_read &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='reach_can_be_read && !contain_volatile_functions((Node *) reach_of(write)) &&' NEW='reach_can_be_read &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   texts_under_the_session_search_path)
     sed -i 's/^\t(void) set_config_option("search_path", "pg_catalog, pg_temp", .*$/\t(void) settings_level;/' src/routing.c
     grep -c '(void) settings_level;' src/routing.c ;;
@@ -707,7 +707,7 @@ case "$mutation" in
     sed -i 's/^\t\tif (column->attisdropped || column->attgenerated)$/\t\tif (column->attgenerated)/' src/copy.c
     grep -c 'if (column->attgenerated)$' src/copy.c ;;
   dropped_columns_claimed)
-    sed -i "/^CREATE FUNCTION rowbranch.claim_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
+    sed -i "/^CREATE FUNCTION rowbranch.claim_of_reached_rows_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
     grep -c "^     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';\$" pg_rowbranch--0.2.sql ;;
   dropped_columns_claimed_for_an_upsert)
     sed -i "/^CREATE FUNCTION rowbranch.claim_of_given_rows_sql(/,/^\\\$\\\$;/s/^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = '';\$/     WHERE attrelid = tbl AND attnum > 0 AND attgenerated = '';/" pg_rowbranch--0.2.sql
@@ -1180,8 +1180,8 @@ case "$mutation" in
   null_under_a_branch_of_a_branch_looked_for_in_the_table_alone)
     in_function refuse_null_at_a_pin 'branch.layers_under, branch.pins_under,' "'{}', '{}'," ;;
   rows_claimed_by_a_branch_of_a_branch_from_the_table_alone)
-    sed -i "/^CREATE FUNCTION rowbranch.claim_sql(/,/^\\\$\\\$;/s/written.layers_under, written.pins_under), key_columns);\$/'{}', '{}'), key_columns);/" pg_rowbranch--0.2.sql
-    grep -c "'{}', '{}'), key_columns);\$" pg_rowbranch--0.2.sql ;;
+    sed -i "/^CREATE FUNCTION rowbranch.claim_of_reached_rows_sql(/,/^\\\$\\\$;/s/written.layers_under, written.pins_under), key_columns,\$/'{}', '{}'), key_columns,/" pg_rowbranch--0.2.sql
+    grep -c "'{}', '{}'), key_columns,\$" pg_rowbranch--0.2.sql ;;
   given_keys_claimed_by_a_branch_of_a_branch_from_the_table_alone)
     sed -i "s/written.layers_under, written.pins_under), key_columns, inherited_columns, same_key,\$/'{}', '{}'), key_columns, inherited_columns, same_key,/" pg_rowbranch--0.2.sql
     grep -c "'{}', '{}'), key_columns, inherited_columns, same_key,\$" pg_rowbranch--0.2.sql ;;
@@ -1551,7 +1551,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/^\t\tlevels.levels_added = 2;$/\t\tlevels.levels_added = 1;/' src/routing.c
     grep -c 'levels.levels_added = 1;' src/routing.c ;;
   one_claimed_row_for_each_copied_key_column)
-    sed -i '/^keep_one_row_per_key(/,/^}$/s/^\t\tif (key_column == NULL)$/\t\tif (key_column == NULL)\n\t\t\tcontinue;\n\t\tif (false)/' src/routing.c
+    sed -i '/^take_rows_in_key_order(/,/^}$/s/^\t\tif (key_column == NULL)$/\t\tif (key_column == NULL)\n\t\t\tcontinue;\n\t\tif (false)/' src/routing.c
     grep -c 'if (false)' src/routing.c ;;
   enable_takes_a_column_made_from_tableoid)
     sed -i 's/^    IF rowbranch.has_column_made_from_tableoid(tbl) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
@@ -1958,8 +1958,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   layer_of_a_lock_not_locked)
     OLD='	LockRelationOid(layer_oid, locked->rellockmode);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  key_share_kept_on_a_branch)
-    OLD='if (row_mark->strength == LCS_FORKEYSHARE)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_taken_beside_those_who_share_them)
+    OLD='	if (!may_change_a_key(writer, estate))' NEW='	(void) may_change_a_key;
+	if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claim_reads_a_source_the_write_reads_again)
     OLD='rowbranch_read_sources_once(write, context->outer_with_queries);' NEW='true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   locks_read_a_source_again)
@@ -2355,7 +2356,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	reference->relid = InvalidOid;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claims_ask_the_checks)
-    OLD='		rowbranch_ask_no_check(lfirst_node(ModifyTableState, cell));
+    OLD='		rowbranch_ask_no_check(claim);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   deletes_ask_the_checks)
     OLD='		rowbranch_ask_no_check(writer);
@@ -2385,9 +2386,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 		castNode' NEW='	if (true)
 		castNode' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   given_values_not_claimed)
-    OLD='by_values_too ? CLAIM_GIVEN_VALUES : CLAIM_GIVEN' NEW='CLAIM_GIVEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='by_values_too ? (is_one_row' NEW='false ? (is_one_row' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   given_values_looked_up_beside_the_layer)
-    OLD='rowbranch.read_sql(tbl, written.pin, NULL, false, written.layers_under, written.pins_under), key_columns);' NEW='rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), key_columns);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='CASE WHEN with_own_rows THEN written.layer END, with_own_rows,' NEW='written.layer, with_own_rows,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   given_rows_under_one_command)
     OLD='stated == NULL || stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " "' NEW='stated == NULL ? ROWS_THAT_MEET : " "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   command_of_a_given_row_left_to_the_statement)
@@ -2462,7 +2463,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='		compute_every_generated_column(writer->resultRelInfo, estate);
 		if (writer' NEW='		if (writer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merges_claim_no_row_the_source_joins)
-    OLD='		claim = claim_of(write, table, reads_once, context);' NEW='		claim = write->commandType == CMD_MERGE ? NULL : claim_of(write, table, reads_once, context);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='		claim = claim_of(write, table, reads_once, ' NEW='		claim = write->commandType == CMD_MERGE ? NULL : claim_of(write, table, reads_once, ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merges_claim_no_row_without_source)
     OLD='	if (claim_without_source != NULL)
 ' NEW='	if (false)
@@ -2644,8 +2645,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_a_merge_matches_under_the_command_of_an_added_one)
     OLD='	estate->es_output_cid = estate->es_snapshot->curcid;
-	if (is_not_matched)
-' NEW='	if (is_not_matched)
+	take_the_key_of(row, rows);
+' NEW='	take_the_key_of(row, rows);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   deleted_row_asked_the_update_policies)
     sed -i 's/^\t\tif (check->kind == WCO_RLS_CONFLICT_CHECK)$/\t\tif (false)/' src/routing.c
@@ -3781,6 +3782,56 @@ BEGIN
     in_function branches_near_main 'b.layer || b.layers_under' 'b.layers_under' ;;
   rows_of_a_parent_not_counted)
     in_function branches_near_main 'b.layer || b.layers_under' 'ARRAY[b.layer]' ;;
+  own_rows_locked_after_the_copies)
+    OLD='locks_own_rows && reach_is_read && !is_one_row;' NEW='false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  own_rows_locked_after_the_copies_of_an_upsert)
+    OLD='is_one_row ? CLAIM_GIVEN : CLAIM_GIVEN_WITH_OWN_ROWS' NEW='CLAIM_GIVEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  own_rows_met_by_a_value_locked_after_the_copies)
+    OLD='is_one_row ? CLAIM_GIVEN_VALUES : CLAIM_GIVEN_VALUES_WITH_OWN_ROWS' NEW='CLAIM_GIVEN_VALUES' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  given_rows_claimed_in_another_order)
+    OLD='rb_inherited ORDER BY %11$s' NEW='rb_inherited ORDER BY %11$s DESC' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  rows_claimed_in_the_order_they_are_found)
+    OLD='	if (!is_one_row)
+		take_rows_in_key_order' NEW='	if (false)
+		take_rows_in_key_order' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  own_rows_copied_over)
+    OLD='written.pins_under), key_columns,
+                  CASE WHEN with_own_rows THEN is_own_row ELSE '"'"'false'"'"' END' NEW='written.pins_under), key_columns,
+                  CASE WHEN with_own_rows THEN '"'"'false'"'"' ELSE '"'"'false'"'"' END' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  own_deleted_rows_not_claimed)
+    OLD='AS rb_read WHERE rb_read.rb_layer = %s AND %s' NEW='AS rb_read WHERE NOT rb_read.rb_dead AND rb_read.rb_layer = %s AND %s' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  claims_wait_where_the_lock_does_not)
+    OLD='row_mark->strength >= LCS_FORNOKEYUPDATE && row_mark->waitPolicy == LockWaitBlock &&' NEW='row_mark->strength >= LCS_FORNOKEYUPDATE &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  own_rows_read_for_a_merge_that_only_adds)
+    OLD='	bool		changes_a_matched_row = false;' NEW='	bool		changes_a_matched_row = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_a_trigger_changes_not_taken)
+    OLD='event.old_row != NULL && changes_a_key(&event, returned)' NEW='false && changes_a_key(&event, returned)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  columns_that_are_not_of_a_key_taken_as_keys)
+    OLD='bms_overlap(assigned, RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_KEY))' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  one_row_claimed_with_the_own_rows)
+    OLD='locks_own_rows && reach_is_read && !is_one_row;' NEW='locks_own_rows && reach_is_read;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  one_given_row_claimed_with_the_own_rows)
+    OLD='is_one_row ? CLAIM_GIVEN : CLAIM_GIVEN_WITH_OWN_ROWS' NEW='CLAIM_GIVEN_WITH_OWN_ROWS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_written_where_its_key_was_taken)
+    OLD='	place = *(ItemPointer) DatumGetPointer(found_at);' NEW='	place = *(ItemPointer) DatumGetPointer(found_at);
+	(void) table_tuple_lock(written->ri_RelationDesc, (ItemPointer) DatumGetPointer(found_at), estate->es_snapshot, ExecGetTriggerOldSlot(estate, written), estate->es_output_cid, LockTupleExclusive, LockWaitBlock, TUPLE_LOCK_FLAG_FIND_LAST_VERSION, &unused);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_a_merge_leaves_claimed)
+    OLD='	if (leaves_own_rows)
+		leave_own_rows_no_action_changes(claimed_rows, write);' NEW='	(void) leave_own_rows_no_action_changes;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_that_changes_not_preferred)
+    OLD='	if (leaves_own_rows)
+		prefer_a_row_that_changes(claimed_rows);' NEW='	(void) prefer_a_row_that_changes;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_a_merge_always_changes_sorted_by_that)
+    OLD='return action->qual != NULL || action->commandType == CMD_NOTHING;' NEW='return true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  volatile_conditions_of_actions_read_by_the_claim)
+    OLD='if (contain_volatile_functions(action->qual) || read_again_walker(action->qual, NULL))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_shared_until_the_rows_are_written)
+    OLD='if (takes_keys_of_the_rows_of(claim, estate))' NEW='if (false && takes_keys_of_the_rows_of(claim, estate))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_not_taken_by_a_merge_that_adds)
+    OLD='	estate->es_output_cid = estate->es_snapshot->curcid;
+	take_the_key_of(row, rows);' NEW='	estate->es_output_cid = estate->es_snapshot->curcid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  own_rows_of_a_cursor_locked_as_they_are_fetched)
+    perl -0pi -e 's/(\n\} RouteContext;.*?RouteContext context = \{)NIL(\};.*?bool\t\tlocks_every_row = )/$places++; "\n\tbool\t\tis_of_a_cursor;$1.is_of_a_cursor = (cursor_options & CURSOR_OPT_FAST_PLAN) != 0$2!context->is_of_a_cursor && "/gse; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

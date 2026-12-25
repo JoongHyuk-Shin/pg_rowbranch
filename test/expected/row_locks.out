@@ -257,6 +257,7 @@ SELECT id FROM job WHERE id IN (1, 2) ORDER BY id FOR UPDATE;
 (2 rows)
 
 PREPARE TRANSACTION 'rb_lock';
+SET lock_timeout = '100ms';
 SELECT id FROM job WHERE id = 2 FOR UPDATE NOWAIT;
 ERROR:  could not obtain lock on row in relation "job"
 SELECT id FROM job WHERE id IN (2, 6) FOR UPDATE SKIP LOCKED;
@@ -265,7 +266,6 @@ SELECT id FROM job WHERE id IN (2, 6) FOR UPDATE SKIP LOCKED;
   6
 (1 row)
 
-SET lock_timeout = '100ms';
 UPDATE job SET n = 0 WHERE id = 2;
 ERROR:  canceling statement due to lock timeout
 UPDATE job SET n = 0 WHERE id = 1;

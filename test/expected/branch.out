@@ -1563,6 +1563,13 @@ SELECT rows_read_from_the_layer('UPDATE tallied SET v = 2 WHERE grp = 9') <= 30 
  t
 (1 row)
 
+SELECT rows_read_from_the_layer('UPDATE tallied SET v = 1 WHERE id = 10') AS read_by_an_update_of_one_row_of_the_branch,
+       rows_read_from_the_layer('INSERT INTO tallied VALUES (10, 10, 1) ON CONFLICT (id) DO UPDATE SET v = 1') AS read_by_an_upsert_of_it;
+ read_by_an_update_of_one_row_of_the_branch | read_by_an_upsert_of_it 
+--------------------------------------------+-------------------------
+                                       2.00 |                    2.00
+(1 row)
+
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('half_written');
  drop_branch 

@@ -7,7 +7,9 @@
 #include "access/htup_details.h"
 #include "access/sysattr.h"
 #include "access/parallel.h"
+#include "access/stratnum.h"
 #include "access/table.h"
+#include "access/tableam.h"
 #include "access/xact.h"
 #include "catalog/dependency.h"
 #include "catalog/namespace.h"
@@ -119,7 +121,10 @@ typedef enum TemplateKind
 	LAYER_WRITE,
 	CLAIM_GIVEN,
 	LAYER_MOVE,
-	CLAIM_GIVEN_VALUES
+	CLAIM_GIVEN_VALUES,
+	CLAIM_WITH_OWN_ROWS,
+	CLAIM_GIVEN_WITH_OWN_ROWS,
+	CLAIM_GIVEN_VALUES_WITH_OWN_ROWS
 } TemplateKind;
 
 typedef struct ConflictTarget
@@ -209,7 +214,8 @@ typedef struct WithQueryRead
 static List *moves_under_way = NIL;
 static List *with_queries_read = NIL;
 
-static const char *const template_functions[] = {"branch_sql", "claim_sql", "write_sql", "claim_given_sql", "move_sql", "claim_given_values_sql"};
+static const char *const template_functions[] = {"branch_sql", "claim_sql", "write_sql", "claim_given_sql", "move_sql", "claim_given_values_sql",
+	"claim_with_own_rows_sql", "claim_given_with_own_rows_sql", "claim_given_values_with_own_rows_sql"};
 
 typedef struct BranchSetting
 {
@@ -270,15 +276,22 @@ static Oid	lock_branch_for_write(LOCKMODE mode);
 static int32 layer_of_the_branch_now(void);
 static Oid	lock_relation_of_the_branch_now(void);
 static RangeTblEntry *branch_lock_holder_of(Oid lock_oid, LOCKMODE mode);
-static CommonTableExpr *claim_of(Query *write, Relation table, bool reach_can_be_read, RouteContext *context);
+static CommonTableExpr *claim_of(Query *write, Relation table, bool reach_can_be_read, bool locks_own_rows, RouteContext *context);
+static bool reaches_one_row_at_most(Query *write, Relation table);
+static bool is_fixed_by(Node *condition, AttrNumber attno, Oid operator_family, Index target_index);
+static bool tells_the_rows_it_changes(Query *merge);
+static bool may_leave_a_matched_row(Query *merge);
 static CommonTableExpr *claim_of_rows_without_source(Query *merge, Relation table, bool reach_can_be_read, RouteContext *context);
 static Query *reach_of(Query *write);
 static bool read_again_walker(Node *node, void *context);
 static void claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, Query *write, Relation table,
-											 RouteContext *context);
+											 bool leaves_own_rows, RouteContext *context);
+static void leave_own_rows_no_action_changes(Query *claimed_rows, Query *merge);
 static bool raise_cte_levels_walker(Node *node, void *context_pointer);
 static void count_reference(List *with_queries, const char *name);
-static void keep_one_row_per_key(Query *claimed_rows, Relation table, Index target_index);
+static void take_rows_in_key_order(Query *claimed_rows, Relation table, Index target_index);
+static void keep_one_row_per_key(Query *claimed_rows);
+static void prefer_a_row_that_changes(Query *claimed_rows);
 static ConflictTarget conflict_target_of(Query *write, Relation table);
 static void refuse_index_not_held(ConflictTarget *met, Query *layer_write, Relation table);
 static Oid index_of_the_check(Query *layer_write, int nth, const char **copy_name);
@@ -390,6 +403,13 @@ static void prepare_to_write(PlanState *node, EState *estate);
 static void meet_the_copies_first(ModifyTableState *writer, EState *estate);
 static void compute_every_generated_column(ResultRelInfo *written, EState *estate);
 static void tell_triggers_the_columns_changed(ResultRelInfo *written, EState *estate);
+static void take_keys_from_those_who_share_them(ModifyTableState *writer, EState *estate);
+static bool may_change_a_key(ModifyTableState *writer, EState *estate);
+static bool takes_keys(ResultRelInfo *written);
+static bool takes_keys_of_the_rows_of(ModifyTableState *claim, EState *estate);
+static void take_the_key_of(TupleTableSlot *row, PlanState *rows);
+static TupleTableSlot *each_row_once_its_key_is_taken(PlanState *rows);
+static TupleTableSlot *each_row_to_claim(PlanState *rows);
 static TupleTableSlot *each_row_under_its_own_command(PlanState *rows);
 static TupleTableSlot *each_added_row_under_its_own_command(PlanState *rows);
 static void finish_with_the_errors_of_the_table(QueryDesc *query_desc);
@@ -885,7 +905,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 
 		if (write->commandType == CMD_MERGE)
 			claim_without_source = claim_of_rows_without_source(write, table, reads_once, context);
-		claim = claim_of(write, table, reads_once, context);
+		claim = claim_of(write, table, reads_once, !moves_keys && (write->commandType != CMD_MERGE || tells_the_rows_it_changes(write)), context);
 	}
 	else if (write->onConflict != NULL)
 	{
@@ -1313,23 +1333,118 @@ branch_lock_holder_of(Oid lock_oid, LOCKMODE mode)
 }
 
 static CommonTableExpr *
-claim_of(Query *write, Relation table, bool reach_can_be_read, RouteContext *context)
+claim_of(Query *write, Relation table, bool reach_can_be_read, bool locks_own_rows, RouteContext *context)
 {
-	Query	   *claim = template_of(RelationGetRelid(table), CLAIM);
+	bool		reach_is_read = reach_can_be_read && !contain_volatile_functions((Node *) reach_of(write)) && !read_again_walker((Node *) reach_of(write), NULL);
+	bool		is_one_row = reach_is_read && reaches_one_row_at_most(write, table);
+	bool		with_own_rows = locks_own_rows && reach_is_read && !is_one_row;
+	bool		leaves_own_rows = with_own_rows && write->commandType == CMD_MERGE && may_leave_a_matched_row(write);
+	Query	   *claim = template_of(RelationGetRelid(table), with_own_rows ? CLAIM_WITH_OWN_ROWS : CLAIM);
 	Query	   *claimed_rows = given_rows_of(claim);
 	RangeTblEntry *inherited = linitial_node(RangeTblEntry, claimed_rows->rtable);
 	CommonTableExpr *with_query = makeNode(CommonTableExpr);
 
 	claim->canSetTag = false;
 	context->routed_reads = lappend(context->routed_reads, inherited->subquery);
-	if (reach_can_be_read && !contain_volatile_functions((Node *) reach_of(write)) &&
-		!read_again_walker((Node *) reach_of(write), NULL))
-		claim_what_the_statement_reaches(claimed_rows, inherited, write, table, context);
+	if (reach_is_read)
+		claim_what_the_statement_reaches(claimed_rows, inherited, write, table, leaves_own_rows, context);
+	if (!is_one_row)
+		take_rows_in_key_order(claimed_rows, table, reach_is_read ? write->resultRelation : 1);
+	if (list_length(claimed_rows->jointree->fromlist) != 1 || !IsA(linitial(claimed_rows->jointree->fromlist), RangeTblRef))
+		keep_one_row_per_key(claimed_rows);
+	if (leaves_own_rows)
+		prefer_a_row_that_changes(claimed_rows);
 	with_query->ctename = CLAIM_ALIAS;
 	with_query->ctematerialized = CTEMaterializeDefault;
 	with_query->ctequery = (Node *) claim;
 	with_query->location = -1;
 	return with_query;
+}
+
+static bool
+reaches_one_row_at_most(Query *write, Relation table)
+{
+	List	   *sources = write->jointree->fromlist;
+	List	   *conditions = make_ands_implicit((Expr *) write->jointree->quals);
+	bool		is_one_row = false;
+
+	if (write->commandType == CMD_INSERT)
+		return sources == NIL && !write->hasTargetSRFs;
+	if (write->commandType == CMD_MERGE || list_length(sources) != 1 || !IsA(linitial(sources), RangeTblRef))
+		return false;
+	foreach_oid(index_oid, RelationGetIndexList(table))
+	{
+		Relation	index = index_open(index_oid, AccessShareLock);
+		int			columns_fixed = 0;
+
+		if (index->rd_index->indisunique && index->rd_index->indimmediate && index->rd_index->indisvalid &&
+			heap_attisnull(index->rd_indextuple, Anum_pg_index_indpred, NULL))
+		{
+			for (int nth = 0; nth < index->rd_index->indnkeyatts; nth++)
+			{
+				foreach_ptr(Node, condition, conditions)
+				{
+					if (!is_fixed_by(condition, index->rd_index->indkey.values[nth], index->rd_opfamily[nth], write->resultRelation))
+						continue;
+					columns_fixed++;
+					break;
+				}
+			}
+			is_one_row = columns_fixed == index->rd_index->indnkeyatts;
+		}
+		index_close(index, NoLock);
+		if (is_one_row)
+			return true;
+	}
+	return false;
+}
+
+static bool
+is_fixed_by(Node *condition, AttrNumber attno, Oid operator_family, Index target_index)
+{
+	OpExpr	   *equality = (OpExpr *) condition;
+
+	if (attno == 0 || !IsA(condition, OpExpr) || list_length(equality->args) != 2 ||
+		get_op_opfamily_strategy(equality->opno, operator_family) != BTEqualStrategyNumber)
+		return false;
+	for (int side = 0; side < 2; side++)
+	{
+		Node	   *column = list_nth(equality->args, side);
+
+		while (IsA(column, RelabelType))
+			column = (Node *) ((RelabelType *) column)->arg;
+		if (IsA(column, Var) && ((Var *) column)->varno == target_index && ((Var *) column)->varlevelsup == 0 &&
+			((Var *) column)->varattno == attno && !contain_vars_of_level(list_nth(equality->args, 1 - side), 0))
+			return true;
+	}
+	return false;
+}
+
+static bool
+tells_the_rows_it_changes(Query *merge)
+{
+	bool		changes_a_matched_row = false;
+
+	foreach_node(MergeAction, action, merge->mergeActionList)
+	{
+		if (action->matchKind != MERGE_WHEN_MATCHED)
+			continue;
+		if (contain_volatile_functions(action->qual) || read_again_walker(action->qual, NULL))
+			return false;
+		changes_a_matched_row |= action->commandType != CMD_NOTHING;
+	}
+	return changes_a_matched_row;
+}
+
+static bool
+may_leave_a_matched_row(Query *merge)
+{
+	foreach_node(MergeAction, action, merge->mergeActionList)
+	{
+		if (action->matchKind == MERGE_WHEN_MATCHED)
+			return action->qual != NULL || action->commandType == CMD_NOTHING;
+	}
+	return false;
 }
 
 static Query *
@@ -1394,12 +1509,12 @@ claim_of_rows_without_source(Query *merge, Relation table, bool reach_can_be_rea
 	}
 	target->rtindex = merge->resultRelation;
 	reach->jointree = makeFromExpr(list_make1(target), reaches_every_row ? NULL : (Node *) make_orclause(conditions));
-	return claim_of(reach, table, reach_can_be_read, context);
+	return claim_of(reach, table, reach_can_be_read, true, context);
 }
 
 static void
 claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, Query *write, Relation table,
-								 RouteContext *context)
+								 bool leaves_own_rows, RouteContext *context)
 {
 	Index		target_index = write->resultRelation;
 	RangeTblEntry *target = rt_fetch(target_index, write->rtable);
@@ -1413,11 +1528,40 @@ claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, 
 	list_nth_cell(claimed_rows->rtable, target_index - 1)->ptr_value = inherited;
 	claimed_rows->rteperminfos = copyObject(write->rteperminfos);
 	claimed_rows->jointree = copyObject(reach_of(write)->jointree);
-	claimed_rows->hasSubLinks = write->hasSubLinks;
+	claimed_rows->hasSubLinks |= write->hasSubLinks;
 	ChangeVarNodes((Node *) claimed_rows->targetList, 1, target_index, 0);
+	if (leaves_own_rows)
+		leave_own_rows_no_action_changes(claimed_rows, write);
 	query_tree_walker(claimed_rows, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
-	if (list_length(claimed_rows->jointree->fromlist) != 1 || !IsA(linitial(claimed_rows->jointree->fromlist), RangeTblRef))
-		keep_one_row_per_key(claimed_rows, table, target_index);
+}
+
+static void
+leave_own_rows_no_action_changes(Query *claimed_rows, Query *merge)
+{
+	TargetEntry *own_row = list_nth_node(TargetEntry, claimed_rows->targetList, LAYER_DEAD_ATTNO - 1);
+	CaseExpr   *changed = makeNode(CaseExpr);
+	CaseExpr   *claimed = makeNode(CaseExpr);
+	CaseWhen   *when_own = makeNode(CaseWhen);
+
+	changed->casetype = claimed->casetype = BOOLOID;
+	changed->location = claimed->location = when_own->location = -1;
+	changed->defresult = (Expr *) makeBoolConst(false, true);
+	foreach_node(MergeAction, action, merge->mergeActionList)
+	{
+		CaseWhen   *when_taken = makeNode(CaseWhen);
+
+		if (action->matchKind != MERGE_WHEN_MATCHED)
+			continue;
+		when_taken->expr = action->qual == NULL ? (Expr *) makeBoolConst(true, false) : (Expr *) copyObject(action->qual);
+		when_taken->result = (Expr *) makeBoolConst(true, action->commandType == CMD_NOTHING);
+		when_taken->location = -1;
+		changed->args = lappend(changed->args, when_taken);
+	}
+	when_own->expr = own_row->expr;
+	when_own->result = (Expr *) changed;
+	claimed->args = list_make1(when_own);
+	claimed->defresult = (Expr *) makeBoolConst(false, false);
+	own_row->expr = (Expr *) claimed;
 }
 
 static bool
@@ -1469,17 +1613,16 @@ count_reference(List *with_queries, const char *name)
 }
 
 static void
-keep_one_row_per_key(Query *claimed_rows, Relation table, Index target_index)
+take_rows_in_key_order(Query *claimed_rows, Relation table, Index target_index)
 {
 	TupleDesc	columns = RelationGetDescr(table);
-	Bitmapset  *key_attnos = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
-	Index		sort_reference = 0;
+	Relation	key_index = index_open(RelationGetPrimaryKeyIndex(table, false), AccessShareLock);
 
-	for (int member = -1; (member = bms_next_member(key_attnos, member)) >= 0;)
+	for (int nth = 0; nth < key_index->rd_index->indnkeyatts; nth++)
 	{
-		AttrNumber	attno = member + FirstLowInvalidHeapAttributeNumber;
+		AttrNumber	attno = key_index->rd_index->indkey.values[nth];
 		Form_pg_attribute attribute = TupleDescAttr(columns, attno - 1);
-		SortGroupClause *distinct_on = makeNode(SortGroupClause);
+		SortGroupClause *in_order = makeNode(SortGroupClause);
 		TargetEntry *key_column = NULL;
 		ListCell   *cell;
 
@@ -1497,13 +1640,30 @@ keep_one_row_per_key(Query *claimed_rows, Relation table, Index target_index)
 			key_column = makeTargetEntry((Expr *) value, list_length(claimed_rows->targetList) + 1, NULL, true);
 			claimed_rows->targetList = lappend(claimed_rows->targetList, key_column);
 		}
-		key_column->ressortgroupref = ++sort_reference;
-		distinct_on->tleSortGroupRef = sort_reference;
+		key_column->ressortgroupref = in_order->tleSortGroupRef = nth + 1;
 		get_sort_group_operators(attribute->atttypid, true, true, false,
-								 &distinct_on->sortop, &distinct_on->eqop, NULL, &distinct_on->hashable);
-		claimed_rows->distinctClause = lappend(claimed_rows->distinctClause, distinct_on);
+								 &in_order->sortop, &in_order->eqop, NULL, &in_order->hashable);
+		claimed_rows->sortClause = lappend(claimed_rows->sortClause, in_order);
 	}
+	index_close(key_index, NoLock);
+}
+
+static void
+keep_one_row_per_key(Query *claimed_rows)
+{
+	claimed_rows->distinctClause = copyObject(claimed_rows->sortClause);
 	claimed_rows->hasDistinctOn = true;
+}
+
+static void
+prefer_a_row_that_changes(Query *claimed_rows)
+{
+	TargetEntry *own_row = list_nth_node(TargetEntry, claimed_rows->targetList, LAYER_DEAD_ATTNO - 1);
+	SortGroupClause *in_order = makeNode(SortGroupClause);
+
+	own_row->ressortgroupref = in_order->tleSortGroupRef = list_length(claimed_rows->sortClause) + 1;
+	get_sort_group_operators(BOOLOID, true, true, false, &in_order->sortop, &in_order->eqop, NULL, &in_order->hashable);
+	claimed_rows->sortClause = lappend(claimed_rows->sortClause, in_order);
 }
 
 static ConflictTarget
@@ -1569,9 +1729,13 @@ index_of_the_check(Query *layer_write, int nth, const char **copy_name)
 static CommonTableExpr *
 claim_of_given_rows(Query *write, Relation table, bool by_values_too, RouteContext *context)
 {
-	Query	   *claim = template_of(RelationGetRelid(table), by_values_too ? CLAIM_GIVEN_VALUES : CLAIM_GIVEN);
+	bool		is_one_row = reaches_one_row_at_most(write, table);
+	Query	   *claim = template_of(RelationGetRelid(table), by_values_too ? (is_one_row ? CLAIM_GIVEN_VALUES : CLAIM_GIVEN_VALUES_WITH_OWN_ROWS) :
+									is_one_row ? CLAIM_GIVEN : CLAIM_GIVEN_WITH_OWN_ROWS);
 	CommonTableExpr *with_query = makeNode(CommonTableExpr);
 
+	if (is_one_row)
+		given_rows_of(claim)->sortClause = NIL;
 	move_given_rows_to_with_query(write, table);
 	claim->canSetTag = false;
 	point_at_given_rows(claim);
@@ -2842,13 +3006,16 @@ static Query *
 claim_ahead_of_lock(Query *query, Index locked_index, bool reach_can_be_read, RouteContext *context)
 {
 	Relation	table = table_open(rt_fetch(locked_index, query->rtable)->relid, NoLock);
+	RowMarkClause *row_mark = get_parse_rowmark(query, locked_index);
+	bool		locks_every_row = row_mark->strength >= LCS_FORNOKEYUPDATE && row_mark->waitPolicy == LockWaitBlock &&
+		query->limitCount == NULL && query->limitOffset == NULL;
 	Query	   *as_write = makeNode(Query);
 	CommonTableExpr *with_query;
 	Query	   *claim;
 
 	*as_write = *query;
 	as_write->resultRelation = locked_index;
-	with_query = claim_of(as_write, table, reach_can_be_read, context);
+	with_query = claim_of(as_write, table, reach_can_be_read, locks_every_row, context);
 	claim = castNode(Query, with_query->ctequery);
 	rt_fetch(claim->resultRelation, claim->rtable)->eref->aliasname = pstrdup(LOCK_CLAIM_MARK);
 	context->statement->cteList = lappend(context->statement->cteList, with_query);
@@ -2876,7 +3043,6 @@ static void
 lock_the_layer_instead(Query *query, Index locked_index, RouteContext *context)
 {
 	RangeTblEntry *locked = rt_fetch(locked_index, query->rtable);
-	RowMarkClause *row_mark = get_parse_rowmark(query, locked_index);
 	Relation	table = table_open(locked->relid, NoLock);
 	Query	   *layer_write = template_of(locked->relid, LAYER_WRITE);
 	Oid			layer_oid = layer_written_by(layer_write);
@@ -2888,8 +3054,6 @@ lock_the_layer_instead(Query *query, Index locked_index, RouteContext *context)
 	holder->eref->colnames = names_for_errors(table, layer_oid, layer_write);
 	context->permission_holders = lappend(context->permission_holders, holder);
 	query->rtable = lappend(query->rtable, holder);
-	if (row_mark->strength == LCS_FORKEYSHARE)
-		row_mark->strength = LCS_FORSHARE;
 	LockRelationOid(layer_oid, locked->rellockmode);
 	locked->relid = layer_oid;
 	locked->inh = false;
@@ -3677,6 +3841,101 @@ prepare_to_write(PlanState *node, EState *estate)
 	meet_the_copies_first(writer, estate);
 	if (rowbranch_commands_stated(writer) & 1 << CMD_UPDATE)
 		tell_triggers_the_columns_changed(writer->resultRelInfo, estate);
+	take_keys_from_those_who_share_them(writer, estate);
+}
+
+static void
+take_keys_from_those_who_share_them(ModifyTableState *writer, EState *estate)
+{
+	ResultRelInfo *written = writer->resultRelInfo;
+	PlanState  *rows = outerPlanState(writer);
+
+	if (!may_change_a_key(writer, estate))
+		return;
+	written->ri_extraUpdatedCols = bms_add_member(written->ri_extraUpdatedCols, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber);
+	if (writer->operation != CMD_INSERT && rows->ExecProcNode != each_added_row_under_its_own_command)
+		rows->ExecProcNode = each_row_once_its_key_is_taken;
+}
+
+static bool
+may_change_a_key(ModifyTableState *writer, EState *estate)
+{
+	int			commands = rowbranch_commands_stated(writer);
+	Bitmapset  *assigned;
+	Relation	table;
+	bool		is_of_a_key;
+
+	if (commands & 1 << CMD_DELETE)
+		return true;
+	if (!(commands & 1 << CMD_UPDATE))
+		return false;
+	assigned = rowbranch_columns_of_the_table(ExecGetAllUpdatedCols(writer->resultRelInfo, estate));
+	table = table_open(rowbranch_table_of_the_layer(writer->resultRelInfo->ri_RelationDesc), NoLock);
+	is_of_a_key = bms_overlap(assigned, RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_KEY));
+	table_close(table, NoLock);
+	return is_of_a_key;
+}
+
+static bool
+takes_keys(ResultRelInfo *written)
+{
+	return bms_is_member(LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber, written->ri_extraUpdatedCols);
+}
+
+static bool
+takes_keys_of_the_rows_of(ModifyTableState *claim, EState *estate)
+{
+	Oid			layer_oid = RelationGetRelid(claim->resultRelInfo->ri_RelationDesc);
+	ListCell   *cell;
+
+	foreach(cell, estate->es_opened_result_relations)
+	{
+		ResultRelInfo *written = lfirst(cell);
+
+		if (RelationGetRelid(written->ri_RelationDesc) == layer_oid && takes_keys(written))
+			return true;
+	}
+	for (Index nth = 0; estate->es_rowmarks != NULL && nth < estate->es_range_table_size; nth++)
+	{
+		if (estate->es_rowmarks[nth] != NULL && estate->es_rowmarks[nth]->relid == layer_oid && estate->es_rowmarks[nth]->markType == ROW_MARK_EXCLUSIVE)
+			return true;
+	}
+	return false;
+}
+
+static void
+take_the_key_of(TupleTableSlot *row, PlanState *rows)
+{
+	EState	   *estate = rows->state;
+	ModifyTableState *writer = rowbranch_statement.writer;
+	ResultRelInfo *written;
+	TupleTableSlot *locked;
+	TM_FailureData unused;
+	ItemPointerData place;
+	Datum		found_at;
+	bool		is_not_matched;
+
+	if (writer == NULL || outerPlanState(writer) != rows || !takes_keys(writer->resultRelInfo))
+		return;
+	written = writer->resultRelInfo;
+	found_at = ExecGetJunkAttribute(row, written->ri_RowIdAttNo, &is_not_matched);
+	if (is_not_matched)
+		return;
+	place = *(ItemPointer) DatumGetPointer(found_at);
+	locked = ExecGetTriggerOldSlot(estate, written);
+	(void) table_tuple_lock(written->ri_RelationDesc, &place, estate->es_snapshot, locked, estate->es_output_cid,
+							LockTupleExclusive, LockWaitBlock, TUPLE_LOCK_FLAG_FIND_LAST_VERSION, &unused);
+	ExecClearTuple(locked);
+}
+
+static TupleTableSlot *
+each_row_once_its_key_is_taken(PlanState *rows)
+{
+	TupleTableSlot *row = compute_at_statement_command(rows);
+
+	if (!TupIsNull(row))
+		take_the_key_of(row, rows);
+	return row;
 }
 
 static void
@@ -3780,6 +4039,7 @@ each_added_row_under_its_own_command(PlanState *rows)
 		return row;
 	(void) ExecGetJunkAttribute(row, ExecFindJunkAttributeInTlist(rows->plan->targetlist, "ctid"), &is_not_matched);
 	estate->es_output_cid = estate->es_snapshot->curcid;
+	take_the_key_of(row, rows);
 	if (is_not_matched)
 	{
 		CommandCounterIncrement();
@@ -3823,7 +4083,15 @@ run_claims_of(QueryDesc *query_desc)
 		((PlanState *) lfirst(cell))->ExecProcNode = put_after_the_move;
 	}
 	foreach(cell, claims)
-		rowbranch_ask_no_check(lfirst_node(ModifyTableState, cell));
+	{
+		ModifyTableState *claim = lfirst_node(ModifyTableState, cell);
+
+		rowbranch_ask_no_check(claim);
+		outerPlanState(claim)->ExecProcNode = each_row_to_claim;
+		(void) ExecGetAllUpdatedCols(claim->resultRelInfo, estate);
+		if (takes_keys_of_the_rows_of(claim, estate))
+			claim->resultRelInfo->ri_extraUpdatedCols = bms_add_member(claim->resultRelInfo->ri_extraUpdatedCols, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber);
+	}
 	if (claims != NIL)
 		command_now = keep_with_queries_from_seeing_claims(query_desc, next_claim_command);
 	if (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)
@@ -4361,6 +4629,25 @@ run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command)
 	estate->es_snapshot->curcid = statement_command;
 	estate->es_output_cid = statement_command;
 	MemoryContextSwitchTo(caller_context);
+}
+
+static TupleTableSlot *
+each_row_to_claim(PlanState *rows)
+{
+	TupleTableSlot *row;
+	bool		is_left = false;
+
+	do
+	{
+		if (rows->instrument)
+			InstrStartNode(rows->instrument);
+		row = rows->ExecProcNodeReal(rows);
+		if (rows->instrument)
+			InstrStopNode(rows->instrument, TupIsNull(row) ? 0.0 : 1.0);
+		if (!TupIsNull(row))
+			(void) slot_getattr(row, LAYER_DEAD_ATTNO, &is_left);
+	} while (!TupIsNull(row) && is_left);
+	return row;
 }
 
 static TupleTableSlot *

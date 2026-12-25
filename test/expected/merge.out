@@ -567,8 +567,8 @@ SELECT tbl, pk, op FROM rowbranch.diff('shapes');
   tbl   |              pk               |   op   
 --------+-------------------------------+--------
  line   | {"id": 1}                     | update
- paired | {"k": {"a": null, "b": null}} | update
  paired | {"k": {"a": 1, "b": null}}    | update
+ paired | {"k": {"a": null, "b": null}} | update
 (3 rows)
 
 SELECT count(*) AS conflicts FROM rowbranch.conflicts('shapes');

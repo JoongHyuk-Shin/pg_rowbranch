@@ -45,6 +45,7 @@ SELECT format('SET search_path = %s, public;', s),
        'CREATE POLICY of_update ON shared FOR UPDATE TO regress_merging_each USING (owner = ''mine'') WITH CHECK (note <> ''locked'')',
        'CREATE POLICY of_delete ON shared FOR DELETE TO regress_merging_each USING (id <> 2)',
        'CREATE VIEW small AS SELECT * FROM account WHERE n < 100 WITH CHECK OPTION',
+       'CREATE SEQUENCE turn',
        format('GRANT USAGE ON SCHEMA %s TO regress_merging_one, regress_merging_each, regress_merging_columns', s),
        'GRANT SELECT, INSERT, UPDATE, DELETE ON shared TO regress_merging_one, regress_merging_each',
        'GRANT SELECT (id, n), INSERT (id, n), UPDATE (n) ON account TO regress_merging_columns'
@@ -130,6 +131,7 @@ SELECT * FROM asked($$WITH merged AS (MERGE INTO account t USING (VALUES (1), (6
 SELECT * FROM asked($$WITH gone AS (DELETE FROM account WHERE id = 4 RETURNING *), fresh AS (INSERT INTO account (id, n) VALUES (61, 61) RETURNING *)
                       MERGE INTO account t USING (TABLE gone UNION ALL TABLE fresh) s ON t.id = s.id - 60 WHEN MATCHED THEN UPDATE SET n = s.n WHEN NOT MATCHED THEN DO NOTHING RETURNING merge_action(), t.id, t.n$$);
 SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id AND random() >= 0 WHEN MATCHED THEN UPDATE SET note = 'drawn' RETURNING t.id$$);
+SELECT * FROM asked($$MERGE INTO account t USING (VALUES (2), (10)) s(id) ON t.id = s.id WHEN MATCHED AND nextval('turn') <= 2 THEN UPDATE SET note = 'took a turn' RETURNING t.id$$);
 SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1)) s(id) ON t.id = s.id WHEN NOT MATCHED BY SOURCE AND random() >= 0 THEN UPDATE SET note = 'drawn' RETURNING t.id$$);
 SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET must = NULL RETURNING t.id$$);
 SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET (n, note) = (SELECT a.n, a.email FROM account a WHERE a.id = 2) RETURNING t.*$$);
@@ -219,6 +221,8 @@ SELECT * FROM asked($$MERGE INTO account t USING thinned s ON t.id = s.id WHEN M
 SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id AND EXISTS (SELECT FROM thinned o WHERE o.id = t.id) WHEN MATCHED THEN UPDATE SET n = 0 WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id + 50) RETURNING merge_action(), t.id$$);
 SELECT * FROM asked($$MERGE INTO account t USING (thinned s LEFT JOIN thinned o ON o.id = s.id + 1) ON t.id = s.id WHEN NOT MATCHED BY SOURCE THEN DELETE WHEN MATCHED THEN UPDATE SET n = o.n RETURNING merge_action(), t.id, t.n$$);
 EXPLAIN (COSTS OFF) MERGE INTO account t USING (SELECT * FROM (SELECT id, n FROM thinned UNION ALL SELECT id, n FROM thinned) u WHERE id = 2) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = s.n WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id) \g (format=unaligned tuples_only=on) | grep -c 'Filter: (u.id = 2)'
+EXPLAIN (COSTS OFF) MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id) \g (format=unaligned tuples_only=on) | grep -c 'rb_own'
+EXPLAIN (COSTS OFF) MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = 0 \g (format=unaligned tuples_only=on) | grep -c 'CASE'
 
 PREPARE merged(integer) AS MERGE INTO account t USING (VALUES ($1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = t.n + 1 WHEN NOT MATCHED THEN INSERT (id, n) VALUES (s.id, 0);
 SET plan_cache_mode = force_generic_plan;
