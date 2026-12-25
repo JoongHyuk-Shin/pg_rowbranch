@@ -397,7 +397,14 @@ SET rowbranch.branch = 'b';
 SELECT pk FROM rowbranch.conflicts_from('main') ORDER BY pk;
      pk     
 ------------
+ {"id": 11}
  {"id": 12}
+(2 rows)
+
+SELECT rowbranch.resolve('main', 'decided', '{"id": 11}', 'mine');
+ resolve 
+---------
+ 
 (1 row)
 
 CREATE ROLE regress_rb_decider;

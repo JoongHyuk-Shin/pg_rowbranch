@@ -1,0 +1,436 @@
+\set VERBOSITY terse
+SELECT current_database() AS home \gset
+CREATE DATABASE regress_rb_ruled;
+CREATE DATABASE regress_rb_restored;
+\c regress_rb_ruled
+\setenv PGDATABASE regress_rb_ruled
+CREATE EXTENSION pg_rowbranch;
+CREATE FUNCTION touch() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.updated_at := current_setting('regress.clock');
+    RETURN NEW;
+END $$;
+CREATE TABLE doc (gone integer, id integer PRIMARY KEY, title text, body text, updated_at integer DEFAULT 0, long integer GENERATED ALWAYS AS (length(title)) STORED);
+ALTER TABLE doc DROP COLUMN gone;
+CREATE TRIGGER touch BEFORE UPDATE ON doc FOR EACH ROW EXECUTE FUNCTION touch();
+CREATE TABLE left_out (id integer PRIMARY KEY, seen integer);
+INSERT INTO doc (id, title, body) SELECT n, 't' || n, 'b' || n FROM generate_series(1, 9) n;
+SELECT rowbranch.set_merge_rule('doc', 'updated_at', 'mine');
+ERROR:  table public.doc is not enabled for branching
+SELECT rowbranch.enable('doc'), rowbranch.enable('left_out');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+SELECT rowbranch.set_merge_rule('doc', 'id', 'mine');
+ERROR:  column "id" is in the primary key of table public.doc, which a merge finds the rows by
+SELECT rowbranch.set_merge_rule('doc', 'long', 'mine');
+ERROR:  column "long" of table public.doc is generated, and a merge computes it from the merged row
+SELECT rowbranch.set_merge_rule('doc', 'gone', 'mine');
+ERROR:  column "gone" of table public.doc does not exist
+\set VERBOSITY default
+SELECT rowbranch.set_merge_rule('doc', 'body', 'sum');
+ERROR:  merge rule "sum" does not exist
+HINT:  This version has the rule 'mine'. NULL takes the rule of a column away.
+CONTEXT:  PL/pgSQL function rowbranch.set_merge_rule_body(regclass,name,text,oid,text) line 9 at RAISE
+\set VERBOSITY terse
+CREATE ROLE regress_rb_ruler;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_ruler;
+GRANT ALL ON doc TO regress_rb_ruler;
+SET ROLE regress_rb_ruler;
+SELECT rowbranch.set_merge_rule('doc', 'updated_at', 'mine');
+ERROR:  must be owner of table doc
+RESET ROLE;
+ALTER TABLE left_out OWNER TO regress_rb_ruler;
+SET ROLE regress_rb_ruler;
+SELECT rowbranch.set_merge_rule('left_out', 'seen', 'mine');
+ set_merge_rule 
+----------------
+ 
+(1 row)
+
+RESET ROLE;
+SELECT rowbranch.set_merge_rule('doc', 'updated_at', 'mine'), rowbranch.set_merge_rule('doc', 'body', 'mine');
+ set_merge_rule | set_merge_rule 
+----------------+----------------
+                | 
+(1 row)
+
+SELECT rowbranch.set_merge_rule('doc', 'updated_at', 'mine'), rowbranch.set_merge_rule('doc', 'body', NULL);
+ set_merge_rule | set_merge_rule 
+----------------+----------------
+                | 
+(1 row)
+
+SELECT * FROM rowbranch.merge_rules() ORDER BY tbl, column_name;
+   tbl    | column_name | rule 
+----------+-------------+------
+ doc      | updated_at  | mine
+ left_out | seen        | mine
+(2 rows)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET regress.clock = 1;
+UPDATE doc SET body = 'main' WHERE id = 1;
+UPDATE doc SET title = 'main' WHERE id = 2;
+UPDATE doc SET title = title WHERE id IN (3, 4, 8);
+UPDATE doc SET title = 'main' WHERE id = 5;
+DELETE FROM doc WHERE id IN (6, 7);
+INSERT INTO doc VALUES (10, 'new', 'new', 1), (11, 'main', 'new', 1);
+SET rowbranch.branch = 'b';
+SET regress.clock = 2;
+UPDATE doc SET title = 'b' WHERE id IN (1, 2, 7);
+UPDATE doc SET title = title WHERE id IN (3, 5, 6);
+DELETE FROM doc WHERE id = 4;
+INSERT INTO doc VALUES (10, 'new', 'new', 2), (11, 'b', 'new', 2);
+SELECT pk, columns FROM rowbranch.conflicts_from('main') ORDER BY pk;
+     pk     | columns 
+------------+---------
+ {"id": 2}  | {title}
+ {"id": 7}  | 
+ {"id": 11} | 
+(3 rows)
+
+SELECT rowbranch.merge_from('main');
+ERROR:  branch "b" changed rows that its parent changed differently
+SET regress.clock = 3;
+SELECT rowbranch.resolve('main', 'doc', pk, 'theirs') FROM rowbranch.conflicts_from('main') WHERE pk <> '{"id": 7}';
+ resolve 
+---------
+ 
+ 
+(2 rows)
+
+SELECT rowbranch.resolve('main', 'doc', '{"id": 7}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT pk, columns FROM rowbranch.conflicts_from('main') ORDER BY pk;
+ pk | columns 
+----+---------
+(0 rows)
+
+RESET rowbranch.branch;
+SET regress.clock = 4;
+SELECT pk, columns FROM rowbranch.conflicts('b') ORDER BY pk;
+    pk     | columns 
+-----------+---------
+ {"id": 7} | 
+(1 row)
+
+SELECT rowbranch.resolve('b', 'doc', '{"id": 7}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+BEGIN;
+SELECT rowbranch.merge('b') AS rows_listed;
+ rows_listed 
+-------------
+           9
+(1 row)
+
+SELECT id, title, body, updated_at FROM doc ORDER BY id;
+ id | title | body | updated_at 
+----+-------+------+------------
+  1 | b     | main |          1
+  2 | main  | b2   |          1
+  3 | t3    | b3   |          1
+  5 | main  | b5   |          1
+  7 | b     | b7   |          2
+  8 | t8    | b8   |          1
+  9 | t9    | b9   |          0
+ 10 | new   | new  |          1
+ 11 | main  | new  |          1
+(9 rows)
+
+ROLLBACK;
+BEGIN;
+SELECT rowbranch.merge_from('b') AS rows_main_took;
+ rows_main_took 
+----------------
+              2
+(1 row)
+
+SELECT id, title, body, updated_at FROM doc ORDER BY id;
+ id | title | body | updated_at 
+----+-------+------+------------
+  1 | b     | main |          1
+  2 | main  | b2   |          1
+  3 | t3    | b3   |          1
+  5 | main  | b5   |          1
+  7 | b     | b7   |          2
+  8 | t8    | b8   |          1
+  9 | t9    | b9   |          0
+ 10 | new   | new  |          1
+ 11 | main  | new  |          1
+(9 rows)
+
+ROLLBACK;
+SET rowbranch.branch = 'b';
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           4
+(1 row)
+
+SELECT id, title, body, updated_at FROM doc ORDER BY id;
+ id | title | body | updated_at 
+----+-------+------+------------
+  1 | b     | main |          2
+  2 | main  | b2   |          3
+  3 | t3    | b3   |          2
+  5 | main  | b5   |          2
+  7 | b     | b7   |          2
+  8 | t8    | b8   |          1
+  9 | t9    | b9   |          0
+ 10 | new   | new  |          2
+ 11 | main  | new  |          3
+(9 rows)
+
+SELECT pk, op, old_row ->> 'updated_at' AS was_updated_at, new_row ->> 'updated_at' AS updated_at FROM rowbranch.diff('b') ORDER BY pk;
+     pk     |   op   | was_updated_at | updated_at 
+------------+--------+----------------+------------
+ {"id": 1}  | update | 1              | 2
+ {"id": 2}  | update | 1              | 3
+ {"id": 3}  | update | 1              | 2
+ {"id": 4}  | delete | 1              | 
+ {"id": 5}  | update | 1              | 2
+ {"id": 10} | update | 1              | 2
+ {"id": 11} | update | 1              | 3
+(7 rows)
+
+SELECT rowbranch.merge_from('main') AS again;
+ again 
+-------
+     0
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.merge('b') AS rows_listed;
+ rows_listed 
+-------------
+           7
+(1 row)
+
+SELECT id, title, body, updated_at FROM doc ORDER BY id;
+ id | title | body | updated_at 
+----+-------+------+------------
+  1 | b     | main |          2
+  2 | main  | b2   |          3
+  3 | t3    | b3   |          2
+  5 | main  | b5   |          2
+  7 | b     | b7   |          2
+  8 | t8    | b8   |          1
+  9 | t9    | b9   |          0
+ 10 | new   | new  |          2
+ 11 | main  | new  |          3
+(9 rows)
+
+GRANT EXECUTE ON FUNCTION rowbranch.merge_from(text) TO regress_rb_ruler;
+REVOKE ALL ON doc FROM regress_rb_ruler;
+GRANT SELECT, UPDATE (body) ON doc TO regress_rb_ruler;
+SET regress.clock = 5;
+UPDATE doc SET title = title WHERE id = 8;
+SET rowbranch.branch = 'b';
+SET regress.clock = 6;
+UPDATE doc SET title = title WHERE id IN (8, 9);
+SET ROLE regress_rb_ruler;
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           0
+(1 row)
+
+RESET ROLE;
+RESET rowbranch.branch;
+DELETE FROM doc WHERE id = 9;
+SET rowbranch.branch = 'b';
+SET ROLE regress_rb_ruler;
+SELECT rowbranch.merge_from('main');
+ERROR:  permission denied for table doc
+RESET ROLE;
+SELECT rowbranch.create_branch('c', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET regress.clock = 7;
+UPDATE doc SET body = 'b' WHERE id IN (1, 2);
+SET rowbranch.branch = 'c';
+SET regress.clock = 8;
+UPDATE doc SET title = 'c' WHERE id = 1;
+UPDATE doc SET title = title WHERE id = 3;
+SET rowbranch.branch = 'b';
+DELETE FROM doc WHERE id = 3;
+SELECT rowbranch.merge('c') AS rows_listed;
+ rows_listed 
+-------------
+           2
+(1 row)
+
+SELECT id, title, body, updated_at FROM doc WHERE id <= 3 ORDER BY id;
+ id | title | body | updated_at 
+----+-------+------+------------
+  1 | c     | b    |          7
+  2 | main  | b    |          7
+(2 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('c');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.merge('b') AS rows_listed;
+ rows_listed 
+-------------
+           5
+(1 row)
+
+\echo == a rule changes between the calls that go by it, not while one runs
+== a rule changes between the calls that go by it, not while one runs
+SELECT '/tmp/rowbranch_merge_rules_' || pg_backend_pid() AS scratch \gset
+\setenv ROWBRANCH_SCRATCH :scratch
+\setenv ASIDE 'answer=$ROWBRANCH_SCRATCH.$1; shift; psql -X -q -At -v VERBOSITY=terse "$@" > $answer.part 2>&1; mv $answer.part $answer'
+\setenv ANSWERS 'for call in "$@"; do for i in $(seq 200); do test -e $ROWBRANCH_SCRATCH.$call && break; sleep 0.1; done; echo "$call:"; cat $ROWBRANCH_SCRATCH.$call; rm -f $ROWBRANCH_SCRATCH.$call; done'
+CREATE FUNCTION waiters(expected integer) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+    waiting bigint;
+BEGIN
+    FOR attempt IN 1..200 LOOP
+        SELECT count(DISTINCT pid) INTO waiting FROM pg_locks WHERE locktype = 'relation' AND NOT granted;
+        EXIT WHEN waiting >= expected;
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+    RETURN waiting;
+END $$;
+DELETE FROM doc WHERE id = 1;
+SET rowbranch.branch = 'b';
+SET regress.clock = 9;
+UPDATE doc SET title = title WHERE id = 1;
+BEGIN;
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           1
+(1 row)
+
+\! sh -c "$ASIDE" - taken_back -c "SELECT rowbranch.set_merge_rule('doc', 'updated_at', NULL)" &
+SELECT waiters(1);
+ waiters 
+---------
+       1
+(1 row)
+
+ROLLBACK;
+\! sh -c "$ANSWERS" - taken_back
+taken_back:
+
+SELECT columns, branch_row FROM rowbranch.conflicts_from('main');
+ columns | branch_row 
+---------+------------
+         | 
+(1 row)
+
+BEGIN;
+SELECT rowbranch.set_merge_rule('doc', 'updated_at', 'mine');
+ set_merge_rule 
+----------------
+ 
+(1 row)
+
+\! sh -c "$ASIDE" - merge_from -c "BEGIN" -c "SELECT rowbranch.merge_from('b')" -c "ROLLBACK" &
+\! sh -c "$ASIDE" - merge -c "BEGIN" -c "SELECT rowbranch.merge('b')" -c "ROLLBACK" &
+\! sh -c "$ASIDE" - resolve -c "SET rowbranch.branch = 'b'" -c "SELECT rowbranch.resolve('main', 'doc', '{\"id\": 1}', 'mine')" &
+SELECT waiters(3);
+ waiters 
+---------
+       3
+(1 row)
+
+COMMIT;
+\! sh -c "$ANSWERS" - merge_from merge resolve
+merge_from:
+0
+merge:
+1
+resolve:
+ERROR:  row {"id": 1} of table public.doc is not in conflict between "b" and "main"
+RESET rowbranch.branch;
+DROP FUNCTION waiters(integer);
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+ALTER TABLE doc RENAME updated_at TO changed_at;
+ALTER TABLE doc RENAME TO page;
+CREATE SCHEMA elsewhere;
+ALTER TABLE page SET SCHEMA elsewhere;
+ALTER TABLE elsewhere.page ALTER changed_at TYPE bigint;
+SELECT * FROM rowbranch.merge_rules() ORDER BY tbl, column_name;
+      tbl       | column_name | rule 
+----------------+-------------+------
+ elsewhere.page | changed_at  | mine
+ left_out       | seen        | mine
+(2 rows)
+
+SELECT rowbranch.disable('elsewhere.page');
+ disable 
+---------
+ 
+(1 row)
+
+\! pg_dump -N rowbranch_storage -T left_out | psql -X -q -v ON_ERROR_STOP=1 -d regress_rb_restored > /dev/null
+SELECT rowbranch.enable('elsewhere.page');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT * FROM rowbranch.merge_rules() ORDER BY tbl, column_name;
+      tbl       | column_name | rule 
+----------------+-------------+------
+ elsewhere.page | changed_at  | mine
+ left_out       | seen        | mine
+(2 rows)
+
+ALTER TABLE elsewhere.page DROP changed_at;
+DROP TABLE left_out;
+SELECT * FROM rowbranch.merge_rule_list;
+ tbl | attnum | schema_name | table_name | column_name | rule 
+-----+--------+-------------+------------+-------------+------
+(0 rows)
+
+DROP TABLE elsewhere.page;
+\c regress_rb_restored
+SELECT * FROM rowbranch.merge_rules();
+      tbl       | column_name | rule 
+----------------+-------------+------
+ elsewhere.page | changed_at  | mine
+(1 row)
+
+SELECT r.attnum = a.attnum AS is_the_number_of_the_column FROM rowbranch.merge_rule_list r JOIN pg_attribute a ON a.attrelid = 'elsewhere.page'::regclass AND a.attname = 'changed_at';
+ is_the_number_of_the_column 
+-----------------------------
+ t
+(1 row)
+
+\c :home
+DROP DATABASE regress_rb_ruled;
+DROP DATABASE regress_rb_restored;
+DROP ROLE regress_rb_ruler;
+\set VERBOSITY default

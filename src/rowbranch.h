@@ -3,6 +3,7 @@
 
 #include "postgres.h"
 
+#include "access/tupdesc.h"
 #include "commands/trigger.h"
 #include "nodes/execnodes.h"
 #include "nodes/plannodes.h"
@@ -114,6 +115,7 @@ extern void rowbranch_install_recheck_nodes(void);
 extern void rowbranch_tie_the_branch_to_the_extension_there_is(void);
 extern void rowbranch_hold_sources_through_a_wait(PlannedStmt *plan);
 extern bool rowbranch_read_sources_once(Query *reader, List *outer_with_queries);
+extern bool rowbranch_is_same_value(Datum one, Datum other, Form_pg_attribute column);
 extern bool rowbranch_with_query_walker(Node *node, void *context);
 
 #endif

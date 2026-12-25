@@ -673,7 +673,7 @@ RESET rowbranch.branch;
 SELECT rowbranch.merge('shapes');
 ERROR:  branch "shapes" changed a GENERATED ALWAYS identity column in 1 row(s), which rowbranch.merge() does not write yet
 CONTEXT:  PL/pgSQL function rowbranch.take_from_branch(text,text,oid,text) line 85 at RAISE
-PL/pgSQL function rowbranch.merge_body(text,oid,text) line 10 at assignment
+PL/pgSQL function rowbranch.merge_body(text,oid,text) line 11 at assignment
 SELECT id, seen FROM counted ORDER BY id;
  id | seen 
 ----+------
@@ -792,15 +792,22 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  is_fired
  is_fired_by_a_key_move
  is_policed
+ is_row_of_image
+ is_row_shown
  kept_key
+ key_under_fixed_settings
  note_changed_columns
  pin_state
  raise_check_of_view
+ refuse_a_written_image
+ row_as_listed
  same_key
  same_key_support
  same_value
  same_value_support
-(15 rows)
+ same_values
+ set_merge_rule
+(22 rows)
 
 SELECT rowbranch.changed_columns(row_now, row_was)
   FROM (VALUES (ROW(1, 2), ROW(1, 3)), (ROW('x'::text), ROW('y'::text))) pairs(row_now, row_was);
@@ -854,7 +861,7 @@ SELECT name FROM rowbranch.branches() WHERE name = 'mine';
 (1 row)
 
 SELECT rowbranch.merge_body('mine', 10, 'pg_catalog');
-ERROR:  permission denied for function hold_changed_tables
+ERROR:  permission denied for table merge_rule_list
 SELECT * FROM rowbranch.rows_as(10, 'SELECT 1', NULL, true) AS made(one integer);
 ERROR:  permission denied for function rows_as
 SELECT rowbranch.keep_rows(10, 'SELECT 1', 'pg_catalog');

@@ -7,8 +7,9 @@
 #include "storage/itemptr.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
-#include "utils/datum.h"
 #include "utils/typcache.h"
+
+#include "rowbranch.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_note_changed_columns);
 PG_FUNCTION_INFO_V1(rowbranch_changed_columns_noted);
@@ -60,8 +61,7 @@ rowbranch_note_changed_columns(PG_FUNCTION_ARGS)
 		if (seen->nulls_now[column] || seen->nulls_before[column])
 			seen->is_changed[column] = seen->nulls_now[column] != seen->nulls_before[column];
 		else
-			seen->is_changed[column] = !datum_image_eq(seen->values_now[column], seen->values_before[column],
-													   attribute->attbyval, attribute->attlen);
+			seen->is_changed[column] = !rowbranch_is_same_value(seen->values_now[column], seen->values_before[column], attribute);
 	}
 	PG_RETURN_POINTER(seen);
 }

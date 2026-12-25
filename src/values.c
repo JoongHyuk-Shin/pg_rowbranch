@@ -1,0 +1,339 @@
+#include "postgres.h"
+
+#include "access/htup_details.h"
+#include "access/tupdesc.h"
+#include "catalog/pg_type.h"
+#include "fmgr.h"
+#include "miscadmin.h"
+#include "nodes/miscnodes.h"
+#include "storage/itemptr.h"
+#include "utils/array.h"
+#include "utils/builtins.h"
+#include "utils/bytea.h"
+#include "utils/datum.h"
+#include "utils/fmgrprotos.h"
+#include "utils/float.h"
+#include "utils/guc.h"
+#include "utils/jsonb.h"
+#include "utils/jsonfuncs.h"
+#include "utils/lsyscache.h"
+#include "utils/typcache.h"
+
+#include "rowbranch.h"
+
+PG_FUNCTION_INFO_V1(rowbranch_same_values);
+PG_FUNCTION_INFO_V1(rowbranch_is_row_of_image);
+PG_FUNCTION_INFO_V1(rowbranch_is_row_shown);
+PG_FUNCTION_INFO_V1(rowbranch_image_of);
+PG_FUNCTION_INFO_V1(rowbranch_refuse_a_written_image);
+PG_FUNCTION_INFO_V1(rowbranch_key_under_fixed_settings);
+PG_FUNCTION_INFO_V1(rowbranch_row_as_listed);
+
+static bool are_same_rows(HeapTupleHeader one, HeapTupleHeader other, TupleDesc columns, ArrayType *columns_left_out);
+static bool is_left_out(Form_pg_attribute attribute, ArrayType *columns_left_out);
+static bool is_named_in(ArrayType *names, const char *name);
+static bool is_value_shown(Datum value, bool is_null, Form_pg_attribute column, JsonbValue *shown);
+static char *shown_text_of(Datum value, Oid type_oid);
+static bool read_as_shown(Jsonb *shown, Form_pg_attribute column, Datum *value);
+static void tell_values_apart(void);
+static void write_dates_in_iso(void);
+static Datum row_to_jsonb(Datum row);
+static bool have_one_text(Datum one, Datum other, Oid type_oid);
+static bool is_told_apart_by_its_text(Oid type_oid);
+static void take_apart(HeapTupleHeader row, TupleDesc columns, Datum *values, bool *nulls);
+static void set_for_now(const char *setting, const char *value);
+
+Datum
+rowbranch_same_values(PG_FUNCTION_ARGS)
+{
+	HeapTupleHeader one;
+	TupleDesc	columns;
+	bool		are_same;
+
+	if (DatumGetBool(record_image_eq(fcinfo)))
+		PG_RETURN_BOOL(true);
+	one = PG_GETARG_HEAPTUPLEHEADER(0);
+	columns = lookup_rowtype_tupdesc(HeapTupleHeaderGetTypeId(one), HeapTupleHeaderGetTypMod(one));
+	are_same = are_same_rows(one, PG_GETARG_HEAPTUPLEHEADER(1), columns, NULL);
+	ReleaseTupleDesc(columns);
+	PG_RETURN_BOOL(are_same);
+}
+
+Datum
+rowbranch_is_row_of_image(PG_FUNCTION_ARGS)
+{
+	HeapTupleHeader image = PG_GETARG_HEAPTUPLEHEADER(0);
+	HeapTupleHeader row = PG_GETARG_HEAPTUPLEHEADER(1);
+	TupleDesc	columns;
+	bool		are_same;
+
+	if (HeapTupleHeaderGetTypeId(image) != HeapTupleHeaderGetTypeId(row))
+		PG_RETURN_BOOL(false);
+	columns = lookup_rowtype_tupdesc(HeapTupleHeaderGetTypeId(row), HeapTupleHeaderGetTypMod(row));
+	are_same = are_same_rows(image, row, columns, PG_GETARG_ARRAYTYPE_P(2));
+	ReleaseTupleDesc(columns);
+	PG_RETURN_BOOL(are_same);
+}
+
+static bool
+are_same_rows(HeapTupleHeader one, HeapTupleHeader other, TupleDesc columns, ArrayType *columns_left_out)
+{
+	Datum	   *values = palloc(columns->natts * sizeof(Datum));
+	bool	   *nulls = palloc(columns->natts * sizeof(bool));
+	Datum	   *other_values = palloc(columns->natts * sizeof(Datum));
+	bool	   *other_nulls = palloc(columns->natts * sizeof(bool));
+	bool		are_same = true;
+
+	take_apart(one, columns, values, nulls);
+	take_apart(other, columns, other_values, other_nulls);
+	for (int column = 0; are_same && column < columns->natts; column++)
+	{
+		Form_pg_attribute attribute = TupleDescAttr(columns, column);
+
+		if (is_left_out(attribute, columns_left_out))
+			continue;
+		if (nulls[column] || other_nulls[column])
+			are_same = nulls[column] && other_nulls[column];
+		else
+			are_same = rowbranch_is_same_value(values[column], other_values[column], attribute);
+	}
+	return are_same;
+}
+
+static bool
+is_left_out(Form_pg_attribute attribute, ArrayType *columns_left_out)
+{
+	return attribute->attisdropped || attribute->attgenerated != '\0' || is_named_in(columns_left_out, NameStr(attribute->attname));
+}
+
+static bool
+is_named_in(ArrayType *names, const char *name)
+{
+	Datum	   *listed;
+	int			count;
+
+	if (names == NULL)
+		return false;
+	deconstruct_array_builtin(names, TEXTOID, &listed, NULL, &count);
+	for (int nth = 0; nth < count; nth++)
+	{
+		if (strcmp(TextDatumGetCString(listed[nth]), name) == 0)
+			return true;
+	}
+	return false;
+}
+
+bool
+rowbranch_is_same_value(Datum one, Datum other, Form_pg_attribute column)
+{
+	if (datum_image_eq(one, other, column->attbyval, column->attlen))
+		return true;
+	return is_told_apart_by_its_text(column->atttypid) && have_one_text(one, other, column->atttypid);
+}
+
+static bool
+is_told_apart_by_its_text(Oid type_oid)
+{
+	Oid			base_type = getBaseType(type_oid);
+	bool		is_told_apart = true;
+	TupleDesc	attributes;
+
+	check_stack_depth();
+	switch (get_typtype(base_type))
+	{
+		case TYPTYPE_RANGE:
+			return is_told_apart_by_its_text(get_range_subtype(base_type));
+		case TYPTYPE_MULTIRANGE:
+			return is_told_apart_by_its_text(get_multirange_range(base_type));
+		case TYPTYPE_COMPOSITE:
+			attributes = lookup_rowtype_tupdesc(base_type, -1);
+			for (int nth = 0; is_told_apart && nth < attributes->natts; nth++)
+				is_told_apart = TupleDescAttr(attributes, nth)->attisdropped || is_told_apart_by_its_text(TupleDescAttr(attributes, nth)->atttypid);
+			ReleaseTupleDesc(attributes);
+			return is_told_apart;
+	}
+	if (OidIsValid(get_element_type(base_type)))
+		return is_told_apart_by_its_text(get_element_type(base_type));
+	return base_type != REGPROCOID && base_type != REGOPEROID;
+}
+
+static bool
+have_one_text(Datum one, Datum other, Oid type_oid)
+{
+	int			settings_of_the_session = NewGUCNestLevel();
+	Oid			output_function;
+	bool		is_varlena;
+	bool		is_one_text;
+
+	tell_values_apart();
+	getTypeOutputInfo(type_oid, &output_function, &is_varlena);
+	is_one_text = strcmp(OidOutputFunctionCall(output_function, one), OidOutputFunctionCall(output_function, other)) == 0;
+	AtEOXact_GUC(true, settings_of_the_session);
+	return is_one_text;
+}
+
+Datum
+rowbranch_is_row_shown(PG_FUNCTION_ARGS)
+{
+	HeapTupleHeader row = PG_GETARG_HEAPTUPLEHEADER(0);
+	Jsonb	   *shown = PG_GETARG_JSONB_P(1);
+	ArrayType  *columns_left_out = PG_GETARG_ARRAYTYPE_P(2);
+	TupleDesc	columns = lookup_rowtype_tupdesc(HeapTupleHeaderGetTypeId(row), HeapTupleHeaderGetTypMod(row));
+	Datum	   *values = palloc(columns->natts * sizeof(Datum));
+	bool	   *nulls = palloc(columns->natts * sizeof(bool));
+	bool		is_shown = JB_ROOT_IS_OBJECT(shown);
+	int			settings_of_the_session = NewGUCNestLevel();
+
+	tell_values_apart();
+	set_for_now("datestyle", "ISO, YMD");
+	set_for_now("intervalstyle", "sql_standard");
+	take_apart(row, columns, values, nulls);
+	for (int nth = 0; is_shown && nth < columns->natts; nth++)
+	{
+		Form_pg_attribute column = TupleDescAttr(columns, nth);
+
+		if (is_left_out(column, columns_left_out))
+			continue;
+		is_shown = is_value_shown(values[nth], nulls[nth], column,
+								  getKeyJsonValueFromContainer(&shown->root, NameStr(column->attname), strlen(NameStr(column->attname)), NULL));
+	}
+	AtEOXact_GUC(true, settings_of_the_session);
+	ReleaseTupleDesc(columns);
+	PG_RETURN_BOOL(is_shown);
+}
+
+static bool
+is_value_shown(Datum value, bool is_null, Form_pg_attribute column, JsonbValue *shown)
+{
+	Jsonb	   *given;
+	char	   *text_now;
+	Datum		value_given;
+
+	if (shown == NULL)
+		return false;
+	if (is_null)
+		return shown->type == jbvNull;
+	given = JsonbValueToJsonb(shown);
+	text_now = shown_text_of(value, column->atttypid);
+	if (strcmp(text_now, JsonbToCString(NULL, &given->root, VARSIZE(given))) == 0)
+		return true;
+	return read_as_shown(given, column, &value_given) && strcmp(text_now, shown_text_of(value_given, column->atttypid)) == 0;
+}
+
+static char *
+shown_text_of(Datum value, Oid type_oid)
+{
+	JsonTypeCategory category;
+	Oid			output_function;
+	Jsonb	   *shown;
+
+	json_categorize_type(type_oid, true, &category, &output_function);
+	shown = DatumGetJsonbP(datum_to_jsonb(value, category, output_function));
+	return JsonbToCString(NULL, &shown->root, VARSIZE(shown));
+}
+
+static bool
+read_as_shown(Jsonb *shown, Form_pg_attribute column, Datum *value)
+{
+	ErrorSaveContext unreadable = {T_ErrorSaveContext};
+	void	   *cache = NULL;
+	JsonbValue	scalar;
+	bool		is_text = JsonbExtractScalar(&shown->root, &scalar) && scalar.type == jbvString;
+	bool		is_null = false;
+
+	*value = json_populate_type(JsonbPGetDatum(shown), JSONBOID, column->atttypid, column->atttypmod, &cache, CurrentMemoryContext, &is_null, is_text,
+								(Node *) &unreadable);
+	return !is_null && !unreadable.error_occurred;
+}
+
+Datum
+rowbranch_image_of(PG_FUNCTION_ARGS)
+{
+	HeapTupleHeader row = PG_GETARG_HEAPTUPLEHEADER(0);
+	Size		length = HeapTupleHeaderGetDatumLength(row);
+	HeapTupleHeader image = memcpy(palloc(length), row, length);
+
+	HeapTupleHeaderSetTypMod(image, -1);
+	ItemPointerSetInvalid(&image->t_ctid);
+	PG_RETURN_POINTER(image);
+}
+
+Datum
+rowbranch_refuse_a_written_image(PG_FUNCTION_ARGS)
+{
+	ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg("cannot accept a value of type rowbranch.row_image")));
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_key_under_fixed_settings(PG_FUNCTION_ARGS)
+{
+	int			settings_of_the_session = NewGUCNestLevel();
+	Datum		key;
+
+	set_for_now("extra_float_digits", "1");
+	set_for_now("timezone", "UTC");
+	set_for_now("intervalstyle", "postgres");
+	set_for_now("bytea_output", "hex");
+	set_for_now("datestyle", "ISO");
+	key = row_to_jsonb(PG_GETARG_DATUM(0));
+	AtEOXact_GUC(true, settings_of_the_session);
+	PG_RETURN_DATUM(key);
+}
+
+Datum
+rowbranch_row_as_listed(PG_FUNCTION_ARGS)
+{
+	int			settings_of_the_session = NewGUCNestLevel();
+	Datum		listed;
+
+	write_dates_in_iso();
+	listed = row_to_jsonb(PG_GETARG_DATUM(0));
+	AtEOXact_GUC(true, settings_of_the_session);
+	PG_RETURN_DATUM(listed);
+}
+
+static Datum
+row_to_jsonb(Datum row)
+{
+	JsonTypeCategory category;
+	Oid			output_function;
+
+	json_categorize_type(RECORDOID, true, &category, &output_function);
+	return datum_to_jsonb(row, category, output_function);
+}
+
+static void
+take_apart(HeapTupleHeader row, TupleDesc columns, Datum *values, bool *nulls)
+{
+	HeapTupleData tuple;
+
+	tuple.t_len = HeapTupleHeaderGetDatumLength(row);
+	ItemPointerSetInvalid(&tuple.t_self);
+	tuple.t_tableOid = InvalidOid;
+	tuple.t_data = row;
+	heap_deform_tuple(&tuple, columns, values, nulls);
+}
+
+static void
+tell_values_apart(void)
+{
+	if (extra_float_digits < 1)
+		set_for_now("extra_float_digits", "1");
+	write_dates_in_iso();
+}
+
+static void
+write_dates_in_iso(void)
+{
+	if (DateStyle != USE_ISO_DATES)
+		set_for_now("datestyle", "ISO");
+}
+
+static void
+set_for_now(const char *setting, const char *value)
+{
+	(void) set_config_option(setting, value, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+}

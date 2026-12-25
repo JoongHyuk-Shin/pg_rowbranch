@@ -1,0 +1,319 @@
+\set VERBOSITY terse
+\set stored_otherwise '(''{1,2,NULL}''::integer[])[1:2]'
+CREATE TABLE ledge (id integer PRIMARY KEY, spots integer[] DEFAULT '{1,2}', note text, qty integer);
+INSERT INTO ledge (id) SELECT generate_series(1, 8);
+SELECT spots = :stored_otherwise AS equal, spots::text = :stored_otherwise::text AS one_text, ROW(spots)::record *= ROW(:stored_otherwise)::record AS stored_alike FROM ledge WHERE id = 1;
+ equal | one_text | stored_alike 
+-------+----------+--------------
+ t     | t        | f
+(1 row)
+
+CREATE ROLE regress_rb_shelver;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_shelver;
+GRANT EXECUTE ON FUNCTION rowbranch.merge_from(text) TO regress_rb_shelver;
+GRANT SELECT, UPDATE (note) ON ledge TO regress_rb_shelver;
+SELECT rowbranch.enable('ledge');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE ledge SET spots = '{1,2,3}', note = 'main' WHERE id = 1;
+UPDATE ledge SET spots = '{7,2}', note = 'main' WHERE id = 2;
+UPDATE ledge SET spots = :stored_otherwise, note = 'main' WHERE id = 3;
+DELETE FROM ledge WHERE id = 4;
+UPDATE ledge SET spots = :stored_otherwise WHERE id = 5;
+UPDATE ledge SET spots = :stored_otherwise, note = 'main' WHERE id = 6;
+INSERT INTO ledge VALUES (9);
+SET rowbranch.branch = 'b';
+UPDATE ledge SET spots = ('{1,2,3,NULL}'::integer[])[1:3], qty = 1 WHERE id = 1;
+UPDATE ledge SET spots = :stored_otherwise, qty = 2 WHERE id = 2;
+UPDATE ledge SET spots = '{8,2}' WHERE id = 3;
+UPDATE ledge SET spots = :stored_otherwise WHERE id IN (4, 7);
+DELETE FROM ledge WHERE id = 5;
+UPDATE ledge SET qty = 6 WHERE id = 6;
+INSERT INTO ledge VALUES (9, :stored_otherwise);
+SELECT pk, columns FROM rowbranch.conflicts_from('main') ORDER BY pk;
+ pk | columns 
+----+---------
+(0 rows)
+
+SELECT pk, op FROM rowbranch.diff('b') ORDER BY pk;
+    pk     |   op   
+-----------+--------
+ {"id": 1} | update
+ {"id": 2} | update
+ {"id": 3} | update
+ {"id": 5} | delete
+ {"id": 6} | update
+ {"id": 9} | insert
+(6 rows)
+
+BEGIN;
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           5
+(1 row)
+
+SELECT * FROM ledge ORDER BY id;
+ id |  spots  | note | qty 
+----+---------+------+-----
+  1 | {1,2,3} | main |   1
+  2 | {7,2}   | main |   2
+  3 | {8,2}   | main |    
+  6 | {1,2}   | main |   6
+  7 | {1,2}   |      |    
+  8 | {1,2}   |      |    
+  9 | {1,2}   |      |    
+(7 rows)
+
+ROLLBACK;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('b') AS rows_listed;
+ rows_listed 
+-------------
+           6
+(1 row)
+
+SELECT * FROM ledge ORDER BY id;
+ id |  spots  | note | qty 
+----+---------+------+-----
+  1 | {1,2,3} | main |   1
+  2 | {7,2}   | main |   2
+  3 | {8,2}   | main |    
+  6 | {1,2}   | main |   6
+  7 | {1,2}   |      |    
+  8 | {1,2}   |      |    
+  9 | {1,2}   |      |    
+(7 rows)
+
+UPDATE ledge SET spots = :stored_otherwise, note = 'main again' WHERE id = 8;
+SET rowbranch.branch = 'b';
+SET ROLE regress_rb_shelver;
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           1
+(1 row)
+
+RESET ROLE;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.disable('ledge');
+ disable 
+---------
+ 
+(1 row)
+
+DROP TABLE ledge;
+DROP OWNED BY regress_rb_shelver;
+DROP ROLE regress_rb_shelver;
+CREATE FUNCTION overloaded(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION overloaded(text) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+CREATE TYPE called AS (note text, calls regproc[]);
+CREATE TABLE gauge (at timestamptz, code bytea, every interval, reading float8, times timestamptz[], call called, spare integer DEFAULT 1, label varchar(9) DEFAULT 'x', seen integer, doubled integer GENERATED ALWAYS AS (seen * 2) STORED, near float8, PRIMARY KEY (at, code, every, near));
+INSERT INTO gauge (at, code, every, reading, seen, near) SELECT timestamptz '2026-01-01 00:00+00', decode(lpad(n::text, 2, '0'), 'hex'), interval '1 day 2 hours', 1, 0, CASE WHEN n = 1 THEN 0.1::float8 + 0.2::float8 ELSE 0.5 END FROM generate_series(1, 5) AS n;
+SELECT rowbranch.enable('gauge'), rowbranch.set_merge_rule('gauge', 'seen', 'mine');
+ enable | set_merge_rule 
+--------+----------------
+        | 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE gauge SET reading = 0.1::float8 WHERE code = '\x01';
+UPDATE gauge SET times = '{2014-10-26 01:30+04}' WHERE code = '\x02';
+UPDATE gauge SET call = ROW('', ARRAY['overloaded(integer)'::regprocedure::regproc])::called WHERE code = '\x03';
+DELETE FROM gauge WHERE code = '\x04';
+UPDATE gauge SET reading = 'NaN' WHERE code = '\x05';
+SET rowbranch.branch = 'b';
+UPDATE gauge SET reading = 0.1::float8 + 2e-17::float8 WHERE code = '\x01';
+UPDATE gauge SET times = '{2014-10-26 01:30+03}' WHERE code = '\x02';
+UPDATE gauge SET call = ROW('', ARRAY['overloaded(text)'::regprocedure::regproc])::called WHERE code = '\x03';
+UPDATE gauge SET reading = 4 WHERE code = '\x04';
+UPDATE gauge SET reading = 'Infinity'::float8 - 'Infinity'::float8 WHERE code = '\x05';
+SET extra_float_digits = 0;
+SET DateStyle = 'Postgres';
+SET TimeZone = 'Europe/Moscow';
+SELECT reading, times, call FROM gauge ORDER BY code;
+ reading |              times               |           call           
+---------+----------------------------------+--------------------------
+     0.1 |                                  | 
+       1 | {"Sun Oct 26 01:30:00 2014 MSK"} | 
+       1 |                                  | ("",{public.overloaded})
+       4 |                                  | 
+     NaN |                                  | 
+(5 rows)
+
+SELECT pk, columns, branch_row -> 'reading' AS reading FROM rowbranch.conflicts_from('main') ORDER BY pk;
+                                              pk                                               |  columns  | reading 
+-----------------------------------------------------------------------------------------------+-----------+---------
+ {"at": "2026-01-01T03:00:00+03:00", "code": "\\x01", "near": 0.3, "every": "@ 1 day 2 hours"} | {reading} | 0.1
+ {"at": "2026-01-01T03:00:00+03:00", "code": "\\x02", "near": 0.5, "every": "@ 1 day 2 hours"} | {times}   | 1
+ {"at": "2026-01-01T03:00:00+03:00", "code": "\\x03", "near": 0.5, "every": "@ 1 day 2 hours"} | {call}    | 1
+ {"at": "2026-01-01T03:00:00+03:00", "code": "\\x04", "near": 0.5, "every": "@ 1 day 2 hours"} |           | 
+(4 rows)
+
+RESET DateStyle;
+SET IntervalStyle = 'iso_8601';
+SET bytea_output = 'escape';
+SELECT rowbranch.resolve('main', 'gauge', pk, 'mine') FROM rowbranch.conflicts_from('main') WHERE pk ->> 'code' <> E'\\003';
+ resolve 
+---------
+ 
+ 
+ 
+(3 rows)
+
+SET TimeZone = 'UTC';
+SET IntervalStyle = 'postgres';
+RESET bytea_output;
+SET extra_float_digits = 1;
+SELECT pk, columns FROM rowbranch.conflicts_from('main') ORDER BY pk;
+                                              pk                                              | columns 
+----------------------------------------------------------------------------------------------+---------
+ {"at": "2026-01-01T00:00:00+00:00", "code": "\\x03", "near": 0.5, "every": "1 day 02:00:00"} | {call}
+(1 row)
+
+SELECT rowbranch.resolve('main', 'gauge', pk, 'mine') FROM rowbranch.conflicts_from('main');
+ resolve 
+---------
+ 
+(1 row)
+
+RESET rowbranch.branch;
+UPDATE gauge SET seen = 7 WHERE code = '\x02';
+UPDATE gauge SET reading = 0.1::float8 + 6e-17::float8 WHERE code = '\x01';
+ALTER TABLE gauge ADD COLUMN added integer DEFAULT 1, DROP COLUMN spare, ALTER COLUMN label TYPE text;
+SET rowbranch.branch = 'b';
+SET extra_float_digits = 0;
+SELECT pk, columns, branch_row -> 'reading' AS reading FROM rowbranch.conflicts_from('main') ORDER BY pk;
+                                              pk                                              |  columns  | reading 
+----------------------------------------------------------------------------------------------+-----------+---------
+ {"at": "2026-01-01T00:00:00+00:00", "code": "\\x01", "near": 0.3, "every": "1 day 02:00:00"} | {reading} | 0.1
+(1 row)
+
+SELECT rowbranch.resolve('main', 'gauge', pk, 'mine') FROM rowbranch.conflicts_from('main');
+ resolve 
+---------
+ 
+(1 row)
+
+BEGIN;
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           1
+(1 row)
+
+SET extra_float_digits = 1;
+SELECT reading, times, call FROM gauge ORDER BY code;
+       reading       |              times               |           call           
+---------------------+----------------------------------+--------------------------
+ 0.10000000000000002 |                                  | 
+                   1 | {"Sat Oct 25 22:30:00 2014 UTC"} | 
+                   1 |                                  | ("",{public.overloaded})
+                   4 |                                  | 
+                 NaN |                                  | 
+(5 rows)
+
+ROLLBACK;
+UPDATE gauge SET times = '{2014-10-26 01:30+04}' WHERE code = '\x02';
+SET TimeZone = 'Europe/Moscow';
+SELECT rowbranch.resolve('main', 'gauge', '{"at": "2026-01-01T03:00:00+03:00", "code": "\\x02", "every": "1 day 02:00:00", "near": 0.5}', 'undecided');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT pk ->> 'code' AS decided FROM rowbranch.decisions ORDER BY pk;
+ decided 
+---------
+ \x01
+ \x03
+ \x04
+(3 rows)
+
+RESET rowbranch.branch;
+INSERT INTO gauge (at, code, every, reading, near) VALUES ('2026-01-01 00:00+00', '\x04', '1 day 2 hours', 9, 0.5);
+SET rowbranch.branch = 'b';
+SELECT pk, columns FROM rowbranch.conflicts_from('main') ORDER BY pk;
+                                              pk                                              |  columns  
+----------------------------------------------------------------------------------------------+-----------
+ {"at": "2026-01-01T03:00:00+03:00", "code": "\\x04", "near": 0.5, "every": "1 day 02:00:00"} | {reading}
+(1 row)
+
+RESET rowbranch.branch;
+SELECT '\x00'::rowbranch.row_image;
+ERROR:  cannot accept a value of type rowbranch.row_image at character 8
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE gauge;
+DROP TYPE called;
+DROP FUNCTION overloaded(integer), overloaded(text);
+CREATE TABLE stay (during daterange PRIMARY KEY, note text);
+INSERT INTO stay VALUES ('[2026-01-02,2026-01-04)', 'made'), ('[2026-02-01,2026-04-01)', 'made');
+SELECT rowbranch.enable('stay');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+DELETE FROM stay;
+SET rowbranch.branch = 'b';
+UPDATE stay SET note = 'b';
+SET DateStyle = 'SQL, DMY';
+SELECT rowbranch.resolve('main', 'stay', '{"during": "[02/01/2026,04/01/2026)"}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SET DateStyle = 'SQL, MDY';
+SELECT pk, session_row FROM rowbranch.conflicts_from('main');
+                  pk                   |                    session_row                     
+---------------------------------------+----------------------------------------------------
+ {"during": "[02/01/2026,04/01/2026)"} | {"note": "b", "during": "[2026-02-01,2026-04-01)"}
+(1 row)
+
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ERROR:  branch "b" changed rows that its parent changed differently
+RESET DateStyle;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE stay;
+RESET extra_float_digits;
+RESET TimeZone;
+RESET IntervalStyle;
+\set VERBOSITY default

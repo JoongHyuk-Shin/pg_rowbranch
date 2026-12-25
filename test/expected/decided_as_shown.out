@@ -1,0 +1,301 @@
+\set VERBOSITY terse
+\setenv PGDATABASE :DBNAME
+SET TimeZone = 'UTC';
+CREATE TABLE offer (
+    id integer PRIMARY KEY,
+    note text,
+    price numeric,
+    ratio float8,
+    at timestamptz,
+    every interval,
+    raw bytea,
+    during tstzrange,
+    doc json,
+    touched integer,
+    twice integer GENERATED ALWAYS AS (touched * 2) STORED
+);
+INSERT INTO offer SELECT n, 'made', 1.0, 0.1, '2026-01-01 00:00+00', '1 day 2 hours', '\x01', '[2014-10-26 01:30+04,2014-10-27 00:00+03)', '{"a":  1}', 0 FROM generate_series(1, 20) AS n;
+SELECT rowbranch.enable('offer');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.set_merge_rule('offer', 'touched', 'mine');
+ set_merge_rule 
+----------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+CREATE TEMP TABLE listed (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[]);
+CREATE FUNCTION decided(wanted integer, keep text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM rowbranch.resolve('main', l.tbl, l.pk, keep, l.session_row, l.branch_row) FROM listed l WHERE l.pk = jsonb_build_object('id', wanted);
+    RETURN 'decided';
+EXCEPTION WHEN OTHERS THEN
+    RETURN SQLSTATE;
+END
+$$;
+CREATE FUNCTION decisions_kept() RETURNS bigint LANGUAGE sql AS 'SELECT count(*) FROM rowbranch.decisions';
+\echo == two sessions: one decides with the rows it saw while another changes them
+== two sessions: one decides with the rows it saw while another changes them
+UPDATE offer SET note = 'main' WHERE id <= 2;
+SET rowbranch.branch = 'b';
+UPDATE offer SET note = 'b' WHERE id <= 2;
+SELECT session_row AS mine, branch_row AS theirs FROM rowbranch.conflicts_from('main') WHERE pk = '{"id": 1}' \gset
+\! psql -X -q -c "UPDATE offer SET note = 'main, written beside' WHERE id = 1"
+\set VERBOSITY default
+SELECT rowbranch.resolve('main', 'offer', '{"id": 1}', 'theirs', :'mine', :'theirs');
+ERROR:  row {"id": 1} of table public.offer is not in conflict between "b" and "main" with the rows given
+HINT:  rowbranch.conflicts_from('main') lists the rows in conflict as they are now.
+CONTEXT:  PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 64 at RAISE
+SQL statement "SELECT rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, pk, keep, caller, caller_path, ARRAY[session_row, branch_row])"
+PL/pgSQL function rowbranch.resolve_body(text,regclass,jsonb,text,jsonb,jsonb,oid,text) line 3 at PERFORM
+\set VERBOSITY terse
+\echo :LAST_ERROR_SQLSTATE
+RB412
+SELECT note FROM offer WHERE id = 1;
+ note 
+------
+ b
+(1 row)
+
+SELECT session_row AS mine, branch_row AS theirs, branch_row ->> 'note' AS note FROM rowbranch.conflicts_from('main') WHERE pk = '{"id": 1}' \gset
+\echo :note
+main, written beside
+SELECT rowbranch.resolve('main', 'offer', '{"id": 1}', 'theirs', :'mine', :'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT note FROM offer WHERE id = 1;
+         note         
+----------------------
+ main, written beside
+(1 row)
+
+INSERT INTO listed SELECT * FROM rowbranch.conflicts_from('main');
+\! psql -X -q -c "SET rowbranch.branch = 'b'" -c "UPDATE offer SET note = 'b, written beside' WHERE id = 2"
+SELECT decided(2, 'mine'), decisions_kept();
+ decided | decisions_kept 
+---------+----------------
+ RB412   |              0
+(1 row)
+
+SELECT rowbranch.resolve('main', 'offer', '{"id": 2}', 'mine', branch_row => l.branch_row, session_row => c.session_row)
+  FROM listed l JOIN rowbranch.conflicts_from('main') c USING (tbl, pk);
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT decisions_kept();
+ decisions_kept 
+----------------
+              1
+(1 row)
+
+SELECT rowbranch.resolve('main', 'offer', '{"id": 2}', 'mine', '[1]', '[1]');
+ERROR:  row {"id": 2} of table public.offer is not in conflict between "b" and "main" with the rows given
+\echo == taking a decision back asks for the rows too
+== taking a decision back asks for the rows too
+SELECT decided(2, 'undecided'), decisions_kept();
+ decided | decisions_kept 
+---------+----------------
+ RB412   |              1
+(1 row)
+
+UPDATE listed SET session_row = jsonb_set(session_row, '{note}', '"b, written beside"');
+SELECT decided(2, 'undecided'), decisions_kept();
+ decided | decisions_kept 
+---------+----------------
+ decided |              0
+(1 row)
+
+SELECT decided(2, 'both');
+ decided 
+---------
+ RB400
+(1 row)
+
+\echo == a side without a row is NULL, and a row that is no longer in conflict is refused
+== a side without a row is NULL, and a row that is no longer in conflict is refused
+RESET rowbranch.branch;
+DELETE FROM offer WHERE id IN (3, 4);
+UPDATE offer SET note = 'main' WHERE id IN (5, 6);
+SET rowbranch.branch = 'b';
+UPDATE offer SET note = 'b' WHERE id IN (3, 4, 5, 6);
+TRUNCATE listed;
+INSERT INTO listed SELECT * FROM rowbranch.conflicts_from('main');
+RESET rowbranch.branch;
+INSERT INTO offer (id, note) VALUES (4, 'main again');
+DELETE FROM offer WHERE id = 5;
+UPDATE offer SET note = 'made' WHERE id = 6;
+SET rowbranch.branch = 'b';
+SELECT pk, branch_row IS NULL AS was_deleted, decided((pk ->> 'id')::integer, 'mine') FROM listed WHERE pk ->> 'id' IN ('3', '4', '5', '6') ORDER BY pk;
+    pk     | was_deleted | decided 
+-----------+-------------+---------
+ {"id": 3} | t           | decided
+ {"id": 4} | t           | RB412
+ {"id": 5} | f           | RB412
+ {"id": 6} | f           | RB412
+(4 rows)
+
+\echo == the values count, not the settings they were listed under, nor a column that never clashes
+== the values count, not the settings they were listed under, nor a column that never clashes
+RESET rowbranch.branch;
+UPDATE offer SET note = 'main' WHERE id BETWEEN 7 AND 12;
+SET rowbranch.branch = 'b';
+UPDATE offer SET note = 'b' WHERE id BETWEEN 7 AND 12;
+TRUNCATE listed;
+SET DateStyle = 'German';
+SET IntervalStyle = 'iso_8601';
+SET bytea_output = 'escape';
+INSERT INTO listed SELECT * FROM rowbranch.conflicts_from('main') WHERE pk <> '{"id": 12}';
+SET extra_float_digits = 0;
+INSERT INTO listed SELECT * FROM rowbranch.conflicts_from('main') WHERE pk = '{"id": 12}';
+RESET IntervalStyle;
+RESET bytea_output;
+SET TimeZone = 'Europe/Moscow';
+SET DateStyle = 'Postgres';
+RESET rowbranch.branch;
+UPDATE offer SET touched = 1 WHERE id = 7;
+UPDATE offer SET price = 1.00 WHERE id = 8;
+UPDATE offer SET during = '[2014-10-26 01:30+03,2014-10-27 00:00+03)' WHERE id = 9;
+UPDATE offer SET price = NULL WHERE id = 10;
+UPDATE offer SET ratio = 0.1::float8 + 2e-17::float8 WHERE id = 12;
+SET rowbranch.branch = 'b';
+SELECT pk, decided((pk ->> 'id')::integer, 'mine') FROM listed ORDER BY pk;
+     pk     | decided 
+------------+---------
+ {"id": 2}  | decided
+ {"id": 4}  | decided
+ {"id": 5}  | decided
+ {"id": 7}  | decided
+ {"id": 8}  | RB412
+ {"id": 9}  | RB412
+ {"id": 10} | RB412
+ {"id": 11} | decided
+ {"id": 12} | RB412
+(9 rows)
+
+RESET DateStyle;
+SET TimeZone = 'UTC';
+SET extra_float_digits = 1;
+\echo == a value is read as it was listed, not as this session would write it
+== a value is read as it was listed, not as this session would write it
+UPDATE offer SET every = '-1 day -02:03:04', during = '[2026-01-02 00:00+00,2026-01-04 00:00+00)', note = 'b' WHERE id BETWEEN 15 AND 18;
+RESET rowbranch.branch;
+UPDATE offer SET note = 'main' WHERE id BETWEEN 15 AND 18;
+SET rowbranch.branch = 'b';
+TRUNCATE listed;
+SET DateStyle = 'SQL, DMY';
+SET IntervalStyle = 'sql_standard';
+INSERT INTO listed SELECT * FROM rowbranch.conflicts_from('main') WHERE pk IN ('{"id": 15}', '{"id": 16}', '{"id": 17}', '{"id": 18}');
+SELECT session_row -> 'every' AS every, session_row -> 'during' AS during FROM listed WHERE pk = '{"id": 15}';
+    every     |                          during                           
+--------------+-----------------------------------------------------------
+ "-1 2:03:04" | "[\"2026-01-02 00:00:00+00\",\"2026-01-04 00:00:00+00\")"
+(1 row)
+
+UPDATE listed SET session_row = jsonb_set(session_row, '{during}', '"[02/01/2026 00:00:00 UTC,04/01/2026 00:00:00 UTC)"') WHERE pk = '{"id": 18}';
+SET DateStyle = 'SQL, MDY';
+RESET IntervalStyle;
+UPDATE offer SET every = '-1 day +02:03:04' WHERE id = 16;
+UPDATE offer SET during = '[2026-02-01 00:00+00,2026-04-01 00:00+00)' WHERE id IN (17, 18);
+SELECT pk, decided((pk ->> 'id')::integer, 'mine') FROM listed ORDER BY pk;
+     pk     | decided 
+------------+---------
+ {"id": 15} | decided
+ {"id": 16} | RB412
+ {"id": 17} | RB412
+ {"id": 18} | RB412
+(4 rows)
+
+RESET DateStyle;
+\echo == a row with a column that was not shown
+== a row with a column that was not shown
+TRUNCATE listed;
+INSERT INTO listed SELECT * FROM rowbranch.conflicts_from('main') WHERE columns = '{note}';
+SELECT decided(8, 'mine');
+ decided 
+---------
+ decided
+(1 row)
+
+RESET rowbranch.branch;
+ALTER TABLE offer ADD COLUMN added integer;
+SET rowbranch.branch = 'b';
+SELECT decided(8, 'mine');
+ decided 
+---------
+ RB412
+(1 row)
+
+\echo == a role learns nothing about a row its policies hide
+== a role learns nothing about a row its policies hide
+RESET rowbranch.branch;
+UPDATE offer SET note = 'main' WHERE id IN (13, 14);
+UPDATE offer SET price = 77 WHERE id IN (13, 14);
+SET rowbranch.branch = 'b';
+UPDATE offer SET note = 'b' WHERE id IN (13, 14);
+TRUNCATE listed;
+INSERT INTO listed SELECT * FROM rowbranch.conflicts_from('main') WHERE pk IN ('{"id": 13}', '{"id": 14}');
+CREATE ROLE regress_rb_guesser;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_guesser;
+GRANT EXECUTE ON FUNCTION rowbranch.resolve(text, regclass, jsonb, text, jsonb, jsonb) TO regress_rb_guesser;
+GRANT SELECT (id, note, ratio, at, every, raw, during, doc, touched, twice, added), UPDATE ON offer TO regress_rb_guesser;
+GRANT SELECT ON listed TO regress_rb_guesser;
+ALTER TABLE offer ENABLE ROW LEVEL SECURITY;
+CREATE POLICY changes_all ON offer FOR UPDATE TO regress_rb_guesser USING (true);
+CREATE POLICY reads_some ON offer FOR SELECT TO regress_rb_guesser USING (id <> 14);
+CREATE FUNCTION guessed(wanted integer, price_guessed integer) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM rowbranch.resolve('main', l.tbl, l.pk, 'mine', l.session_row, jsonb_set(l.branch_row, '{price}', to_jsonb(price_guessed))) FROM listed l WHERE l.pk = jsonb_build_object('id', wanted);
+    RETURN 'decided';
+EXCEPTION WHEN OTHERS THEN
+    RETURN SQLSTATE || ' ' || SQLERRM;
+END
+$$;
+SET ROLE regress_rb_guesser;
+SELECT guess, guessed(13, guess) FROM unnest(ARRAY[76, 77]) AS guess;
+ guess |                 guessed                 
+-------+-----------------------------------------
+    76 | 42501 permission denied for table offer
+    77 | 42501 permission denied for table offer
+(2 rows)
+
+RESET ROLE;
+GRANT SELECT ON offer TO regress_rb_guesser;
+SET ROLE regress_rb_guesser;
+SELECT id, guess, guessed(id, guess) FROM unnest(ARRAY[14, 13]) AS id, unnest(ARRAY[76, 77]) AS guess;
+ id | guess |                                                 guessed                                                  
+----+-------+----------------------------------------------------------------------------------------------------------
+ 14 |    76 | RB412 row {"id": 14} of table public.offer is not in conflict between "b" and "main" with the rows given
+ 14 |    77 | RB412 row {"id": 14} of table public.offer is not in conflict between "b" and "main" with the rows given
+ 13 |    76 | RB412 row {"id": 13} of table public.offer is not in conflict between "b" and "main" with the rows given
+ 13 |    77 | decided
+(4 rows)
+
+RESET ROLE;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP FUNCTION decided(integer, text), decisions_kept(), guessed(integer, integer);
+DROP TABLE listed, offer;
+DROP OWNED BY regress_rb_guesser;
+DROP ROLE regress_rb_guesser;
+RESET TimeZone;
+RESET extra_float_digits;
+\set VERBOSITY default

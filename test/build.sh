@@ -342,11 +342,9 @@ case "$mutation" in
     sed -i 's/AND CASE WHEN l.rb_dead THEN NOT %2\$s WHEN %2\$s THEN true/AND CASE WHEN l.rb_dead THEN true WHEN %2$s THEN true/' pg_rowbranch--0.2.sql
     grep -c 'AND CASE WHEN l.rb_dead THEN true WHEN' pg_rowbranch--0.2.sql ;;
   unchanged_copies_in_the_diff)
-    sed -i "s/^        ' ELSE NOT (ROW(%12\\\$s)::record OPERATOR(pg_catalog.\\*=) ROW(%13\\\$s)::record) END',\$/        ' ELSE true END',/" pg_rowbranch--0.2.sql
-    grep -c "^        ' ELSE true END',$" pg_rowbranch--0.2.sql ;;
+    in_function changes_sql 'ELSE NOT rowbranch.same_values(ROW(%12$s), ROW(%13$s)) END' 'ELSE true END' ;;
   equal_values_are_no_change)
-    sed -i "s/^        ' ELSE NOT (ROW(%12\\\$s)::record OPERATOR(pg_catalog.\\*=) ROW(%13\\\$s)::record) END',\$/        ' ELSE NOT (ROW(%12\$s)::record OPERATOR(pg_catalog.=) ROW(%13\$s)::record) END',/" pg_rowbranch--0.2.sql
-    grep -c 'record OPERATOR(pg_catalog.=) ROW(%13' pg_rowbranch--0.2.sql ;;
+    in_function changes_sql 'ELSE NOT rowbranch.same_values(ROW(%12$s), ROW(%13$s)) END' 'ELSE NOT (ROW(%12$s)::record OPERATOR(pg_catalog.=) ROW(%13$s)::record) END' ;;
   the_same_change_is_a_conflict)
     sed -i "s/^        ', CASE WHEN %7\\\$s THEN %1\\\$s WHEN %1\\\$s THEN false ELSE .* END AS rb_parent_is_branch',\$/        ', false AS rb_parent_is_branch',/" pg_rowbranch--0.2.sql
     grep -c "^        ', false AS rb_parent_is_branch',$" pg_rowbranch--0.2.sql ;;
@@ -1666,13 +1664,13 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/^\tint64\t\tafter_the_newest_pin = newest_pin_seq(pins_of_this_database()) + 1;$/\tint64\t\tafter_the_newest_pin = (int64) pg_atomic_read_u64(\&pins_of_this_database()->newest_pin_seq) + 1;/' src/pins.c
     grep -c 'after_the_newest_pin = (int64) pg_atomic_read_u64' src/pins.c ;;
   decision_held_without_what_was_seen)
-    in_function is_decided_sql ' AND rb_d.seen IS NOT DISTINCT FROM to_jsonb(%s.%s)' '' ;;
+    in_function is_decided_sql ' OR rowbranch.is_row_of_image(rb_d.seen_image, %5$s.%6$s, %7$L)' ' OR rb_d.seen_image IS NOT NULL' ;;
   row_of_the_other_recorded_and_not_written)
     in_function decide_between 'IF keep = '"'"'mine'"'"' THEN' 'IF keep <> '"'"'undecided'"'"' THEN' ;;
   row_of_the_other_written_when_mine_is_kept)
     in_function decide_between '        RETURN;
     END IF;
-    DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = decide_between.pk;
+    DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = met.recorded_key;
     IF keep = '"'"'theirs'"'"' THEN' '    END IF;
     IF keep <> '"'"'undecided'"'"' THEN' ;;
   decision_left_when_made_undecided)
@@ -1682,9 +1680,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   decision_taken_back_without_the_rights)
     in_function decide_between 'NOT has_any_column_privilege(caller, tbl, '"'"'INSERT, UPDATE'"'"')' false ;;
   decision_of_two_sessions_not_joined)
-    in_function decide_between ' ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET seen = EXCLUDED.seen' '' ;;
+    in_function decide_between ' ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET seen = EXCLUDED.seen, seen_image = EXCLUDED.seen_image' '' ;;
   row_of_the_taker_kept_as_seen)
-    in_function decide_between 'to_jsonb(rb_one.%1$s)' 'to_jsonb(rb_one.%2$s)' ;;
+    in_function decide_between 'FROM %I rb_one'"'"', theirs, kept)' 'FROM %I rb_one'"'"', mine, kept)' ;;
   row_with_an_empty_column_taken_as_no_row)
     in_function decide_between 'WHERE y.%1$s IS DISTINCT FROM NULL AND y.%2$s IS DISTINCT FROM NULL' 'WHERE y.%1$s IS NOT NULL AND y.%2$s IS NOT NULL' ;;
   decision_made_without_the_rights_to_write)
@@ -1741,15 +1739,159 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_the_source_has_whole_not_counted)
     in_function take_from_source 'beside.combined + beside.equal_to_the_source' beside.combined ;;
   rows_the_source_has_whole_kept_in_the_layer)
-    in_function take_from_source ''"'"'(cardinality(x.rb_clash) = 0 AND NOT x.rb_only_branch)'"'"'' ''"'"'(false AND cardinality(x.rb_clash) = 0)'"'"'' ;;
+    in_function take_from_source ''"'"'(cardinality(x.rb_clash) = 0 AND NOT x.rb_only_branch AND NOT x.rb_keeps_by_rule)'"'"'' ''"'"'(false AND cardinality(x.rb_clash) = 0)'"'"'' ;;
   rows_the_source_has_whole_taken_without_the_rights)
     in_function count_rows_to_take '(x.rb_parent_is_base OR cardinality(x.rb_clash) = 0 AND NOT x.rb_only_parent)' 'x.rb_parent_is_base' ;;
   whole_row_written_when_columns_clash)
     in_function decide_between 'coalesce(rb_one.rb_clash, rowbranch.changed_columns' 'coalesce(NULL::text[], rowbranch.changed_columns' ;;
+  one_value_of_both_sides_a_clash_for_its_bytes)
+    in_function clash_sql 'rowbranch.same_values(ROW(%1$s), ROW(%3$s))' 'record_image_eq(ROW(%1$s), ROW(%3$s))' ;;
+  value_of_the_giver_a_clash_for_its_bytes)
+    in_function clash_sql 'rowbranch.same_values(ROW(%3$s), ROW(%2$s))' 'record_image_eq(ROW(%3$s), ROW(%2$s))' ;;
+  value_of_the_taker_a_clash_for_its_bytes)
+    in_function clash_sql 'rowbranch.same_values(ROW(%1$s), ROW(%2$s))' 'record_image_eq(ROW(%1$s), ROW(%2$s))' ;;
+  change_passed_over_for_the_bytes_of_the_taker)
+    in_function takes_sql 'rowbranch.same_values(ROW(%1$s), ROW(%2$s)) AND' 'record_image_eq(ROW(%1$s), ROW(%2$s)) AND' ;;
+  value_of_the_taker_kept_for_its_bytes)
+    in_function merge_sql 'rowbranch.same_values(' 'record_image_eq(' ;;
+  value_of_the_branch_kept_for_its_bytes)
+    in_function combine_rows_of_the_branch 'rowbranch.same_values(' 'record_image_eq(' ;;
+  row_of_the_parent_a_changed_one_for_its_bytes)
+    in_function parent_columns_sql 'rowbranch.same_values(ROW(%5$s), ROW(%6$s))' 'record_image_eq(ROW(%5$s), ROW(%6$s))' ;;
+  row_inserted_by_both_a_clash_for_its_bytes)
+    in_function parent_columns_sql 'rowbranch.same_values(ROW(%5$s), ROW(%8$s))' 'record_image_eq(ROW(%5$s), ROW(%8$s))' ;;
+  row_of_the_source_compared_by_its_bytes)
+    in_function is_same_side_sql 'rowbranch.same_values(' 'record_image_eq(' ;;
+  row_stored_otherwise_listed_as_changed)
+    in_function changes_sql 'rowbranch.same_values(' 'record_image_eq(' ;;
+  decision_ended_by_a_column_under_a_rule)
+    in_function is_decided_sql 'rowbranch.columns_by_rule(tbl, true)' ''"'"'{}'"'"'' ;;
+  decision_to_leave_a_row_deleted_kept_when_it_is_back)
+    in_function is_decided_sql '%5$s.%6$s IS NOT DISTINCT FROM NULL'"'"'' 'true'"'"'' ;;
+  decision_looked_up_by_the_key_as_the_session_shows_it)
+    in_function is_decided_sql 'rowbranch.recorded_key_sql(tbl, read_as)' ''"'"'jsonb_build_object('"'"' || rowbranch.key_list(tbl, '"'"'%1$L, '"'"' || read_as || '"'"'.%1$I'"'"', '"'"', '"'"') || '"'"')'"'"'' ;;
+  decision_taken_back_by_the_key_as_given)
+    in_function decide_between 'd.pk = key_given' 'd.pk = decide_between.pk' ;;
+  columns_written_for_their_bytes)
+    OLD='!rowbranch_is_same_value(seen->values_now[column], seen->values_before[column], attribute)' NEW='!datum_image_eq(seen->values_now[column], seen->values_before[column], attribute->attbyval, attribute->attlen)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/changes.c ;;
+  one_text_for_two_functions)
+    OLD='return base_type != REGPROCOID && base_type != REGOPEROID;' NEW='return true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  numbers_compared_as_the_session_shows_them)
+    OLD='if (extra_float_digits < 1)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  times_compared_as_the_session_shows_them)
+    OLD='if (DateStyle != USE_ISO_DATES)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  key_recorded_with_the_digits_of_the_session)
+    OLD='	set_for_now("extra_float_digits", "1");
+	set_for_now("timezone"' NEW='	set_for_now("timezone"' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  key_recorded_in_the_time_zone_of_the_session)
+    OLD='	set_for_now("timezone", "UTC");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  key_recorded_in_the_interval_style_of_the_session)
+    OLD='	set_for_now("intervalstyle", "postgres");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  key_recorded_in_the_bytea_output_of_the_session)
+    OLD='	set_for_now("bytea_output", "hex");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  key_recorded_with_the_dates_of_the_session)
+    OLD='	set_for_now("datestyle", "ISO");
+	key =' NEW='	key =' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  decision_ended_by_a_generated_column)
+    OLD=' || attribute->attgenerated != '"'"'\0'"'"'' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  decision_kept_as_a_row_of_the_type_it_had)
+    OLD='	HeapTupleHeaderSetTypMod(image, -1);
+	ItemPointerSetInvalid(&image->t_ctid);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  decision_ended_by_a_dropped_column)
+    OLD='attribute->attisdropped || attribute->attgenerated' NEW='attribute->attgenerated' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  row_of_the_session_given_not_looked_at)
+    in_function decide_between 'rowbranch.is_side_shown_sql(tbl, '"'"'rb_one.'"'"' || mine, rows_shown[1])' ''"'"'true'"'"'' ;;
+  row_of_the_branch_given_not_looked_at)
+    in_function decide_between 'rowbranch.is_side_shown_sql(tbl, '"'"'rb_one.'"'"' || theirs, rows_shown[2])' ''"'"'true'"'"'' ;;
+  decision_taken_back_without_a_look_at_the_rows_given)
+    in_function decide_between 'IF NOT rowbranch.is_policed(tbl, caller) AND rows_shown IS NULL THEN' 'IF NOT rowbranch.is_policed(tbl, caller) THEN' ;;
+  row_given_that_left_the_conflicts_refused_as_a_wrong_key)
+    in_function decide_between 'IF NOT FOUND AND rows_shown IS NULL THEN' 'IF NOT FOUND THEN' ;;
+  row_deleted_since_taken_as_the_row_given)
+    in_function is_side_shown_sql 'THEN %2$L::jsonb IS NULL' 'THEN true' ;;
+  row_written_since_taken_as_the_deleted_one_given)
+    in_function is_side_shown_sql '%3$L), false)' '%3$L), true)' ;;
+  rows_given_refused_for_a_column_under_a_rule)
+    in_function is_side_shown_sql 'rowbranch.columns_by_rule(tbl, true)' ''"'"'{}'"'"'::text[]' ;;
+  values_given_taken_as_text_alone)
+    OLD='return read_as_shown(given, ' NEW='return false && read_as_shown(given, ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  row_listed_with_the_dates_of_the_session)
+    OLD='	write_dates_in_iso();
+	listed =' NEW='	listed =' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  dates_given_read_in_the_order_of_the_session)
+    OLD='	set_for_now("datestyle", "ISO, YMD");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  intervals_given_read_in_the_style_of_the_session)
+    OLD='	set_for_now("intervalstyle", "sql_standard");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  numbers_given_compared_by_their_size)
+    OLD='if (strcmp(text_now, JsonbToCString(NULL, &given->root, VARSIZE(given))) == 0)' NEW='if (compareJsonbContainers(&DatumGetJsonbP(DirectFunctionCall1(jsonb_in, CStringGetDatum(text_now)))->root, &given->root) == 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  column_that_was_not_shown_taken_as_null)
+    OLD='	if (shown == NULL)
+		return false;' NEW='	if (shown == NULL)
+		return is_null;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  value_emptied_since_taken_as_the_one_given)
+    OLD='return shown->type == jbvNull;' NEW='return true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  given_value_that_is_no_row_read_as_one)
+    OLD='= JB_ROOT_IS_OBJECT(shown);' NEW='= true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
   column_one_side_changed_named_as_clashing)
-    in_function clash_sql 'CASE WHEN NOT (ROW(%1$s)::record OPERATOR(pg_catalog.*=) ROW(%2$s)::record OR' 'CASE WHEN NOT (false OR' ;;
+    in_function clash_sql 'CASE WHEN NOT (rowbranch.same_values(ROW(%1$s), ROW(%2$s)) OR' 'CASE WHEN NOT (false OR' ;;
   two_empty_values_taken_as_a_clash)
-    in_function clash_sql 'ROW(%1$s)::record OPERATOR(pg_catalog.*=) ROW(%3$s)::record) THEN' 'coalesce(%1$s::text = %3$s::text, false)) THEN' ;;
+    in_function clash_sql 'rowbranch.same_values(ROW(%1$s), ROW(%3$s))) THEN' 'coalesce(%1$s::text = %3$s::text, false)) THEN' ;;
+  column_under_a_rule_clashes)
+    in_function clash_sql 'rowbranch.columns_by_rule(tbl, false)' 'NULL' ;;
+  column_under_a_rule_given_up_by_the_branch)
+    in_function take_from_source ' AND NOT x.rb_only_branch AND NOT x.rb_keeps_by_rule)' ' AND NOT x.rb_only_branch)' ;;
+  columns_of_the_source_left_out_beside_a_rule)
+    in_function take_from_source ' OR x.rb_keeps_by_rule))' '))' ;;
+  row_changed_under_a_rule_alone_refused_to_a_delete)
+    in_function both_changed_sql 'THEN %2$s WHEN %6$s THEN '"'"''"'"'{}'"'"''"'"' END' 'THEN %2$s END' ;;
+  row_deleted_beside_a_rule_kept)
+    in_function both_changed_sql 'WHEN %6$s THEN y.rb_gone END' 'WHEN %6$s THEN false END' ;;
+  row_deleted_beside_a_rule_not_deleted_by_the_merge)
+    in_function merge_sql '(c.rb_parent_is_base OR c.rb_only_branch)' 'c.rb_parent_is_base' ;;
+  row_inserted_by_both_gives_up_the_column_under_a_rule)
+    in_function both_changed_sql 'ELSE y.rb_new AND %6$s END' 'ELSE false END' ;;
+  row_deleted_beside_a_rule_taken_without_the_right)
+    in_function count_rows_to_take '(x.rb_parent_is_base OR x.rb_only_branch)' 'x.rb_parent_is_base' ;;
+  rights_asked_for_a_column_kept_by_its_rule)
+    in_function count_rows_to_take 'NOT x.rb_keeps_by_rule AND ' '' ;;
+  rule_set_by_a_role_that_is_not_the_owner)
+    in_function set_merge_rule_body ''"'"'USAGE'"'"') IS NOT TRUE THEN' ''"'"'USAGE'"'"') IS NULL THEN' ;;
+  unknown_rule_set)
+    in_function set_merge_rule_body 'IF rule <> '"'"'mine'"'"' THEN' 'IF false THEN' ;;
+  rule_set_on_a_table_that_is_not_enabled)
+    in_function set_merge_rule_body 'IF NOT EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = tbl) THEN' 'IF false THEN' ;;
+  rule_set_on_a_key)
+    in_function set_merge_rule_body 'IF ruled.is_in_the_key THEN' 'IF false THEN' ;;
+  rule_set_on_a_generated_column)
+    in_function set_merge_rule_body 'IF ruled.is_generated THEN' 'IF false THEN' ;;
+  rule_changed_beside_a_call_that_goes_by_it)
+    in_function set_merge_rule_body 'LOCK TABLE rowbranch.merge_rule_list IN EXCLUSIVE MODE;' '' ;;
+  merge_from_run_beside_a_change_of_a_rule)
+    in_function merge_between 'LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;' '' ;;
+  merge_run_beside_a_change_of_a_rule)
+    in_function merge_body 'LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;' '' ;;
+  resolve_run_beside_a_change_of_a_rule)
+    in_function decide_between 'LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;' '' ;;
+  rule_left_at_the_old_name)
+    in_function follow_columns_under_a_rule '<> (n.nspname, c.relname, a.attname)' '<> (r.schema_name, r.table_name, r.column_name)' ;;
+  rule_of_a_dropped_column_kept)
+    in_function follow_columns_under_a_rule 'WHERE NOT EXISTS' 'WHERE false AND NOT EXISTS' ;;
+  rule_dropped_by_disable)
+    in_function disable_body 'DELETE FROM rowbranch.kept_beside kept WHERE kept.relid = tbl;' 'DELETE FROM rowbranch.kept_beside kept WHERE kept.relid = tbl; DELETE FROM rowbranch.merge_rule_list r WHERE r.tbl = disable_body.tbl;' ;;
+  restored_rule_of_a_table_that_is_not_there)
+    in_function find_the_column_of_a_rule 'CASE WHEN FOUND THEN NEW END' 'NEW' ;;
+  rules_left_out_of_a_dump)
+    sed -i "s/^SELECT pg_extension_config_dump('rowbranch.merge_rule_list', '');$/SELECT 1 AS not_dumped;/" pg_rowbranch--0.2.sql
+    grep -c '^SELECT 1 AS not_dumped;$' pg_rowbranch--0.2.sql ;;
+  rule_restored_by_the_number_it_had)
+    sed -i 's/^    FOR EACH ROW EXECUTE FUNCTION rowbranch.find_the_column_of_a_rule();$/    FOR EACH ROW WHEN (NEW.tbl IS NULL) EXECUTE FUNCTION rowbranch.find_the_column_of_a_rule();/' pg_rowbranch--0.2.sql
+    grep -c 'WHEN (NEW.tbl IS NULL) EXECUTE' pg_rowbranch--0.2.sql ;;
   check_alone_not_looked_at)
     in_function bring_in_step 'OR EXISTS (SELECT 1 FROM rowbranch.checks_out_of_step(ARRAY[storage]))' '' ;;
   checks_kept_while_the_columns_are_followed)
@@ -3278,7 +3420,7 @@ BEGIN
   decision_on_a_row_inserted_not_asked_of_the_policies)
     in_function decide_between 'rowbranch.passes_sql(tbl, caller, '"'"'inserted'"'"', '"'"'(rb_one.'"'"' || theirs || '"'"').%I'"'"')' ''"'"'true'"'"'' ;;
   decision_of_a_hidden_row_taken_back)
-    in_function decide_between 'IF NOT rowbranch.is_policed(tbl, caller) THEN' 'IF true THEN' ;;
+    in_function decide_between 'IF NOT rowbranch.is_policed(tbl, caller) AND rows_shown IS NULL THEN' 'IF rows_shown IS NULL THEN' ;;
   rows_dropped_past_the_policies)
     in_function require_the_rights_to_drop 'IF is_refused THEN' 'IF false THEN' ;;
   rows_dropped_asked_of_the_select_policies)

@@ -110,6 +110,7 @@ RESET rowbranch.branch;
 UPDATE decided SET qty = 2.00 WHERE id = 11;
 SET rowbranch.branch = 'b';
 SELECT pk FROM rowbranch.conflicts_from('main') ORDER BY pk;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 11}', 'mine');
 
 CREATE ROLE regress_rb_decider;
 GRANT USAGE ON SCHEMA rowbranch TO regress_rb_decider;
