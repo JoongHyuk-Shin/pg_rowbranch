@@ -343,8 +343,7 @@ case "$mutation" in
   diff_on_the_branch_of_the_session)
     in_function diff_body ' SET rowbranch.branch = '"'"'main'"'"'' '' ;;
   disable_beside_a_branch)
-    sed -i '/^CREATE FUNCTION rowbranch.disable_body(/,/^\$\$;/s/^    IF EXISTS (SELECT 1 FROM rowbranch.branch_list) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
-    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+    in_function disable_body 'IF EXISTS (SELECT 1 FROM rowbranch.branch_list) THEN' 'IF false THEN' ;;
   keep_plans_of_dropped_branch)
     sed -i 's/^\t\tCacheInvalidateRelcacheByRelid(PG_GETARG_OID(0));$/\t\t(void) fcinfo;/' src/routing.c
     grep -c '(void) fcinfo;' src/routing.c ;;
@@ -844,8 +843,8 @@ case "$mutation" in
     sed -i 's/^        IF ahead_of_a_branch THEN$/        IF false THEN/' pg_rowbranch--0.2.sql
     grep -c '^        IF false THEN$' pg_rowbranch--0.2.sql ;;
   gate_asked_ahead_of_a_branch_without_its_flag)
-    sed -i '/^CREATE FUNCTION rowbranch.create_branch(/,/^\$\$;$/ s/^    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();$/    PERFORM rowbranch.bring_in_step(true);/' pg_rowbranch--0.2.sql
-    grep -c '^    PERFORM rowbranch.bring_in_step(true);$' pg_rowbranch--0.2.sql ;;
+    sed -i '/^CREATE FUNCTION rowbranch.create_branch(/,/^\$\$;$/ s/^    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();$/    PERFORM rowbranch.bring_in_step(true, true);/' pg_rowbranch--0.2.sql
+    grep -c '^    PERFORM rowbranch.bring_in_step(true, true);$' pg_rowbranch--0.2.sql ;;
   followed_tables_refused_ahead_of_a_branch)
     sed -i 's/^        IF NOT rowbranch.key_out_of_step(storage.relid, storage.history)$/        IF NOT ahead_of_a_branch AND NOT rowbranch.key_out_of_step(storage.relid, storage.history)/' pg_rowbranch--0.2.sql
     grep -c '^        IF NOT ahead_of_a_branch AND NOT ' pg_rowbranch--0.2.sql ;;
@@ -2417,7 +2416,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 		return true;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   layer_triggers_made_once)
-    OLD='            PERFORM rowbranch.follow_triggers(storage);
+    OLD='            PERFORM rowbranch.follow_triggers(storage, may_add_a_key);
 ' NEW='            NULL;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   layer_triggers_kept_without_a_use)
@@ -2550,7 +2549,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='reference->securityQuals != NIL || is_closed' NEW='reference->securityQuals != NIL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   other_tables_not_asked_after_an_enable)
     OLD='		change(table_oid);
-		bring_in_step(false);' NEW='		change(table_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+		bring_in_step(false, true);' NEW='		change(table_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
   held_copy_named_by_its_settings)
     OLD='CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END' NEW='c.reloptions' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   values_compared_at_a_cost_that_compiles_the_plan)
@@ -2946,7 +2945,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   table_with_the_number_of_a_dumped_one_refused)
     OLD=" && was_kept_beside(table_oid))" NEW=")" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   branches_of_a_copied_cluster_refused)
-    OLD=" AND kept.relid NOT IN (SELECT storage.relid FROM rowbranch.enabled storage)" NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD=" AND NOT EXISTS (SELECT 1 FROM rowbranch.enabled storage WHERE storage.relid = kept.relid)" NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   branch_with_others_made_from_it_named_first_after_pg_upgrade)
     OLD="EXISTS (SELECT 1 FROM rowbranch.branch_list made_from_it WHERE made_from_it.source = b.name), b.layer DESC" NEW="b.layer DESC" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   storage_left_by_pg_upgrade_not_dropped_by_disable)
@@ -3088,6 +3087,18 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='    PERFORM rowbranch.refuse_a_broken_key(held, '\''main'\'',' NEW='    PERFORM format('\''%%s%%s%%s'\'',' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_of_partitions_asked)
     OLD="c.contype = 'f' AND c.conparentid = 0 AND NOT c.conperiod" NEW="c.contype = 'f' AND NOT c.conperiod" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  partitions_taken_off_asked_as_new_keys)
+    OLD='	run_the_gate(false, !takes_a_partition_off(((EventTriggerData *) fcinfo->context)->parsetree));' NEW='	run_the_gate(false, !takes_a_partition_off(((EventTriggerData *) fcinfo->context)->parsetree) || true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  storage_locked_ahead_of_its_table)
+    OLD="        EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', tbl);
+        LOCK TABLE rowbranch.branch_list" NEW="        LOCK TABLE rowbranch.branch_list" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  tables_locked_ahead_of_a_refusal)
+    OLD="    is_locked boolean := false;
+BEGIN
+" NEW="    is_locked boolean := false;
+BEGIN
+    EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', tbl);
+" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   names_changed_between_triggers_not_followed)
     OLD="('rb_renamed_' || o.made)::name" NEW='o.named' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   names_of_renamed_triggers_not_followed)

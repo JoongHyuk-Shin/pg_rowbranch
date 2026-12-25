@@ -213,20 +213,26 @@ DECLARE
     storage rowbranch.enabled;
     is_enabled boolean;
     left_behind regclass[];
+    is_locked boolean := false;
 BEGIN
-    SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
-    is_enabled := FOUND;
-    left_behind := ARRAY(SELECT c.oid::regclass FROM pg_class c
-                          WHERE c.relnamespace = 'rowbranch_storage'::regnamespace AND c.relname IN ('hist_' || tbl::oid, 'layer_' || tbl::oid, 'lhist_' || tbl::oid)
-                            AND EXISTS (SELECT 1 FROM rowbranch.kept_beside kept WHERE kept.relid = tbl));
-    IF NOT is_enabled AND cardinality(left_behind) = 0 THEN
-        RAISE EXCEPTION 'table % is not enabled for branching', shown USING ERRCODE = 'RB400';
-    END IF;
-    LOCK TABLE rowbranch.branch_list IN SHARE MODE;
-    IF EXISTS (SELECT 1 FROM rowbranch.branch_list) THEN
-        RAISE EXCEPTION 'table % cannot be disabled while a % exists', shown,
-            CASE WHEN EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE NOT b.is_tag) THEN 'branch' ELSE 'tag' END USING ERRCODE = 'RB400';
-    END IF;
+    LOOP
+        SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
+        is_enabled := FOUND;
+        left_behind := ARRAY(SELECT c.oid::regclass FROM pg_class c
+                              WHERE c.relnamespace = 'rowbranch_storage'::regnamespace AND c.relname IN ('hist_' || tbl::oid, 'layer_' || tbl::oid, 'lhist_' || tbl::oid)
+                                AND EXISTS (SELECT 1 FROM rowbranch.kept_beside kept WHERE kept.relid = tbl));
+        IF NOT is_enabled AND cardinality(left_behind) = 0 THEN
+            RAISE EXCEPTION 'table % is not enabled for branching', shown USING ERRCODE = 'RB400';
+        END IF;
+        IF EXISTS (SELECT 1 FROM rowbranch.branch_list) THEN
+            RAISE EXCEPTION 'table % cannot be disabled while a % exists', shown,
+                CASE WHEN EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE NOT b.is_tag) THEN 'branch' ELSE 'tag' END USING ERRCODE = 'RB400';
+        END IF;
+        EXIT WHEN is_locked;
+        EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', tbl);
+        LOCK TABLE rowbranch.branch_list IN SHARE MODE;
+        is_locked := true;
+    END LOOP;
     IF is_enabled THEN
         PERFORM rowbranch.drop_beside(storage.history, storage.layer, storage.layer_history);
     ELSE
@@ -659,14 +665,14 @@ LANGUAGE sql STABLE AS $$
                   relay, followed || ' ' || key_asked)
 $$;
 
-CREATE FUNCTION rowbranch.follow_triggers(storage rowbranch.enabled) RETURNS void
+CREATE FUNCTION rowbranch.follow_triggers(storage rowbranch.enabled, may_add_a_key boolean) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     t record;
 BEGIN
     PERFORM rowbranch.refuse_rows_that_break_a_key(k.held_by)
        FROM rowbranch.keys_relayed(storage.relid) k
-      WHERE k.is_asked_of_branches AND NOT EXISTS (SELECT 1 FROM rowbranch.layer_triggers_made(storage.layer) m WHERE m.key_asked = k.held_by);
+      WHERE may_add_a_key AND k.is_asked_of_branches AND NOT EXISTS (SELECT 1 FROM rowbranch.layer_triggers_made(storage.layer) m WHERE m.key_asked = k.held_by);
     PERFORM rowbranch.change_layer_trigger(storage.layer, o.made, ('rb_renamed_' || o.made)::name, o.is_deferred, convert_to(o.followed || ' ' || o.key_asked, 'UTF8') || '\x00')
        FROM rowbranch.layer_triggers_out_of_step(storage.relid, storage.layer) o
       WHERE o.relay IS NOT NULL AND o.made IS NOT NULL;
@@ -910,7 +916,7 @@ $$;
 CREATE FUNCTION rowbranch.note_rows_without_history() RETURNS void
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_note_rows_without_history';
 
-CREATE FUNCTION rowbranch.bring_in_step(ahead_of_a_branch boolean) RETURNS void
+CREATE FUNCTION rowbranch.bring_in_step(ahead_of_a_branch boolean, may_add_a_key boolean) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     storage rowbranch.enabled;
@@ -943,7 +949,7 @@ BEGIN
                             CROSS JOIN LATERAL rowbranch.columns_out_of_step(storage.relid, relation_beside.relid, relation_beside.fixed)) THEN
             PERFORM rowbranch.follow_not_null(storage);
             PERFORM rowbranch.follow_checks(storage);
-            PERFORM rowbranch.follow_triggers(storage);
+            PERFORM rowbranch.follow_triggers(storage, may_add_a_key);
             CONTINUE;
         END IF;
         IF ahead_of_a_branch THEN
@@ -1149,7 +1155,7 @@ DECLARE
     kind text;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM rowbranch.kept_beside kept JOIN pg_class layer ON layer.relname = 'layer_' || kept.relid
-                    WHERE layer.relnamespace = 'rowbranch_storage'::regnamespace AND kept.relid NOT IN (SELECT storage.relid FROM rowbranch.enabled storage)) THEN
+                    WHERE layer.relnamespace = 'rowbranch_storage'::regnamespace AND NOT EXISTS (SELECT 1 FROM rowbranch.enabled storage WHERE storage.relid = kept.relid)) THEN
         RETURN;
     END IF;
     SELECT * INTO left_behind
@@ -2645,9 +2651,9 @@ REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean) FROM PU
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_row(regclass, tid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[]), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[]), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(regclass, regclass), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.key_out_of_step(regclass, regclass), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(regclass),rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass),rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass),rowbranch.refuse_beside_a_branch(regclass, text), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.key_out_of_step(regclass, regclass), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(regclass),rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass),rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass),rowbranch.refuse_beside_a_branch(regclass, text), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
 
 CREATE EVENT TRIGGER rowbranch_keep_in_step ON ddl_command_end
     EXECUTE FUNCTION rowbranch.keep_in_step();

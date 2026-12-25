@@ -5,6 +5,7 @@
 #include "access/xact.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_type.h"
+#include "commands/event_trigger.h"
 #include "executor/spi.h"
 #include "fmgr.h"
 #include "miscadmin.h"
@@ -29,22 +30,34 @@ PG_FUNCTION_INFO_V1(rowbranch_make_view_of_a_branch);
 static bool keeping_in_step = false;
 static TransactionId rows_without_history_since = InvalidTransactionId;
 
-static void run_the_gate(bool ahead_of_a_branch);
-static void bring_in_step(bool ahead_of_a_branch);
+static bool takes_a_partition_off(Node *statement);
+static void run_the_gate(bool ahead_of_a_branch, bool may_add_a_key);
+static void bring_in_step(bool ahead_of_a_branch, bool may_add_a_key);
 static void run_past_the_gate(char *statement);
 static bool is_kept_beside_a_table(Oid relation_oid);
 
 Datum
 rowbranch_keep_in_step(PG_FUNCTION_ARGS)
 {
-	run_the_gate(false);
+	run_the_gate(false, !takes_a_partition_off(((EventTriggerData *) fcinfo->context)->parsetree));
 	PG_RETURN_NULL();
+}
+
+static bool
+takes_a_partition_off(Node *statement)
+{
+	AlterTableType kind;
+
+	if (!IsA(statement, AlterTableStmt))
+		return false;
+	kind = linitial_node(AlterTableCmd, ((AlterTableStmt *) statement)->cmds)->subtype;
+	return kind == AT_DetachPartition || kind == AT_DetachPartitionFinalize;
 }
 
 Datum
 rowbranch_keep_in_step_ahead_of_a_branch(PG_FUNCTION_ARGS)
 {
-	run_the_gate(true);
+	run_the_gate(true, true);
 	PG_RETURN_VOID();
 }
 
@@ -98,14 +111,14 @@ rowbranch_this_transaction_left_rows_without_history(void)
 }
 
 static void
-run_the_gate(bool ahead_of_a_branch)
+run_the_gate(bool ahead_of_a_branch, bool may_add_a_key)
 {
 	if (keeping_in_step)
 		return;
 	keeping_in_step = true;
 	PG_TRY();
 	{
-		bring_in_step(ahead_of_a_branch);
+		bring_in_step(ahead_of_a_branch, may_add_a_key);
 	}
 	PG_FINALLY();
 	{
@@ -123,7 +136,7 @@ rowbranch_change_behind_the_gate(void (*change) (Oid table_oid), Oid table_oid)
 	PG_TRY();
 	{
 		change(table_oid);
-		bring_in_step(false);
+		bring_in_step(false, true);
 	}
 	PG_FINALLY();
 	{
@@ -133,12 +146,12 @@ rowbranch_change_behind_the_gate(void (*change) (Oid table_oid), Oid table_oid)
 }
 
 static void
-bring_in_step(bool ahead_of_a_branch)
+bring_in_step(bool ahead_of_a_branch, bool may_add_a_key)
 {
-	Oid			argument_types[1] = {BOOLOID};
-	Datum		arguments[1] = {BoolGetDatum(ahead_of_a_branch)};
+	Oid			argument_types[2] = {BOOLOID, BOOLOID};
+	Datum		arguments[2] = {BoolGetDatum(ahead_of_a_branch), BoolGetDatum(may_add_a_key)};
 
-	rowbranch_call_as_the_owner_of_the_schema("bring_in_step", 1, argument_types, arguments);
+	rowbranch_call_as_the_owner_of_the_schema("bring_in_step", 2, argument_types, arguments);
 }
 
 static void

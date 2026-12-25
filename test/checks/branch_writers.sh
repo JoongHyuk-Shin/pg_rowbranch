@@ -29,6 +29,18 @@ printf 'UPDATE t SET id = id + 1000 WHERE id = 60;\n' > "$w/move_once.sql"
 printf '\\set k random(70, 89)\nUPDATE t SET id = CASE WHEN id < 1000 THEN id + 1000 ELSE id - 1000 END, v = v + 1 WHERE id IN (:k, :k + 1000);\n' > "$w/move.sql"
 printf '\\set k random(70, 89)\nUPDATE t SET touched = touched + 1 WHERE id %% 1000 = :k;\n' > "$w/touch.sql"
 
+q -c "create table put_away (id int primary key, v int)" -c "insert into put_away select g, 0 from generate_series(1, 20) g" -c "select rowbranch.enable('put_away')" > /dev/null
+q -c "update put_away set v = v + 1 where pg_sleep(0.05) is not null" &
+sleep 0.3
+disabled=$(q -c "select 'behind the writer' from rowbranch.disable('put_away')" 2>&1 || true)
+wait || true
+q -c "select rowbranch.create_branch('kept')" > /dev/null
+q -c "select count(*) from t where pg_sleep(0.02) is not null" > /dev/null &
+sleep 0.3
+refused=$(q -v VERBOSITY=sqlstate -c "set lock_timeout = 100" -c "select rowbranch.disable('t')" 2>&1 || true)
+wait || true
+q -c "select rowbranch.drop_branch('kept')" > /dev/null
+
 short=0
 moves_off=0
 upserts_short=0
@@ -88,8 +100,8 @@ errors=$(sed -n 's/^number of failed transactions: \([0-9]*\).*/\1/p' "$w/hot.lo
 value=$(on_branch hot "select v from t where id = 1")
 main_sum=$(q -c "select sum(v) from t")
 
-echo "branch_writers: first writes of one inherited row by $writers sessions: rounds=$rounds rounds_short_of_$writers=$short; upserts of an inherited key, a new key and a key for DO NOTHING by $writers sessions: rounds_with_another_value=$upserts_short; MERGE of an inherited key, of a row the source does not have and of a row it deletes by $writers sessions: rounds_with_another_value=$merges_off; MERGE of a deleted key and a new one: rounds_with_a_count_the_merges_that_went_through_do_not_give=$merged_keys_off; ${secs}s of $writers sessions on one row: transactions=${processed:-none} value=$value errors=${errors:-none}; pgbench_failures=$failed main_sum=$main_sum; one inherited row moved to another key by $writers sessions: rounds_with_the_row_elsewhere=$moves_off; ${secs}s of $writers sessions moving 20 rows between two keys: $moved errors=${move_errors:-none}, beside 4 sessions that find one of those rows by its key modulo 1000: writes=${touches:-none} rows_written=$touched errors=${touch_errors:-none}; one value of a unique column given to $writers new rows by $writers sessions: rounds_with_other_than_one_row=$values_off; first writes of fifty inherited rows of a table with a unique column by $writers sessions: refused=$first_writes_refused rounds_with_another_count=$first_writes_off; writes through COPY and EXPLAIN ANALYZE beside an open update of a key: rounds_with_a_row_passed_by=$passed_by"
-if [ "$short" != 0 ] || [ "$passed_by" != 0 ] || [ "$upserts_short" != 0 ] || [ "$merges_off" != 0 ] || [ "$merged_keys_off" != 0 ] || [ "$failed" != 0 ] || [ -z "$processed" ] || [ "$processed" != "$value" ] || [ "${errors:-1}" != 0 ] || [ "$main_sum" != 0 ] || [ "$moves_off" != 0 ] || [ "${move_errors:-1}" != 0 ] || [ -z "$touches" ] || [ "$touches" != "$touched" ] || [ "${touch_errors:-1}" != 0 ] || [ "$values_off" != 0 ] || [ "$first_writes_refused" != 0 ] || [ "$first_writes_off" != 0 ] ||
+echo "branch_writers: first writes of one inherited row by $writers sessions: rounds=$rounds rounds_short_of_$writers=$short; upserts of an inherited key, a new key and a key for DO NOTHING by $writers sessions: rounds_with_another_value=$upserts_short; MERGE of an inherited key, of a row the source does not have and of a row it deletes by $writers sessions: rounds_with_another_value=$merges_off; MERGE of a deleted key and a new one: rounds_with_a_count_the_merges_that_went_through_do_not_give=$merged_keys_off; ${secs}s of $writers sessions on one row: transactions=${processed:-none} value=$value errors=${errors:-none}; pgbench_failures=$failed main_sum=$main_sum; one inherited row moved to another key by $writers sessions: rounds_with_the_row_elsewhere=$moves_off; ${secs}s of $writers sessions moving 20 rows between two keys: $moved errors=${move_errors:-none}, beside 4 sessions that find one of those rows by its key modulo 1000: writes=${touches:-none} rows_written=$touched errors=${touch_errors:-none}; one value of a unique column given to $writers new rows by $writers sessions: rounds_with_other_than_one_row=$values_off; first writes of fifty inherited rows of a table with a unique column by $writers sessions: refused=$first_writes_refused rounds_with_another_count=$first_writes_off; writes through COPY and EXPLAIN ANALYZE beside an open update of a key: rounds_with_a_row_passed_by=$passed_by; disable() beside an UPDATE under way: $disabled; disable() beside a read while there is a branch: $refused"
+if [ "$disabled" != "behind the writer" ] || [ "$refused" != "ERROR:  RB400" ] || [ "$short" != 0 ] || [ "$passed_by" != 0 ] || [ "$upserts_short" != 0 ] || [ "$merges_off" != 0 ] || [ "$merged_keys_off" != 0 ] || [ "$failed" != 0 ] || [ -z "$processed" ] || [ "$processed" != "$value" ] || [ "${errors:-1}" != 0 ] || [ "$main_sum" != 0 ] || [ "$moves_off" != 0 ] || [ "${move_errors:-1}" != 0 ] || [ -z "$touches" ] || [ "$touches" != "$touched" ] || [ "${touch_errors:-1}" != 0 ] || [ "$values_off" != 0 ] || [ "$first_writes_refused" != 0 ] || [ "$first_writes_off" != 0 ] ||
    ! [[ "$moved" =~ ^rows=20\ keys=20\ moves=[1-9][0-9]*\ rows_at_a_key_their_count_of_moves_does_not_give=0$ ]]; then
   tail -n 5 "$w/round.log" "$w/hot.log" "$w/move_once.log" "$w/moving.log" "$w/touching.log"
   echo "branch_writers: FAIL"

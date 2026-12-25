@@ -1403,6 +1403,7 @@ ALTER TABLE of_parts ADD COLUMN added integer;
 INSERT INTO whole VALUES (50);
 INSERT INTO of_whole VALUES (2, 50);
 ALTER TABLE whole ADD COLUMN added integer;
+ALTER TABLE of_whole DETACH PARTITION of_whole_low CONCURRENTLY;
 SELECT rowbranch.drop_branch('beside_parts');
  drop_branch 
 -------------
