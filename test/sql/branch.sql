@@ -1616,8 +1616,18 @@ SELECT most_rows_of_a_step('UPDATE quartered SET w = 2 FROM generate_series(1, 1
 SET rowbranch.branch = 'quarter_0';
 SELECT most_rows_of_a_step('SELECT rowbranch.merge_from(''main'')') <= 20000 AS no_step_of_a_merge_from_likewise;
 SELECT v, w, count(*) FROM quartered GROUP BY v, w ORDER BY v, w;
+CREATE FUNCTION rows_planned(statement text) RETURNS numeric LANGUAGE plpgsql AS $$
+DECLARE plan json;
+BEGIN
+    EXECUTE 'EXPLAIN (FORMAT json) ' || statement INTO plan;
+    RETURN (plan -> 0 -> 'Plan' ->> 'Plan Rows')::numeric;
+END $$;
+CREATE TABLE left_alone AS SELECT id FROM generate_series(1, 10000) id;
+ANALYZE left_alone;
+SELECT rows_planned('SELECT FROM left_alone t WHERE NOT EXISTS (SELECT FROM left_alone o WHERE o.id = t.id)') < 100 AS a_table_not_enabled_planned_as_postgresql_does;
 RESET rowbranch.branch;
+SELECT rows_planned('SELECT FROM left_alone t WHERE NOT EXISTS (SELECT FROM quartered o WHERE o.id = t.id)') < 100 AS a_read_on_main_likewise;
 SELECT rowbranch.drop_branch('under_a_quarter');
 SELECT count(rowbranch.drop_branch('quarter_' || g)) AS branches FROM generate_series(0, 3) g;
-DROP TABLE quartered;
-DROP FUNCTION most_rows_of_a_step(text);
+DROP TABLE quartered, left_alone;
+DROP FUNCTION most_rows_of_a_step(text), rows_planned(text);

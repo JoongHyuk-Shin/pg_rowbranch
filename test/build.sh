@@ -3167,6 +3167,10 @@ BEGIN
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   rows_a_branch_wrote_taken_out_of_the_estimate)
     OLD='lfirst_node(RestrictInfo, cell)->outer_selec = 0;' NEW='(void) cell;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_any_table_planned_as_inherited)
+    OLD='		get_rel_namespace(reference->relid) != get_namespace_oid("rowbranch_storage", true))' NEW='		false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_main_planned_as_inherited)
+    OLD='		get_rel_namespace(reference->relid) != get_namespace_oid("rowbranch_storage", true))' NEW='		(get_rel_namespace(reference->relid) != get_namespace_oid("rowbranch_storage", true) && !rowbranch_is_enabled_table(reference->relid)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
