@@ -6,6 +6,223 @@ pg_rowbranch adds branches to the rows of ordinary PostgreSQL 18 tables. After `
 
 0.2 is a rewrite with a new storage structure: a trigger records the history of each enabled table, a branch is a point in that history plus a layer of the rows it changed, and the planner hook routes a session's statements to its branch. A database that uses 0.1 cannot be upgraded to this branch.
 
+## Installation
+
+pg_rowbranch needs PostgreSQL 18 with its server headers (on Debian and Ubuntu, the `postgresql-server-dev-18` package) and a C compiler. `make` uses the `pg_config` found on `PATH`, or the one that `PG_CONFIG` names:
+
+```sh
+git clone https://github.com/JoongHyuk-Shin/pg_rowbranch.git
+cd pg_rowbranch
+make PG_CONFIG=/path/to/postgresql-18/bin/pg_config
+make PG_CONFIG=/path/to/postgresql-18/bin/pg_config install
+```
+
+The server must load the library at start. Add this line, which is also in `rowbranch.conf`, to `postgresql.conf` and restart the server:
+
+```
+shared_preload_libraries = 'pg_rowbranch'
+```
+
+Name it ahead of `pg_stat_statements`, which otherwise lists the extension's own statements as the session's. On a server that does not load it, `CREATE EXTENSION` and every write to an enabled table raise `55000`, but a session with `rowbranch.branch` set reads `main` without an error until something in it loads the library.
+
+Then, in each database that should have branches:
+
+```sql
+CREATE EXTENSION pg_rowbranch;
+```
+
+## Walkthrough
+
+This runs as a superuser in a new database in which `CREATE EXTENSION pg_rowbranch` ran. Each block is a session of its own, run in order with `psql -X -q -A -t -v VERBOSITY=sqlstate -d <database> < block`, and the block after it is what it prints, with empty lines left out. An error shows as its SQLSTATE only. A session starts on `main`.
+
+Make a table as you would without the extension, enable it, and make two branches of `main`.
+
+```sql
+CREATE TABLE accounts (id int PRIMARY KEY, owner text, balance int);
+INSERT INTO accounts VALUES (1, 'ana', 100), (2, 'ben', 50), (3, 'cy', 75);
+SELECT rowbranch.enable('accounts');
+SELECT rowbranch.create_branch('feature');
+SELECT rowbranch.create_branch('hotfix');
+SELECT name, parent FROM rowbranch.branches() ORDER BY name;
+```
+
+```text
+feature|main
+hotfix|main
+main|
+```
+
+On `feature`, the same table name takes ordinary SQL.
+
+```sql
+SET rowbranch.branch = 'feature';
+UPDATE accounts SET balance = balance - 10 WHERE id = 1;
+INSERT INTO accounts VALUES (4, 'dee', 20);
+SELECT * FROM accounts ORDER BY id;
+```
+
+```text
+1|ana|90
+2|ben|50
+3|cy|75
+4|dee|20
+```
+
+A session on `main` does not see those writes. `diff` lists the rows the branch changed, before and after.
+
+```sql
+SELECT * FROM accounts ORDER BY id;
+SELECT tbl, pk, op, old_row, new_row FROM rowbranch.diff('feature') ORDER BY pk;
+```
+
+```text
+1|ana|100
+2|ben|50
+3|cy|75
+accounts|{"id": 1}|update|{"id": 1, "owner": "ana", "balance": 100}|{"id": 1, "owner": "ana", "balance": 90}
+accounts|{"id": 4}|insert||{"id": 4, "owner": "dee", "balance": 20}
+```
+
+`merge` applies a branch's changes to the branch it was made from, here `main`, and returns how many rows the branch had changed.
+
+```sql
+SET rowbranch.branch = 'hotfix';
+UPDATE accounts SET owner = 'Ana' WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('hotfix');
+SELECT * FROM accounts ORDER BY id;
+```
+
+```text
+1
+1|Ana|100
+2|ben|50
+3|cy|75
+```
+
+`merge_from` brings what `main` changed since into the branch. Both sides changed row 1, in different columns, so the row is combined.
+
+```sql
+SET rowbranch.branch = 'feature';
+SELECT rowbranch.merge_from('main');
+SELECT * FROM accounts ORDER BY id;
+```
+
+```text
+1
+1|Ana|90
+2|ben|50
+3|cy|75
+4|dee|20
+```
+
+Now `main` changes the balance of row 1, which `feature` changed too. The merge is refused with `RB409` and changes nothing.
+
+```sql
+UPDATE accounts SET balance = 105 WHERE id = 1;
+SELECT rowbranch.merge('feature');
+SELECT * FROM accounts ORDER BY id;
+```
+
+```text
+ERROR:  RB409
+1|Ana|105
+2|ben|50
+3|cy|75
+```
+
+`conflicts_from` lists the rows in conflict: the key, the row the two sides had in common, the row on the session's branch, the row on `feature`, and the columns that clash.
+
+```sql
+SELECT pk, base_row, session_row, branch_row, columns FROM rowbranch.conflicts_from('feature');
+```
+
+```text
+{"id": 1}|{"id": 1, "owner": "Ana", "balance": 100}|{"id": 1, "owner": "Ana", "balance": 105}|{"id": 1, "owner": "Ana", "balance": 90}|{balance}
+```
+
+`resolve` decides such a row. `'theirs'` takes the balance of `feature`, `'mine'` would keep that of `main`. The merge then goes through.
+
+```sql
+SELECT rowbranch.resolve('feature', 'accounts', '{"id": 1}', 'theirs');
+SELECT rowbranch.merge('feature');
+SELECT * FROM accounts ORDER BY id;
+```
+
+```text
+2
+1|Ana|90
+2|ben|50
+3|cy|75
+4|dee|20
+```
+
+A tag names what `main` holds now. A session that sets it as its branch goes on reading that, and `history` shows one row as each tag saw it and, in its last line, as `main` has it now: here it is gone.
+
+```sql
+SELECT rowbranch.create_tag('before-cleanup');
+DELETE FROM accounts WHERE balance < 60;
+SELECT * FROM accounts ORDER BY id;
+SET rowbranch.branch = 'before-cleanup';
+SELECT * FROM accounts ORDER BY id;
+SELECT tag, row_seen FROM rowbranch.history('accounts', '{"id": 2}');
+```
+
+```text
+1|Ana|90
+3|cy|75
+1|Ana|90
+2|ben|50
+3|cy|75
+4|dee|20
+before-cleanup|{"id": 2, "owner": "ben", "balance": 50}
+|
+```
+
+A branch or a tag that is no longer needed is dropped with the rows kept for it. Once there is none, `disable` makes the table a plain one again.
+
+```sql
+SELECT rowbranch.drop_branch('hotfix');
+SELECT rowbranch.drop_branch('feature');
+SELECT rowbranch.drop_tag('before-cleanup');
+SELECT rowbranch.disable('accounts');
+SELECT * FROM accounts ORDER BY id;
+```
+
+```text
+1|Ana|90
+3|cy|75
+```
+
+## Reference
+
+`rowbranch.branch` is the branch or tag whose rows the session reads and writes. Empty, the default, it means `main`. Any role may set it.
+
+All functions are in schema `rowbranch`.
+
+| Function | Returns | What it does |
+|---|---|---|
+| `enable(tbl regclass)` | `void` | Lets a table have branches. It keeps its name and its rows, which are those of `main`. It needs a primary key |
+| `disable(tbl regclass)` | `void` | Takes that back, once there is no branch and no tag |
+| `create_branch(branch text, source text DEFAULT 'main')` | `void` | Makes a branch of the rows that `source` holds now. No rows are copied |
+| `drop_branch(branch text)` | `void` | Drops a branch with the rows it changed |
+| `branches()` | `TABLE (name text, parent text)` | The branches, `main` included, and the branch each was made from |
+| `diff(branch text)` | `TABLE (tbl regclass, pk jsonb, op text, old_row jsonb, new_row jsonb)` | The rows that a branch changed against the branch it was made from |
+| `merge(branch text)` | `bigint` | Applies a branch's changes to the branch it was made from |
+| `conflicts(branch text)` | `TABLE (tbl regclass, pk jsonb, base_row jsonb, branch_row jsonb, parent_row jsonb, columns text[])` | The rows that both sides of that merge changed differently |
+| `merge_from(branch text)` | `bigint` | Takes the changes of `branch` into the session's branch |
+| `conflicts_from(branch text)` | `TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[])` | The rows in conflict between the session's branch and `branch` |
+| `resolve(branch text, tbl regclass, pk jsonb, keep text)` | `void` | Decides one of them: `'mine'`, `'theirs'` or `'undecided'` |
+| `create_tag(tag text)`, `drop_tag(tag text)` | `void` | Names what `main` holds now, and drops such a name |
+| `tags()` | `TABLE (name text, taken_at timestamptz, taken_by name)` | The tags |
+| `history(tbl regclass, pk jsonb)` | `TABLE (tag text, taken_at timestamptz, taken_by name, row_seen jsonb)` | One row as each tag saw it and as `main` has it now |
+
+| Error | Meaning |
+|---|---|
+| `RB400` | The call is not allowed in the current state or for these arguments, such as `enable` of a table without a primary key |
+| `RB404` | There is no branch or tag of that name |
+| `RB409` | The merge stopped because both sides changed the same rows differently. It changed nothing |
+
 ## What works
 
 - `enable` and `disable`, by a superuser or the table's owner; [Privileges](#privileges) lists what a role that is no superuser has to be granted
@@ -140,11 +357,10 @@ These go through on a branch and differ from a plain table:
 - At most 64 databases of one server can write enabled tables, or make branches or tags, between two starts of the server. In the next one these get `53400`, a write on `main` too. A database gives up its place when it is dropped, not when its tables are disabled
 - An `UPDATE` of a key column, or of a column that `ON UPDATE CASCADE` carries into a key column of another enabled table, holds back the other writes of its branch, on any table, until its transaction ends, and waits itself for the transactions that have written on the branch; a plain table holds back only writes of the same rows. A write that waited reads the branch as that transaction left it: it finds the row at its new key too, where a plain table leaves out a row that moved to a key while the statement waited. Of two transactions that each wrote on a branch and then each update a key, one ends with `40P01`. `COPY (a write) TO`, `EXPLAIN ANALYZE` of a write and `CREATE TABLE AS` with a write in `WITH` hold back the other writes of the branch in the same way when the write is of an enabled table, or of a view or a table with rules, which may reach one
 
-## Build and test
+## Running the tests
 
 ```sh
-make PG_CONFIG=/path/to/postgresql-18/bin/pg_config
 PG_CONFIG=/path/to/postgresql-18/bin/pg_config bash test/run.sh
 ```
 
-The server must load the library at start: `shared_preload_libraries = 'pg_rowbranch'`. Name it ahead of `pg_stat_statements`, which otherwise lists the extension's own statements as the session's. On a server that does not, `CREATE EXTENSION` and every write to an enabled table raise `55000`, but a session with `rowbranch.branch` set reads `main` without an error until something in it loads the library. [CONTRIBUTING.md](CONTRIBUTING.md) describes the tests.
+[CONTRIBUTING.md](CONTRIBUTING.md) describes the tests.

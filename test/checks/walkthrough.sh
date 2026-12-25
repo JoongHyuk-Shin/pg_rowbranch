@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+readme=${1:?usage: walkthrough.sh README.md}
+db=rowbranch_walkthrough
+w=$(mktemp -d /tmp/rowbranch-walkthrough.XXXXXX)
+trap 'rm -rf "$w"' EXIT
+
+awk -v w="$w" '
+  /^## / { inside = ($0 == "## Walkthrough"); next }
+  !inside { next }
+  /^```sql$/ { file = sprintf("%s/%02d.sql", w, ++blocks); next }
+  /^```text$/ { file = sprintf("%s/%02d.stated", w, blocks); next }
+  /^```/ { file = ""; next }
+  file != "" { print > file }
+' "$readme"
+
+dropdb --if-exists "$db" 2>/dev/null
+createdb "$db"
+psql -X -q -v ON_ERROR_STOP=1 -d "$db" -c "CREATE EXTENSION pg_rowbranch"
+wrong=0
+blocks=0
+for block in "$w"/*.sql; do
+  blocks=$((blocks + 1))
+  psql -X -q -A -t -v VERBOSITY=sqlstate -d "$db" < "$block" 2>&1 | sed '/^$/d' > "$w/printed"
+  diff -N "${block%.sql}.stated" "$w/printed" || { echo "block $blocks prints something else"; wrong=1; }
+done
+dropdb "$db"
+if [ "$wrong" = 0 ] && [ "$blocks" -ge 8 ]; then
+  echo "walkthrough: PASS, $blocks blocks print what the README says"
+else
+  echo "walkthrough: FAIL, of $blocks blocks"
+  exit 1
+fi

@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+0.2 stores branches in a new way. A database that uses 0.1 cannot be upgraded to it: merge or drop its branches, `disable` its tables and drop the extension before installing 0.2.
+
+### Added
+
+- `rowbranch.merge_from(text)`, which takes the changes of a branch into the session's branch, in either direction between a branch and the one it was made from, as often as wanted.
+- `rowbranch.conflicts_from(text)`, which lists the rows in conflict before such a merge, and `rowbranch.resolve(text, regclass, jsonb, text)`, which decides one of them for one side or the other.
+- `rowbranch.create_tag(text)`, `rowbranch.drop_tag(text)` and `rowbranch.tags()`: a tag names what `main` holds at that moment, and a session that sets `rowbranch.branch` to it goes on reading that.
+- `rowbranch.history(regclass, jsonb)`, which shows a row as each tag saw it and as it is now.
+- `rowbranch.conflicts(text)` returns the columns that clash in `columns`.
+
+### Changed
+
+- An enabled table stays the table it was, with its own indexes and constraints, instead of becoming a view.
+- A merge combines a row that both sides changed column by column. It is a conflict only where both gave one column different values, where one side deleted the row, or where both inserted it.
+- A table can be enabled while branches exist.
+
 ## [0.1.2] - 2026-12-14
 
 ### Fixed

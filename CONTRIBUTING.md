@@ -20,7 +20,7 @@ The C sources are in `src/`, and the install script is `pg_rowbranch--0.2.sql`.
 
 | Command | What it does |
 |---|---|
-| `bash test/run.sh` | Runs the SQL tests in `test/sql` and two checks with concurrent sessions, and prints `status=0` when all pass. |
+| `bash test/run.sh` | Runs the SQL tests in `test/sql`, the checks in `test/checks` that it can run on a server of its own, and the blocks of the README's walkthrough, and prints `status=0` when all pass. |
 | `PROBE=<file> bash test/run.sh` | Runs one SQL file on such a server and prints its output. |
 | `bash test/run-mutations.sh <name>...` | Breaks one place in a copy of the code, as `test/build.sh` lists them by name, and runs the tests on it. The tests should fail. |
 | `bash test/run-released-tests.sh [name]...` | Runs the SQL tests of the released version (`origin/main`) on this code and prints which still give the same output. |
