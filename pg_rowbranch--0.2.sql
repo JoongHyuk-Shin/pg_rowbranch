@@ -377,7 +377,10 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       LEFT JOIN LATERAL (SELECT rowbranch.method_that_excludes(i.indexrelid), k.conexclop::text
                            FROM pg_constraint k WHERE k.conrelid = tbl AND k.conindid = i.indexrelid AND k.contype = 'x') AS excluding(excludes_by, operators) ON i.indisexclusion
      CROSS JOIN LATERAL (SELECT (i.indisunique AND NOT i.indisexclusion OR excluding.excludes_by IS NOT NULL)
-                                AND i.indnatts < current_setting('max_index_keys')::integer
+                                AND i.indnatts + CASE WHEN i.indnullsnotdistinct AND NOT i.indimmediate
+                                                      THEN (SELECT count(*) FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
+                                                             WHERE a.attrelid = tbl AND a.attnum = ANY ((i.indkey::smallint[])[0:i.indnkeyatts - 1]) AND t.typarray = 0)
+                                                      ELSE 0 END < current_setting('max_index_keys')::integer
                                 AND concat(i.indexprs::text, i.indpred::text) !~ ':varattno 0 ',
                                 CASE WHEN i.indimmediate OR i.indisexclusion THEN excluding.excludes_by ELSE 'btree' END, excluding.operators) AS held(on_a_branch, excludes_by, operators)
      WHERE i.indrelid = tbl AND NOT i.indisprimary AND i.indisvalid
@@ -416,6 +419,7 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     beside record;
     change record;
+    made_again name[];
 BEGIN
     FOR beside IN SELECT * FROM (VALUES (storage.history, 5), (storage.layer, 2), (storage.layer_history, 7)) AS relation_beside(relid, fixed) LOOP
         FOR change IN SELECT string_agg(format('DROP COLUMN %I', o.beside_name), ', ' ORDER BY a.attgenerated = '') AS drops
@@ -430,6 +434,15 @@ BEGIN
         FOR change IN SELECT * FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o WHERE o.kind = 'renamed' LOOP
             EXECUTE format('ALTER TABLE %s RENAME COLUMN %I TO %I', beside.relid, change.beside_name, change.table_name);
         END LOOP;
+        made_again := ARRAY(SELECT copy.relname
+                              FROM pg_constraint k JOIN pg_index i ON i.indexrelid = k.conindid JOIN pg_class copy ON copy.oid = i.indexrelid
+                             WHERE k.conrelid = beside.relid AND k.condeferrable
+                               AND EXISTS (SELECT 1 FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
+                                             JOIN pg_attribute a ON a.attrelid = storage.relid AND a.attnum = o.attnum
+                                             JOIN pg_attribute s ON s.attrelid = beside.relid AND s.attnum = o.attnum + beside.fixed
+                                            WHERE o.kind = 'retyped' AND s.attnum = ANY (i.indkey::smallint[])
+                                              AND (SELECT typtype = 'e' FROM pg_type WHERE oid = s.atttypid) AND (SELECT typtype = 'd' FROM pg_type WHERE oid = a.atttypid)));
+        PERFORM rowbranch.drop_copy(storage.relid, format('rowbranch_storage.%I', named)::regclass) FROM unnest(made_again) AS named;
         FOR change IN SELECT o.*, a.atttypid, a.atttypmod, a.attcollation
                         FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
                         JOIN pg_attribute a ON a.attrelid = storage.relid AND a.attnum = o.attnum
@@ -441,6 +454,10 @@ BEGIN
                 NULL;
             END;
         END LOOP;
+        IF made_again <> '{}' THEN
+            PERFORM rowbranch.copy_index(c.to_copy, c.beside, c.named, c.unique_among_live_rows, c.excludes_by)
+               FROM rowbranch.copies_out_of_step(storage.relid, storage.history, storage.layer, storage.layer_history) AS c WHERE c.named = ANY (made_again);
+        END IF;
         FOR change IN SELECT o.*, a.atttypid, a.atttypmod, a.attcollation
                         FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
                         JOIN pg_attribute a ON a.attrelid = storage.relid AND a.attnum = o.attnum

@@ -205,8 +205,73 @@ UPDATE door SET colour = (CASE id WHEN 1 THEN 'green' ELSE 'red' END)::public.pa
 INSERT INTO door VALUES (3, 'green');
 INSERT INTO door VALUES (3, 'blue'), (4, 'blue');
 RESET rowbranch.branch;
+\pset format unaligned
+SELECT e.relid::regclass AS table_name, t.tgenabled AS copies_ask_by_themselves, count(*)
+  FROM rowbranch.enabled e JOIN pg_trigger t ON t.tgrelid = e.layer AND t.tgfoid = 'unique_key_recheck'::regproc GROUP BY 1, 2 ORDER BY 1, 2;
 ALTER TABLE door ALTER COLUMN inside TYPE public.shade;
+SELECT t.tgenabled AS copy_asks_by_itself_after_the_change
+  FROM rowbranch.enabled e JOIN pg_trigger t ON t.tgrelid = e.layer AND t.tgfoid = 'unique_key_recheck'::regproc WHERE e.relid = 'door'::regclass GROUP BY 1;
+\pset format aligned
 SELECT rowbranch.drop_branch('under_the_owner'), rowbranch.drop_branch('under_owner'), rowbranch.drop_branch('owner');
+
+CREATE TYPE public.pair AS (one integer, other integer);
+CREATE TABLE slot (id integer PRIMARY KEY, place integer, is_held boolean, note text, colour public.shade, both_sides public.pair,
+    CONSTRAINT slot_place EXCLUDE USING btree (place WITH =) WHERE (is_held) DEFERRABLE,
+    CONSTRAINT slot_note EXCLUDE USING btree (lower(note) WITH =) DEFERRABLE,
+    CONSTRAINT slot_colour UNIQUE (colour) DEFERRABLE,
+    CONSTRAINT slot_both UNIQUE (both_sides) DEFERRABLE);
+INSERT INTO slot VALUES (1, 1, true, 'a', 'red', '(1,1)'), (2, 2, true, 'b', 'green', '(2,2)');
+SELECT rowbranch.enable('slot');
+SELECT rowbranch.create_branch('slots');
+SET rowbranch.branch = 'slots';
+INSERT INTO slot VALUES (3, 1, false, 'c', 'blue', '(1,1)');
+UPDATE slot SET is_held = true WHERE id = 3;
+UPDATE slot SET note = 'A' WHERE id = 3;
+RESET rowbranch.branch;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE slot ALTER COLUMN colour TYPE public.paint;
+COMMIT;
+SET rowbranch.branch = 'slots';
+UPDATE slot SET colour = 'red' WHERE id = 3;
+UPDATE slot SET colour = (CASE id WHEN 1 THEN 'blue' ELSE 'red' END)::public.shade WHERE id IN (1, 3);
+UPDATE slot SET place = 3 - place WHERE id IN (1, 2);
+ANALYZE slot;
+UPDATE slot SET place = 3 - place WHERE id IN (1, 2);
+UPDATE slot SET place = 2 WHERE id = 1;
+ALTER TABLE slot ADD COLUMN extra integer DEFAULT 1;
+UPDATE slot SET place = 3 - place WHERE id IN (1, 2);
+UPDATE slot SET place = 1 WHERE id = 1;
+ALTER TABLE slot ALTER COLUMN place TYPE bigint;
+UPDATE slot SET place = 3 - place WHERE id IN (1, 2);
+UPDATE slot SET place = 2 WHERE id = 1;
+ALTER TABLE slot RENAME COLUMN place TO spot;
+ALTER TABLE slot RENAME TO opening;
+UPDATE opening SET spot = 3 - spot WHERE id IN (1, 2);
+UPDATE opening SET spot = 1 WHERE id = 1;
+SELECT * FROM opening ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('slots');
+
+SELECT format('CREATE TABLE %I (id integer PRIMARY KEY, place integer, %s, CONSTRAINT %s UNIQUE (place) DEFERRABLE, CONSTRAINT %s UNIQUE NULLS NOT DISTINCT (%s%s) DEFERRABLE);', named,
+              string_agg(format('v%s %s', n, CASE WHEN n IN (15, 16) THEN 'text' ELSE 'integer[]' END), ', '), named || '_place', named || '_values', string_agg(format('v%s', n), ', ') FILTER (WHERE n < 17), last_one),
+       format('INSERT INTO %I (id, place) VALUES (1, 1);', named), format('SELECT rowbranch.enable(%L);', named)
+  FROM (VALUES ('wide', ') INCLUDE (v17'), ('wider', ', v17')) AS made(named, last_one) CROSS JOIN generate_series(1, 17) AS n GROUP BY named, last_one ORDER BY named \gexec
+SELECT rowbranch.create_branch('widths');
+SET rowbranch.branch = 'widths';
+INSERT INTO wide (id, place) VALUES (2, 2);
+INSERT INTO wider (id, place) VALUES (2, 2);
+INSERT INTO wider (id, place) VALUES (3, 1);
+UPDATE wider SET place = 3 - place;
+RESET rowbranch.branch;
+ALTER TABLE wider DROP CONSTRAINT wider_values;
+ALTER TABLE wider ADD CONSTRAINT wider_values UNIQUE NULLS NOT DISTINCT (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17) DEFERRABLE;
+SELECT rowbranch.merge('widths');
+SET rowbranch.branch = 'widths';
+UPDATE wider SET v17 = '{1}' WHERE id = 2;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('widths');
+SELECT id, place, v17 FROM wider ORDER BY id;
+SELECT rowbranch.drop_branch('widths');
 
 ALTER TABLE seat ADD COLUMN row_number integer;
 SET rowbranch.branch = 'taker';
@@ -240,6 +305,6 @@ RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('under'), rowbranch.drop_branch('b'), rowbranch.drop_branch('at_once'), rowbranch.drop_branch('taker');
 DROP SCHEMA held, plain CASCADE;
 DROP DOMAIN public.paint;
-DROP TYPE public.shade;
+DROP TYPE public.shade, public.pair;
 DROP OWNED BY regress_rb_sitter;
 DROP ROLE regress_rb_sitter;

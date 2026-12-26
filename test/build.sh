@@ -1721,8 +1721,26 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/if (scan->xs_recheck \&\& !is_same_value(/if (false \&\& !is_same_value(/' src/deferred.c
     grep -c 'if (false && !is_same_value(' src/deferred.c ;;
   unique_copy_of_an_index_that_fills_the_keys)
-    sed -i "s/^                                AND i.indnatts < current_setting('max_index_keys')::integer\$/                                AND true/" pg_rowbranch--0.2.sql
-    grep -c '^                                AND true$' pg_rowbranch--0.2.sql ;;
+    in_function copies_wanted "ELSE 0 END < current_setting('max_index_keys')::integer" 'ELSE 0 END < 100' ;;
+  copy_of_a_deferrable_constraint_with_more_columns_than_an_index_takes)
+    in_function copies_wanted ' AND t.typarray = 0)' ' AND false)' ;;
+  copy_of_a_deferrable_constraint_counts_included_arrays_twice)
+    in_function copies_wanted '(i.indkey::smallint[])[0:i.indnkeyatts - 1]' 'i.indkey::smallint[]' ;;
+  copy_of_a_deferrable_constraint_kept_when_an_enum_becomes_its_domain)
+    in_function follow_columns 'k.conrelid = beside.relid AND k.condeferrable' 'k.conrelid = beside.relid AND false' ;;
+  copy_of_a_deferrable_constraint_made_again_as_a_new_one)
+    in_function follow_columns "IF made_again <> '{}' THEN" 'IF false THEN' ;;
+  constraint_that_can_be_deferred_asked_about_without_a_copy)
+    in_function layer_triggers_wanted ' AND EXISTS (SELECT 1 FROM rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) w WHERE w.indexrelid = t.tgconstrindid AND w.unique_among_live_rows)' '' ;;
+  condition_of_a_deferrable_constraint_not_watched)
+    sed -i 's/^\tpull_varattnos((Node \*) RelationGetIndexPredicate(held_by), 1, &watched->columns);$/\t(void) RelationGetIndexPredicate(held_by);/' src/deferred.c
+    grep -c '^	(void) RelationGetIndexPredicate(held_by);$' src/deferred.c ;;
+  expressions_of_a_deferrable_constraint_not_watched)
+    sed -i 's/^\tpull_varattnos((Node \*) RelationGetIndexExpressions(held_by), 1, &watched->columns);$/\t(void) RelationGetIndexExpressions(held_by);/' src/deferred.c
+    grep -c '^	(void) RelationGetIndexExpressions(held_by);$' src/deferred.c ;;
+  question_about_a_value_kept_when_it_is_outdated)
+    sed -i 's/^\treturn SPI_plan_is_valid(plan) \&\& SearchPath/\treturn SearchPath/' src/deferred.c
+    grep -c '^	return SearchPathMatchesCurrentEnvironment(source->search_path) &&$' src/deferred.c ;;
   copy_of_an_index_on_the_whole_row)
     OLD='                                AND concat(i.indexprs::text, i.indpred::text) !~ '\'':varattno 0 '\'',
 ' NEW='                                AND true,
