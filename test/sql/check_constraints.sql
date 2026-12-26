@@ -275,7 +275,7 @@ SET LOCAL enable_seqscan = off;
 DISCARD PLANS;
 CREATE TABLE without_expressions (id integer PRIMARY KEY);
 CREATE FUNCTION pg_temp.expressions_read(OUT scans bigint, OUT fetched bigint) LANGUAGE sql AS $$
-    SELECT seq_scan + idx_scan, idx_tup_fetch FROM pg_stat_xact_sys_tables WHERE relid = 'pg_attrdef'::regclass
+    SELECT seq_scan + idx_scan, seq_tup_read + idx_tup_fetch FROM pg_stat_xact_sys_tables WHERE relid = 'pg_attrdef'::regclass
 $$;
 SELECT rowbranch.enable('tenant_1.orders');
 COMMENT ON TABLE tenant_5.orders IS 'the enabled tables are in the cache';
@@ -292,6 +292,19 @@ COMMENT ON TABLE tenant_5.orders IS 'the enabled tables are in the cache';
 SELECT * FROM pg_temp.expressions_read() \gset
 COMMENT ON TABLE tenant_5.orders IS 'three more tables with a generated column';
 SELECT :scans_beside_one AS scans_beside_one, scans - :scans - :scans_beside_one AS more_scans, fetched - :fetched - :fetched_beside_one AS more_expressions FROM pg_temp.expressions_read();
+SET LOCAL enable_seqscan = on;
+ANALYZE pg_catalog.pg_attrdef;
+DISCARD PLANS;
+COMMENT ON TABLE tenant_5.orders IS 'the plan is made while few tables have defaults';
+SELECT * FROM pg_temp.expressions_read() \gset
+COMMENT ON TABLE tenant_5.orders IS 'four tables with a generated column';
+SELECT fetched - :fetched AS fetched_beside_four FROM pg_temp.expressions_read() \gset
+SET LOCAL event_triggers = off;
+DO $$ BEGIN FOR n IN 1..200 LOOP EXECUTE format('CREATE TABLE not_enabled_%s (a integer DEFAULT 1, b integer DEFAULT 2)', n); END LOOP; END $$;
+SET LOCAL event_triggers = on;
+SELECT * FROM pg_temp.expressions_read() \gset
+COMMENT ON TABLE tenant_5.orders IS 'the same beside 200 tables with defaults that are not enabled';
+SELECT fetched - :fetched - :fetched_beside_four AS more_expressions_beside_other_tables FROM pg_temp.expressions_read();
 ROLLBACK;
 RESET track_functions;
 SELECT rowbranch.check_is_copied(held_by => 0, layer_check => 0) AS nothing_to_copy_from_a_dropped_check;

@@ -47,7 +47,18 @@ SQL
   echo "enabled tables with a CHECK and a generated column=$(psql -X -q -At -d "$db" -c 'select count(*) from rowbranch.enabled')"
 }
 
-for db in rowbranch_ddl_plain rowbranch_ddl rowbranch_ddl_checked; do dropdb --if-exists "$db" 2>/dev/null; createdb "$db"; done
+with_other_tables() {
+  local db=$1 wanted=$2
+  psql -X -q -v ON_ERROR_STOP=1 -At -d "$db" > /dev/null <<SQL
+set event_triggers = off;
+select format('create table other_%s (a integer default 1, b integer default 2)', n) from generate_series(1, $wanted) n
+\gexec
+vacuum analyze;
+SQL
+  echo "other tables with two defaults each=$wanted"
+}
+
+for db in rowbranch_ddl_plain rowbranch_ddl rowbranch_ddl_checked rowbranch_ddl_beside; do dropdb --if-exists "$db" 2>/dev/null; createdb "$db"; done
 psql -X -q -At -d rowbranch_ddl -c 'create extension pg_rowbranch'
 echo "bench ddl secs=$secs reps=$reps clients=1 statements='CREATE TABLE gate_probe (id integer); DROP TABLE gate_probe;' server=$(psql -X -q -At -d rowbranch_ddl -c 'show server_version')"
 echo "database without the extension: $(pairs rowbranch_ddl_plain)"
@@ -63,6 +74,14 @@ for count in 0 100 300; do
   echo "extension, $tables: $(pairs rowbranch_ddl_checked)"
   echo "extension, $tables: $(latencies rowbranch_ddl_checked comment.sql "COMMENT ON TABLE")"
 done
+psql -X -q -At -d rowbranch_ddl_beside -c 'create extension pg_rowbranch' -c 'create table beside (id integer)'
+tables=$(with_checked_tables rowbranch_ddl_beside 10)
+for count in 0 5000; do
+  others=$(with_other_tables rowbranch_ddl_beside "$count")
+  echo "extension, $tables, $others: $(pairs rowbranch_ddl_beside)"
+  echo "extension, $tables, $others: $(latencies rowbranch_ddl_beside comment.sql "COMMENT ON TABLE")"
+done
+dropdb rowbranch_ddl_beside
 dropdb rowbranch_ddl_checked
 dropdb rowbranch_ddl
 dropdb rowbranch_ddl_plain

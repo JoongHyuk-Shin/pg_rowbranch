@@ -1182,7 +1182,7 @@ CREATE FUNCTION rowbranch.expressions_are_copied(of_table pg_node_tree, of_histo
 LANGUAGE c IMMUTABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_expressions_are_copied';
 
 CREATE FUNCTION rowbranch.expressions_out_of_step(tables rowbranch.enabled[]) RETURNS TABLE (relid regclass)
-LANGUAGE sql STABLE AS $$
+LANGUAGE sql STABLE SET enable_seqscan = off AS $$
     WITH of_table AS MATERIALIZED (
         SELECT d.adrelid, d.adnum, d.adbin FROM pg_attrdef d WHERE d.adrelid = ANY (ARRAY(SELECT e.relid::oid FROM unnest(tables) e))
     ), relation AS MATERIALIZED (
