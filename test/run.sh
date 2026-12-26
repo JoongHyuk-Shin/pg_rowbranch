@@ -61,6 +61,7 @@ PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/ddl_
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/calls_beside_drop.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/following_beside_ddl.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/rows_in_key_order.sh" || status=1
+PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/vacuum_beside_a_write.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/merge_sources.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/many_databases.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/subscriptions.sh" || status=1
@@ -70,5 +71,6 @@ PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/pg_u
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/not_preloaded.sh" || status=1
 grep -E 'TRAP|PANIC' "$run/server.log" | sort | uniq -c | head -5 || true
 grep -cE 'terminated by signal' "$run/server.log" | sed 's/^/backends terminated by a signal: /' || true
+if grep -E 'resource was not closed' "$run/server.log" | sed 's/.*WARNING/WARNING/' | sort | uniq -c | head -5 | grep .; then status=1; fi
 echo "status=$status"
 exit $status

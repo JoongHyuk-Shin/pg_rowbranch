@@ -3745,16 +3745,20 @@ static void
 finish_with_the_statement_noted(QueryDesc *query_desc)
 {
 	RowbranchStatement statement_of_the_caller = rowbranch_statement;
+	RowbranchRecordings recordings = {.lasting = query_desc->estate->es_query_cxt,.outer = rowbranch_recordings};
 	int			security_context;
 	bool		is_relayed = rowbranch_run_as_nested_in_the_relay(&security_context);
 
 	rowbranch_statement = statement_of(query_desc, &statement_of_the_caller);
+	rowbranch_recordings = &recordings;
 	PG_TRY();
 	{
 		finish_with_the_errors_of_the_table(query_desc);
+		rowbranch_close_recordings(&recordings);
 	}
 	PG_FINALLY();
 	{
+		rowbranch_recordings = recordings.outer;
 		rowbranch_statement = statement_of_the_caller;
 		rowbranch_go_on_with_the_relay(is_relayed, security_context);
 	}
@@ -4146,7 +4150,7 @@ run_claims_of(QueryDesc *query_desc)
 	if (claims != NIL)
 		*command_now = estate->es_snapshot->curcid;
 	if (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)
-		AfterTriggerEndQuery(estate);
+		rowbranch_fire_after_triggers(estate);
 }
 
 static bool

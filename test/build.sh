@@ -542,13 +542,13 @@ case "$mutation" in
     sed -i 's/add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ALWAYS, &history);/add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ON_ORIGIN, \&history);/' src/storage.c
     grep -c 'truncating, TRIGGER_FIRES_ON_ORIGIN' src/storage.c ;;
   truncate_records_nothing)
-    sed -i 's/^\t\trecord_superseded_version(target, trigdata->tg_trigger, source, truncated, false);$/\t\t(void) target;/' src/history.c
-    grep -c '(void) target;' src/history.c ;;
+    sed -i 's/^\t\trecord_superseded_version(recording, source, truncated, false);$/\t\t(void) recording;/' src/history.c
+    grep -c '(void) recording;' src/history.c ;;
   truncate_records_the_rows_of_its_snapshot)
     sed -i 's/rows_at_the_truncation = RegisterSnapshot(GetLatestSnapshot());/rows_at_the_truncation = RegisterSnapshot(GetTransactionSnapshot());/' src/history.c
     grep -c 'rows_at_the_truncation = RegisterSnapshot(GetTransactionSnapshot());' src/history.c ;;
   truncate_records_absent_rows)
-    sed -i 's/^\t\trecord_superseded_version(target, trigdata->tg_trigger, source, truncated, false);$/\t\trecord_superseded_version(target, trigdata->tg_trigger, source, truncated, true);/' src/history.c
+    sed -i 's/^\t\trecord_superseded_version(recording, source, truncated, false);$/\t\trecord_superseded_version(recording, source, truncated, true);/' src/history.c
     grep -c 'truncated, true);' src/history.c ;;
   truncate_reaches_the_table_from_a_branch)
     sed -i 's/^\tif (rowbranch_branch_of_the_session() != NULL)$/\tif (false)/' src/history.c
@@ -3460,11 +3460,11 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   key_index_of_a_history_found_once)
     OLD='	if (!list_member_oid(indexes_of_the_history, target->key_index_oid))' NEW='	if (!OidIsValid(target->key_index_oid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   history_of_a_row_read_to_its_start)
-    OLD='		if (is_in_order)
+    OLD='		if (recording->is_in_order)
 			break;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   oldest_record_of_a_row_taken_for_the_last)
-    OLD='index_getnext_slot(scan, ForwardScanDirection' NEW='index_getnext_slot(scan, BackwardScanDirection' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+    OLD='index_getnext_slot(recording->lookup, ForwardScanDirection' NEW='index_getnext_slot(recording->lookup, BackwardScanDirection' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   records_of_main_not_kept_in_order)
     OLD='(%s, rb_died_seq DESC) WITH (deduplicate_items = off)'"'"', history_name' NEW='(%s)'"'"', history_name' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   records_of_the_layers_not_kept_in_order)
@@ -3472,8 +3472,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   widest_keys_refused)
     OLD='current_setting('"'"'max_index_keys'"'"')::integer THEN' NEW='100 THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   records_out_of_order_taken_as_in_order)
-    OLD='		if (is_in_order)
-' NEW='		if (is_in_order || true)
+    OLD='		if (recording->is_in_order)
+' NEW='		if (recording->is_in_order || true)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   order_of_the_records_taken_for_a_part_of_the_key)
     in_function keys_out_of_step " || CASE WHEN count(*) < of_the_history.indnkeyatts THEN ' 4' ELSE '' END" '' ;;
@@ -4112,7 +4112,7 @@ BEGIN
 	}
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   copied_rows_taken_as_there_from_the_start)
-    OLD='	record_superseded_version(history_target_of(trigger), trigger, layer_table, ' NEW='	(void) (' perl -0pi -e 's/\Q$ENV{OLD}\E(.*?), true\);/$places++; "$ENV{NEW}$1);"/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+    OLD='	record_superseded_version(recording, layer_table, ' NEW='	(void) (' perl -0pi -e 's/\Q$ENV{OLD}\E(.*?), true\);/$places++; "$ENV{NEW}$1);"/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   indexes_of_copied_rows_computed_by_the_owner_of_the_extension)
     OLD='SetUserIdAndSecContext(PG_GETARG_OID(3), ' NEW='SetUserIdAndSecContext(owner, ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   key_compared_by_names_for_a_role_with_policies)
@@ -4378,6 +4378,97 @@ BEGIN
   key_another_row_took_written_over_by_a_merge)
     OLD='	tombstone_flag->expr = (Expr *) revives_or_refuses;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  history_opened_for_every_row_of_a_statement)
+    OLD='	rowbranch_recordings = &recordings;
+' NEW='	rowbranch_recordings = NULL;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  history_opened_for_every_row_of_a_copy)
+    OLD='	rowbranch_recordings = &recordings;
+' NEW='	rowbranch_recordings = NULL;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  history_left_open_after_a_statement)
+    OLD='		rowbranch_close_recordings(&recordings);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  history_left_open_after_a_copy)
+    OLD='		rowbranch_close_recordings(&recordings);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  history_left_open_after_a_truncate)
+    OLD='	close_recording(recording);
+	ExecDropSingleTupleTableSlot(row);
+' NEW='	ExecDropSingleTupleTableSlot(row);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_left_open_after_rows_are_copied)
+    OLD='	close_recording(recording);
+	AtEOXact_GUC(' NEW='	AtEOXact_GUC(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_left_open_as_a_cursor_opens)
+    OLD='		AfterTriggerEndQuery(estate);
+		rowbranch_close_recordings(&recordings);
+' NEW='		AfterTriggerEndQuery(estate);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_left_open_by_a_row_outside_of_a_statement)
+    OLD='	if (rowbranch_recordings == NULL)
+		close_recording(recording);
+' NEW='	(void) recording;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_opened_by_a_cursor_kept_for_the_statement_around_it)
+    OLD='		rowbranch_fire_after_triggers(estate);
+' NEW='		AfterTriggerEndQuery(estate);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  history_opened_by_a_nested_statement_kept_for_the_one_around_it)
+    OLD='	rowbranch_recordings = &recordings;
+' NEW='	if (rowbranch_recordings == NULL)
+		rowbranch_recordings = &recordings;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  history_taken_as_open_after_a_statement_failed)
+    OLD='	}
+	PG_FINALLY();
+	{
+		rowbranch_recordings = recordings.outer;
+' NEW='		rowbranch_recordings = recordings.outer;
+	}
+	PG_FINALLY();
+	{
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  history_taken_as_open_after_a_cursor_failed)
+    OLD='	}
+	PG_FINALLY();
+	{
+		rowbranch_recordings = recordings.outer;
+	}
+' NEW='		rowbranch_recordings = recordings.outer;
+	}
+	PG_FINALLY();
+	{
+	}
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_held_open_through_ddl_between_two_rows)
+    OLD='	rowbranch_close_every_recording();
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  history_held_open_through_ddl_further_down)
+    OLD='recordings != NULL; recordings = recordings->outer)' NEW='recordings != NULL; recordings = NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_closed_as_if_the_subtransaction_had_opened_it)
+    OLD='	CurrentResourceOwner = recording->owner;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_of_one_table_taken_for_that_of_another)
+    OLD='		if (recording->trigger_oid == trigger->tgoid)
+' NEW='		if (recording->trigger_oid != InvalidOid)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_opened_in_the_memory_of_a_row)
+    OLD='MemoryContextSwitchTo(rowbranch_recordings->lasting);' NEW='MemoryContextSwitchTo(CurrentMemoryContext);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  last_record_looked_up_in_the_memory_of_a_row)
+    OLD='MemoryContextSwitchTo(recording->estate->es_query_cxt);' NEW='CurrentMemoryContext;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  index_of_a_history_pinned_between_two_rows)
+    OLD='	index_rescan(recording->lookup, NULL, recording->key_count, NULL, 0);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  record_of_a_history_pinned_between_two_rows)
+    OLD='	ExecClearTuple(candidate);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_closed_while_a_row_is_recorded)
+    OLD='	recording->is_in_use = true;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  values_computed_for_a_record_kept_to_the_end_of_the_statement)
+    OLD='	ResetPerTupleExprContext(recording->estate);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

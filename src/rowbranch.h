@@ -109,6 +109,16 @@ typedef struct RowbranchRewrite
 	RowbranchDrawing *drawing;
 } RowbranchRewrite;
 
+typedef struct Recording Recording;
+
+typedef struct RowbranchRecordings
+{
+	MemoryContext lasting;
+	Recording  *open;
+	struct RowbranchRecordings *outer;
+} RowbranchRecordings;
+
+extern RowbranchRecordings *rowbranch_recordings;
 extern RowbranchRewrite rowbranch_rewrite;
 extern RowbranchStatement rowbranch_statement;
 extern bool rowbranch_writes_are_copies;
@@ -162,6 +172,9 @@ extern void rowbranch_watch_write(ModifyTableState *writer, bool is_of_a_merge);
 extern void rowbranch_call_truncate_triggers(Oid table_oid, bool is_over);
 extern void rowbranch_note_key_statement_of_the_table(void);
 extern bool rowbranch_is_enabled_table(Oid table_oid);
+extern void rowbranch_close_recordings(RowbranchRecordings *recordings);
+extern void rowbranch_close_every_recording(void);
+extern void rowbranch_fire_after_triggers(EState *estate);
 extern void rowbranch_mark_as_replaced(Oid table_oid, const char *statement);
 extern void rowbranch_refuse_snapshot_older_than_the_mark(Snapshot snapshot, Oid table_oid);
 extern void rowbranch_refuse_snapshot_older_than_any_mark(Snapshot snapshot);

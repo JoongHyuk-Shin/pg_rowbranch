@@ -103,10 +103,12 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
 	RowbranchRewrite rewrite_in_the_caller = rowbranch_rewrite;
 	bool		followed_in_the_caller = rowbranch_follows_what_is_there_now;
+	RowbranchRecordings recordings = {.lasting = CurrentMemoryContext,.outer = rowbranch_recordings};
 	Node	   *query_of_the_snapshot = branch != NULL && !IsolationUsesXactSnapshot() ? query_run_under_the_snapshot_of(statement->utilityStmt) : NULL;
 	bool		may_write = query_of_the_snapshot != NULL && !IsA(query_of_the_snapshot, ExecuteStmt) && may_write_enabled_table(query_of_the_snapshot);
 	bool		takes_its_snapshot_behind_the_lock = may_write || (query_of_the_snapshot != NULL && may_lock_rows_of_enabled_table(query_of_the_snapshot));
 
+	rowbranch_close_every_recording();
 	if (rowbranch_rewrite.drawing != NULL && context != PROCESS_UTILITY_SUBCOMMAND && GetCommandLogLevel(statement->utilityStmt) == LOGSTMT_DDL)
 		rowbranch_follow_what_is_drawn();
 	if (IsA(statement->utilityStmt, TruncateStmt) && route_truncate((TruncateStmt *) statement->utilityStmt, branch))
@@ -146,6 +148,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		PushActiveSnapshot(GetTransactionSnapshot());
 	}
 	rowbranch_follows_what_is_there_now = false;
+	rowbranch_recordings = &recordings;
 	PG_TRY();
 	{
 		if (alters_a_table)
@@ -162,9 +165,11 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 			rowbranch_note_the_rows_rewritten();
 			rowbranch_renew_the_decisions();
 		}
+		rowbranch_close_recordings(&recordings);
 	}
 	PG_FINALLY();
 	{
+		rowbranch_recordings = recordings.outer;
 		truncate_restarts_identity = restarts_identity_in_the_caller;
 		rowbranch_rewrite = rewrite_in_the_caller;
 		rowbranch_follows_what_is_there_now = followed_in_the_caller;
