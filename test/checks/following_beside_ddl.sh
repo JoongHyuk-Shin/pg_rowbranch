@@ -153,6 +153,20 @@ for change in "alter qty set not null" "drop constraint asked_pkey, add primary 
 done
 beside "a tag is made while a table that a key joins to another is rewritten again" "lock table rowbranch.branch_list in share mode" "$the_second_waits" "do \$\$ begin perform rowbranch.create_tag('rewritten'); end \$\$" \
   "alter table referencing alter qty type int"
+q > /dev/null <<SQL
+select rowbranch.drop_tag('rewritten');
+create table named (id int primary key);
+insert into named values (1);
+create table naming (id int primary key, named int);
+alter table naming add constraint names foreign key (named) references named not valid;
+select rowbranch.enable('named'), rowbranch.enable('naming');
+set event_triggers = off;
+alter table naming validate constraint names;
+SQL
+PGAPPNAME=third q -c "begin" -c "lock table naming in share update exclusive mode" -c "$(until_it_is_so "exists (select from pg_stat_activity where application_name = 'first' and wait_event = 'PgSleep')")" -c "commit" > /dev/null &
+q -c "$(until_it_is_so "exists (select from pg_locks where relation = 'naming'::regclass and mode = 'ShareUpdateExclusiveLock' and granted)")"
+beside "a key is followed above READ COMMITTED while the table it references is disabled" "select rowbranch.disable('named')" "$the_second_waits" "begin isolation level repeatable read; comment on table plain is 'beside a key'; commit"
+wait
 dropdb "$db"
 echo "following_beside_ddl: DDL that brings another table in step beside a second session: wrong=$wrong names=$names left_out_of_step_by_a_disable=$left written_after_the_column=$written kept_for_a_branch=$kept left_out_of_step_by_a_rewrite=$remade changed_on_a_branch_made_beside_a_rewrite=${checked//$'\n'/ }"
 if [ "$wrong" = 0 ] && [ "$names" = two,three ] && [ "$left" = 0 ] && [ "$written" = '1|2' ] && [ "$kept" = a1,b1 ] && [ "$remade" = "checks 0, not null 0, triggers 0" ] && [ "$checked" = $'1\nERROR:  23514' ]; then echo "following_beside_ddl: PASS"; else echo "following_beside_ddl: FAIL"; exit 1; fi
