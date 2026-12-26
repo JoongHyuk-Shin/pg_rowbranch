@@ -127,7 +127,7 @@ static Node *column_as_its_base_type(Oid beside_oid, AttrNumber attnum);
 static Node *column_with_null_as_a_value(Oid beside_oid, AttrNumber attnum);
 static List *qualified_name_of_the_operator(Oid operator_oid);
 static void exclude_among_one_branch(IndexStmt *copy, const char *excludes_by, Oid beside_oid);
-static bool every_operator_is_of(Relation index, Oid access_method, int strategy);
+static bool every_operator_is_of(ArrayType *operators, oidvector *classes, Oid access_method, int strategy);
 static bool every_class_is_known(HeapTuple index);
 static bool every_type_is_known(HeapTuple index);
 static bool is_known_type(Oid type_oid, bool of_an_extension_too);
@@ -1125,39 +1125,34 @@ exclude_among_one_branch(IndexStmt *copy, const char *excludes_by, Oid beside_oi
 Datum
 rowbranch_method_that_excludes(PG_FUNCTION_ARGS)
 {
-	Relation	index = index_open(PG_GETARG_OID(0), AccessShareLock);
-	Oid			access_method = index->rd_rel->relam;
+	ArrayType  *operators = PG_GETARG_ARRAYTYPE_P(0);
+	oidvector  *classes = (oidvector *) PG_GETARG_POINTER(1);
+	Oid			access_method = PG_GETARG_OID(2);
 	const char *method = NULL;
 
-	if (!index->rd_index->indisexclusion)
-	{
-		index_close(index, AccessShareLock);
-		PG_RETURN_NULL();
-	}
 	if (access_method == GIST_AM_OID || access_method == BTREE_AM_OID)
 		method = access_method == GIST_AM_OID ? "gist" : "btree";
-	else if (every_operator_is_of(index, BTREE_AM_OID, BTEqualStrategyNumber))
+	else if (every_operator_is_of(operators, classes, BTREE_AM_OID, BTEqualStrategyNumber))
 		method = "btree";
-	else if (every_operator_is_of(index, GIST_AM_OID, InvalidStrategy))
+	else if (every_operator_is_of(operators, classes, GIST_AM_OID, InvalidStrategy))
 		method = "gist";
-	index_close(index, AccessShareLock);
 	if (method == NULL)
 		PG_RETURN_NULL();
 	PG_RETURN_DATUM(DirectFunctionCall1(namein, CStringGetDatum(method)));
 }
 
 static bool
-every_operator_is_of(Relation index, Oid access_method, int strategy)
+every_operator_is_of(ArrayType *operators, oidvector *classes, Oid access_method, int strategy)
 {
-	Oid		   *operators;
-	Oid		   *functions;
-	uint16	   *strategies;
+	Oid		   *operator = (Oid *) ARR_DATA_PTR(operators);
+	int			key_columns = ArrayGetNItems(ARR_NDIM(operators), ARR_DIMS(operators));
 
-	RelationGetExclusionInfo(index, &operators, &functions, &strategies);
-	for (int place = 0; place < IndexRelationGetNumberOfKeyAttributes(index); place++)
+	for (int place = 0; place < key_columns; place++)
 	{
-		Oid			default_class = GetDefaultOpClass(index->rd_opcintype[place], access_method);
-		int			found = OidIsValid(default_class) ? get_op_opfamily_strategy(operators[place], get_opclass_family(default_class)) : InvalidStrategy;
+		Oid			family;
+		Oid			type_oid;
+		Oid			default_class = get_opclass_opfamily_and_input_type(classes->values[place], &family, &type_oid) ? GetDefaultOpClass(type_oid, access_method) : InvalidOid;
+		int			found = OidIsValid(default_class) ? get_op_opfamily_strategy(operator[place], get_opclass_family(default_class)) : InvalidStrategy;
 
 		if (found == InvalidStrategy || (strategy != InvalidStrategy && found != strategy))
 			return false;

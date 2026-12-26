@@ -2979,7 +2979,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	else if' NEW='		method = NULL;
 	else if' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   spgist_exclusions_without_a_copy)
-    OLD='	else if (every_operator_is_of(index, GIST_AM_OID, InvalidStrategy))
+    OLD='	else if (every_operator_is_of(operators, classes, GIST_AM_OID, InvalidStrategy))
 ' NEW='	else if (false)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   copies_of_exclusions_dropped_as_indexes)
@@ -3512,10 +3512,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_left_by_pg_upgrade_dropped_by_enable)
     OLD="    PERFORM rowbranch.refuse_left_behind(NULL);
 " NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
-  index_that_excludes_nothing_asked_for_its_operators)
-    OLD='	if (!index->rd_index->indisexclusion)
-' NEW='	if (false)
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  index_of_an_exclusion_opened_for_every_ddl)
+    in_function copies_wanted 'FROM pg_constraint k WHERE' 'FROM pg_constraint k WHERE pg_relation_size(i.indexrelid) IS NOT NULL AND' ;;
   part_of_a_key_matched_in_full_let_through)
     OLD="CASE WHEN held.confmatchtype = 'f' THEN 1 ELSE cardinality(held.conkey) END, referenced_rows" NEW="cardinality(held.conkey), referenced_rows" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   tag_reads_a_table_enabled_after_it)

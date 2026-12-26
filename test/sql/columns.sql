@@ -655,7 +655,6 @@ SELECT e.relid AS of_table, i.indisvalid AS valid,
 CREATE TABLE indexed (id integer PRIMARY KEY, email text UNIQUE, k integer, h integer, v integer, w integer);
 CREATE INDEX indexed_k ON indexed (k DESC) INCLUDE (v) WHERE v > 0;
 CREATE INDEX indexed_h ON indexed USING hash (h);
-SELECT rowbranch.method_that_excludes('indexed_h') IS NULL AS a_hash_index_excludes_nothing;
 CREATE INDEX indexed_lower ON indexed (lower(email));
 CREATE INDEX indexed_whole ON indexed (v) WHERE indexed IS NOT NULL;
 SELECT rowbranch.enable('indexed');
