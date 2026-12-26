@@ -678,8 +678,7 @@ ALTER TABLE lot ADD COLUMN no serial CHECK (1 / (no - 3) < 1);
 ERROR:  division by zero
 DETAIL:  Branch "b" reads or changed such a row of table "lot".
 ALTER TABLE own.vault ADD COLUMN held_by integer DEFAULT until_two() NOT NULL;
-ERROR:  column "held_by" of table own.vault would be null in a row of a branch
-DETAIL:  Branch "b" reads or changed such a row.
+ERROR:  column "held_by" of table own.vault is null in a row that branch "b" reads or changed
 ALTER TABLE step ADD COLUMN more serial, DROP COLUMN v;
 ERROR:  table public.step, enabled for branching, cannot be rewritten while a branch exists
 HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity, and others with a default or none, but no generated ones, and do nothing else.

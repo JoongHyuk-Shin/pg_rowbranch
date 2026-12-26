@@ -792,8 +792,7 @@ ALTER TABLE seat ALTER COLUMN row_no TYPE integer USING row_no::integer;
 ERROR:  could not create unique index "seat_row_no_key"
 DETAIL:  Key (row_no)=(2) is duplicated in the rows that branch "b" reads or changed.
 ALTER TABLE seat ALTER COLUMN side TYPE varchar(5) USING nullif(side, 'aisle');
-ERROR:  column "side" of table public.seat would be null in a row of a branch
-DETAIL:  Branch "b" reads or changed such a row.
+ERROR:  column "side" of table public.seat is null in a row that branch "b" reads or changed
 ALTER TABLE seat ALTER COLUMN side TYPE varchar(5) USING replace(side, 'aisle', 'none');
 ERROR:  check constraint "seat_side_check" of relation "seat" is violated by some row
 DETAIL:  Branch "b" reads such a row.
@@ -804,8 +803,7 @@ ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot % 2) STORED U
 ERROR:  could not create unique index "seat_held_key"
 DETAIL:  Key (held)=(1) is duplicated in the rows that branch "b" reads or changed.
 ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (nullif(spot, 3)) STORED NOT NULL;
-ERROR:  column "held" of table public.seat would be null in a row of a branch
-DETAIL:  Branch "b" reads or changed such a row.
+ERROR:  column "held" of table public.seat is null in a row that branch "b" reads or changed
 ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot) STORED CHECK (held < 3);
 ERROR:  check constraint "seat_held_check" of relation "seat" is violated by some row
 DETAIL:  Branch "b" reads such a row.

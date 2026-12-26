@@ -656,8 +656,8 @@ case "$mutation" in
   rewrite_asks_a_tag_older_than_the_table)
     OLD='     WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
-  branch_of_a_null_not_named)
-    OLD='DETAIL = whose_row;' NEW='DETAIL = left(whose_row, 0);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  branch_of_a_null_named_twice)
+    OLD='if (strstr(raised->message, psprintf(' NEW='if (strstr("", psprintf(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   rewrite_converts_the_values_of_a_row_that_was_not_there)
     OLD='if (is_left && tells_of_no_row(' NEW='if (false && tells_of_no_row(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   rows_a_branch_deleted_left_out_of_a_rewrite)
@@ -828,9 +828,9 @@ case "$mutation" in
        AND EXISTS (SELECT 1 FROM pg_depend d' NEW='WHERE e.relid = tbl
        AND EXISTS (SELECT 1 FROM pg_depend d' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   fault_behind_a_rewrite_names_no_branch)
-    OLD='	if (!names_a_reader(raised->detail, readers) && run_apart' NEW='	if (false && run_apart' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+    OLD='	if (!names_a_reader(raised, readers) && run_apart' NEW='	if (false && run_apart' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   fault_behind_a_rewrite_names_its_branch_twice)
-    OLD='	if (!names_a_reader(raised->detail, readers) && run_apart' NEW='	if (run_apart' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+    OLD='	if (!names_a_reader(raised, readers) && run_apart' NEW='	if (run_apart' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   fault_behind_a_rewrite_looked_for_in_every_row)
     OLD='lengthof(relations_beside) && !rewrite->is_seen_through; nth++)' NEW='lengthof(relations_beside) && false; nth++)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   fault_of_a_copy_told_by_its_own_name)
@@ -871,11 +871,28 @@ case "$mutation" in
     sed -i 's/^\t\tTupleDescAttr(RelationGetDescr(table), table_attnum - 1)->atttypid != TupleDescAttr(RelationGetDescr(beside), beside_attnum - 1)->atttypid)$/\t\tfalse)/' src/storage.c
     grep -c '^		false)$' src/storage.c ;;
   null_in_a_not_null_column_of_a_layer)
-    sed -i "s/^            PERFORM rowbranch.alter_as_the_owner(storage.layer, format('ALTER COLUMN %I SET NOT NULL', change.layer_name));\$/            NULL;/" pg_rowbranch--0.2.sql
-    grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
+    in_function follow_not_null "PERFORM rowbranch.alter_as_the_owner(storage.layer, format('ALTER COLUMN %I SET NOT NULL', change.layer_name));" 'NULL;' ;;
   not_null_dropped_on_the_table_kept_on_the_layer)
-    sed -i "s/^            PERFORM rowbranch.alter_as_the_owner(storage.layer, format('ALTER COLUMN %I DROP NOT NULL', change.layer_name));\$/            NULL;/" pg_rowbranch--0.2.sql
-    grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
+    in_function follow_not_null "PERFORM rowbranch.alter_as_the_owner(storage.layer, format('ALTER COLUMN %I DROP NOT NULL', change.layer_name));" 'NULL;' ;;
+  not_null_not_validated_left_to_the_merge)
+    in_function checks_out_of_step "c.contype = 'n'" "c.contype = 'n' AND c.convalidated" ;;
+  not_null_of_a_check_raised_as_a_check)
+    OLD='raised->sqlerrcode == ERRCODE_CHECK_VIOLATION && raised' NEW='false && raised' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  not_null_asked_among_the_checks_by_name)
+    sed -i 's/!rb_not_null_/rb_not_null_/' pg_rowbranch--0.2.sql src/rowbranch.h
+    grep -c '"rb_not_null_"' src/rowbranch.h ;;
+  null_of_a_row_a_branch_deleted_refused)
+    in_function refuse_null_at_a_pin ' AND NOT l.rb_dead' '' ;;
+  null_a_branch_wrote_not_refused)
+    in_function refuse_null_at_a_pin 'l.rb_layer = %L AND' 'false AND l.rb_layer = %L AND' ;;
+  not_null_set_beside_a_write_of_a_branch)
+    in_function refuse_null_at_a_pin "EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', layer);" '' ;;
+  not_null_held_by_a_check_asked_again_after_every_statement)
+    in_function not_null_out_of_step 'AND NOT EXISTS (SELECT 1 FROM pg_constraint c' 'AND NOT EXISTS (SELECT 1 FROM pg_constraint c JOIN pg_class ON false' ;;
+  virtual_column_computed_for_rows_a_branch_deleted)
+    in_function follow_not_null "l.attgenerated = 'v'" 'false' ;;
+  not_null_of_a_new_expression_not_asked)
+    in_function checks_out_of_step "l.attgenerated = '' OR" 'true OR' ;;
   not_null_set_beside_a_null_at_a_pin)
     sed -i 's/^        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name);$/        NULL;/' pg_rowbranch--0.2.sql
     grep -c '^        NULL;$' pg_rowbranch--0.2.sql ;;
@@ -2163,9 +2180,15 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   check_lost_kept_on_the_layer)
     in_function drop_checks_out_of_step 'IF drops IS NOT NULL THEN' 'IF false THEN' ;;
   rows_of_the_branches_not_asked_for_a_check)
-    in_function follow_checks 'PERFORM rowbranch.refuse_rows_that_break_a_check(storage, gained);' '' ;;
-  check_not_validated_copied)
-    in_function checks_out_of_step ' AND c.convalidated' '' ;;
+    in_function follow_checks "c.contype = 'c' AND c.convalidated;" 'false;' ;;
+  check_not_validated_left_to_the_merge)
+    in_function checks_out_of_step 'c.conenforced' 'c.convalidated' ;;
+  check_not_enforced_held)
+    in_function checks_out_of_step ' AND c.conenforced' '' ;;
+  rows_of_the_branches_asked_for_a_check_not_validated)
+    in_function follow_checks " AND c.convalidated;" ';' ;;
+  check_validated_kept_as_it_was_beside)
+    in_function checks_out_of_step ' AND made.convalidated = held.convalidated' '' ;;
   check_of_the_whole_row_copied)
     in_function checks_out_of_step ' AND 0 < ALL (coalesce(c.conkey, '"'"'{}'"'"'))' '' ;;
   check_compared_by_its_name)
@@ -3613,7 +3636,7 @@ BEGIN
   key_not_seen_by_the_look)
     in_function tables_to_look_at 'SELECT o.relid FROM rowbranch.keys_out_of_step(tables) o' 'SELECT NULL::regclass' ;;
   checks_not_seen_by_the_look)
-    in_function tables_to_look_at 'SELECT o.relid FROM rowbranch.checks_out_of_step(tables) o' 'SELECT NULL::regclass' ;;
+    in_function tables_to_look_at 'SELECT o.relid FROM rowbranch.checks_out_of_step(tables, with_not_null => false) o' 'SELECT NULL::regclass' ;;
   triggers_not_seen_by_the_look)
     in_function tables_to_look_at 'SELECT o.relid FROM rowbranch.layer_triggers_out_of_step(tables) o' 'SELECT NULL::regclass' ;;
   key_taken_from_its_included_columns)
@@ -3627,8 +3650,6 @@ BEGIN
   checks_followed_in_no_order)
     in_function checks_out_of_step '     ORDER BY held.conname
 ' '' ;;
-  checks_of_the_same_name_elsewhere_compared)
-    in_function checks_out_of_step 'WITH held AS MATERIALIZED' 'WITH held AS' ;;
   key_of_a_table_to_itself_relayed_twice)
     in_function keys_relayed 'nullif(c.confrelid, c.conrelid)' 'c.confrelid' ;;
   keys_of_every_table_asked_for_one)

@@ -469,7 +469,6 @@ CREATE FUNCTION rowbranch.follow_not_null(storage rowbranch.enabled) RETURNS voi
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     change record;
-    whose_row text;
 BEGIN
     FOR change IN SELECT * FROM rowbranch.not_null_out_of_step(storage.relid, storage.layer) LOOP
         IF NOT change.table_holds THEN
@@ -477,17 +476,10 @@ BEGIN
             CONTINUE;
         END IF;
         PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name);
+        CONTINUE WHEN EXISTS (SELECT 1 FROM pg_attribute l WHERE l.attrelid = storage.layer AND l.attname = change.layer_name AND l.attgenerated = 'v');
         BEGIN
             PERFORM rowbranch.alter_as_the_owner(storage.layer, format('ALTER COLUMN %I SET NOT NULL', change.layer_name));
-        EXCEPTION WHEN not_null_violation THEN
-            SELECT format('Branch "%s" reads or changed such a row.', b.name) INTO whose_row
-              FROM rowbranch.rows_as((SELECT c.relowner FROM pg_class c WHERE c.oid = storage.relid),
-                                     format('SELECT DISTINCT rb_layer FROM %s l WHERE l.%I IS NOT DISTINCT FROM NULL', storage.layer, change.layer_name),
-                                     'pg_catalog, pg_temp', true, past_policies => true) AS found(layer integer)
-              JOIN rowbranch.branch_list b ON b.layer = found.layer
-             ORDER BY b.name LIMIT 1;
-            RAISE EXCEPTION 'column "%" of table % would be null in a row of a branch', change.layer_name, storage.relid
-                USING ERRCODE = '23502', DETAIL = whose_row;
+        EXCEPTION WHEN not_null_violation THEN NULL;
         END;
     END LOOP;
 END
@@ -502,6 +494,8 @@ LANGUAGE sql STABLE AS $$
                                       AND unproven.conkey = ARRAY[t.attnum]
                                       AND NOT unproven.convalidated
      WHERE t.attrelid = tbl AND t.attnum > 0 AND (t.attnotnull AND unproven.conrelid IS NULL) <> l.attnotnull
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint c
+                        WHERE c.conrelid = layer AND c.contype = 'c' AND c.conname = format('!rb_not_null_%s', lpad(t.attnum::text, 5, '0')))
      ORDER BY t.attnum
 $$;
 
@@ -509,17 +503,20 @@ CREATE FUNCTION rowbranch.refuse_null_at_a_pin(tbl regclass, column_name name) R
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     branch rowbranch.branch_list;
+    layer constant regclass := (SELECT e.layer FROM rowbranch.enabled e WHERE e.relid = tbl);
     is_null_at_the_pin boolean;
 BEGIN
     IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN
         RAISE EXCEPTION 'table %, enabled for branching, cannot have a column set NOT NULL in a transaction above READ COMMITTED', tbl USING ERRCODE = '0A000';
     END IF;
     LOCK TABLE rowbranch.branch_list IN SHARE MODE;
+    EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', layer);
     FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false ORDER BY b.name LOOP
         SELECT found.is_any INTO is_null_at_the_pin
           FROM rowbranch.rows_as((SELECT c.relowner FROM pg_class c WHERE c.oid = tbl),
-                                 format('SELECT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) rb_read_at_the_pin OFFSET 0) at_the_pin WHERE at_the_pin.%I IS NOT DISTINCT FROM NULL)',
-                                        rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under, 'apart'), column_name),
+                                 format('SELECT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) rb_read_at_the_pin OFFSET 0) at_the_pin WHERE at_the_pin.%I IS NOT DISTINCT FROM NULL)'
+                                        ' OR EXISTS (SELECT 1 FROM (SELECT * FROM %s l WHERE l.rb_layer = %L AND NOT l.rb_dead OFFSET 0) of_the_branch WHERE of_the_branch.%2$I IS NOT DISTINCT FROM NULL)',
+                                        rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under, 'apart'), column_name, layer, branch.layer),
                                  'pg_catalog, pg_temp', true) AS found(is_any boolean);
         IF is_null_at_the_pin THEN
             RAISE EXCEPTION 'column "%" of table % is null in a row that %', column_name, tbl,
@@ -529,19 +526,25 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.checks_out_of_step(tables rowbranch.enabled[]) RETURNS TABLE (relid regclass, to_drop name, to_copy oid)
+CREATE FUNCTION rowbranch.checks_out_of_step(tables rowbranch.enabled[], with_not_null boolean DEFAULT true) RETURNS TABLE (relid regclass, to_drop name, to_copy oid)
 LANGUAGE sql STABLE AS $$
-    WITH held AS MATERIALIZED (
-        SELECT e.relid, c.oid, c.conname
+    WITH held AS (
+        SELECT e.relid, c.oid, c.conname, c.convalidated
           FROM unnest(tables) e
           JOIN pg_constraint c ON c.conrelid = e.relid
-         WHERE c.contype = 'c' AND c.convalidated AND 0 < ALL (coalesce(c.conkey, '{}'))
+         WHERE c.contype = 'c' AND c.conenforced AND 0 < ALL (coalesce(c.conkey, '{}'))
+         UNION ALL
+        SELECT e.relid, c.oid, format('!rb_not_null_%s', lpad(c.conkey[1]::text, 5, '0'))::name, c.convalidated
+          FROM unnest(tables) e
+          JOIN pg_constraint c ON c.conrelid = e.relid AND c.contype = 'n'
+          JOIN pg_attribute l ON l.attrelid = e.layer AND l.attnum = c.conkey[1] + 2 AND NOT l.attnotnull
+         WHERE with_not_null AND (l.attgenerated = '' OR rowbranch.generation_expression_is_copied(e.relid, c.conkey[1], e.layer, 2))
     ), made AS (
-        SELECT e.relid, c.oid, c.conname FROM unnest(tables) e JOIN pg_constraint c ON c.conrelid = e.layer WHERE c.contype = 'c'
+        SELECT e.relid, c.oid, c.conname, c.convalidated FROM unnest(tables) e JOIN pg_constraint c ON c.conrelid = e.layer WHERE c.contype = 'c'
     )
     SELECT coalesce(held.relid, made.relid), made.conname, held.oid
       FROM held
-      FULL JOIN made ON made.relid = held.relid AND made.conname = held.conname AND rowbranch.check_is_copied(held.oid, made.oid)
+      FULL JOIN made ON made.relid = held.relid AND made.conname = held.conname AND made.convalidated = held.convalidated AND rowbranch.check_is_copied(held.oid, made.oid)
      WHERE held.oid IS NULL OR made.oid IS NULL
      ORDER BY held.conname
 $$;
@@ -564,7 +567,7 @@ DECLARE
 BEGIN
     PERFORM rowbranch.drop_checks_out_of_step(storage);
     FOREACH gained IN ARRAY ARRAY(SELECT o.to_copy FROM rowbranch.checks_out_of_step(ARRAY[storage]) o) LOOP
-        PERFORM rowbranch.refuse_rows_that_break_a_check(storage, gained);
+        PERFORM rowbranch.refuse_rows_that_break_a_check(storage, gained) FROM pg_constraint c WHERE c.oid = gained AND c.contype = 'c' AND c.convalidated;
         PERFORM rowbranch.copy_check(gained, storage.layer);
     END LOOP;
 END
@@ -1117,7 +1120,7 @@ LANGUAGE sql STABLE AS $$
      WHERE columns.differ
         OR e.relid IN (SELECT c.conrelid FROM pg_constraint c WHERE c.contype = 'n' AND NOT c.convalidated)
         OR e.relid IN (SELECT o.relid FROM rowbranch.keys_out_of_step(tables) o)
-        OR e.relid IN (SELECT o.relid FROM rowbranch.checks_out_of_step(tables) o)
+        OR e.relid IN (SELECT o.relid FROM rowbranch.checks_out_of_step(tables, with_not_null => false) o)
         OR e.relid IN (SELECT o.relid FROM rowbranch.layer_triggers_out_of_step(tables) o)
 $$;
 
@@ -3471,7 +3474,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer),
 REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[], oid) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(rowbranch.enabled[]), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid), rowbranch.branches_near_main(rowbranch.enabled, boolean) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(rowbranch.enabled[], boolean), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid), rowbranch.branches_near_main(rowbranch.enabled, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.keys_out_of_step(rowbranch.enabled[]), rowbranch.tables_to_look_at(rowbranch.enabled[]), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_columns_of(regclass), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(regclass), rowbranch.is_kept_by_known_code(regclass), rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass), rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.leave_applied_row_out(), rowbranch.leave_applied_rows_out(), rowbranch.session_branch(), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
 
 CREATE EVENT TRIGGER rowbranch_keep_in_step ON ddl_command_end

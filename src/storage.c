@@ -123,6 +123,8 @@ static AttrMap *places_beside(Relation table, Oid beside_oid);
 static Relation table_under_check(Oid constraint_oid);
 static Node *check_of_the_layer(Oid constraint_oid, Oid layer_oid);
 static Node *check_expression(Oid constraint_oid, Oid *relation_oid);
+static bool is_not_null(HeapTuple constraint);
+static Node *column_is_not_null(Oid table_oid, AttrNumber attnum);
 
 Datum
 rowbranch_enable(PG_FUNCTION_ARGS)
@@ -572,14 +574,19 @@ rowbranch_copy_check(PG_FUNCTION_ARGS)
 	Oid			layer_oid = PG_GETARG_OID(1);
 	Constraint *copy = makeNode(Constraint);
 	Relation	layer;
+	HeapTuple	constraint;
 
 	rowbranch_require_own_storage_relation(layer_oid);
 	layer = table_open(layer_oid, AccessExclusiveLock);
 	copy->contype = CONSTR_CHECK;
-	copy->conname = get_constraint_name(constraint_oid);
 	copy->cooked_expr = nodeToString(check_of_the_layer(constraint_oid, layer_oid));
 	copy->is_enforced = true;
-	copy->initially_valid = true;
+	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(constraint_oid));
+	if (!HeapTupleIsValid(constraint))
+		elog(ERROR, "cache lookup failed for constraint %u", constraint_oid);
+	copy->conname = is_not_null(constraint) ? psprintf(NOT_NULL_CHECK_PREFIX "%05d", extractNotNullColumn(constraint)) : get_constraint_name(constraint_oid);
+	copy->initially_valid = ((Form_pg_constraint) GETSTRUCT(constraint))->convalidated;
+	ReleaseSysCache(constraint);
 	(void) AddRelationNewConstraints(layer, NIL, list_make1(copy), false, true, true, NULL);
 	CommandCounterIncrement();
 	table_close(layer, NoLock);
@@ -642,12 +649,36 @@ check_expression(Oid constraint_oid, Oid *relation_oid)
 	HeapTuple	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(constraint_oid));
 	Node	   *expression;
 
-	if (!HeapTupleIsValid(constraint) || ((Form_pg_constraint) GETSTRUCT(constraint))->contype != CONSTRAINT_CHECK)
-		elog(ERROR, "constraint %u is not a CHECK constraint", constraint_oid);
+	if (!HeapTupleIsValid(constraint) || (((Form_pg_constraint) GETSTRUCT(constraint))->contype != CONSTRAINT_CHECK && !is_not_null(constraint)))
+		elog(ERROR, "constraint %u is not a CHECK or NOT NULL constraint", constraint_oid);
 	*relation_oid = ((Form_pg_constraint) GETSTRUCT(constraint))->conrelid;
-	expression = stringToNode(TextDatumGetCString(SysCacheGetAttrNotNull(CONSTROID, constraint, Anum_pg_constraint_conbin)));
+	if (is_not_null(constraint))
+		expression = column_is_not_null(*relation_oid, extractNotNullColumn(constraint));
+	else
+		expression = stringToNode(TextDatumGetCString(SysCacheGetAttrNotNull(CONSTROID, constraint, Anum_pg_constraint_conbin)));
 	ReleaseSysCache(constraint);
 	return expression;
+}
+
+static bool
+is_not_null(HeapTuple constraint)
+{
+	return ((Form_pg_constraint) GETSTRUCT(constraint))->contype == CONSTRAINT_NOTNULL;
+}
+
+static Node *
+column_is_not_null(Oid table_oid, AttrNumber attnum)
+{
+	NullTest   *is_given = makeNode(NullTest);
+	Oid			type_oid;
+	int32		type_modifier;
+	Oid			collation_oid;
+
+	get_atttypetypmodcoll(table_oid, attnum, &type_oid, &type_modifier, &collation_oid);
+	is_given->arg = (Expr *) makeVar(1, attnum, type_oid, type_modifier, collation_oid, 0);
+	is_given->nulltesttype = IS_NOT_NULL;
+	is_given->location = -1;
+	return (Node *) is_given;
 }
 
 Datum

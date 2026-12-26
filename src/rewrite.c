@@ -126,7 +126,7 @@ static void hold_what_is_beside(Oid table_oid);
 static List *readers_of_the_branches(Oid table_oid);
 static ErrorData *run_apart(Rewrite *rewrite, List *readers, bool is_kept);
 static void bring_in_step_for(Rewrite *rewrite, List *readers);
-static bool names_a_reader(const char *detail, List *readers);
+static bool names_a_reader(ErrorData *raised, List *readers);
 static bool is_of_the_server(ErrorData *raised);
 static void raise_for_the_reader(Rewrite *rewrite, ErrorData *raised, List *readers);
 static void tell_whose_row_it_is(ErrorData *raised, Reader *reader, Oid table_oid);
@@ -794,7 +794,7 @@ rowbranch_bring_in_step_behind_a_rewrite(void)
 	if (is_of_the_server(raised))
 		ReThrowError(raised);
 	readers = readers_of_the_branches(rewrite.table_oid);
-	if (!names_a_reader(raised->detail, readers) && run_apart(&rewrite, NIL, false) == NULL)
+	if (!names_a_reader(raised, readers) && run_apart(&rewrite, NIL, false) == NULL)
 		raise_for_the_reader(&rewrite, raised, readers);
 	ReThrowError(raised);
 }
@@ -822,11 +822,12 @@ bring_in_step_for(Rewrite *rewrite, List *readers)
 }
 
 static bool
-names_a_reader(const char *detail, List *readers)
+names_a_reader(ErrorData *raised, List *readers)
 {
 	foreach_ptr(Reader, reader, readers)
 	{
-		if (detail != NULL && strstr(detail, psprintf("\"%s\"", reader->name)) != NULL)
+		if (strstr(raised->message, psprintf(reader->is_tag ? "tag \"%s\"" : "branch \"%s\"", reader->name)) != NULL ||
+			(raised->detail != NULL && strstr(raised->detail, psprintf("\"%s\"", reader->name)) != NULL))
 			return true;
 	}
 	return false;

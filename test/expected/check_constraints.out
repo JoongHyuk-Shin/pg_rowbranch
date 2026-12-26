@@ -159,6 +159,131 @@ SELECT rowbranch.drop_branch('bounds');
  
 (1 row)
 
+CREATE FUNCTION on_both_with_code(statement text) RETURNS TABLE (as_on_a_plain_table boolean, on_the_branch text) LANGUAGE plpgsql AS $$
+DECLARE
+    outcomes text[];
+    outcome text;
+    detail text;
+    of_column text;
+    named text;
+    of_table text;
+    rows_written bigint;
+BEGIN
+    FOREACH of_table IN ARRAY ARRAY['late', 'plain_late'] LOOP
+        BEGIN
+            EXECUTE format(statement, of_table);
+            GET DIAGNOSTICS rows_written = ROW_COUNT;
+            outcome := format('%s written', rows_written);
+        EXCEPTION WHEN not_null_violation OR check_violation THEN
+            GET STACKED DIAGNOSTICS detail = PG_EXCEPTION_DETAIL, of_column = COLUMN_NAME, named = CONSTRAINT_NAME, of_table = TABLE_NAME;
+            outcome := concat_ws(' / ', SQLSTATE, SQLERRM, detail, nullif(of_column, ''), nullif(named, ''), of_table);
+        END;
+        outcomes := outcomes || replace(outcome, 'plain_late', 'late');
+    END LOOP;
+    RETURN QUERY SELECT outcomes[1] = outcomes[2], outcomes[1];
+END
+$$;
+SELECT format('CREATE TABLE %1$s (id integer PRIMARY KEY, v integer, n integer, note text);'
+              ' INSERT INTO %1$s VALUES (1, 1, 1), (2, NULL, 1), (3, 1, 50), (4, NULL, 1), (5, 1, 50);', t)
+  FROM unnest(ARRAY['late', 'plain_late']) AS t \gexec
+CREATE TABLE late (id integer PRIMARY KEY, v integer, n integer, note text); INSERT INTO late VALUES (1, 1, 1), (2, NULL, 1), (3, 1, 50), (4, NULL, 1), (5, 1, 50);
+CREATE TABLE plain_late (id integer PRIMARY KEY, v integer, n integer, note text); INSERT INTO plain_late VALUES (1, 1, 1), (2, NULL, 1), (3, 1, 50), (4, NULL, 1), (5, 1, 50);
+SELECT rowbranch.enable('late');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('lately');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT format('ALTER TABLE %s ADD CONSTRAINT v_given NOT NULL v NOT VALID, ADD CONSTRAINT few CHECK (n < 10) NOT VALID, ADD CONSTRAINT few_enough CHECK (n < 5) NOT ENFORCED', t)
+  FROM unnest(ARRAY['late', 'plain_late']) AS t \gexec
+ALTER TABLE late ADD CONSTRAINT v_given NOT NULL v NOT VALID, ADD CONSTRAINT few CHECK (n < 10) NOT VALID, ADD CONSTRAINT few_enough CHECK (n < 5) NOT ENFORCED
+ALTER TABLE plain_late ADD CONSTRAINT v_given NOT NULL v NOT VALID, ADD CONSTRAINT few CHECK (n < 10) NOT VALID, ADD CONSTRAINT few_enough CHECK (n < 5) NOT ENFORCED
+SELECT * FROM checks_beside('late');
+       named        |                     holds                      
+--------------------+------------------------------------------------
+ !rb_not_null_00002 | CHECK ((rb_dead OR (v IS NOT NULL))) NOT VALID
+ few                | CHECK ((rb_dead OR (n < 10))) NOT VALID
+(2 rows)
+
+SET rowbranch.branch = 'lately';
+SELECT * FROM on_both_with_code('INSERT INTO %s VALUES (6, NULL, 1)');
+ as_on_a_plain_table |                                                             on_the_branch                                                              
+---------------------+----------------------------------------------------------------------------------------------------------------------------------------
+ t                   | 23502 / null value in column "v" of relation "late" violates not-null constraint / Failing row contains (6, null, 1, null). / v / late
+(1 row)
+
+SELECT * FROM on_both_with_code('INSERT INTO %s VALUES (6, NULL, 50)');
+ as_on_a_plain_table |                                                              on_the_branch                                                              
+---------------------+-----------------------------------------------------------------------------------------------------------------------------------------
+ t                   | 23502 / null value in column "v" of relation "late" violates not-null constraint / Failing row contains (6, null, 50, null). / v / late
+(1 row)
+
+SELECT * FROM on_both_with_code('INSERT INTO %s VALUES (6, 1, 50)');
+ as_on_a_plain_table |                                                       on_the_branch                                                       
+---------------------+---------------------------------------------------------------------------------------------------------------------------
+ t                   | 23514 / new row for relation "late" violates check constraint "few" / Failing row contains (6, 1, 50, null). / few / late
+(1 row)
+
+SELECT * FROM on_both_with_code('INSERT INTO %s VALUES (6, 1, 7)');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both_with_code('UPDATE %s SET note = ''again'' WHERE id = 2');
+ as_on_a_plain_table |                                                              on_the_branch                                                              
+---------------------+-----------------------------------------------------------------------------------------------------------------------------------------
+ t                   | 23502 / null value in column "v" of relation "late" violates not-null constraint / Failing row contains (2, null, 1, again). / v / late
+(1 row)
+
+SELECT * FROM on_both_with_code('UPDATE %s SET note = ''again'' WHERE id = 3');
+ as_on_a_plain_table |                                                       on_the_branch                                                        
+---------------------+----------------------------------------------------------------------------------------------------------------------------
+ t                   | 23514 / new row for relation "late" violates check constraint "few" / Failing row contains (3, 1, 50, again). / few / late
+(1 row)
+
+SELECT * FROM on_both_with_code('UPDATE %s SET v = 2 WHERE id = 2');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both_with_code('UPDATE %s SET n = 2 WHERE id = 3');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 1 written
+(1 row)
+
+SELECT * FROM on_both_with_code('DELETE FROM %s WHERE id IN (4, 5)');
+ as_on_a_plain_table | on_the_branch 
+---------------------+---------------
+ t                   | 2 written
+(1 row)
+
+SELECT * FROM late ORDER BY id;
+ id | v | n | note 
+----+---+---+------
+  1 | 1 | 1 | 
+  2 | 2 | 1 | 
+  3 | 1 | 2 | 
+  6 | 1 | 7 | 
+(4 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('lately');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE late, plain_late;
+DROP FUNCTION on_both_with_code(text);
 CREATE TABLE gains (id integer PRIMARY KEY, v integer, net cidr);
 INSERT INTO gains SELECT n, n, '10.0.0.0/8' FROM generate_series(1, 6) AS n;
 SELECT rowbranch.enable('gains');
@@ -203,10 +328,11 @@ DETAIL:  Branch "gaining" reads such a row.
 \set VERBOSITY terse
 ALTER TABLE gains ADD CONSTRAINT not_two CHECK (v <> 2) NOT VALID;
 SELECT * FROM checks_beside('gains');
-  named  |             holds              
----------+--------------------------------
+  named  |                  holds                  
+---------+-----------------------------------------
  not_ten | CHECK ((rb_dead OR (v <> 10)))
-(1 row)
+ not_two | CHECK ((rb_dead OR (v <> 2))) NOT VALID
+(2 rows)
 
 SET rowbranch.branch = 'gaining';
 DELETE FROM gains WHERE id = 2;
@@ -304,18 +430,9 @@ ALTER TABLE owned DISABLE ROW LEVEL SECURITY;
 SELECT '/tmp/rowbranch_checks_' || pg_backend_pid() AS scratch \gset
 \setenv ROWBRANCH_SCRATCH :scratch
 SET rowbranch.branch = 'owning';
-UPDATE owned SET v = 7 WHERE id = 1;
+UPDATE owned SET v = 9 WHERE id = 1;
 RESET rowbranch.branch;
 ALTER TABLE owned ADD CONSTRAINT not_nine CHECK (v <> 9) NOT VALID;
-SET rowbranch.branch = 'owning';
-BEGIN;
-UPDATE owned SET v = 9 WHERE id = 1;
-\! psql -X -q -At -v VERBOSITY=terse -c "ALTER TABLE owned VALIDATE CONSTRAINT not_nine" > $ROWBRANCH_SCRATCH.validated 2>&1 &
-DO $$ BEGIN FOR attempt IN 1..100 LOOP EXIT WHEN EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted); PERFORM pg_sleep(0.05); END LOOP; END $$;
-COMMIT;
-\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.validated && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.validated; rm -f $ROWBRANCH_SCRATCH.*
-ERROR:  check constraint "not_nine" of relation "owned" is violated by some row
-RESET rowbranch.branch;
 BEGIN;
 SELECT rowbranch.create_branch('made_beside', 'owning');
  create_branch 
@@ -326,11 +443,29 @@ SELECT rowbranch.create_branch('made_beside', 'owning');
 \! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'owning'" -c "UPDATE owned SET v = 7 WHERE id = 1" -c "SET lock_timeout = '300ms'" -c "ALTER TABLE owned VALIDATE CONSTRAINT not_nine"
 ERROR:  canceling statement due to lock timeout
 COMMIT;
+SET rowbranch.branch = 'made_beside';
+UPDATE owned SET v = 7 WHERE id = 1;
+RESET rowbranch.branch;
+ALTER TABLE owned VALIDATE CONSTRAINT not_nine;
 SELECT * FROM checks_beside('owned');
- named | holds 
--------+-------
-(0 rows)
+  named   |             holds             
+----------+-------------------------------
+ not_nine | CHECK ((rb_dead OR (v <> 9)))
+(1 row)
 
+SET event_triggers = off;
+ALTER TABLE owned ADD CONSTRAINT not_eight CHECK (v <> 8);
+RESET event_triggers;
+SET rowbranch.branch = 'owning';
+BEGIN;
+UPDATE owned SET v = 8 WHERE id = 1;
+\! psql -X -q -At -v VERBOSITY=terse -c "COMMENT ON TABLE owned IS 'followed late'" > $ROWBRANCH_SCRATCH.followed 2>&1 &
+DO $$ BEGIN FOR attempt IN 1..100 LOOP EXIT WHEN EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted); PERFORM pg_sleep(0.05); END LOOP; END $$;
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.followed && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.followed; rm -f $ROWBRANCH_SCRATCH.*
+ERROR:  check constraint "not_eight" of relation "owned" is violated by some row
+RESET rowbranch.branch;
+ALTER TABLE owned DROP CONSTRAINT not_eight;
 CREATE FUNCTION is_let_in(integer) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT $1 < coalesce(nullif(current_setting('regress.most', true), ''), '100')::integer $$;
 REVOKE EXECUTE ON FUNCTION is_let_in(integer) FROM PUBLIC;
 CREATE TABLE gated (id integer PRIMARY KEY, v integer CHECK (is_let_in(v)));

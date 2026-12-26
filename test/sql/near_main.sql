@@ -44,6 +44,9 @@ SELECT times_read('guest', 'CREATE UNIQUE INDEX guest_bed ON guest (bed)') AS fo
        times_read('guest', 'CREATE UNIQUE INDEX guest_age ON guest (abs(age))') AS for_one_on_an_expression,
        times_read('guest', 'ALTER TABLE guest ADD CONSTRAINT aged CHECK (age > 0)') AS for_a_check,
        times_read('guest', 'ALTER TABLE guest ALTER COLUMN bed SET NOT NULL') AS for_not_null;
+ALTER TABLE guest ADD CONSTRAINT coded CHECK (code <> 0) NOT VALID, ADD CONSTRAINT code_given NOT NULL code NOT VALID;
+SELECT times_read('guest', 'ALTER TABLE guest VALIDATE CONSTRAINT coded') AS to_validate_a_check,
+       times_read('guest', 'ALTER TABLE guest VALIDATE CONSTRAINT code_given') AS to_validate_a_not_null;
 SELECT times_read('guest', 'CREATE UNIQUE INDEX guest_suited ON guest (age) WHERE suits(age)') AS of_a_function,
        times_read('guest', 'CREATE UNIQUE INDEX guest_matched ON guest (age) WHERE ?? age') AS of_an_operator,
        times_read('guest', 'CREATE UNIQUE INDEX guest_converted ON guest ((age::aged::integer))') AS of_a_domain,

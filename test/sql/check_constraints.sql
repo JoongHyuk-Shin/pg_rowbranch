@@ -65,6 +65,54 @@ RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('under');
 SELECT rowbranch.drop_branch('bounds');
 
+CREATE FUNCTION on_both_with_code(statement text) RETURNS TABLE (as_on_a_plain_table boolean, on_the_branch text) LANGUAGE plpgsql AS $$
+DECLARE
+    outcomes text[];
+    outcome text;
+    detail text;
+    of_column text;
+    named text;
+    of_table text;
+    rows_written bigint;
+BEGIN
+    FOREACH of_table IN ARRAY ARRAY['late', 'plain_late'] LOOP
+        BEGIN
+            EXECUTE format(statement, of_table);
+            GET DIAGNOSTICS rows_written = ROW_COUNT;
+            outcome := format('%s written', rows_written);
+        EXCEPTION WHEN not_null_violation OR check_violation THEN
+            GET STACKED DIAGNOSTICS detail = PG_EXCEPTION_DETAIL, of_column = COLUMN_NAME, named = CONSTRAINT_NAME, of_table = TABLE_NAME;
+            outcome := concat_ws(' / ', SQLSTATE, SQLERRM, detail, nullif(of_column, ''), nullif(named, ''), of_table);
+        END;
+        outcomes := outcomes || replace(outcome, 'plain_late', 'late');
+    END LOOP;
+    RETURN QUERY SELECT outcomes[1] = outcomes[2], outcomes[1];
+END
+$$;
+SELECT format('CREATE TABLE %1$s (id integer PRIMARY KEY, v integer, n integer, note text);'
+              ' INSERT INTO %1$s VALUES (1, 1, 1), (2, NULL, 1), (3, 1, 50), (4, NULL, 1), (5, 1, 50);', t)
+  FROM unnest(ARRAY['late', 'plain_late']) AS t \gexec
+SELECT rowbranch.enable('late');
+SELECT rowbranch.create_branch('lately');
+SELECT format('ALTER TABLE %s ADD CONSTRAINT v_given NOT NULL v NOT VALID, ADD CONSTRAINT few CHECK (n < 10) NOT VALID, ADD CONSTRAINT few_enough CHECK (n < 5) NOT ENFORCED', t)
+  FROM unnest(ARRAY['late', 'plain_late']) AS t \gexec
+SELECT * FROM checks_beside('late');
+SET rowbranch.branch = 'lately';
+SELECT * FROM on_both_with_code('INSERT INTO %s VALUES (6, NULL, 1)');
+SELECT * FROM on_both_with_code('INSERT INTO %s VALUES (6, NULL, 50)');
+SELECT * FROM on_both_with_code('INSERT INTO %s VALUES (6, 1, 50)');
+SELECT * FROM on_both_with_code('INSERT INTO %s VALUES (6, 1, 7)');
+SELECT * FROM on_both_with_code('UPDATE %s SET note = ''again'' WHERE id = 2');
+SELECT * FROM on_both_with_code('UPDATE %s SET note = ''again'' WHERE id = 3');
+SELECT * FROM on_both_with_code('UPDATE %s SET v = 2 WHERE id = 2');
+SELECT * FROM on_both_with_code('UPDATE %s SET n = 2 WHERE id = 3');
+SELECT * FROM on_both_with_code('DELETE FROM %s WHERE id IN (4, 5)');
+SELECT * FROM late ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('lately');
+DROP TABLE late, plain_late;
+DROP FUNCTION on_both_with_code(text);
+
 CREATE TABLE gains (id integer PRIMARY KEY, v integer, net cidr);
 INSERT INTO gains SELECT n, n, '10.0.0.0/8' FROM generate_series(1, 6) AS n;
 SELECT rowbranch.enable('gains');
@@ -132,22 +180,30 @@ ALTER TABLE owned DISABLE ROW LEVEL SECURITY;
 SELECT '/tmp/rowbranch_checks_' || pg_backend_pid() AS scratch \gset
 \setenv ROWBRANCH_SCRATCH :scratch
 SET rowbranch.branch = 'owning';
-UPDATE owned SET v = 7 WHERE id = 1;
+UPDATE owned SET v = 9 WHERE id = 1;
 RESET rowbranch.branch;
 ALTER TABLE owned ADD CONSTRAINT not_nine CHECK (v <> 9) NOT VALID;
-SET rowbranch.branch = 'owning';
-BEGIN;
-UPDATE owned SET v = 9 WHERE id = 1;
-\! psql -X -q -At -v VERBOSITY=terse -c "ALTER TABLE owned VALIDATE CONSTRAINT not_nine" > $ROWBRANCH_SCRATCH.validated 2>&1 &
-DO $$ BEGIN FOR attempt IN 1..100 LOOP EXIT WHEN EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted); PERFORM pg_sleep(0.05); END LOOP; END $$;
-COMMIT;
-\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.validated && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.validated; rm -f $ROWBRANCH_SCRATCH.*
-RESET rowbranch.branch;
 BEGIN;
 SELECT rowbranch.create_branch('made_beside', 'owning');
 \! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'owning'" -c "UPDATE owned SET v = 7 WHERE id = 1" -c "SET lock_timeout = '300ms'" -c "ALTER TABLE owned VALIDATE CONSTRAINT not_nine"
 COMMIT;
+SET rowbranch.branch = 'made_beside';
+UPDATE owned SET v = 7 WHERE id = 1;
+RESET rowbranch.branch;
+ALTER TABLE owned VALIDATE CONSTRAINT not_nine;
 SELECT * FROM checks_beside('owned');
+SET event_triggers = off;
+ALTER TABLE owned ADD CONSTRAINT not_eight CHECK (v <> 8);
+RESET event_triggers;
+SET rowbranch.branch = 'owning';
+BEGIN;
+UPDATE owned SET v = 8 WHERE id = 1;
+\! psql -X -q -At -v VERBOSITY=terse -c "COMMENT ON TABLE owned IS 'followed late'" > $ROWBRANCH_SCRATCH.followed 2>&1 &
+DO $$ BEGIN FOR attempt IN 1..100 LOOP EXIT WHEN EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted); PERFORM pg_sleep(0.05); END LOOP; END $$;
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.followed && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.followed; rm -f $ROWBRANCH_SCRATCH.*
+RESET rowbranch.branch;
+ALTER TABLE owned DROP CONSTRAINT not_eight;
 
 CREATE FUNCTION is_let_in(integer) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT $1 < coalesce(nullif(current_setting('regress.most', true), ''), '100')::integer $$;
 REVOKE EXECUTE ON FUNCTION is_let_in(integer) FROM PUBLIC;

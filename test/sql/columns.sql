@@ -379,6 +379,44 @@ SELECT rowbranch.create_branch('racing');
 ROLLBACK;
 ALTER TABLE raced ALTER COLUMN w SET NOT NULL;
 SELECT * FROM not_null_beside('raced');
+CREATE TABLE emptied (id integer PRIMARY KEY, w integer, x integer, part integer GENERATED ALWAYS AS (100 / x) VIRTUAL);
+INSERT INTO emptied VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3);
+SELECT rowbranch.enable('emptied');
+SELECT rowbranch.create_branch('emptying');
+SET rowbranch.branch = 'emptying';
+UPDATE emptied SET w = NULL, x = 0 WHERE id = 2;
+DELETE FROM emptied WHERE id = 2;
+UPDATE emptied SET x = 4 WHERE id = 3;
+RESET rowbranch.branch;
+SET event_triggers = off;
+ALTER TABLE emptied ALTER COLUMN w SET NOT NULL;
+RESET event_triggers;
+SELECT '/tmp/rowbranch_columns_' || pg_backend_pid() AS scratch \gset
+\setenv ROWBRANCH_SCRATCH :scratch
+SET rowbranch.branch = 'emptying';
+BEGIN;
+UPDATE emptied SET w = NULL WHERE id = 3;
+\! psql -X -q -At -v VERBOSITY=terse -c "COMMENT ON TABLE emptied IS 'followed late'" > $ROWBRANCH_SCRATCH.followed 2>&1 &
+DO $$ BEGIN FOR attempt IN 1..100 LOOP EXIT WHEN EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted); PERFORM pg_sleep(0.05); END LOOP; END $$;
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.followed && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.followed; rm -f $ROWBRANCH_SCRATCH.*
+UPDATE emptied SET w = 4 WHERE id = 3;
+RESET rowbranch.branch;
+ALTER TABLE emptied ALTER COLUMN part SET NOT NULL;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE emptied RENAME COLUMN w TO worth;
+COMMIT;
+SET rowbranch.branch = 'emptying';
+UPDATE emptied SET worth = NULL WHERE id = 1;
+UPDATE emptied SET x = NULL WHERE id = 1;
+INSERT INTO emptied (id, worth, x) VALUES (2, 2, 2);
+SELECT * FROM emptied ORDER BY id;
+RESET rowbranch.branch;
+ALTER TABLE emptied ALTER COLUMN part SET EXPRESSION AS (nullif(x, 4));
+ALTER TABLE emptied ALTER COLUMN worth DROP NOT NULL;
+SET rowbranch.branch = 'emptying';
+UPDATE emptied SET worth = NULL WHERE id = 1;
+RESET rowbranch.branch;
 CREATE TYPE pair AS (a integer, b integer);
 CREATE TABLE unproven (id integer PRIMARY KEY, w integer, x integer, p pair);
 SELECT rowbranch.enable('unproven');

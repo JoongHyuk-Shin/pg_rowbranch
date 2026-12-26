@@ -13,6 +13,7 @@
 #define LAYER_NUMBER_ATTNO 1
 #define LAYER_DEAD_ATTNO 2
 #define LAYER_FIXED_COLUMNS 2
+#define NOT_NULL_CHECK_PREFIX "!rb_not_null_"
 
 typedef enum RowbranchWriteKind
 {

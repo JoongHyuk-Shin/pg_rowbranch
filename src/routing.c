@@ -417,6 +417,7 @@ static void finish_with_the_errors_of_the_table(QueryDesc *query_desc);
 static void raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context);
 static void raise_lock_of_the_table(ErrorData *raised, List *names);
 static void raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid);
+static char *column_left_null(ErrorData *raised, Oid table_oid);
 static bool may_read_the_whole_table(Oid table_oid);
 static void raise_check_of_the_table(ErrorData *raised, List *names, Oid table_oid);
 static char *failing_row_of_the_table(char *detail, Oid table_oid);
@@ -4215,19 +4216,31 @@ raise_lock_of_the_table(ErrorData *raised, List *names)
 static void
 raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid)
 {
+	char	   *column = column_left_null(raised, table_oid);
 	char	   *detail;
 
-	if (raised->sqlerrcode != ERRCODE_NOT_NULL_VIOLATION || raised->column_name == NULL)
+	if (column == NULL)
 		return;
 	detail = failing_row_of_the_table(raised->detail, table_oid);
 	FlushErrorState();
 	ereport(ERROR,
 			(errcode(ERRCODE_NOT_NULL_VIOLATION),
-			 errmsg("null value in column \"%s\" of relation \"%s\" violates not-null constraint", raised->column_name, strVal(lsecond(names))),
+			 errmsg("null value in column \"%s\" of relation \"%s\" violates not-null constraint", column, strVal(lsecond(names))),
 			 detail ? errdetail_internal("%s", detail) : 0,
 			 err_generic_string(PG_DIAG_SCHEMA_NAME, strVal(linitial(names))),
 			 err_generic_string(PG_DIAG_TABLE_NAME, strVal(lsecond(names))),
-			 err_generic_string(PG_DIAG_COLUMN_NAME, raised->column_name)));
+			 err_generic_string(PG_DIAG_COLUMN_NAME, column)));
+}
+
+static char *
+column_left_null(ErrorData *raised, Oid table_oid)
+{
+	if (raised->sqlerrcode == ERRCODE_NOT_NULL_VIOLATION)
+		return raised->column_name;
+	if (raised->sqlerrcode == ERRCODE_CHECK_VIOLATION && raised->constraint_name != NULL &&
+		strncmp(raised->constraint_name, NOT_NULL_CHECK_PREFIX, strlen(NOT_NULL_CHECK_PREFIX)) == 0)
+		return get_attname(table_oid, atoi(raised->constraint_name + strlen(NOT_NULL_CHECK_PREFIX)), true);
+	return NULL;
 }
 
 static void
