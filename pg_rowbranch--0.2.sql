@@ -1178,23 +1178,49 @@ $$;
 CREATE FUNCTION rowbranch.note_rows_without_history() RETURNS void
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_note_rows_without_history';
 
+CREATE FUNCTION rowbranch.expressions_are_copied(of_table pg_node_tree, of_history pg_node_tree, of_layer pg_node_tree, of_layer_history pg_node_tree) RETURNS boolean
+LANGUAGE c IMMUTABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_expressions_are_copied';
+
+CREATE FUNCTION rowbranch.expressions_out_of_step(tables rowbranch.enabled[]) RETURNS TABLE (relid regclass)
+LANGUAGE sql STABLE AS $$
+    WITH of_table AS MATERIALIZED (
+        SELECT d.adrelid, d.adnum, d.adbin FROM pg_attrdef d WHERE d.adrelid = ANY (ARRAY(SELECT e.relid::oid FROM unnest(tables) e))
+    ), relation AS MATERIALIZED (
+        SELECT e.relid, r.oid, r.fixed
+          FROM unnest(tables) e
+         CROSS JOIN LATERAL (VALUES (e.history::oid, 5), (e.layer::oid, 2), (e.layer_history::oid, 7)) AS r(oid, fixed)
+         WHERE e.relid = ANY (ARRAY(SELECT t.adrelid FROM of_table t))
+    ), expression AS (
+        SELECT t.adrelid AS relid, t.adnum, 0 AS fixed, t.adbin FROM of_table t
+         UNION ALL
+        SELECT r.relid, d.adnum - r.fixed, r.fixed, d.adbin
+          FROM pg_attrdef d
+          JOIN relation r ON r.oid = d.adrelid
+         WHERE d.adrelid = ANY (ARRAY(SELECT oid FROM relation))
+    )
+    SELECT x.relid
+      FROM expression x
+     GROUP BY x.relid, x.adnum
+    HAVING NOT rowbranch.expressions_are_copied(any_value(x.adbin) FILTER (WHERE x.fixed = 0), any_value(x.adbin) FILTER (WHERE x.fixed = 5),
+                                                any_value(x.adbin) FILTER (WHERE x.fixed = 2), any_value(x.adbin) FILTER (WHERE x.fixed = 7))
+$$;
+
 CREATE FUNCTION rowbranch.tables_to_look_at(tables rowbranch.enabled[]) RETURNS SETOF rowbranch.enabled
 LANGUAGE sql STABLE AS $$
     SELECT e.*
       FROM unnest(tables) e
      CROSS JOIN LATERAL (
-           SELECT min(seen.columns) <> max(seen.columns) OR bit_xor(seen.not_null) FILTER (WHERE relation.fixed IN (0, 2)) <> 0 OR bool_or(seen.has_another_expression)
+           SELECT min(seen.columns) <> max(seen.columns) OR bit_xor(seen.not_null) FILTER (WHERE relation.fixed IN (0, 2)) <> 0
              FROM (VALUES (e.relid, 0), (e.history, 5), (e.layer, 2), (e.layer_history, 7)) AS relation(relid, fixed)
             CROSS JOIN LATERAL (
                   SELECT bit_xor(CASE WHEN a.attisdropped THEN hashint4extended(a.attnum - relation.fixed, 1)
                                       ELSE hash_record_extended(ROW(a.attnum - relation.fixed, a.attname, a.atttypid, a.atttypmod, a.attcollation, a.attgenerated), 0) END),
-                         bit_xor(hashint4extended(a.attnum - relation.fixed, 0)) FILTER (WHERE a.attnotnull),
-                         bool_or(relation.fixed > 0 AND a.attgenerated <> ''
-                                 AND NOT rowbranch.generation_expression_is_copied(e.relid, a.attnum - relation.fixed, relation.relid, relation.fixed))
+                         bit_xor(hashint4extended(a.attnum - relation.fixed, 0)) FILTER (WHERE a.attnotnull)
                     FROM pg_attribute a
-                   WHERE a.attrelid = relation.relid AND a.attnum > relation.fixed) AS seen(columns, not_null, has_another_expression)) AS columns(differ)
+                   WHERE a.attrelid = relation.relid AND a.attnum > relation.fixed) AS seen(columns, not_null)) AS columns(differ)
      WHERE columns.differ
         OR e.relid IN (SELECT c.conrelid FROM pg_constraint c WHERE c.contype = 'n' AND NOT c.convalidated)
+        OR e.relid IN (SELECT o.relid FROM rowbranch.expressions_out_of_step(tables) o)
         OR e.relid IN (SELECT o.relid FROM rowbranch.keys_out_of_step(tables) o)
         OR e.relid IN (SELECT o.relid FROM rowbranch.checks_out_of_step(tables, with_not_null => false) o)
         OR e.relid IN (SELECT o.relid FROM rowbranch.layer_triggers_out_of_step(tables) o)
@@ -3641,7 +3667,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_le
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.keep_enabled_tables_apart(), rowbranch.refuse_enabled_tables_joined(), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text), rowbranch.refuse_values_left_to_the_commit(text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[], oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(rowbranch.enabled[], boolean), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid), rowbranch.branches_near_main(rowbranch.enabled, boolean) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.is_cast_on_assignment(oid, oid), rowbranch.keys_out_of_step(rowbranch.enabled[]), rowbranch.tables_to_look_at(rowbranch.enabled[]), rowbranch.is_out_of_step(rowbranch.enabled), rowbranch.is_asked_of_the_branches(rowbranch.enabled, boolean), rowbranch.keys_not_asked_yet(rowbranch.enabled), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_columns_of(regclass), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(regclass), rowbranch.is_kept_by_known_code(regclass), rowbranch.drop_copy(regclass, regclass), rowbranch.hold_to_follow(regclass), rowbranch.hold_if_free(regclass, regclass), rowbranch.table_is_held(regclass), rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.leave_applied_row_out(), rowbranch.leave_applied_rows_out(), rowbranch.session_branch(), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.is_cast_on_assignment(oid, oid), rowbranch.keys_out_of_step(rowbranch.enabled[]), rowbranch.expressions_are_copied(pg_node_tree, pg_node_tree, pg_node_tree, pg_node_tree), rowbranch.expressions_out_of_step(rowbranch.enabled[]), rowbranch.tables_to_look_at(rowbranch.enabled[]), rowbranch.is_out_of_step(rowbranch.enabled), rowbranch.is_asked_of_the_branches(rowbranch.enabled, boolean), rowbranch.keys_not_asked_yet(rowbranch.enabled), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_columns_of(regclass), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(regclass), rowbranch.is_kept_by_known_code(regclass), rowbranch.drop_copy(regclass, regclass), rowbranch.hold_to_follow(regclass), rowbranch.hold_if_free(regclass, regclass), rowbranch.table_is_held(regclass), rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.leave_applied_row_out(), rowbranch.leave_applied_rows_out(), rowbranch.session_branch(), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
 
 CREATE EVENT TRIGGER rowbranch_keep_in_step ON ddl_command_end
     EXECUTE FUNCTION rowbranch.keep_in_step();

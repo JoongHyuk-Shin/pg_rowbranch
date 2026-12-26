@@ -75,6 +75,7 @@ PG_FUNCTION_INFO_V1(rowbranch_is_cast_on_assignment);
 PG_FUNCTION_INFO_V1(rowbranch_copy_missing_value);
 PG_FUNCTION_INFO_V1(rowbranch_copy_generation_expression);
 PG_FUNCTION_INFO_V1(rowbranch_generation_expression_is_copied);
+PG_FUNCTION_INFO_V1(rowbranch_expressions_are_copied);
 PG_FUNCTION_INFO_V1(rowbranch_copy_check);
 PG_FUNCTION_INFO_V1(rowbranch_check_is_copied);
 PG_FUNCTION_INFO_V1(rowbranch_copy_index);
@@ -132,6 +133,7 @@ static bool every_type_is_known(HeapTuple index);
 static bool is_known_type(Oid type_oid, bool of_an_extension_too);
 static bool is_known_object(Oid catalog, Oid object, bool of_an_extension_too);
 static AttrMap *places_beside(Relation table, Oid beside_oid);
+static bool move_columns_walker(Node *node, void *places);
 static Node *stored_expression(Oid table_oid, int attnum);
 static Node *check_of_the_layer(Node *expression, Oid layer_oid);
 static Node *check_expression(Oid constraint_oid, Oid *relation_oid);
@@ -581,20 +583,39 @@ rowbranch_generation_expression_is_copied(PG_FUNCTION_ARGS)
 	int			fixed = PG_GETARG_INT32(3);
 	Node	   *expression_of_table = stored_expression(table_oid, table_attnum);
 	Node	   *expression_beside = stored_expression(beside_oid, table_attnum + fixed);
-	bool		is_copied = expression_of_table == NULL || expression_beside == NULL;
 
-	if (!is_copied)
+	(void) move_columns_walker(expression_of_table, &fixed);
+	PG_RETURN_BOOL(expression_of_table == NULL || expression_beside == NULL || equal(expression_of_table, expression_beside));
+}
+
+Datum
+rowbranch_expressions_are_copied(PG_FUNCTION_ARGS)
+{
+	const int	fixed[] = {0, 5, LAYER_FIXED_COLUMNS, 7};
+	Node	   *expression = stringToNode(TextDatumGetCString(PG_GETARG_DATUM(0)));
+	bool		are_copied = true;
+
+	for (int beside = 1; beside < lengthof(fixed) && are_copied; beside++)
 	{
-		AttrMap    *places = make_attrmap(MaxHeapAttributeNumber);
-		bool		found_whole_row;
+		int			places = fixed[beside] - fixed[beside - 1];
 
-		for (int place = 0; place < places->maplen; place++)
-		{
-			places->attnums[place] = place + 1 + fixed;
-		}
-		is_copied = equal(map_variable_attnos(expression_of_table, 1, 0, places, InvalidOid, &found_whole_row), expression_beside);
+		(void) move_columns_walker(expression, &places);
+		are_copied = equal(expression, stringToNode(TextDatumGetCString(PG_GETARG_DATUM(beside))));
 	}
-	PG_RETURN_BOOL(is_copied);
+	PG_RETURN_BOOL(are_copied);
+}
+
+static bool
+move_columns_walker(Node *node, void *places)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Var) && ((Var *) node)->varattno > 0)
+	{
+		((Var *) node)->varattno += *(int *) places;
+		((Var *) node)->varattnosyn += *(int *) places;
+	}
+	return expression_tree_walker(node, move_columns_walker, places);
 }
 
 static Node *
@@ -667,12 +688,9 @@ static Node *
 check_of_the_layer(Node *expression, Oid layer_oid)
 {
 	Node	   *is_dead = (Node *) makeVar(1, get_attnum(layer_oid, "rb_dead"), BOOLOID, -1, InvalidOid, 0);
-	AttrMap    *places = make_attrmap(MaxHeapAttributeNumber);
-	bool		found_whole_row;
+	int			places = LAYER_FIXED_COLUMNS;
 
-	for (int place = 0; place < places->maplen; place++)
-		places->attnums[place] = place + 1 + LAYER_FIXED_COLUMNS;
-	expression = map_variable_attnos(expression, 1, 0, places, InvalidOid, &found_whole_row);
+	(void) move_columns_walker(expression, &places);
 	return (Node *) makeBoolExpr(OR_EXPR, list_make2(is_dead, expression), -1);
 }
 

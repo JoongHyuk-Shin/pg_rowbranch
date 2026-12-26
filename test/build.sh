@@ -1074,8 +1074,8 @@ case "$mutation" in
     sed -i "s/^            PERFORM rowbranch.copy_generation_expression(storage.relid, change.attnum, beside.relid, beside.fixed);\$/            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I SET EXPRESSION AS (%s)', beside.relid, change.table_name, (SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = storage.relid AND d.adnum = change.attnum));/" pg_rowbranch--0.2.sql
     grep -c "^            EXECUTE format('ALTER TABLE %s ALTER COLUMN %I SET EXPRESSION AS (%s)', beside.relid, change.table_name, " pg_rowbranch--0.2.sql ;;
   expression_compared_without_moving_its_columns)
-    sed -i 's/is_copied = equal(map_variable_attnos(expression_of_table, 1, 0, places, InvalidOid, &found_whole_row), expression_beside);/is_copied = equal(expression_of_table, expression_beside);/' src/storage.c
-    grep -c 'is_copied = equal(expression_of_table, expression_beside);' src/storage.c ;;
+    OLD='	(void) move_columns_walker(expression_of_table, &fixed);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   new_columns_followed_past_one_that_is_not)
     sed -i "s/^            EXIT WHEN change.kind <> 'added';\$/            CONTINUE WHEN change.kind <> 'added';/" pg_rowbranch--0.2.sql
     grep -c "^            CONTINUE WHEN change.kind <> 'added';\$" pg_rowbranch--0.2.sql ;;
@@ -3741,7 +3741,7 @@ BEGIN
   not_null_not_validated_not_seen_by_the_look)
     in_function tables_to_look_at 'WHERE c.contype = '"'"'n'"'"' AND NOT c.convalidated' 'WHERE false' ;;
   expression_not_seen_by_the_look)
-    in_function tables_to_look_at 'bool_or(seen.has_another_expression)' 'false' ;;
+    in_function tables_to_look_at 'SELECT o.relid FROM rowbranch.expressions_out_of_step(tables) o' 'SELECT NULL::regclass' ;;
   key_not_seen_by_the_look)
     in_function tables_to_look_at 'SELECT o.relid FROM rowbranch.keys_out_of_step(tables) o' 'SELECT NULL::regclass' ;;
   checks_not_seen_by_the_look)
@@ -3859,6 +3859,16 @@ BEGIN
     in_function bring_in_step 'out_of_step := ARRAY(SELECT e FROM unnest(out_of_step) e WHERE' 'out_of_step := ARRAY(SELECT e FROM rowbranch.tables_to_look_at(tables) e WHERE' ;;
   triggers_of_a_remade_layer_left_to_the_next_command)
     in_function bring_in_step 'PERFORM rowbranch.follow_triggers(e, may_add_a_key) FROM rowbranch.enabled e WHERE e.relid = storage.relid;' '' ;;
+  expressions_of_the_look_compared_where_they_are)
+    OLD='		(void) move_columns_walker(expression, &places);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  tables_opened_to_read_their_expressions)
+    in_function expressions_out_of_step 'FROM unnest(tables) e))' 'FROM unnest(tables) e)) AND pg_get_expr(d.adbin, d.adrelid) IS NOT NULL' ;;
+  expressions_read_for_each_table_again)
+    in_function tables_to_look_at 'e.relid IN (SELECT o.relid FROM rowbranch.expressions_out_of_step(tables) o)' 'EXISTS (SELECT 1 FROM rowbranch.expressions_out_of_step(ARRAY[e]))' ;;
+  storage_read_beside_a_table_without_expressions)
+    in_function expressions_out_of_step '
+         WHERE e.relid = ANY (ARRAY(SELECT t.adrelid FROM of_table t))' '' ;;
   enabled_tables_read_ahead_of_their_triggers)
     in_function bring_in_step 'WITH enabled AS MATERIALIZED (SELECT * FROM rowbranch.enabled)' 'tables := ARRAY(SELECT e FROM rowbranch.enabled e); WITH enabled AS MATERIALIZED (SELECT * FROM unnest(tables))' ;;
   parent_read_on_the_branch_of_the_session)

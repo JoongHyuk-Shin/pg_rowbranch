@@ -269,6 +269,30 @@ SELECT coalesce(sum(calls), 0) AS compared FROM pg_stat_xact_user_functions WHER
 COMMENT ON TABLE tenant_3.orders IS 'one enabled table is out of step';
 SELECT sum(calls) - :compared AS compared_whole_out_of_step FROM pg_stat_xact_user_functions WHERE funcname = 'is_out_of_step';
 ROLLBACK;
+BEGIN;
+SELECT format('ALTER TABLE tenant_%1$s.orders ADD COLUMN given integer DEFAULT 1, ADD COLUMN twice integer GENERATED ALWAYS AS (v * 2) STORED', n) FROM generate_series(1, 5) n \gexec
+SET LOCAL enable_seqscan = off;
+DISCARD PLANS;
+CREATE TABLE without_expressions (id integer PRIMARY KEY);
+CREATE FUNCTION pg_temp.expressions_read(OUT scans bigint, OUT fetched bigint) LANGUAGE sql AS $$
+    SELECT seq_scan + idx_scan, idx_tup_fetch FROM pg_stat_xact_sys_tables WHERE relid = 'pg_attrdef'::regclass
+$$;
+SELECT rowbranch.enable('tenant_1.orders');
+COMMENT ON TABLE tenant_5.orders IS 'the enabled tables are in the cache';
+SELECT * FROM pg_temp.expressions_read() \gset
+COMMENT ON TABLE tenant_5.orders IS 'one table with a generated column';
+SELECT scans - :scans AS scans_beside_one, fetched - :fetched AS fetched_beside_one FROM pg_temp.expressions_read() \gset
+SELECT rowbranch.enable('without_expressions');
+COMMENT ON TABLE tenant_5.orders IS 'the enabled tables are in the cache';
+SELECT * FROM pg_temp.expressions_read() \gset
+COMMENT ON TABLE tenant_5.orders IS 'one more table without expressions';
+SELECT scans - :scans - :scans_beside_one AS more_scans, fetched - :fetched - :fetched_beside_one AS more_expressions FROM pg_temp.expressions_read();
+SELECT rowbranch.enable('tenant_2.orders'), rowbranch.enable('tenant_3.orders'), rowbranch.enable('tenant_4.orders');
+COMMENT ON TABLE tenant_5.orders IS 'the enabled tables are in the cache';
+SELECT * FROM pg_temp.expressions_read() \gset
+COMMENT ON TABLE tenant_5.orders IS 'three more tables with a generated column';
+SELECT :scans_beside_one AS scans_beside_one, scans - :scans - :scans_beside_one AS more_scans, fetched - :fetched - :fetched_beside_one AS more_expressions FROM pg_temp.expressions_read();
+ROLLBACK;
 RESET track_functions;
 SELECT rowbranch.check_is_copied(held_by => 0, layer_check => 0) AS nothing_to_copy_from_a_dropped_check;
 BEGIN;
