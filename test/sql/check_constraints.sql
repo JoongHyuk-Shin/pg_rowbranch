@@ -257,6 +257,18 @@ SELECT coalesce(sum(calls), 0) AS compared FROM pg_stat_xact_user_functions WHER
 ALTER TABLE orders ADD COLUMN counted integer;
 SELECT :compared_alone > 0 AS compared, sum(calls) - :compared - :compared_alone AS more_beside_checks_of_the_same_name FROM pg_stat_xact_user_functions WHERE funcname = 'check_is_copied';
 ROLLBACK;
+BEGIN;
+SELECT rowbranch.enable('tenant_1.orders'), rowbranch.enable('tenant_2.orders');
+SELECT coalesce(sum(calls), 0) AS compared FROM pg_stat_xact_user_functions WHERE funcname = 'is_out_of_step' \gset
+COMMENT ON TABLE tenant_3.orders IS 'no enabled table is out of step';
+SELECT coalesce(sum(calls), 0) - :compared AS compared_whole_in_step FROM pg_stat_xact_user_functions WHERE funcname = 'is_out_of_step';
+SET LOCAL event_triggers = off;
+ALTER TABLE tenant_1.orders ADD COLUMN late integer;
+SET LOCAL event_triggers = on;
+SELECT coalesce(sum(calls), 0) AS compared FROM pg_stat_xact_user_functions WHERE funcname = 'is_out_of_step' \gset
+COMMENT ON TABLE tenant_3.orders IS 'one enabled table is out of step';
+SELECT sum(calls) - :compared AS compared_whole_out_of_step FROM pg_stat_xact_user_functions WHERE funcname = 'is_out_of_step';
+ROLLBACK;
 RESET track_functions;
 SELECT rowbranch.check_is_copied(held_by => 0, layer_check => 0) AS nothing_to_copy_from_a_dropped_check;
 BEGIN;

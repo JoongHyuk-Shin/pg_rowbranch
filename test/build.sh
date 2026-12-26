@@ -3855,6 +3855,8 @@ BEGIN
   table_not_asked_for_again_once_enable_holds_it)
     OLD='	require_table_of_the_caller(table_oid);
 	name_the_caller_sees' NEW='	name_the_caller_sees' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  every_table_compared_whole_in_one_statement)
+    in_function bring_in_step 'out_of_step := ARRAY(SELECT e FROM unnest(out_of_step) e WHERE' 'out_of_step := ARRAY(SELECT e FROM rowbranch.tables_to_look_at(tables) e WHERE' ;;
   triggers_of_a_remade_layer_left_to_the_next_command)
     in_function bring_in_step 'PERFORM rowbranch.follow_triggers(e, may_add_a_key) FROM rowbranch.enabled e WHERE e.relid = storage.relid;' '' ;;
   enabled_tables_read_ahead_of_their_triggers)

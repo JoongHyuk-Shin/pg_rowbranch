@@ -5,14 +5,18 @@ reps=${REPS:-3}
 w=$(mktemp -d)
 export PGUSER=${PGUSER:-postgres}
 printf 'CREATE TABLE gate_probe (id integer);\nDROP TABLE gate_probe;\n' > "$w/pair.sql"
+printf "COMMENT ON TABLE beside IS 'x';\n" > "$w/comment.sql"
 
 pairs() {
-  local db=$1 rep res out=""
+  latencies "$1" pair.sql "pair of statements"
+}
+latencies() {
+  local db=$1 script=$2 unit=$3 rep res out=""
   for rep in $(seq "$reps"); do
-    res=$(pgbench -n -c 1 -j 1 -T "$secs" -f "$w/pair.sql" "$db" 2>&1)
+    res=$(pgbench -n -c 1 -j 1 -T "$secs" -f "$w/$script" "$db" 2>&1)
     out="$out $(echo "$res" | awk '/latency average/ {print $4}')"
   done
-  echo "ms per pair of statements, each of $reps runs:$out"
+  echo "ms per $unit, each of $reps runs:$out"
 }
 with_enabled_tables() {
   local db=$1 wanted=$2
@@ -28,7 +32,22 @@ SQL
   echo "enabled tables=$(psql -X -q -At -d "$db" -c 'select count(*) from rowbranch.enabled')"
 }
 
-for db in rowbranch_ddl_plain rowbranch_ddl; do dropdb --if-exists "$db" 2>/dev/null; createdb "$db"; done
+with_checked_tables() {
+  local db=$1 wanted=$2
+  psql -X -q -v ON_ERROR_STOP=1 -At -d "$db" > /dev/null <<SQL
+select format('create table checked_%s (id integer primary key, a integer check (a > 0), b text, c timestamptz, twice integer generated always as (a * 2) stored)', n)
+  from generate_series(1, $wanted) n
+ where to_regclass(format('checked_%s', n)) is null
+\gexec
+select rowbranch.enable(format('checked_%s', n)::regclass)
+  from generate_series(1, $wanted) n
+ where not exists (select 1 from rowbranch.enabled where relid = format('checked_%s', n)::regclass);
+vacuum analyze;
+SQL
+  echo "enabled tables with a CHECK and a generated column=$(psql -X -q -At -d "$db" -c 'select count(*) from rowbranch.enabled')"
+}
+
+for db in rowbranch_ddl_plain rowbranch_ddl rowbranch_ddl_checked; do dropdb --if-exists "$db" 2>/dev/null; createdb "$db"; done
 psql -X -q -At -d rowbranch_ddl -c 'create extension pg_rowbranch'
 echo "bench ddl secs=$secs reps=$reps clients=1 statements='CREATE TABLE gate_probe (id integer); DROP TABLE gate_probe;' server=$(psql -X -q -At -d rowbranch_ddl -c 'show server_version')"
 echo "database without the extension: $(pairs rowbranch_ddl_plain)"
@@ -38,5 +57,12 @@ echo "extension, $(with_enabled_tables rowbranch_ddl 100): $(pairs rowbranch_ddl
 psql -X -q -At -d rowbranch_ddl -c "select rowbranch.create_branch('held')" > /dev/null
 echo "extension, $(with_enabled_tables rowbranch_ddl 100), 1 branch: $(pairs rowbranch_ddl)"
 echo "database without the extension, again: $(pairs rowbranch_ddl_plain)"
+psql -X -q -At -d rowbranch_ddl_checked -c 'create extension pg_rowbranch' -c 'create table beside (id integer)'
+for count in 0 100 300; do
+  tables=$(with_checked_tables rowbranch_ddl_checked "$count")
+  echo "extension, $tables: $(pairs rowbranch_ddl_checked)"
+  echo "extension, $tables: $(latencies rowbranch_ddl_checked comment.sql "COMMENT ON TABLE")"
+done
+dropdb rowbranch_ddl_checked
 dropdb rowbranch_ddl
 dropdb rowbranch_ddl_plain
