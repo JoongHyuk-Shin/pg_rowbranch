@@ -54,6 +54,7 @@ answer() {
   done
   q -c "select setval('second_seen', $asked + 1)" > /dev/null
   wait
+  [[ $second == *"order by"* ]] || sort -o "$w/$schema.second" "$w/$schema.second"
   echo "the first: $(tr '\n' ' ' < "$w/$schema.first"); the second waited=$seen: $(tr '\n' ' ' < "$w/$schema.second")" > "$w/$schema"
 }
 beside() {
