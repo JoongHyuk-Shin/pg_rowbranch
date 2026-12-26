@@ -133,13 +133,20 @@ beside "a table out of step is rewritten while another session brings it in step
 q > /dev/null <<SQL
 select rowbranch.drop_branch('d');
 create table referenced (id int primary key);
-create table referencing (id int primary key, qty int, referenced int references referenced);
+create table referencing (id int primary key, qty int, referenced int references referenced, limited int check (limited > 0), loose int);
+insert into referenced values (1);
+insert into referencing values (1, 1, 1, 1, null), (2, 2, 1, 2, 2);
+alter table referencing add not null loose not valid;
 select rowbranch.enable('referenced'), rowbranch.enable('referencing');
 SQL
 q -c "alter table referencing alter qty type bigint"
-remade=$(q -c "select count(*) from rowbranch.tables_to_look_at(array(select e from rowbranch.enabled e where e.relid in ('referenced'::regclass, 'referencing'::regclass)))")
+remade=$(q -c "select 'checks ' || sum((select count(*) from rowbranch.checks_out_of_step(array[e]))) || ', not null ' || sum((select count(*) from rowbranch.not_null_out_of_step(e.relid, e.layer))) || ', triggers ' || sum((select count(*) from rowbranch.layer_triggers_out_of_step(array[e])))
+  from rowbranch.enabled e where e.relid in ('referenced'::regclass, 'referencing'::regclass)")
+beside "a branch is made while a table is rewritten" "alter table referencing alter qty type int" "$the_second_waits" "do \$\$ begin perform rowbranch.create_branch('r'); end \$\$"
+checked=$(q -c "set rowbranch.branch = 'r'" -c "delete from referencing where loose is null returning id" -c "update referencing set limited = -7" 2>&1) || true
+q -c "select rowbranch.drop_branch('r')" > /dev/null
 beside "a tag is made while a table that a key joins to another is rewritten again" "lock table rowbranch.branch_list in share mode" "$the_second_waits" "do \$\$ begin perform rowbranch.create_tag('rewritten'); end \$\$" \
   "alter table referencing alter qty type int"
 dropdb "$db"
-echo "following_beside_ddl: DDL that brings another table in step beside a second session: wrong=$wrong names=$names left_out_of_step_by_a_disable=$left written_after_the_column=$written kept_for_a_branch=$kept left_out_of_step_by_a_rewrite=$remade"
-if [ "$wrong" = 0 ] && [ "$names" = two,three ] && [ "$left" = 0 ] && [ "$written" = '1|2' ] && [ "$kept" = a1,b1 ] && [ "$remade" = 0 ]; then echo "following_beside_ddl: PASS"; else echo "following_beside_ddl: FAIL"; exit 1; fi
+echo "following_beside_ddl: DDL that brings another table in step beside a second session: wrong=$wrong names=$names left_out_of_step_by_a_disable=$left written_after_the_column=$written kept_for_a_branch=$kept left_out_of_step_by_a_rewrite=$remade changed_on_a_branch_made_beside_a_rewrite=${checked//$'\n'/ }"
+if [ "$wrong" = 0 ] && [ "$names" = two,three ] && [ "$left" = 0 ] && [ "$written" = '1|2' ] && [ "$kept" = a1,b1 ] && [ "$remade" = "checks 0, not null 0, triggers 0" ] && [ "$checked" = $'1\nERROR:  23514' ]; then echo "following_beside_ddl: PASS"; else echo "following_beside_ddl: FAIL"; exit 1; fi

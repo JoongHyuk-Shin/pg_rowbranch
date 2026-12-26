@@ -844,8 +844,7 @@ case "$mutation" in
     sed -i '/^rowbranch_keep_rewrites_from_branches(/,/^}$/s/^\trows_without_history_since = GetTopTransactionId();$/\t(void) rows_without_history_since;/' src/columns.c
     grep -c '(void) rows_without_history_since;' src/columns.c ;;
   history_made_again_leaves_no_mark)
-    sed -i 's/^        PERFORM rowbranch.note_rows_without_history();$/        NULL;/' pg_rowbranch--0.2.sql
-    grep -c '^        NULL;$' pg_rowbranch--0.2.sql ;;
+    in_function bring_in_step 'PERFORM rowbranch.note_rows_without_history();' '' ;;
   rewrite_gate_off_in_replica)
     sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_rewrites_from_branches ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
     echo $((4 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
@@ -1108,19 +1107,17 @@ case "$mutation" in
     sed -i '/^CREATE FUNCTION rowbranch.create_branch(/,/^\$\$;$/ s/^    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();$/    PERFORM 1;/' pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
   history_made_again_ahead_of_a_branch)
-    sed -i 's/^        IF ahead_of_a_branch THEN$/        IF false THEN/' pg_rowbranch--0.2.sql
-    grep -c '^        IF false THEN$' pg_rowbranch--0.2.sql ;;
+    in_function bring_in_step 'IF ahead_of_a_branch THEN' 'IF false THEN' ;;
   gate_asked_ahead_of_a_branch_without_its_flag)
     sed -i '/^CREATE FUNCTION rowbranch.create_branch(/,/^\$\$;$/ s/^    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();$/    PERFORM rowbranch.bring_in_step(true, true);/' pg_rowbranch--0.2.sql
     grep -c '^    PERFORM rowbranch.bring_in_step(true, true);$' pg_rowbranch--0.2.sql ;;
   followed_tables_refused_ahead_of_a_branch)
-    in_function bring_in_step 'IF NOT EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))' 'IF NOT ahead_of_a_branch AND NOT EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))' ;;
+    in_function bring_in_step 'IF EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))' 'IF ahead_of_a_branch OR EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))' ;;
   indexes_not_copied)
     sed -i 's/^      WHERE rowbranch.table_is_held(e.relid);$/      WHERE false;/' pg_rowbranch--0.2.sql
     grep -c '^      WHERE false;$' pg_rowbranch--0.2.sql ;;
   relations_made_again_left_without_copies)
-    sed -i 's/^        PERFORM rowbranch.note_rows_without_history();$/        PERFORM rowbranch.note_rows_without_history(); RETURN;/' pg_rowbranch--0.2.sql
-    grep -c '^        PERFORM rowbranch.note_rows_without_history(); RETURN;$' pg_rowbranch--0.2.sql ;;
+    in_function bring_in_step 'PERFORM rowbranch.note_rows_without_history();' 'PERFORM rowbranch.note_rows_without_history(); RETURN;' ;;
   indexes_on_expressions_copied)
     sed -i 's/^       AND (i.indexprs IS NULL OR (held.on_a_branch AND relation_beside.oid = layer))$/       AND (i.indexprs IS NULL OR relation_beside.oid = layer)/' pg_rowbranch--0.2.sql
     grep -c '^       AND (i.indexprs IS NULL OR relation_beside.oid = layer)$' pg_rowbranch--0.2.sql ;;
@@ -2949,9 +2946,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 		return true;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   layer_triggers_made_once)
-    OLD='            PERFORM rowbranch.follow_triggers(storage, may_add_a_key);
-' NEW='            NULL;
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    in_function bring_in_step 'PERFORM rowbranch.follow_triggers(storage, may_add_a_key);' 'PERFORM rowbranch.follow_triggers(storage, may_add_a_key) WHERE ahead_of_a_branch OR storage <> ALL (out_of_step);' ;;
   layer_triggers_kept_without_a_use)
     OLD='            PERFORM rowbranch.drop_layer_trigger(storage.layer, t.made);
 ' NEW='            NULL;
@@ -3780,8 +3775,11 @@ BEGIN
   triggers_of_two_tables_matched)
     in_function layer_triggers_out_of_step 'rowbranch.layer_triggers_made(tables) m USING (relid, relay' '(SELECT made, relay, followed, held_by, named, is_deferred, key_asked FROM rowbranch.layer_triggers_made(tables)) m USING (relay' ;;
   storage_made_again_not_read_again)
-    in_function bring_in_step '        tables := ARRAY(SELECT e FROM rowbranch.enabled e);
-    END LOOP;' '    END LOOP;' ;;
+    in_function bring_in_step 'tables := ARRAY(SELECT e FROM rowbranch.enabled e);
+            SELECT e.* INTO storage FROM unnest(tables) e' 'SELECT e.* INTO storage FROM rowbranch.enabled e' ;;
+  remade_storage_followed_as_it_was)
+    in_function bring_in_step '
+            SELECT e.* INTO storage FROM unnest(tables) e WHERE e.relid = storage.relid;' '' ;;
   table_no_longer_enabled_brought_in_step)
     in_function is_out_of_step 'WHERE e = storage' 'WHERE true' ;;
   disable_waits_for_the_referenced_table)
@@ -3858,7 +3856,11 @@ BEGIN
   every_table_compared_whole_in_one_statement)
     in_function bring_in_step 'out_of_step := ARRAY(SELECT e FROM unnest(out_of_step) e WHERE' 'out_of_step := ARRAY(SELECT e FROM rowbranch.tables_to_look_at(tables) e WHERE' ;;
   triggers_of_a_remade_layer_left_to_the_next_command)
-    in_function bring_in_step 'PERFORM rowbranch.follow_triggers(e, may_add_a_key) FROM rowbranch.enabled e WHERE e.relid = storage.relid;' '' ;;
+    in_function bring_in_step 'PERFORM rowbranch.follow_triggers(storage, may_add_a_key);' 'PERFORM rowbranch.follow_triggers(storage, may_add_a_key) WHERE storage = ANY (out_of_step);' ;;
+  checks_of_a_remade_layer_left_to_the_next_command)
+    in_function bring_in_step 'PERFORM rowbranch.follow_checks(storage);' 'PERFORM rowbranch.follow_checks(storage) WHERE storage = ANY (out_of_step);' ;;
+  not_null_of_a_remade_layer_left_to_the_next_command)
+    in_function bring_in_step 'PERFORM rowbranch.follow_not_null(storage);' 'PERFORM rowbranch.follow_not_null(storage) WHERE storage = ANY (out_of_step);' ;;
   expressions_of_the_look_compared_where_they_are)
     OLD='		(void) move_columns_walker(expression, &places);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;

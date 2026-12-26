@@ -1285,24 +1285,23 @@ BEGIN
         PERFORM rowbranch.drop_copy(storage.relid, s.to_drop)
            FROM rowbranch.copies_out_of_step(storage.relid, storage.history, storage.layer, storage.layer_history) AS s WHERE s.to_drop IS NOT NULL;
         PERFORM rowbranch.follow_columns(storage);
-        IF NOT EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))
-           AND NOT EXISTS (SELECT 1
-                             FROM (VALUES (storage.history, 5), (storage.layer, 2), (storage.layer_history, 7)) AS relation_beside(relid, fixed)
-                            CROSS JOIN LATERAL rowbranch.columns_out_of_step(storage.relid, relation_beside.relid, relation_beside.fixed)) THEN
-            PERFORM rowbranch.follow_not_null(storage);
-            PERFORM rowbranch.follow_checks(storage);
-            PERFORM rowbranch.follow_triggers(storage, may_add_a_key);
-            CONTINUE;
+        IF EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))
+           OR EXISTS (SELECT 1
+                        FROM (VALUES (storage.history, 5), (storage.layer, 2), (storage.layer_history, 7)) AS relation_beside(relid, fixed)
+                       CROSS JOIN LATERAL rowbranch.columns_out_of_step(storage.relid, relation_beside.relid, relation_beside.fixed)) THEN
+            IF ahead_of_a_branch THEN
+                RAISE EXCEPTION 'table %, enabled for branching, was changed in a way that cannot be followed, and a branch cannot be made until another DDL statement has made its history again', storage.relid USING ERRCODE = '0A000';
+            END IF;
+            PERFORM rowbranch.refuse_beside_a_branch(storage.relid, 'have its columns or its key changed this way');
+            PERFORM rowbranch.disable_body(storage.relid, storage.relid::text);
+            PERFORM rowbranch.enable_body(storage.relid, storage.relid::text);
+            PERFORM rowbranch.note_rows_without_history();
+            tables := ARRAY(SELECT e FROM rowbranch.enabled e);
+            SELECT e.* INTO storage FROM unnest(tables) e WHERE e.relid = storage.relid;
         END IF;
-        IF ahead_of_a_branch THEN
-            RAISE EXCEPTION 'table %, enabled for branching, was changed in a way that cannot be followed, and a branch cannot be made until another DDL statement has made its history again', storage.relid USING ERRCODE = '0A000';
-        END IF;
-        PERFORM rowbranch.refuse_beside_a_branch(storage.relid, 'have its columns or its key changed this way');
-        PERFORM rowbranch.disable_body(storage.relid, storage.relid::text);
-        PERFORM rowbranch.enable_body(storage.relid, storage.relid::text);
-        PERFORM rowbranch.follow_triggers(e, may_add_a_key) FROM rowbranch.enabled e WHERE e.relid = storage.relid;
-        PERFORM rowbranch.note_rows_without_history();
-        tables := ARRAY(SELECT e FROM rowbranch.enabled e);
+        PERFORM rowbranch.follow_not_null(storage);
+        PERFORM rowbranch.follow_checks(storage);
+        PERFORM rowbranch.follow_triggers(storage, may_add_a_key);
     END LOOP;
     PERFORM rowbranch.give_to_the_owner_of(enabled_table.oid, beside.oid)
        FROM unnest(tables) e
