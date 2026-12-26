@@ -93,8 +93,8 @@ resolve:
 ERROR:  row {"id": 5} of table public.harbour is not in conflict between "main" and "b"
 ALTER TABLE harbour DISABLE ROW LEVEL SECURITY;
 SELECT * FROM rowbranch.decisions;
- taker | giver | tbl | pk | seen | seen_image 
--------+-------+-----+----+------+------------
+ taker | giver | tbl | pk | seen | seen_image | not_seen 
+-------+-------+-----+----+------+------------+----------
 (0 rows)
 
 DROP OWNED BY regress_harbour_master;

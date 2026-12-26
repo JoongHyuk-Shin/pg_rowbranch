@@ -53,6 +53,36 @@ typedef struct RowbranchRowEvent
 	bool		is_of_a_layer_left_behind;
 } RowbranchRowEvent;
 
+typedef struct RowbranchPin
+{
+	int64		seq;
+	FullTransactionId xid;
+	Datum		snapshot;
+} RowbranchPin;
+
+typedef struct RowbranchKeyChange RowbranchKeyChange;
+typedef struct RowbranchKeyChanger RowbranchKeyChanger;
+
+typedef struct RowbranchWatch
+{
+	Oid			table_oid;
+	Oid			layer_oid;
+	bool		is_written;
+	struct RowbranchWatch *outer;
+} RowbranchWatch;
+
+typedef struct RowbranchRewrite
+{
+	Oid			followed;
+	bool		is_beside_the_table;
+	RelFileNumber stored_in;
+	const char *hint;
+	uint64		rows_kept_before;
+	char	   *decisions_kept;
+	RowbranchWatch *watch;
+} RowbranchRewrite;
+
+extern RowbranchRewrite rowbranch_rewrite;
 extern RowbranchStatement rowbranch_statement;
 extern bool rowbranch_writes_are_copies;
 extern DestReceiver *rowbranch_destination_of_a_merge;
@@ -61,7 +91,9 @@ extern RowsGiven *rowbranch_rows_given;
 extern void rowbranch_install_shared_memory_hooks(void);
 extern void rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid);
 extern void rowbranch_change_behind_the_gate(void (*change) (Oid table_oid), Oid table_oid);
-extern void rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments);
+extern uint64 rowbranch_rows_kept_so_far(void);
+extern void rowbranch_drop_rows_kept_after(uint64 number);
+extern Datum rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments);
 extern void rowbranch_install_routing(void);
 extern void rowbranch_install_copy_routing(void);
 extern const char *rowbranch_branch_of_the_session(void);
@@ -98,6 +130,7 @@ extern void rowbranch_watch_write(ModifyTableState *writer, bool is_of_a_merge);
 extern void rowbranch_call_truncate_triggers(Oid table_oid, bool is_over);
 extern void rowbranch_note_key_statement_of_the_table(void);
 extern bool rowbranch_is_enabled_table(Oid table_oid);
+extern void rowbranch_mark_as_replaced(Oid table_oid, const char *statement);
 extern void rowbranch_refuse_snapshot_older_than_the_mark(Snapshot snapshot, Oid table_oid);
 extern Oid	rowbranch_owner_of_the_extension_schema(void);
 extern void rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as, TableReads table_reads);
@@ -107,6 +140,23 @@ extern bool rowbranch_this_transaction_pinned_after(int64 seq);
 extern uint64 rowbranch_pins_taken_by_this_session(void);
 extern bool rowbranch_this_transaction_left_rows_without_history(void);
 extern bool rowbranch_this_transaction_enabled_after(Oid table_oid, CommandId command);
+extern void rowbranch_note_rewritten(Oid relation_oid, CommandId before);
+extern bool rowbranch_is_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber stamp_seq, AttrNumber stamp_xid, const RowbranchPin *pin);
+extern bool rowbranch_pass_the_gate(bool passes);
+extern void rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_string);
+extern void rowbranch_note_the_rows_rewritten(void);
+extern void rowbranch_renew_the_decisions(void);
+extern void rowbranch_note_a_write(Oid relation_oid);
+extern void rowbranch_bring_in_step_behind_a_rewrite(void);
+extern void rowbranch_bring_in_step(void);
+extern Expr *rowbranch_as_operand(Node *key, Oid operand_type);
+extern RowbranchKeyChange *rowbranch_change_of_a_key(Relation table, AttrNumber attnum, Oid new_type, int32 new_type_modifier, Oid new_collation);
+extern RowbranchKeyChanger *rowbranch_changer_of_keys(List *changes, int fixed_columns);
+extern void rowbranch_change_the_key(RowbranchKeyChanger *changer, TupleTableSlot *row, TupleTableSlot *changed_row);
+extern void rowbranch_end_changing_keys(RowbranchKeyChanger *changer);
+extern bool rowbranch_has_a_row_of_the_key(Relation table, HeapTuple row, TupleDesc columns, int fixed_columns, Snapshot now);
+extern void rowbranch_ask_every_key_to_stay(Relation relation, List *changes, int fixed_columns);
+extern void rowbranch_refuse_beside_a_branch(Oid table_oid, char *refused, const char *hint);
 extern void rowbranch_follow_catalog_changes(void);
 extern void rowbranch_hold_back_writers_of_the_branch(void);
 extern void rowbranch_wait_for_whoever_holds_back_writers(void);

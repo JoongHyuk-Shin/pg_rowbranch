@@ -63,13 +63,6 @@ typedef struct RowsReceiver
 	TupleDesc	columns;
 } RowsReceiver;
 
-typedef struct Pin
-{
-	int64		seq;
-	FullTransactionId xid;
-	Datum		snapshot;
-} Pin;
-
 static dlist_head kept_rows = DLIST_STATIC_INIT(kept_rows);
 static uint64 kept_rows_named = 0;
 static bool merge_is_under_way = false;
@@ -82,10 +75,9 @@ static bool merges(const char *body_name);
 static bool shows_the_columns(Snapshot snapshot, Relation table);
 static bool wait_for_the_lock(Oid relation_oid, LOCKMODE mode);
 static bool is_altered_since(Snapshot snapshot, Oid relation_oid);
-static bool has_rows(Oid relation_oid, int32 layer_id, const Pin *died_after);
+static bool has_rows(Oid relation_oid, int32 layer_id, const RowbranchPin *died_after);
+static bool finds_a_row(Relation relation, Snapshot snapshot, Oid index_by_layer, ScanKey in_the_layer, const RowbranchPin *died_after);
 static Oid	index_by_layer_of(Relation relation);
-static bool died_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber died_seq, AttrNumber died_xid, const Pin *pin);
-static void drop_rows_kept_after(uint64 number);
 static void refuse_other_columns(TupleDesc returned, TupleDesc named);
 static KeptRows *new_kept_rows(void);
 static void remember_kept_rows(KeptRows *kept);
@@ -140,7 +132,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 		body_call->args[given + 1].isnull = false;
 		returned = FunctionCallInvoke(body_call);
 		fcinfo->isnull = body_call->isnull;
-		drop_rows_kept_after(kept_before);
+		rowbranch_drop_rows_kept_after(kept_before);
 	}
 	PG_FINALLY();
 	{
@@ -285,7 +277,7 @@ rowbranch_delete_rows_of(PG_FUNCTION_ARGS)
 Datum
 rowbranch_has_rows_died_after(PG_FUNCTION_ARGS)
 {
-	Pin			pin = {.seq = PG_GETARG_INT64(2),.xid = PG_GETARG_FULLTRANSACTIONID(3),.snapshot = PointerGetDatum(PG_DETOAST_DATUM(PG_GETARG_DATUM(4)))};
+	RowbranchPin pin = {.seq = PG_GETARG_INT64(2),.xid = PG_GETARG_FULLTRANSACTIONID(3),.snapshot = PointerGetDatum(PG_DETOAST_DATUM(PG_GETARG_DATUM(4)))};
 
 	PG_RETURN_BOOL(has_rows(PG_GETARG_OID(0), PG_GETARG_INT32(1), &pin));
 }
@@ -323,7 +315,7 @@ rowbranch_keep_rows(PG_FUNCTION_ARGS)
 	KeptRows   *kept = new_kept_rows();
 
 	kept->columns = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), text_to_cstring(PG_GETARG_TEXT_PP(2)), false,
-						   table_reads_asked_for(PG_GETARG_BOOL(3), false), kept->rows, kept->context);
+						   table_reads_asked_for(PG_GETARG_BOOL(3), PG_GETARG_BOOL(4)), kept->rows, kept->context);
 	AtEOXact_GUC(false, settings_level);
 	remember_kept_rows(kept);
 	PG_RETURN_TEXT_P(cstring_to_text(kept->name));
@@ -398,17 +390,13 @@ is_altered_since(Snapshot snapshot, Oid relation_oid)
 }
 
 static bool
-has_rows(Oid relation_oid, int32 layer_id, const Pin *died_after)
+has_rows(Oid relation_oid, int32 layer_id, const RowbranchPin *died_after)
 {
 	bool		is_changed = wait_for_the_lock(relation_oid, AccessShareLock);
 	Relation	relation = try_relation_open(relation_oid, NoLock);
 	Oid			index_by_layer = InvalidOid;
-	AttrNumber	died_seq;
-	AttrNumber	died_xid;
 	ScanKeyData in_the_layer;
-	SysScanDesc scan;
-	HeapTuple	row;
-	bool		is_found = false;
+	bool		is_found;
 
 	if (is_changed)
 		snapshot_is_outdated = true;
@@ -419,18 +407,31 @@ has_rows(Oid relation_oid, int32 layer_id, const Pin *died_after)
 		index_by_layer = index_by_layer_of(relation);
 		ScanKeyInit(&in_the_layer, get_attnum(relation_oid, "rb_layer"), BTEqualStrategyNumber, F_INT4EQ, Int32GetDatum(layer_id));
 	}
-	died_seq = get_attnum(relation_oid, "rb_died_seq");
-	died_xid = get_attnum(relation_oid, "rb_died_xid");
-	PushActiveSnapshot(is_changed && !IsolationUsesXactSnapshot() ? GetLatestSnapshot() : GetActiveSnapshot());
-	scan = systable_beginscan(relation, index_by_layer, OidIsValid(index_by_layer), GetActiveSnapshot(), layer_id != 0 ? 1 : 0, &in_the_layer);
+	is_found = finds_a_row(relation, is_changed && !IsolationUsesXactSnapshot() ? GetLatestSnapshot() : GetActiveSnapshot(), index_by_layer, layer_id != 0 ? &in_the_layer : NULL, died_after);
+	if (!is_found && died_after == NULL && finds_a_row(relation, GetLatestSnapshot(), index_by_layer, layer_id != 0 ? &in_the_layer : NULL, NULL))
+		rowbranch_refuse_snapshot_older_than_the_mark(GetActiveSnapshot(), rowbranch_table_of_the_layer(relation));
+	relation_close(relation, AccessShareLock);
+	return is_found;
+}
+
+static bool
+finds_a_row(Relation relation, Snapshot snapshot, Oid index_by_layer, ScanKey in_the_layer, const RowbranchPin *died_after)
+{
+	AttrNumber	died_seq = get_attnum(RelationGetRelid(relation), "rb_died_seq");
+	AttrNumber	died_xid = get_attnum(RelationGetRelid(relation), "rb_died_xid");
+	SysScanDesc scan;
+	HeapTuple	row;
+	bool		is_found = false;
+
+	PushActiveSnapshot(snapshot);
+	scan = systable_beginscan(relation, index_by_layer, OidIsValid(index_by_layer), GetActiveSnapshot(), in_the_layer != NULL ? 1 : 0, in_the_layer);
 	while (!is_found && HeapTupleIsValid(row = systable_getnext(scan)))
 	{
 		CHECK_FOR_INTERRUPTS();
-		is_found = died_after == NULL || died_after_the_pin(row, RelationGetDescr(relation), died_seq, died_xid, died_after);
+		is_found = died_after == NULL || rowbranch_is_after_the_pin(row, RelationGetDescr(relation), died_seq, died_xid, died_after);
 	}
 	systable_endscan(scan);
 	PopActiveSnapshot();
-	relation_close(relation, AccessShareLock);
 	return is_found;
 }
 
@@ -444,21 +445,27 @@ index_by_layer_of(Relation relation)
 	return get_relname_relid(psprintf("%s_key", RelationGetRelationName(relation)), RelationGetNamespace(relation));
 }
 
-static bool
-died_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber died_seq, AttrNumber died_xid, const Pin *pin)
+bool
+rowbranch_is_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber stamp_seq, AttrNumber stamp_xid, const RowbranchPin *pin)
 {
 	bool		is_null;
 	Datum		xid;
 
-	if (DatumGetInt64(heap_getattr(record, died_seq, columns, &is_null)) > pin->seq)
+	if (DatumGetInt64(heap_getattr(record, stamp_seq, columns, &is_null)) > pin->seq)
 		return true;
-	xid = heap_getattr(record, died_xid, columns, &is_null);
+	xid = heap_getattr(record, stamp_xid, columns, &is_null);
 	return !FullTransactionIdEquals(DatumGetFullTransactionId(xid), pin->xid) &&
 		!DatumGetBool(DirectFunctionCall2(pg_visible_in_snapshot, xid, pin->snapshot));
 }
 
-static void
-drop_rows_kept_after(uint64 number)
+uint64
+rowbranch_rows_kept_so_far(void)
+{
+	return kept_rows_named;
+}
+
+void
+rowbranch_drop_rows_kept_after(uint64 number)
 {
 	dlist_mutable_iter each;
 

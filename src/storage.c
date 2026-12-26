@@ -97,7 +97,6 @@ typedef struct EnabledHere
 
 static HTAB *tables_enabled_here = NULL;
 
-static void note_enabled_by_this_transaction(Oid table_oid);
 static void make_storage(Oid table_oid);
 static void call_body_for_the_owner_of(Oid table_oid, char *body_name);
 static CreateTrigStmt *trigger_calling(char *trigger_name, char *function_name);
@@ -110,6 +109,7 @@ static List *copies_out_of_step(Oid table_oid, MemoryContext kept_in);
 static void start_the_next_transaction(MemoryContext of_the_portal);
 static void drop_concurrently(Oid copy_oid);
 static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool concurrently);
+static void define_copy(IndexStmt *copy, Oid beside_oid, Oid index_oid, Oid table_oid);
 static void exclude_among_one_branch(IndexStmt *copy, const char *excludes_by, Oid beside_oid);
 static bool every_operator_is_of(Relation index, Oid access_method, int strategy);
 static AttrMap *places_beside(Relation table, Oid beside_oid);
@@ -240,7 +240,7 @@ rowbranch_add_system_triggers(PG_FUNCTION_ARGS)
 	truncating->timing = TRIGGER_TYPE_BEFORE;
 	truncating->events = TRIGGER_TYPE_TRUNCATE;
 	add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ALWAYS, &history);
-	note_enabled_by_this_transaction(table_oid);
+	rowbranch_note_rewritten(table_oid, GetCurrentCommandId(false));
 	PG_RETURN_VOID();
 }
 
@@ -366,8 +366,8 @@ rowbranch_this_transaction_enabled_after(Oid table_oid, CommandId command)
 		command < enabled->enabled_at;
 }
 
-static void
-note_enabled_by_this_transaction(Oid table_oid)
+void
+rowbranch_note_rewritten(Oid relation_oid, CommandId before)
 {
 	EnabledHere *enabled;
 
@@ -380,9 +380,9 @@ note_enabled_by_this_transaction(Oid table_oid)
 		control.entrysize = sizeof(EnabledHere);
 		tables_enabled_here = hash_create("pg_rowbranch tables enabled by this backend", 16, &control, HASH_ELEM | HASH_BLOBS);
 	}
-	enabled = hash_search(tables_enabled_here, &table_oid, HASH_ENTER, NULL);
+	enabled = hash_search(tables_enabled_here, &relation_oid, HASH_ENTER, NULL);
 	enabled->enabled_by = GetTopFullTransactionId();
-	enabled->enabled_at = GetCurrentCommandId(false);
+	enabled->enabled_at = before;
 }
 
 static void
@@ -840,7 +840,37 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 		copy->indexParams = lcons(layer, copy->indexParams);
 	}
 	index_close(index_of_the_table, NoLock);
-	DefineIndex(beside_oid, copy, InvalidOid, InvalidOid, InvalidOid, -1, false, false, true, false, true);
+	if (concurrently)
+		DefineIndex(beside_oid, copy, InvalidOid, InvalidOid, InvalidOid, -1, false, false, true, false, true);
+	else
+		define_copy(copy, beside_oid, index_oid, table_oid);
+}
+
+static void
+define_copy(IndexStmt *copy, Oid beside_oid, Oid index_oid, Oid table_oid)
+{
+	MemoryContext caller_context = CurrentMemoryContext;
+	char	   *names[2][2] = {{copy->idxname, get_rel_name(index_oid)}, {get_rel_name(beside_oid), get_rel_name(table_oid)}};
+
+	PG_TRY();
+	{
+		DefineIndex(beside_oid, copy, InvalidOid, InvalidOid, InvalidOid, -1, false, false, true, false, true);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *raised;
+
+		MemoryContextSwitchTo(caller_context);
+		raised = CopyErrorData();
+		FlushErrorState();
+		if (raised->detail != NULL && strstr(raised->detail, names[1][0]) != NULL)
+			raised->detail = NULL;
+		for (int name = 0; name < lengthof(names); name++)
+			raised->message = TextDatumGetCString(DirectFunctionCall3Coll(replace_text, C_COLLATION_OID, CStringGetTextDatum(raised->message),
+																		  CStringGetTextDatum(names[name][0]), CStringGetTextDatum(names[name][1])));
+		ReThrowError(raised);
+	}
+	PG_END_TRY();
 }
 
 static void

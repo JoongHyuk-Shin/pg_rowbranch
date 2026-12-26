@@ -378,7 +378,7 @@ static bool system_column_walker(Node *node, void *context_pointer);
 static bool keeps_sql_function_whole(Oid function_oid);
 static void refuse_what_is_not_routed(QueryDesc *query_desc, int eflags);
 static void refuse_rule_statement_on_enabled_table(PlannedStmt *rule_statement);
-static void refuse_snapshot_older_than_a_truncate(QueryDesc *query_desc);
+static void refuse_snapshot_older_than_the_rows(QueryDesc *query_desc);
 static void refuse_reads_of_key_statement(PlannedStmt *key_statement);
 static void note_writes_of_key_statement(PlannedStmt *key_statement);
 static void refuse_reference_left_on_main(RangeTblEntry *reference, bool is_written);
@@ -3403,7 +3403,7 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 
 	if (moves_under_way != NIL)
 		refuse_rows_of_branches_under_a_move(query_desc->plannedstmt);
-	refuse_snapshot_older_than_a_truncate(query_desc);
+	refuse_snapshot_older_than_the_rows(query_desc);
 	if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))
 	{
 		PlannedStmt *statement = query_desc->plannedstmt;
@@ -3465,7 +3465,7 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 }
 
 static void
-refuse_snapshot_older_than_a_truncate(QueryDesc *query_desc)
+refuse_snapshot_older_than_the_rows(QueryDesc *query_desc)
 {
 	Oid			storage_schema = get_namespace_oid("rowbranch_storage", true);
 	ListCell   *cell;

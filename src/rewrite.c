@@ -1,0 +1,908 @@
+#include "postgres.h"
+
+#include "access/heaptoast.h"
+#include "access/heapam.h"
+#include "access/htup_details.h"
+#include "access/sysattr.h"
+#include "access/table.h"
+#include "access/tableam.h"
+#include "access/transam.h"
+#include "access/xact.h"
+#include "catalog/heap.h"
+#include "catalog/namespace.h"
+#include "catalog/pg_attribute.h"
+#include "catalog/pg_type.h"
+#include "commands/defrem.h"
+#include "commands/event_trigger.h"
+#include "commands/tablecmds.h"
+#include "commands/trigger.h"
+#include "executor/executor.h"
+#include "executor/spi.h"
+#include "miscadmin.h"
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+#include "parser/parse_coerce.h"
+#include "parser/parse_collate.h"
+#include "parser/parse_expr.h"
+#include "parser/parse_node.h"
+#include "parser/parse_relation.h"
+#include "parser/parse_type.h"
+#include "storage/lmgr.h"
+#include "tcop/utility.h"
+#include "utils/array.h"
+#include "utils/builtins.h"
+#include "utils/lsyscache.h"
+#include "utils/rel.h"
+#include "utils/relcache.h"
+#include "utils/snapmgr.h"
+#include "utils/syscache.h"
+#include "utils/tuplestore.h"
+#include "utils/xid8.h"
+
+#include "rowbranch.h"
+
+#define COL_BORN_XID 0
+#define COL_BORN_SEQ 1
+#define COL_DIED_XID 2
+#define COL_DIED_SEQ 3
+#define COL_ABSENT 4
+
+typedef struct PlaceRead
+{
+	int32		layer;
+	RowbranchPin pin;
+} PlaceRead;
+
+typedef struct Reader
+{
+	char	   *name;
+	bool		is_tag;
+	int32		layer;
+	List	   *places;
+} Reader;
+
+typedef struct Beside
+{
+	const char *prefix;
+	int			fixed_columns;
+	AttrNumber	layer_attnum;
+	AttrNumber	dead_attnum;
+	bool		keeps_the_past;
+} Beside;
+
+typedef struct Rewrite
+{
+	Oid			table_oid;
+	AlterTableStmt *alter;
+	PlannedStmt *statement;
+	const char *query_string;
+	List	   *followed;
+	List	   *defaults_to_drop;
+	List	   *computed_again;
+	List	   *given_other_values;
+	List	   *key_changes;
+	bool		is_seen_through;
+	bool		is_of_the_rows;
+	bool		has_generated;
+	bool		has_others;
+	void		(*step) (struct Rewrite *rewrite, List *readers);
+} Rewrite;
+
+static const Beside relations_beside[] = {
+	{"hist_", 5, InvalidAttrNumber, InvalidAttrNumber, true},
+	{"layer_", 2, 1, 2, false},
+	{"lhist_", 7, 6, 7, true}
+};
+
+RowbranchRewrite rowbranch_rewrite = {0};
+
+static void keep_the_decisions(Rewrite *rewrite);
+static void follow(Oid table_oid);
+static RelFileNumber storage_of(Oid table_oid);
+static bool may_rewrite(AlterTableStmt *alter);
+static bool is_a_branch_there(void);
+static void sort_actions(Rewrite *rewrite);
+static void sort_change_of_type(Rewrite *rewrite, Relation table, AlterTableCmd *command);
+static void sort_change_of_a_key(Rewrite *rewrite, Relation table, AlterTableCmd *command, AttrNumber attnum, Oid type_oid, int32 type_modifier, bool is_the_same_value);
+static void refuse_a_type_not_held_on_a_branch(Rewrite *rewrite, AttrNumber attnum, Oid type_oid);
+static bool keeps_the_value(Node *changed, AttrNumber attnum);
+static void sort_change_of_expression(Rewrite *rewrite, Relation table, AlterTableCmd *command);
+static void sort_new_column(Rewrite *rewrite, Relation table, AlterTableCmd *command);
+static bool is_constant(Relation table, ColumnDef *column, Node *stated_default);
+static bool is_of_the_key(Relation table, AttrNumber attnum);
+static bool name_columns_alone(Node *node, Relation table);
+static ParseState *parse_state_of(Relation table, const char *query_string);
+static void hold_what_is_beside(Oid table_oid);
+static List *readers_of_the_branches(Oid table_oid);
+static ErrorData *run_apart(Rewrite *rewrite, List *readers, bool is_kept);
+static void bring_in_step_for(Rewrite *rewrite, List *readers);
+static bool names_a_reader(const char *detail, List *readers);
+static bool is_of_the_server(ErrorData *raised);
+static void raise_for_the_reader(Rewrite *rewrite, ErrorData *raised, List *readers);
+static void rewrite_for(Rewrite *rewrite, List *readers);
+static void make_way(Rewrite *rewrite);
+static Tuplestorestate *leave_what_is_read(Rewrite *rewrite, const Beside *beside, Relation relation, List *readers, TupleDesc *columns_aside);
+static bool is_read(const Beside *beside, HeapTuple row, TupleDesc columns, List *readers);
+static HeapTuple key_alone(HeapTuple row, TupleDesc columns, int fixed_columns, Bitmapset *key);
+static void put_back(Rewrite *rewrite, const Beside *beside, Relation relation, Tuplestorestate *aside, TupleDesc columns_aside);
+static void assume_that_keys_differ(Oid table_oid);
+static void alter_beside(Rewrite *rewrite, Oid beside_oid, const char *name, List *commands);
+static Oid	relation_beside(const Beside *beside, Oid table_oid);
+
+void
+rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_string)
+{
+	AlterTableStmt *alter = (AlterTableStmt *) statement->utilityStmt;
+	Rewrite		rewrite = {.alter = alter,.statement = statement,.query_string = query_string,.step = rewrite_for};
+	List	   *readers;
+	ErrorData  *raised;
+	bool		passed;
+
+	rowbranch_rewrite = (RowbranchRewrite) {.watch = rowbranch_rewrite.watch};
+	if (alter->objtype != OBJECT_TABLE || !may_rewrite(alter))
+		return;
+	rewrite.table_oid = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));
+	if (!OidIsValid(rewrite.table_oid) || !rowbranch_is_enabled_table(rewrite.table_oid))
+		return;
+	sort_actions(&rewrite);
+	if ((!rewrite.is_of_the_rows && !rewrite.has_generated && rewrite.key_changes == NIL) || !is_a_branch_there())
+		return;
+	if (rewrite.has_others)
+	{
+		rowbranch_rewrite.hint = "Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.";
+		if (rewrite.has_generated || rewrite.key_changes != NIL)
+			rowbranch_refuse_beside_a_branch(rewrite.table_oid, "be rewritten", rowbranch_rewrite.hint);
+		return;
+	}
+	if (rewrite.followed != NIL)
+		hold_what_is_beside(rewrite.table_oid);
+	keep_the_decisions(&rewrite);
+	if (rewrite.followed == NIL)
+	{
+		follow(rewrite.table_oid);
+		return;
+	}
+	if (rewrite.key_changes != NIL)
+	{
+		Relation	table = table_open(rewrite.table_oid, NoLock);
+
+		rowbranch_ask_every_key_to_stay(table, rewrite.key_changes, 0);
+		table_close(table, NoLock);
+	}
+	readers = readers_of_the_branches(rewrite.table_oid);
+	rowbranch_rewrite.is_beside_the_table = true;
+	passed = rowbranch_pass_the_gate(true);
+	PG_TRY();
+	{
+		raised = run_apart(&rewrite, readers, true);
+		if (raised != NULL && is_of_the_server(raised))
+			ReThrowError(raised);
+		if (raised == NULL)
+			follow(rewrite.table_oid);
+		else if (run_apart(&rewrite, NIL, false) == NULL)
+			raise_for_the_reader(&rewrite, raised, readers);
+	}
+	PG_FINALLY();
+	{
+		rowbranch_pass_the_gate(passed);
+	}
+	PG_END_TRY();
+	rowbranch_rewrite.is_beside_the_table = false;
+}
+
+void
+rowbranch_note_the_rows_rewritten(void)
+{
+	if (!OidIsValid(rowbranch_rewrite.followed) || storage_of(rowbranch_rewrite.followed) == rowbranch_rewrite.stored_in)
+		return;
+	CommandCounterIncrement();
+	rowbranch_note_rewritten(rowbranch_rewrite.followed, GetCurrentCommandId(false));
+	rowbranch_mark_as_replaced(rowbranch_rewrite.followed, "ALTER TABLE");
+}
+
+static void
+keep_the_decisions(Rewrite *rewrite)
+{
+	Oid			argument_types[4] = {REGCLASSOID, INT4ARRAYOID, OIDOID, TEXTOID};
+	Datum		arguments[4] = {ObjectIdGetDatum(rewrite->table_oid), 0, ObjectIdGetDatum(GetUserId()), CStringGetTextDatum(namespace_search_path)};
+	Datum	   *given_other_values = palloc(sizeof(Datum) * (list_length(rewrite->given_other_values) + 1));
+	RowbranchWatch *watch = palloc0(sizeof(RowbranchWatch));
+
+	foreach_int(attnum, rewrite->given_other_values)
+		given_other_values[foreach_current_index(attnum)] = Int32GetDatum(attnum);
+	arguments[1] = PointerGetDatum(construct_array_builtin(given_other_values, list_length(rewrite->given_other_values), INT4OID));
+	rowbranch_rewrite.rows_kept_before = rowbranch_rows_kept_so_far();
+	rowbranch_rewrite.decisions_kept = TextDatumGetCString(rowbranch_call_as_the_owner_of_the_schema("keep_the_decisions", 4, argument_types, arguments));
+	watch->table_oid = rewrite->table_oid;
+	watch->layer_oid = relation_beside(&relations_beside[1], rewrite->table_oid);
+	watch->outer = rowbranch_rewrite.watch;
+	rowbranch_rewrite.watch = watch;
+}
+
+void
+rowbranch_note_a_write(Oid relation_oid)
+{
+	for (RowbranchWatch *watch = rowbranch_rewrite.watch; watch != NULL; watch = watch->outer)
+		watch->is_written |= !OidIsValid(relation_oid) || relation_oid == watch->table_oid || relation_oid == watch->layer_oid;
+}
+
+void
+rowbranch_renew_the_decisions(void)
+{
+	Oid			argument_types[4] = {REGCLASSOID, TEXTOID, OIDOID, TEXTOID};
+	Datum		arguments[4];
+
+	if (rowbranch_rewrite.decisions_kept == NULL || rowbranch_rewrite.decisions_kept[0] == '\0')
+		return;
+	arguments[0] = ObjectIdGetDatum(rowbranch_rewrite.followed);
+	arguments[1] = CStringGetTextDatum(rowbranch_rewrite.watch->is_written ? "" : rowbranch_rewrite.decisions_kept);
+	arguments[2] = ObjectIdGetDatum(GetUserId());
+	arguments[3] = CStringGetTextDatum(namespace_search_path);
+	CommandCounterIncrement();
+	rowbranch_call_as_the_owner_of_the_schema("renew_the_decisions", 4, argument_types, arguments);
+	rowbranch_drop_rows_kept_after(rowbranch_rewrite.rows_kept_before);
+}
+
+static void
+follow(Oid table_oid)
+{
+	rowbranch_rewrite.followed = table_oid;
+	rowbranch_rewrite.stored_in = storage_of(table_oid);
+}
+
+static RelFileNumber
+storage_of(Oid table_oid)
+{
+	Relation	table = table_open(table_oid, NoLock);
+	RelFileNumber stored_in = table->rd_locator.relNumber;
+
+	table_close(table, NoLock);
+	return stored_in;
+}
+
+static bool
+may_rewrite(AlterTableStmt *alter)
+{
+	foreach_node(AlterTableCmd, command, alter->cmds)
+	{
+		if (command->subtype == AT_AlterColumnType || command->subtype == AT_SetExpression || command->subtype == AT_DropExpression ||
+			command->subtype == AT_SetAccessMethod || command->subtype == AT_AddColumn)
+			return true;
+	}
+	return false;
+}
+
+static bool
+is_a_branch_there(void)
+{
+	Oid			list_oid = get_relname_relid("branch_list", get_namespace_oid("rowbranch", false));
+	Relation	branches;
+	Snapshot	now;
+	TableScanDesc scan;
+	bool		is_there;
+
+	LockRelationOid(list_oid, ShareLock);
+	branches = table_open(list_oid, NoLock);
+	now = RegisterSnapshot(GetLatestSnapshot());
+	scan = table_beginscan(branches, now, 0, NULL);
+	is_there = heap_getnext(scan, ForwardScanDirection) != NULL;
+	table_endscan(scan);
+	UnregisterSnapshot(now);
+	table_close(branches, NoLock);
+	return is_there;
+}
+
+static void
+sort_actions(Rewrite *rewrite)
+{
+	Relation	table = table_open(rewrite->table_oid, NoLock);
+
+	foreach_node(AlterTableCmd, command, rewrite->alter->cmds)
+	{
+		if (command->subtype == AT_AlterColumnType)
+			sort_change_of_type(rewrite, table, copyObject(command));
+		else if (command->subtype == AT_SetExpression || command->subtype == AT_DropExpression)
+			sort_change_of_expression(rewrite, table, copyObject(command));
+		else if (command->subtype == AT_AddColumn)
+			sort_new_column(rewrite, table, copyObject(command));
+		else if (command->subtype == AT_SetAccessMethod)
+			rewrite->is_of_the_rows |= get_table_am_oid(command->name != NULL ? command->name : default_table_access_method, false) != table->rd_rel->relam;
+		else
+			rewrite->has_others = true;
+	}
+	table_close(table, NoLock);
+}
+
+static void
+sort_change_of_type(Rewrite *rewrite, Relation table, AlterTableCmd *command)
+{
+	ColumnDef  *column = castNode(ColumnDef, command->def);
+	AttrNumber	attnum = get_attnum(rewrite->table_oid, command->name);
+	ParseState *parse_state;
+	Node	   *changed;
+	Bitmapset  *columns_read = NULL;
+	Oid			type_oid;
+	int32		type_modifier;
+	bool		is_the_same_value;
+
+	if (attnum <= 0 || TupleDescAttr(RelationGetDescr(table), attnum - 1)->attgenerated == ATTRIBUTE_GENERATED_VIRTUAL)
+	{
+		rewrite->has_others = true;
+		return;
+	}
+	parse_state = parse_state_of(table, rewrite->query_string);
+	typenameTypeIdAndMod(parse_state, column->typeName, &type_oid, &type_modifier);
+	changed = column->raw_default != NULL ? transformExpr(parse_state, copyObject(column->raw_default), EXPR_KIND_ALTER_COL_TRANSFORM) :
+		(Node *) makeVar(1, attnum, TupleDescAttr(RelationGetDescr(table), attnum - 1)->atttypid,
+						 TupleDescAttr(RelationGetDescr(table), attnum - 1)->atttypmod, TupleDescAttr(RelationGetDescr(table), attnum - 1)->attcollation, 0);
+	changed = coerce_to_target_type(parse_state, changed, exprType(changed), type_oid, type_modifier, COERCION_ASSIGNMENT, COERCE_IMPLICIT_CAST, -1);
+	if (changed != NULL)
+		pull_varattnos(changed, 1, &columns_read);
+	if (!bms_is_empty(columns_read) && bms_next_member(columns_read, -1) <= -FirstLowInvalidHeapAttributeNumber)
+		rowbranch_rewrite.hint = "A USING expression that reads the whole row or a system column is not taken.";
+	if (changed == NULL || rowbranch_rewrite.hint != NULL)
+	{
+		rewrite->has_others = true;
+		return;
+	}
+	assign_expr_collations(parse_state, changed);
+	is_the_same_value = keeps_the_value((Node *) expression_planner((Expr *) changed), attnum);
+	if (is_of_the_key(table, attnum))
+	{
+		sort_change_of_a_key(rewrite, table, command, attnum, type_oid, type_modifier, is_the_same_value);
+		return;
+	}
+	if (!is_the_same_value)
+	{
+		refuse_a_type_not_held_on_a_branch(rewrite, attnum, type_oid);
+		rewrite->is_of_the_rows = true;
+		rewrite->computed_again = lappend_int(rewrite->computed_again, attnum);
+	}
+	if (!bms_is_subset(columns_read, bms_make_singleton(attnum - FirstLowInvalidHeapAttributeNumber)))
+		rewrite->given_other_values = lappend_int(rewrite->given_other_values, attnum);
+	(void) name_columns_alone(column->raw_default, table);
+	rewrite->followed = lappend(rewrite->followed, command);
+}
+
+static void
+sort_change_of_a_key(Rewrite *rewrite, Relation table, AlterTableCmd *command, AttrNumber attnum, Oid type_oid, int32 type_modifier, bool is_the_same_value)
+{
+	ColumnDef  *column = castNode(ColumnDef, command->def);
+	Form_pg_attribute now = TupleDescAttr(RelationGetDescr(table), attnum - 1);
+	Oid			collation = GetColumnDefCollation(NULL, column, type_oid);
+
+	if ((is_the_same_value && now->atttypid == type_oid && now->atttypmod == type_modifier && now->attcollation == collation) || !is_a_branch_there())
+		return;
+	if (column->raw_default != NULL)
+		rowbranch_refuse_beside_a_branch(rewrite->table_oid, psprintf("change its key column \"%s\" with USING", command->name),
+										 "A key column can take another type without USING, where both types are in one operator family of the key's index.");
+	refuse_a_type_not_held_on_a_branch(rewrite, attnum, type_oid);
+	rewrite->key_changes = lappend(rewrite->key_changes, rowbranch_change_of_a_key(table, attnum, type_oid, type_modifier, collation));
+	if (!is_the_same_value)
+	{
+		rewrite->is_of_the_rows = true;
+		rewrite->computed_again = lappend_int(rewrite->computed_again, attnum);
+	}
+	rewrite->followed = lappend(rewrite->followed, command);
+}
+
+static void
+refuse_a_type_not_held_on_a_branch(Rewrite *rewrite, AttrNumber attnum, Oid type_oid)
+{
+	Oid			argument_types[2] = {REGCLASSOID, INT4OID};
+	Datum		arguments[2] = {ObjectIdGetDatum(rewrite->table_oid), Int32GetDatum(attnum)};
+
+	if (type_oid >= FirstNormalObjectId)
+		rowbranch_call_as_the_owner_of_the_schema("refuse_to_let_go_of_values", 2, argument_types, arguments);
+}
+
+static bool
+keeps_the_value(Node *changed, AttrNumber attnum)
+{
+	while (IsA(changed, RelabelType))
+		changed = (Node *) ((RelabelType *) changed)->arg;
+	return IsA(changed, Var) && ((Var *) changed)->varattno == attnum;
+}
+
+static void
+sort_change_of_expression(Rewrite *rewrite, Relation table, AlterTableCmd *command)
+{
+	AttrNumber	attnum = get_attnum(rewrite->table_oid, command->name);
+
+	if (attnum <= 0 || is_of_the_key(table, attnum) || TupleDescAttr(RelationGetDescr(table), attnum - 1)->attgenerated != ATTRIBUTE_GENERATED_STORED)
+	{
+		rewrite->has_others = true;
+		return;
+	}
+	rewrite->has_generated = true;
+	if (command->subtype == AT_SetExpression)
+	{
+		rewrite->computed_again = lappend_int(rewrite->computed_again, attnum);
+		(void) name_columns_alone(command->def, table);
+	}
+	else
+		rewrite->given_other_values = lappend_int(rewrite->given_other_values, attnum);
+	rewrite->followed = lappend(rewrite->followed, command);
+}
+
+static void
+sort_new_column(Rewrite *rewrite, Relation table, AlterTableCmd *command)
+{
+	ColumnDef  *column = castNode(ColumnDef, command->def);
+	Constraint *computed = NULL;
+
+	if (command->missing_ok && get_attnum(rewrite->table_oid, column->colname) != InvalidAttrNumber)
+		return;
+	foreach_node(Constraint, constraint, column->constraints)
+	{
+		if (constraint->contype == CONSTR_GENERATED || constraint->contype == CONSTR_DEFAULT)
+			computed = constraint;
+		if (constraint->contype == CONSTR_IDENTITY)
+			rewrite->has_others = true;
+	}
+	if (strncmp(column->colname, "rb_", 3) == 0 ||
+		(computed != NULL && computed->contype == CONSTR_GENERATED && computed->generated_kind != ATTRIBUTE_GENERATED_STORED) ||
+		((computed == NULL || computed->contype == CONSTR_DEFAULT) && !is_constant(table, column, computed == NULL ? NULL : computed->raw_expr)))
+	{
+		rewrite->has_others = true;
+		return;
+	}
+	column->constraints = computed == NULL ? NIL : list_make1(computed);
+	if (computed != NULL && computed->contype == CONSTR_GENERATED)
+	{
+		rewrite->has_generated = true;
+		(void) name_columns_alone(computed->raw_expr, table);
+	}
+	else if (computed != NULL)
+	{
+		AlterTableCmd *without_default = makeNode(AlterTableCmd);
+
+		without_default->subtype = AT_ColumnDefault;
+		without_default->name = column->colname;
+		without_default->behavior = DROP_RESTRICT;
+		rewrite->defaults_to_drop = lappend(rewrite->defaults_to_drop, without_default);
+	}
+	rewrite->followed = lappend(rewrite->followed, command);
+}
+
+static bool
+is_constant(Relation table, ColumnDef *column, Node *stated_default)
+{
+	Type		type = LookupTypeName(NULL, column->typeName, NULL, true);
+	Oid			type_oid;
+	int32		type_modifier;
+
+	if (type == NULL)
+		return false;
+	ReleaseSysCache(type);
+	typenameTypeIdAndMod(NULL, column->typeName, &type_oid, &type_modifier);
+	if (get_typtype(type_oid) == TYPTYPE_DOMAIN)
+		return false;
+	return stated_default == NULL ||
+		!contain_mutable_functions(cookDefault(make_parsestate(NULL), copyObject(stated_default), type_oid, type_modifier, column->colname, '\0'));
+}
+
+static bool
+is_of_the_key(Relation table, AttrNumber attnum)
+{
+	return bms_is_member(attnum - FirstLowInvalidHeapAttributeNumber, RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY));
+}
+
+static bool
+name_columns_alone(Node *node, Relation table)
+{
+	ColumnRef  *named = (ColumnRef *) node;
+	int			names;
+
+	if (node == NULL)
+		return false;
+	if (!IsA(node, ColumnRef))
+		return raw_expression_tree_walker(node, name_columns_alone, table);
+	names = list_length(named->fields);
+	if (names > 1 && IsA(llast(named->fields), String) && strcmp(strVal(list_nth(named->fields, names - 2)), RelationGetRelationName(table)) == 0)
+		named->fields = list_make1(llast(named->fields));
+	return false;
+}
+
+static ParseState *
+parse_state_of(Relation table, const char *query_string)
+{
+	ParseState *parse_state = make_parsestate(NULL);
+
+	parse_state->p_sourcetext = query_string;
+	addNSItemToQuery(parse_state, addRangeTableEntryForRelation(parse_state, table, AccessShareLock, NULL, false, true), false, true, true);
+	return parse_state;
+}
+
+static void
+hold_what_is_beside(Oid table_oid)
+{
+	for (int nth = 0; nth < lengthof(relations_beside); nth++)
+	{
+		Oid			beside_oid = relation_beside(&relations_beside[nth], table_oid);
+
+		LockRelationOid(beside_oid, AccessExclusiveLock);
+		if (AfterTriggerPendingOnRel(beside_oid))
+			ereport(ERROR,
+					(errcode(ERRCODE_OBJECT_IN_USE),
+					 errmsg("cannot %s \"%s\" because it has pending trigger events", "ALTER TABLE", get_rel_name(table_oid))));
+	}
+}
+
+static List *
+readers_of_the_branches(Oid table_oid)
+{
+	MemoryContext caller_context = CurrentMemoryContext;
+	List	   *readers = NIL;
+	Reader	   *reader = NULL;
+	Oid			caller;
+	int			caller_security_context;
+
+	GetUserIdAndSecContext(&caller, &caller_security_context);
+	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
+	PG_TRY();
+	{
+		SPI_connect();
+		if (SPI_execute(psprintf("SELECT * FROM rowbranch.pins_read(%u::pg_catalog.oid)", table_oid), false, 0) != SPI_OK_SELECT)
+			elog(ERROR, "could not list what the branches read");
+		for (uint64 row = 0; row < SPI_processed; row++)
+		{
+			HeapTuple	listed = SPI_tuptable->vals[row];
+			TupleDesc	columns = SPI_tuptable->tupdesc;
+			MemoryContext of_the_query = MemoryContextSwitchTo(caller_context);
+			PlaceRead  *place = palloc0(sizeof(PlaceRead));
+			bool		is_null;
+			int32		layer = DatumGetInt32(SPI_getbinval(listed, columns, 3, &is_null));
+
+			if (reader == NULL || reader->layer != layer)
+			{
+				reader = palloc0(sizeof(Reader));
+				reader->name = TextDatumGetCString(SPI_getbinval(listed, columns, 1, &is_null));
+				reader->is_tag = DatumGetBool(SPI_getbinval(listed, columns, 2, &is_null));
+				reader->layer = layer;
+				readers = lappend(readers, reader);
+			}
+			place->layer = DatumGetInt32(SPI_getbinval(listed, columns, 4, &is_null));
+			place->pin.seq = DatumGetInt64(SPI_getbinval(listed, columns, 5, &is_null));
+			place->pin.xid = DatumGetFullTransactionId(SPI_getbinval(listed, columns, 6, &is_null));
+			place->pin.snapshot = PointerGetDatum(PG_DETOAST_DATUM_COPY(SPI_getbinval(listed, columns, 7, &is_null)));
+			reader->places = lappend(reader->places, place);
+			MemoryContextSwitchTo(of_the_query);
+		}
+		SPI_finish();
+	}
+	PG_FINALLY();
+	{
+		SetUserIdAndSecContext(caller, caller_security_context);
+	}
+	PG_END_TRY();
+	return readers;
+}
+
+static ErrorData *
+run_apart(Rewrite *rewrite, List *readers, bool is_kept)
+{
+	MemoryContext caller_context = CurrentMemoryContext;
+	ResourceOwner caller_owner = CurrentResourceOwner;
+	ErrorData  *volatile raised = NULL;
+
+	BeginInternalSubTransaction(NULL);
+	MemoryContextSwitchTo(caller_context);
+	PG_TRY();
+	{
+		rewrite->is_seen_through = is_kept;
+		rewrite->step(rewrite, readers);
+		if (is_kept)
+			ReleaseCurrentSubTransaction();
+		else
+			RollbackAndReleaseCurrentSubTransaction();
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(caller_context);
+		raised = CopyErrorData();
+		FlushErrorState();
+		RollbackAndReleaseCurrentSubTransaction();
+	}
+	PG_END_TRY();
+	MemoryContextSwitchTo(caller_context);
+	CurrentResourceOwner = caller_owner;
+	return raised;
+}
+
+void
+rowbranch_bring_in_step_behind_a_rewrite(void)
+{
+	Rewrite		rewrite = {.table_oid = rowbranch_rewrite.followed,.step = bring_in_step_for};
+	ErrorData  *raised = run_apart(&rewrite, NIL, true);
+	List	   *readers;
+
+	if (raised == NULL)
+		return;
+	if (is_of_the_server(raised))
+		ReThrowError(raised);
+	readers = readers_of_the_branches(rewrite.table_oid);
+	if (!names_a_reader(raised->detail, readers) && run_apart(&rewrite, NIL, false) == NULL)
+		raise_for_the_reader(&rewrite, raised, readers);
+	ReThrowError(raised);
+}
+
+static void
+bring_in_step_for(Rewrite *rewrite, List *readers)
+{
+	AlterTableCmd *write_it_again = makeNode(AlterTableCmd);
+
+	write_it_again->subtype = AT_SetUnLogged;
+	rowbranch_rewrite.is_beside_the_table = true;
+	for (int nth = 0; nth < lengthof(relations_beside) && !rewrite->is_seen_through; nth++)
+	{
+		const Beside *beside = &relations_beside[nth];
+		Relation	relation = table_open(relation_beside(beside, rewrite->table_oid), AccessExclusiveLock);
+		TupleDesc	columns_aside;
+
+		(void) leave_what_is_read(rewrite, beside, relation, readers, &columns_aside);
+		CommandCounterIncrement();
+		table_close(relation, NoLock);
+		alter_beside(rewrite, relation_beside(beside, rewrite->table_oid), get_rel_name(relation_beside(beside, rewrite->table_oid)), list_make1(write_it_again));
+	}
+	rowbranch_rewrite.is_beside_the_table = false;
+	rowbranch_bring_in_step();
+}
+
+static bool
+names_a_reader(const char *detail, List *readers)
+{
+	foreach_ptr(Reader, reader, readers)
+	{
+		if (detail != NULL && strstr(detail, psprintf("\"%s\"", reader->name)) != NULL)
+			return true;
+	}
+	return false;
+}
+
+static bool
+is_of_the_server(ErrorData *raised)
+{
+	int			category = ERRCODE_TO_CATEGORY(raised->sqlerrcode);
+
+	return category == ERRCODE_OPERATOR_INTERVENTION || category == ERRCODE_INSUFFICIENT_RESOURCES || category == ERRCODE_TRANSACTION_ROLLBACK ||
+		category == ERRCODE_SYSTEM_ERROR || category == ERRCODE_INTERNAL_ERROR || raised->sqlerrcode == ERRCODE_LOCK_NOT_AVAILABLE;
+}
+
+static void
+raise_for_the_reader(Rewrite *rewrite, ErrorData *raised, List *readers)
+{
+	Reader	   *reader;
+	char	   *whose_row;
+	bool		is_narrowed = false;
+	ErrorData  *raised_for_the_last;
+
+	while (list_length(readers) > 1)
+	{
+		List	   *older = list_copy_head(readers, list_length(readers) / 2);
+
+		readers = run_apart(rewrite, older, false) != NULL ? older : list_copy_tail(readers, list_length(older));
+		is_narrowed = true;
+	}
+	raised_for_the_last = is_narrowed ? run_apart(rewrite, readers, false) : NULL;
+	if (raised_for_the_last != NULL)
+		raised = raised_for_the_last;
+	reader = linitial(readers);
+	whose_row = psprintf(reader->is_tag ? "Tag \"%s\" shows such a row of table \"%s\"." : "Branch \"%s\" reads or changed such a row of table \"%s\".",
+						 reader->name, get_rel_name(rewrite->table_oid));
+	raised->detail = raised->detail == NULL ? whose_row : psprintf("%s\n%s", raised->detail, whose_row);
+	ReThrowError(raised);
+}
+
+static void
+rewrite_for(Rewrite *rewrite, List *readers)
+{
+	if (rewrite->computed_again != NIL)
+		make_way(rewrite);
+	for (int nth = 0; nth < lengthof(relations_beside); nth++)
+	{
+		const Beside *beside = &relations_beside[nth];
+		Oid			beside_oid = relation_beside(beside, rewrite->table_oid);
+		const char *name = get_rel_name(beside_oid);
+		Relation	relation = table_open(beside_oid, AccessExclusiveLock);
+		TupleDesc	columns_aside = NULL;
+		Tuplestorestate *aside = leave_what_is_read(rewrite, beside, relation, readers, &columns_aside);
+
+		CommandCounterIncrement();
+		if (rewrite->key_changes != NIL)
+			rowbranch_ask_every_key_to_stay(relation, rewrite->key_changes, beside->fixed_columns);
+		table_close(relation, NoLock);
+		alter_beside(rewrite, beside_oid, name, rewrite->followed);
+		if (rewrite->defaults_to_drop != NIL)
+			alter_beside(rewrite, beside_oid, name, rewrite->defaults_to_drop);
+		if (!beside->keeps_the_past)
+			rowbranch_note_rewritten(beside_oid, GetCurrentCommandId(false));
+		if (aside == NULL)
+			continue;
+		relation = table_open(beside_oid, NoLock);
+		put_back(rewrite, beside, relation, aside, columns_aside);
+		table_close(relation, NoLock);
+		tuplestore_end(aside);
+		CommandCounterIncrement();
+	}
+	if (rewrite->key_changes != NIL)
+		assume_that_keys_differ(rewrite->table_oid);
+}
+
+static void
+make_way(Rewrite *rewrite)
+{
+	Oid			argument_types[2] = {REGCLASSOID, INT4ARRAYOID};
+	Datum		arguments[2];
+	Datum	   *attnums = palloc(sizeof(Datum) * list_length(rewrite->computed_again));
+	int			columns = 0;
+
+	foreach_int(attnum, rewrite->computed_again)
+		attnums[columns++] = Int32GetDatum(attnum);
+	arguments[0] = ObjectIdGetDatum(rewrite->table_oid);
+	arguments[1] = PointerGetDatum(construct_array_builtin(attnums, columns, INT4OID));
+	rowbranch_call_as_the_owner_of_the_schema("make_way_for_a_rewrite", 2, argument_types, arguments);
+	CommandCounterIncrement();
+}
+
+static Tuplestorestate *
+leave_what_is_read(Rewrite *rewrite, const Beside *beside, Relation relation, List *readers, TupleDesc *columns_aside)
+{
+	TupleDesc	columns = RelationGetDescr(relation);
+	Tuplestorestate *aside = NULL;
+	Relation	table;
+	Bitmapset  *key;
+	Snapshot	now;
+	TableScanDesc scan;
+	HeapTuple	row;
+
+	if (rewrite->is_seen_through && !beside->keeps_the_past)
+		return NULL;
+	table = table_open(rewrite->table_oid, NoLock);
+	key = RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+	now = RegisterSnapshot(GetLatestSnapshot());
+	scan = table_beginscan(relation, now, 0, NULL);
+	while ((row = heap_getnext(scan, ForwardScanDirection)) != NULL)
+	{
+		bool		is_left = is_read(beside, row, columns, readers);
+		bool		is_null;
+		HeapTuple	alone;
+
+		CHECK_FOR_INTERRUPTS();
+		if (is_left && rewrite->key_changes != NIL && beside->layer_attnum == InvalidAttrNumber &&
+			DatumGetBool(heap_getattr(row, COL_ABSENT + 1, columns, &is_null)) && !rowbranch_has_a_row_of_the_key(table, row, columns, beside->fixed_columns, now))
+			is_left = false;
+		if (is_left && beside->keeps_the_past &&
+			(DatumGetBool(heap_getattr(row, COL_ABSENT + 1, columns, &is_null)) ||
+			 (beside->dead_attnum != InvalidAttrNumber && DatumGetBool(heap_getattr(row, beside->dead_attnum, columns, &is_null)))))
+		{
+			if (aside == NULL)
+			{
+				aside = tuplestore_begin_heap(false, false, work_mem);
+				*columns_aside = CreateTupleDescCopy(columns);
+			}
+			alone = key_alone(row, columns, beside->fixed_columns, key);
+			tuplestore_puttuple(aside, alone);
+			heap_freetuple(alone);
+			is_left = false;
+		}
+		if (!is_left)
+			simple_table_tuple_delete(relation, &row->t_self, now);
+	}
+	table_endscan(scan);
+	UnregisterSnapshot(now);
+	table_close(table, NoLock);
+	return aside;
+}
+
+static bool
+is_read(const Beside *beside, HeapTuple row, TupleDesc columns, List *readers)
+{
+	bool		is_null;
+	int32		layer = beside->layer_attnum == InvalidAttrNumber ? 0 : DatumGetInt32(heap_getattr(row, beside->layer_attnum, columns, &is_null));
+
+	foreach_ptr(Reader, reader, readers)
+	{
+		if (!beside->keeps_the_past && reader->layer == layer)
+			return true;
+		foreach_ptr(PlaceRead, place, reader->places)
+		{
+			if (place->layer == layer &&
+				(!beside->keeps_the_past ||
+				 (rowbranch_is_after_the_pin(row, columns, COL_DIED_SEQ + 1, COL_DIED_XID + 1, &place->pin) &&
+				  !rowbranch_is_after_the_pin(row, columns, COL_BORN_SEQ + 1, COL_BORN_XID + 1, &place->pin))))
+				return true;
+		}
+	}
+	return false;
+}
+
+static HeapTuple
+key_alone(HeapTuple row, TupleDesc columns, int fixed_columns, Bitmapset *key)
+{
+	Datum	   *values = palloc(sizeof(Datum) * columns->natts);
+	bool	   *nulls = palloc(sizeof(bool) * columns->natts);
+	HeapTuple	alone;
+
+	heap_deform_tuple(row, columns, values, nulls);
+	for (int column = fixed_columns; column < columns->natts; column++)
+	{
+		if (!bms_is_member(column + 1 - fixed_columns - FirstLowInvalidHeapAttributeNumber, key))
+			nulls[column] = true;
+	}
+	alone = heap_form_tuple(columns, values, nulls);
+	if (HeapTupleHasExternal(alone))
+		alone = toast_flatten_tuple(alone, columns);
+	pfree(values);
+	pfree(nulls);
+	return alone;
+}
+
+static void
+put_back(Rewrite *rewrite, const Beside *beside, Relation relation, Tuplestorestate *aside, TupleDesc columns_aside)
+{
+	EState	   *estate = CreateExecutorState();
+	RowbranchKeyChanger *changer = rowbranch_changer_of_keys(rewrite->key_changes, beside->fixed_columns);
+	ResultRelInfo *put_into = makeNode(ResultRelInfo);
+	TupleTableSlot *kept = MakeSingleTupleTableSlot(columns_aside, &TTSOpsMinimalTuple);
+	TupleTableSlot *row = MakeSingleTupleTableSlot(RelationGetDescr(relation), &TTSOpsVirtual);
+
+	InitResultRelInfo(put_into, relation, 0, NULL, 0);
+	ExecOpenIndices(put_into, false);
+	while (tuplestore_gettupleslot(aside, true, false, kept))
+	{
+		CHECK_FOR_INTERRUPTS();
+		slot_getallattrs(kept);
+		ExecStoreAllNullTuple(row);
+		memcpy(row->tts_values, kept->tts_values, sizeof(Datum) * columns_aside->natts);
+		memcpy(row->tts_isnull, kept->tts_isnull, sizeof(bool) * columns_aside->natts);
+		rowbranch_change_the_key(changer, kept, row);
+		simple_table_tuple_insert(relation, row);
+		if (put_into->ri_NumIndices > 0)
+			ExecInsertIndexTuples(put_into, row, estate, false, false, NULL, NIL, false);
+		ResetPerTupleExprContext(estate);
+	}
+	ExecCloseIndices(put_into);
+	rowbranch_end_changing_keys(changer);
+	ExecDropSingleTupleTableSlot(row);
+	ExecDropSingleTupleTableSlot(kept);
+	FreeExecutorState(estate);
+}
+
+static void
+assume_that_keys_differ(Oid table_oid)
+{
+	Oid			argument_types[1] = {REGCLASSOID};
+	Datum		arguments[1] = {ObjectIdGetDatum(table_oid)};
+
+	rowbranch_call_as_the_owner_of_the_schema("assume_that_keys_differ", 1, argument_types, arguments);
+}
+
+static void
+alter_beside(Rewrite *rewrite, Oid beside_oid, const char *name, List *commands)
+{
+	AlterTableStmt *same = makeNode(AlterTableStmt);
+	AlterTableUtilityContext context = {.pstmt = rewrite->statement,.queryString = rewrite->query_string,.relid = beside_oid};
+
+	same->relation = makeRangeVar("rowbranch_storage", pstrdup(name), -1);
+	same->cmds = copyObject(commands);
+	same->objtype = OBJECT_TABLE;
+	EventTriggerInhibitCommandCollection();
+	PG_TRY();
+	{
+		AlterTable(same, AccessExclusiveLock, &context);
+	}
+	PG_FINALLY();
+	{
+		EventTriggerUndoInhibitCommandCollection();
+	}
+	PG_END_TRY();
+	CommandCounterIncrement();
+}
+
+static Oid
+relation_beside(const Beside *beside, Oid table_oid)
+{
+	return get_relname_relid(psprintf("%s%u", beside->prefix, table_oid), get_namespace_oid("rowbranch_storage", false));
+}

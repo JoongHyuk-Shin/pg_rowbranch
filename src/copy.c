@@ -99,7 +99,9 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	Oid			table_of_a_concurrent_index_statement = table_named_by_a_concurrent_index_statement(statement->utilityStmt);
 
 	bool		is_reset_of_the_branch = resets_the_branch(statement->utilityStmt);
+	bool		alters_a_table = IsA(statement->utilityStmt, AlterTableStmt);
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
+	RowbranchRewrite rewrite_in_the_caller = rowbranch_rewrite;
 	Node	   *query_of_the_snapshot = branch != NULL && !IsolationUsesXactSnapshot() ? query_run_under_the_snapshot_of(statement->utilityStmt) : NULL;
 	bool		may_write = query_of_the_snapshot != NULL && !IsA(query_of_the_snapshot, ExecuteStmt) && may_write_enabled_table(query_of_the_snapshot);
 	bool		takes_its_snapshot_behind_the_lock = may_write || (query_of_the_snapshot != NULL && may_lock_rows_of_enabled_table(query_of_the_snapshot));
@@ -142,16 +144,24 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	}
 	PG_TRY();
 	{
+		if (alters_a_table)
+			rowbranch_rewrite_what_is_beside(statement, query_string);
 		if (previous_process_utility_hook)
 			previous_process_utility_hook(statement, query_string, read_only_tree, context, params, query_environment,
 										  dest, completion);
 		else
 			standard_ProcessUtility(statement, query_string, read_only_tree, context, params, query_environment,
 									dest, completion);
+		if (alters_a_table)
+		{
+			rowbranch_note_the_rows_rewritten();
+			rowbranch_renew_the_decisions();
+		}
 	}
 	PG_FINALLY();
 	{
 		truncate_restarts_identity = restarts_identity_in_the_caller;
+		rowbranch_rewrite = rewrite_in_the_caller;
 	}
 	PG_END_TRY();
 	if (is_reset_of_the_branch)

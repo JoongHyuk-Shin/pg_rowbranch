@@ -168,6 +168,7 @@ rowbranch_leave_layer_behind(PG_FUNCTION_ARGS)
 	left->transaction = MyProc->vxid.lxid;
 	layers_left_behind = lappend(layers_left_behind, left);
 	MemoryContextSwitchTo(caller_context);
+	rowbranch_note_a_write(InvalidOid);
 	PG_RETURN_VOID();
 }
 

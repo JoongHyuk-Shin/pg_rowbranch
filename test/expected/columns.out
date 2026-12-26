@@ -251,12 +251,9 @@ SET rowbranch.branch = 'dev';
 UPDATE stock SET amount = 32 WHERE id = 3;
 RESET rowbranch.branch;
 ALTER TABLE stock ALTER COLUMN amount TYPE integer USING amount + 1000;
-ERROR:  table public.stock, enabled for branching, cannot be rewritten while a branch exists
 ALTER TABLE stock ALTER COLUMN amount TYPE bigint;
-ERROR:  table public.stock, enabled for branching, cannot be rewritten while a branch exists
 ALTER TABLE stock ALTER COLUMN tag TYPE varchar(20);
 ALTER TABLE stock ALTER COLUMN tag TYPE varchar(10);
-ERROR:  table public.stock, enabled for branching, cannot be rewritten while a branch exists
 ALTER TABLE stock ALTER COLUMN tag TYPE varchar(20) COLLATE "POSIX";
 SELECT columns_not_in_step('stock');
  columns_not_in_step 
@@ -274,7 +271,7 @@ SELECT id, tag FROM stock WHERE tag IS NOT NULL;
 
 RESET rowbranch.branch;
 \set VERBOSITY sqlstate
-DO $$ BEGIN EXECUTE (SELECT format('ALTER TABLE %s ALTER COLUMN amount TYPE bigint', layer) FROM rowbranch.enabled WHERE relid = 'stock'::regclass); END $$;
+DO $$ BEGIN EXECUTE (SELECT format('ALTER TABLE %s ALTER COLUMN amount TYPE numeric', layer) FROM rowbranch.enabled WHERE relid = 'stock'::regclass); END $$;
 ERROR:  RB001
 \set VERBOSITY terse
 CREATE TABLE named (code varchar(10) PRIMARY KEY, v integer);
@@ -285,11 +282,12 @@ SELECT rowbranch.enable('named');
 (1 row)
 
 ALTER TABLE named ALTER COLUMN code TYPE text;
-ERROR:  table public.named, enabled for branching, cannot have its columns or its key changed this way while a branch exists
+ALTER TABLE named ALTER COLUMN code TYPE char(10);
+ERROR:  table public.named, enabled for branching, cannot change its key column "code" from text to character(10) while a branch exists
 ALTER TABLE stock DROP COLUMN id;
 ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 ALTER TABLE stock ADD COLUMN twice integer GENERATED ALWAYS AS (amount * 2) STORED;
-ERROR:  table public.stock, enabled for branching, cannot be rewritten while a branch exists
+ALTER TABLE stock DROP COLUMN twice;
 ALTER TABLE stock ADD COLUMN thrice integer GENERATED ALWAYS AS (amount * 3) VIRTUAL NOT NULL;
 ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 ALTER TABLE stock ADD COLUMN drawn double precision DEFAULT random();
@@ -309,13 +307,10 @@ ALTER TABLE stock SET UNLOGGED;
 ERROR:  table public.stock, enabled for branching, cannot be rewritten while a branch exists
 BEGIN;
 ALTER TABLE stock SET ACCESS METHOD regress_rb_second_heap;
-ERROR:  table public.stock, enabled for branching, cannot be rewritten while a branch exists
 UPDATE stock SET amount = 99 WHERE id = 1;
-ERROR:  current transaction is aborted, commands ignored until end of transaction block
 COMMIT;
 SET session_replication_role = replica;
 ALTER TABLE stock ALTER COLUMN amount TYPE integer USING amount + 1000;
-ERROR:  table public.stock, enabled for branching, cannot be rewritten while a branch exists
 ALTER TABLE stock RENAME COLUMN spare TO rb_spare;
 ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 CREATE TABLE stock_child () INHERITS (stock);
@@ -349,19 +344,19 @@ UPDATE stock SET spare = 6 WHERE id = 1;
 SELECT id, amount, note, spare, back FROM stock ORDER BY id;
  id | amount | note | spare | back 
 ----+--------+------+-------+------
-  1 |     10 | main |     6 |    3
-  2 |     21 | none |       |    3
-  3 |     32 | dev  |     5 |    3
-  4 |     40 | none |       |    3
+  1 |   2010 | main |     6 |    3
+  2 |   2021 | none |       |    3
+  3 |   2032 | dev  |     5 |    3
+  4 |   2040 | none |       |    3
 (4 rows)
 
 RESET rowbranch.branch;
 SELECT tbl, pk, op, new_row - 'seen' AS new_row FROM rowbranch.diff('dev') ORDER BY pk;
-  tbl  |    pk     |   op   |                            new_row                             
--------+-----------+--------+----------------------------------------------------------------
- stock | {"id": 1} | update | {"id": 1, "back": 3, "note": "main", "spare": 6, "amount": 10}
+  tbl  |    pk     |   op   |                             new_row                              
+-------+-----------+--------+------------------------------------------------------------------
+ stock | {"id": 1} | update | {"id": 1, "back": 3, "note": "main", "spare": 6, "amount": 2010}
  bare  | {"id": 1} | insert | {"id": 1}
- stock | {"id": 3} | update | {"id": 3, "back": 3, "note": "dev", "spare": 5, "amount": 32}
+ stock | {"id": 3} | update | {"id": 3, "back": 3, "note": "dev", "spare": 5, "amount": 2032}
 (3 rows)
 
 SELECT rowbranch.merge('dev');
@@ -373,10 +368,10 @@ SELECT rowbranch.merge('dev');
 SELECT id, amount, note, spare, back FROM stock ORDER BY id;
  id | amount | note | spare | back 
 ----+--------+------+-------+------
-  1 |     10 | main |     6 |    3
+  1 |   1099 | main |     6 |    3
   2 |     23 | none |       |    3
-  3 |     32 | dev  |     5 |    3
-  4 |     40 | none |       |    3
+  3 |   2032 | dev  |     5 |    3
+  4 |   2040 | none |       |    3
 (4 rows)
 
 CREATE TABLE made (id integer PRIMARY KEY, v integer, s integer GENERATED ALWAYS AS (v * 2) STORED, w integer GENERATED ALWAYS AS (v * 2) VIRTUAL);
@@ -398,25 +393,23 @@ SET rowbranch.branch = 'kept';
 UPDATE made SET v = 31 WHERE id = 3;
 RESET rowbranch.branch;
 ALTER TABLE made ALTER COLUMN s SET EXPRESSION AS (v * 3);
-ERROR:  table public.made, enabled for branching, cannot be rewritten while a branch exists
 ALTER TABLE made ALTER COLUMN w SET EXPRESSION AS (v * 3);
 ALTER TABLE made ALTER COLUMN w TYPE bigint;
 ERROR:  table public.made, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 ALTER TABLE made ALTER COLUMN s DROP EXPRESSION;
-ERROR:  table public.made, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 ALTER TABLE made RENAME COLUMN v TO base;
 SET rowbranch.branch = 'kept';
 SELECT * FROM made ORDER BY id;
  id | base | s  | w  
 ----+------+----+----
-  1 |   10 | 20 | 30
-  2 |   20 | 40 | 60
-  3 |   31 | 62 | 93
+  1 |   10 | 30 | 30
+  2 |   20 | 60 | 60
+  3 |   31 | 93 | 93
 (3 rows)
 
 RESET rowbranch.branch;
 ALTER TABLE made DROP COLUMN base CASCADE;
-NOTICE:  drop cascades to 2 other objects
+NOTICE:  drop cascades to column w of table made
 SELECT columns_not_in_step('made');
  columns_not_in_step 
 ---------------------
@@ -425,11 +418,11 @@ SELECT columns_not_in_step('made');
 
 SET rowbranch.branch = 'kept';
 SELECT made FROM made ORDER BY id;
- made 
-------
- (1)
- (2)
- (3)
+  made  
+--------
+ (1,30)
+ (2,60)
+ (3,93)
 (3 rows)
 
 RESET rowbranch.branch;
@@ -1032,7 +1025,6 @@ ALTER TABLE owned ADD COLUMN mark text DEFAULT stamp();
 NOTICE:  the default is computed as regress_rb_migrator
 ALTER TABLE owned RENAME COLUMN v TO amount;
 ALTER TABLE owned ALTER COLUMN amount TYPE bigint;
-ERROR:  table public.owned, enabled for branching, cannot be rewritten while a branch exists
 CREATE FUNCTION weight() RETURNS integer LANGUAGE plpgsql IMMUTABLE AS $$
 BEGIN
     RAISE NOTICE 'the generation expression is computed as %', current_user;
@@ -1192,10 +1184,10 @@ UPDATE stock SET amount = amount + 1 WHERE id = 1;
 SELECT id, amount FROM stock ORDER BY id;
  id | amount 
 ----+--------
-  1 |   1011
+  1 |   2100
   2 |   1023
-  3 |   1032
-  4 |   1040
+  3 |   3032
+  4 |   3040
 (4 rows)
 
 CREATE TABLE untouched (id integer PRIMARY KEY, v integer, w integer);

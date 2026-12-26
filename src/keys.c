@@ -23,6 +23,8 @@
 #include "utils/syscache.h"
 #include "utils/typcache.h"
 
+#include "rowbranch.h"
+
 PG_FUNCTION_INFO_V1(rowbranch_same_key_support);
 PG_FUNCTION_INFO_V1(rowbranch_same_value_support);
 PG_FUNCTION_INFO_V1(rowbranch_same_key);
@@ -30,7 +32,6 @@ PG_FUNCTION_INFO_V1(rowbranch_is_compared_by_names);
 PG_FUNCTION_INFO_V1(rowbranch_is_given_to_names_by);
 
 static Selectivity share_of_a_unique_value(SupportRequestSelectivity *asked);
-static Expr *as_operand(Node *key, Oid operand_type);
 static bool is_compared_by_names(Oid compared_type);
 static bool is_operator_run_by_names(Oid operator_oid);
 static bool has_family_with_names(Oid family_oid, Oid left_type, Oid right_type);
@@ -57,7 +58,7 @@ rowbranch_same_key_support(PG_FUNCTION_ARGS)
 	if (!OidIsValid(equality))
 		PG_RETURN_POINTER(NULL);
 	op_input_types(equality, &left_type, &right_type);
-	PG_RETURN_POINTER(make_opclause(equality, BOOLOID, false, as_operand(left, left_type), as_operand(right, right_type),
+	PG_RETURN_POINTER(make_opclause(equality, BOOLOID, false, rowbranch_as_operand(left, left_type), rowbranch_as_operand(right, right_type),
 									InvalidOid, call->inputcollid));
 }
 
@@ -90,7 +91,7 @@ rowbranch_same_value_support(PG_FUNCTION_ARGS)
 		bms_is_member(asked->index->rel->relid, pull_varnos(asked->root, other)) || contain_volatile_functions(other))
 		PG_RETURN_POINTER(NULL);
 	asked->lossy = false;
-	PG_RETURN_POINTER(list_make1(make_opclause(equality, BOOLOID, false, as_operand(indexed, indexed_type), as_operand(other, indexed_type),
+	PG_RETURN_POINTER(list_make1(make_opclause(equality, BOOLOID, false, rowbranch_as_operand(indexed, indexed_type), rowbranch_as_operand(other, indexed_type),
 											   InvalidOid, call->inputcollid)));
 }
 
@@ -233,8 +234,8 @@ has_a_part_compared_by_names(Oid compared_type)
 	return is_found;
 }
 
-static Expr *
-as_operand(Node *key, Oid operand_type)
+Expr *
+rowbranch_as_operand(Node *key, Oid operand_type)
 {
 	Node	   *operand = coerce_type(NULL, key, exprType(key), operand_type, -1, COERCION_IMPLICIT, COERCE_IMPLICIT_CAST, -1);
 

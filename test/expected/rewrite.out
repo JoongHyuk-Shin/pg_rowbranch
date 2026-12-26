@@ -1,0 +1,1373 @@
+\set VERBOSITY terse
+\set SHOW_CONTEXT never
+SELECT current_user AS boot, current_database() AS home \gset
+CREATE DATABASE regress_rb_rewrite;
+\c regress_rb_rewrite :boot
+\setenv PGDATABASE regress_rb_rewrite
+CREATE EXTENSION pg_rowbranch;
+CREATE FUNCTION seen(tbl regclass) RETURNS TABLE (read_on text, rows_seen text) LANGUAGE plpgsql AS $$
+DECLARE
+    was text := current_setting('rowbranch.branch', true);
+BEGIN
+    FOR read_on IN SELECT 'main' UNION ALL (SELECT name FROM rowbranch.branch_list ORDER BY layer) LOOP
+        PERFORM set_config('rowbranch.branch', read_on, true);
+        FOR rows_seen IN EXECUTE format('SELECT t::text FROM %s t ORDER BY id', tbl) LOOP
+            RETURN NEXT;
+        END LOOP;
+    END LOOP;
+    PERFORM set_config('rowbranch.branch', coalesce(was, ''), true);
+END
+$$;
+CREATE FUNCTION columns_not_in_step(tbl regclass) RETURNS bigint LANGUAGE sql AS $$
+    SELECT count(*)
+      FROM rowbranch.enabled e
+     CROSS JOIN LATERAL (VALUES (e.history, 5), (e.layer, 2), (e.layer_history, 7)) AS relation_beside(relid, fixed)
+     CROSS JOIN LATERAL rowbranch.columns_out_of_step(e.relid, relation_beside.relid, relation_beside.fixed)
+     WHERE e.relid = tbl
+$$;
+CREATE TABLE ticket (id integer PRIMARY KEY, code text NOT NULL UNIQUE, seats integer, price integer CHECK (price >= 0), paid integer GENERATED ALWAYS AS (seats * 10) STORED, note text);
+INSERT INTO ticket (id, code, seats, price, note) SELECT i, 'c' || i, i, i * 100, i::text FROM generate_series(1, 6) i;
+SELECT rowbranch.enable('ticket');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_tag('v1');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE ticket SET note = '10' WHERE id = 1;
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'b';
+UPDATE ticket SET note = '20', price = 250 WHERE id = 2;
+DELETE FROM ticket WHERE id = 3;
+INSERT INTO ticket (id, code, seats, price, note) VALUES (7, 'c7', 7, 700, '7');
+SELECT rowbranch.create_branch('n', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE ticket SET note = '21' WHERE id = 2;
+SET rowbranch.branch = 'n';
+UPDATE ticket SET note = '70' WHERE id = 7;
+INSERT INTO ticket (id, code, seats, price, note) VALUES (3, 'c3', 3, 333, '3');
+RESET rowbranch.branch;
+UPDATE ticket SET note = '40' WHERE id = 4;
+DELETE FROM ticket WHERE id = 5;
+SELECT * FROM seen('ticket');
+ read_on |     rows_seen      
+---------+--------------------
+ main    | (1,c1,1,100,10,10)
+ main    | (2,c2,2,200,20,2)
+ main    | (3,c3,3,300,30,3)
+ main    | (4,c4,4,400,40,40)
+ main    | (6,c6,6,600,60,6)
+ v1      | (1,c1,1,100,10,1)
+ v1      | (2,c2,2,200,20,2)
+ v1      | (3,c3,3,300,30,3)
+ v1      | (4,c4,4,400,40,4)
+ v1      | (5,c5,5,500,50,5)
+ v1      | (6,c6,6,600,60,6)
+ b       | (1,c1,1,100,10,10)
+ b       | (2,c2,2,250,20,21)
+ b       | (4,c4,4,400,40,4)
+ b       | (5,c5,5,500,50,5)
+ b       | (6,c6,6,600,60,6)
+ b       | (7,c7,7,700,70,7)
+ n       | (1,c1,1,100,10,10)
+ n       | (2,c2,2,250,20,20)
+ n       | (3,c3,3,333,30,3)
+ n       | (4,c4,4,400,40,4)
+ n       | (5,c5,5,500,50,5)
+ n       | (6,c6,6,600,60,6)
+ n       | (7,c7,7,700,70,70)
+(24 rows)
+
+SELECT pk, op FROM rowbranch.diff('b');
+    pk     |   op   
+-----------+--------
+ {"id": 3} | delete
+ {"id": 7} | insert
+ {"id": 2} | update
+(3 rows)
+
+\echo == a type changed with an expression that reads another column
+== a type changed with an expression that reads another column
+ALTER TABLE ticket ALTER COLUMN price TYPE numeric(8,2) USING ticket.price / 100.0 + seats;
+SELECT * FROM seen('ticket');
+ read_on |      rows_seen       
+---------+----------------------
+ main    | (1,c1,1,2.00,10,10)
+ main    | (2,c2,2,4.00,20,2)
+ main    | (3,c3,3,6.00,30,3)
+ main    | (4,c4,4,8.00,40,40)
+ main    | (6,c6,6,12.00,60,6)
+ v1      | (1,c1,1,2.00,10,1)
+ v1      | (2,c2,2,4.00,20,2)
+ v1      | (3,c3,3,6.00,30,3)
+ v1      | (4,c4,4,8.00,40,4)
+ v1      | (5,c5,5,10.00,50,5)
+ v1      | (6,c6,6,12.00,60,6)
+ b       | (1,c1,1,2.00,10,10)
+ b       | (2,c2,2,4.50,20,21)
+ b       | (4,c4,4,8.00,40,4)
+ b       | (5,c5,5,10.00,50,5)
+ b       | (6,c6,6,12.00,60,6)
+ b       | (7,c7,7,14.00,70,7)
+ n       | (1,c1,1,2.00,10,10)
+ n       | (2,c2,2,4.50,20,20)
+ n       | (3,c3,3,6.33,30,3)
+ n       | (4,c4,4,8.00,40,4)
+ n       | (5,c5,5,10.00,50,5)
+ n       | (6,c6,6,12.00,60,6)
+ n       | (7,c7,7,14.00,70,70)
+(24 rows)
+
+SELECT pk, op FROM rowbranch.diff('b');
+    pk     |   op   
+-----------+--------
+ {"id": 3} | delete
+ {"id": 7} | insert
+ {"id": 2} | update
+(3 rows)
+
+SELECT columns_not_in_step('ticket');
+ columns_not_in_step 
+---------------------
+                   0
+(1 row)
+
+CREATE FUNCTION hall() RETURNS text IMMUTABLE LANGUAGE sql AS $$ SELECT 'hall' $$;
+ALTER TABLE ticket ALTER COLUMN note TYPE integer USING note::integer, ADD COLUMN place text DEFAULT hall(), ADD COLUMN spare integer;
+ALTER TABLE ticket ALTER COLUMN place DROP DEFAULT;
+DROP FUNCTION hall();
+\echo == a stored column added, its expression changed, then dropped
+== a stored column added, its expression changed, then dropped
+ALTER TABLE ticket ADD COLUMN worth numeric GENERATED ALWAYS AS (price * ticket.seats) STORED NOT NULL CHECK (worth >= 0);
+SELECT * FROM seen('ticket');
+ read_on |            rows_seen             
+---------+----------------------------------
+ main    | (1,c1,1,2.00,10,10,hall,,2.00)
+ main    | (2,c2,2,4.00,20,2,hall,,8.00)
+ main    | (3,c3,3,6.00,30,3,hall,,18.00)
+ main    | (4,c4,4,8.00,40,40,hall,,32.00)
+ main    | (6,c6,6,12.00,60,6,hall,,72.00)
+ v1      | (1,c1,1,2.00,10,1,hall,,2.00)
+ v1      | (2,c2,2,4.00,20,2,hall,,8.00)
+ v1      | (3,c3,3,6.00,30,3,hall,,18.00)
+ v1      | (4,c4,4,8.00,40,4,hall,,32.00)
+ v1      | (5,c5,5,10.00,50,5,hall,,50.00)
+ v1      | (6,c6,6,12.00,60,6,hall,,72.00)
+ b       | (1,c1,1,2.00,10,10,hall,,2.00)
+ b       | (2,c2,2,4.50,20,21,hall,,9.00)
+ b       | (4,c4,4,8.00,40,4,hall,,32.00)
+ b       | (5,c5,5,10.00,50,5,hall,,50.00)
+ b       | (6,c6,6,12.00,60,6,hall,,72.00)
+ b       | (7,c7,7,14.00,70,7,hall,,98.00)
+ n       | (1,c1,1,2.00,10,10,hall,,2.00)
+ n       | (2,c2,2,4.50,20,20,hall,,9.00)
+ n       | (3,c3,3,6.33,30,3,hall,,18.99)
+ n       | (4,c4,4,8.00,40,4,hall,,32.00)
+ n       | (5,c5,5,10.00,50,5,hall,,50.00)
+ n       | (6,c6,6,12.00,60,6,hall,,72.00)
+ n       | (7,c7,7,14.00,70,70,hall,,98.00)
+(24 rows)
+
+ALTER TABLE ticket ALTER COLUMN worth SET EXPRESSION AS (price + 1);
+SELECT * FROM seen('ticket');
+ read_on |            rows_seen             
+---------+----------------------------------
+ main    | (1,c1,1,2.00,10,10,hall,,3.00)
+ main    | (2,c2,2,4.00,20,2,hall,,5.00)
+ main    | (3,c3,3,6.00,30,3,hall,,7.00)
+ main    | (4,c4,4,8.00,40,40,hall,,9.00)
+ main    | (6,c6,6,12.00,60,6,hall,,13.00)
+ v1      | (1,c1,1,2.00,10,1,hall,,3.00)
+ v1      | (2,c2,2,4.00,20,2,hall,,5.00)
+ v1      | (3,c3,3,6.00,30,3,hall,,7.00)
+ v1      | (4,c4,4,8.00,40,4,hall,,9.00)
+ v1      | (5,c5,5,10.00,50,5,hall,,11.00)
+ v1      | (6,c6,6,12.00,60,6,hall,,13.00)
+ b       | (1,c1,1,2.00,10,10,hall,,3.00)
+ b       | (2,c2,2,4.50,20,21,hall,,5.50)
+ b       | (4,c4,4,8.00,40,4,hall,,9.00)
+ b       | (5,c5,5,10.00,50,5,hall,,11.00)
+ b       | (6,c6,6,12.00,60,6,hall,,13.00)
+ b       | (7,c7,7,14.00,70,7,hall,,15.00)
+ n       | (1,c1,1,2.00,10,10,hall,,3.00)
+ n       | (2,c2,2,4.50,20,20,hall,,5.50)
+ n       | (3,c3,3,6.33,30,3,hall,,7.33)
+ n       | (4,c4,4,8.00,40,4,hall,,9.00)
+ n       | (5,c5,5,10.00,50,5,hall,,11.00)
+ n       | (6,c6,6,12.00,60,6,hall,,13.00)
+ n       | (7,c7,7,14.00,70,70,hall,,15.00)
+(24 rows)
+
+SELECT pk, op, old_row->'worth' AS was, new_row->'worth' AS is_now FROM rowbranch.diff('b');
+    pk     |   op   | was  | is_now 
+-----------+--------+------+--------
+ {"id": 3} | delete | 7.00 | 
+ {"id": 7} | insert |      | 15.00
+ {"id": 2} | update | 5.00 | 5.50
+(3 rows)
+
+SET rowbranch.branch = 'b';
+UPDATE ticket SET price = 9 WHERE id = 6 RETURNING worth;
+ worth 
+-------
+ 10.00
+(1 row)
+
+RESET rowbranch.branch;
+ALTER TABLE ticket ALTER COLUMN worth DROP EXPRESSION;
+UPDATE ticket SET worth = 0 WHERE id = 1;
+CREATE ACCESS METHOD regress_rb_other_heap TYPE TABLE HANDLER heap_tableam_handler;
+ALTER TABLE ticket SET ACCESS METHOD regress_rb_other_heap;
+SELECT count(*) FROM rowbranch.enabled e JOIN pg_class c ON c.oid IN (e.relid, e.history, e.layer, e.layer_history) JOIN pg_am a ON a.oid = c.relam WHERE a.amname = 'regress_rb_other_heap';
+ count 
+-------
+     1
+(1 row)
+
+SELECT * FROM seen('ticket');
+ read_on |            rows_seen             
+---------+----------------------------------
+ main    | (1,c1,1,2.00,10,10,hall,,0)
+ main    | (2,c2,2,4.00,20,2,hall,,5.00)
+ main    | (3,c3,3,6.00,30,3,hall,,7.00)
+ main    | (4,c4,4,8.00,40,40,hall,,9.00)
+ main    | (6,c6,6,12.00,60,6,hall,,13.00)
+ v1      | (1,c1,1,2.00,10,1,hall,,3.00)
+ v1      | (2,c2,2,4.00,20,2,hall,,5.00)
+ v1      | (3,c3,3,6.00,30,3,hall,,7.00)
+ v1      | (4,c4,4,8.00,40,4,hall,,9.00)
+ v1      | (5,c5,5,10.00,50,5,hall,,11.00)
+ v1      | (6,c6,6,12.00,60,6,hall,,13.00)
+ b       | (1,c1,1,2.00,10,10,hall,,3.00)
+ b       | (2,c2,2,4.50,20,21,hall,,5.50)
+ b       | (4,c4,4,8.00,40,4,hall,,9.00)
+ b       | (5,c5,5,10.00,50,5,hall,,11.00)
+ b       | (6,c6,6,9.00,60,6,hall,,10.00)
+ b       | (7,c7,7,14.00,70,7,hall,,15.00)
+ n       | (1,c1,1,2.00,10,10,hall,,3.00)
+ n       | (2,c2,2,4.50,20,20,hall,,5.50)
+ n       | (3,c3,3,6.33,30,3,hall,,7.33)
+ n       | (4,c4,4,8.00,40,4,hall,,9.00)
+ n       | (5,c5,5,10.00,50,5,hall,,11.00)
+ n       | (6,c6,6,12.00,60,6,hall,,13.00)
+ n       | (7,c7,7,14.00,70,70,hall,,15.00)
+(24 rows)
+
+SELECT columns_not_in_step('ticket');
+ columns_not_in_step 
+---------------------
+                   0
+(1 row)
+
+SELECT tag, row_seen FROM rowbranch.history('ticket', '{"id": 5}');
+ tag |                                                          row_seen                                                          
+-----+----------------------------------------------------------------------------------------------------------------------------
+ v1  | {"id": 5, "code": "c5", "note": 5, "paid": 50, "place": "hall", "price": 10.00, "seats": 5, "spare": null, "worth": 11.00}
+     | 
+(2 rows)
+
+SELECT rowbranch.merge('b');
+ merge 
+-------
+     4
+(1 row)
+
+SELECT * FROM ticket ORDER BY id;
+ id | code | seats | price | paid | note | place | spare | worth 
+----+------+-------+-------+------+------+-------+-------+-------
+  1 | c1   |     1 |  2.00 |   10 |   10 | hall  |       |     0
+  2 | c2   |     2 |  4.50 |   20 |   21 | hall  |       |  5.50
+  4 | c4   |     4 |  8.00 |   40 |   40 | hall  |       |  9.00
+  6 | c6   |     6 |  9.00 |   60 |    6 | hall  |       | 10.00
+  7 | c7   |     7 | 14.00 |   70 |    7 | hall  |       | 15.00
+(5 rows)
+
+SELECT rowbranch.drop_branch('n');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_tag('v1');
+ drop_tag 
+----------
+ 
+(1 row)
+
+\echo == what is written before and after the rewrite in one transaction is recorded
+== what is written before and after the rewrite in one transaction is recorded
+CREATE TABLE step (id integer PRIMARY KEY, v integer, w text);
+INSERT INTO step SELECT i, i * 10, 'w' || i FROM generate_series(1, 7) i;
+SELECT rowbranch.enable('step');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('n', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_tag('v2');
+ create_tag 
+------------
+ 
+(1 row)
+
+BEGIN;
+UPDATE step SET v = v + 1 WHERE id = 1;
+DELETE FROM step WHERE id = 2;
+ALTER TABLE step ALTER COLUMN v TYPE text USING v || '!';
+UPDATE step SET v = v || '?' WHERE id IN (1, 3);
+UPDATE step SET v = v || '?' WHERE id = 3;
+DELETE FROM step WHERE id = 4;
+INSERT INTO step VALUES (2, 'again', 'w2'), (8, 'new', 'w8');
+UPDATE step SET v = 'newer' WHERE id = 8;
+ALTER TABLE step ALTER COLUMN w TYPE integer USING substr(w, 2)::integer;
+UPDATE step SET w = 0 WHERE id IN (1, 5);
+SELECT * FROM seen('step');
+ read_on |  rows_seen  
+---------+-------------
+ main    | (1,11!?,0)
+ main    | (2,again,2)
+ main    | (3,30!??,3)
+ main    | (5,50!,0)
+ main    | (6,60!,6)
+ main    | (7,70!,7)
+ main    | (8,newer,8)
+ b       | (1,10!,1)
+ b       | (2,20!,2)
+ b       | (3,30!,3)
+ b       | (4,40!,4)
+ b       | (5,50!,5)
+ b       | (6,60!,6)
+ b       | (7,70!,7)
+ n       | (1,10!,1)
+ n       | (2,20!,2)
+ n       | (3,30!,3)
+ n       | (4,40!,4)
+ n       | (5,50!,5)
+ n       | (6,60!,6)
+ n       | (7,70!,7)
+ v2      | (1,10!,1)
+ v2      | (2,20!,2)
+ v2      | (3,30!,3)
+ v2      | (4,40!,4)
+ v2      | (5,50!,5)
+ v2      | (6,60!,6)
+ v2      | (7,70!,7)
+(28 rows)
+
+COMMIT;
+SELECT * FROM seen('step');
+ read_on |  rows_seen  
+---------+-------------
+ main    | (1,11!?,0)
+ main    | (2,again,2)
+ main    | (3,30!??,3)
+ main    | (5,50!,0)
+ main    | (6,60!,6)
+ main    | (7,70!,7)
+ main    | (8,newer,8)
+ b       | (1,10!,1)
+ b       | (2,20!,2)
+ b       | (3,30!,3)
+ b       | (4,40!,4)
+ b       | (5,50!,5)
+ b       | (6,60!,6)
+ b       | (7,70!,7)
+ n       | (1,10!,1)
+ n       | (2,20!,2)
+ n       | (3,30!,3)
+ n       | (4,40!,4)
+ n       | (5,50!,5)
+ n       | (6,60!,6)
+ n       | (7,70!,7)
+ v2      | (1,10!,1)
+ v2      | (2,20!,2)
+ v2      | (3,30!,3)
+ v2      | (4,40!,4)
+ v2      | (5,50!,5)
+ v2      | (6,60!,6)
+ v2      | (7,70!,7)
+(28 rows)
+
+SELECT * FROM rowbranch.diff('b');
+ tbl | pk | op | old_row | new_row 
+-----+----+----+---------+---------
+(0 rows)
+
+\echo == and so on a branch, for the branch made from it
+== and so on a branch, for the branch made from it
+BEGIN;
+SET LOCAL rowbranch.branch = 'b';
+UPDATE step SET v = 'b' WHERE id = 1;
+ALTER TABLE step ALTER COLUMN w TYPE bigint;
+UPDATE step SET v = v || 'b' WHERE id IN (1, 6);
+COMMIT;
+SELECT rowbranch.create_branch('m', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+BEGIN;
+SET LOCAL rowbranch.branch = 'b';
+ALTER TABLE step ALTER COLUMN w TYPE integer;
+UPDATE step SET v = v || 'c' WHERE id IN (1, 6);
+DELETE FROM step WHERE id = 7;
+COMMIT;
+SELECT * FROM seen('step') WHERE read_on IN ('b', 'n', 'm');
+ read_on |  rows_seen  
+---------+-------------
+ b       | (1,bbc,1)
+ b       | (2,20!,2)
+ b       | (3,30!,3)
+ b       | (4,40!,4)
+ b       | (5,50!,5)
+ b       | (6,60!bc,6)
+ n       | (1,10!,1)
+ n       | (2,20!,2)
+ n       | (3,30!,3)
+ n       | (4,40!,4)
+ n       | (5,50!,5)
+ n       | (6,60!,6)
+ n       | (7,70!,7)
+ m       | (1,bb,1)
+ m       | (2,20!,2)
+ m       | (3,30!,3)
+ m       | (4,40!,4)
+ m       | (5,50!,5)
+ m       | (6,60!b,6)
+ m       | (7,70!,7)
+(20 rows)
+
+SELECT pk, op, new_row FROM rowbranch.diff('b');
+    pk     |   op   |             new_row             
+-----------+--------+---------------------------------
+ {"id": 1} | update | {"v": "bbc", "w": 1, "id": 1}
+ {"id": 6} | update | {"v": "60!bc", "w": 6, "id": 6}
+ {"id": 7} | delete | 
+(3 rows)
+
+\echo == rolled back, to a savepoint and whole, and in a DO block
+== rolled back, to a savepoint and whole, and in a DO block
+BEGIN;
+UPDATE step SET w = 32 WHERE id = 3;
+SAVEPOINT before_it;
+ALTER TABLE step ALTER COLUMN w TYPE text USING w || 'x';
+UPDATE step SET w = 'gone' WHERE id = 3;
+ROLLBACK TO before_it;
+UPDATE step SET w = 33 WHERE id = 3;
+SELECT * FROM seen('step') WHERE rows_seen LIKE '(3,%';
+ read_on |  rows_seen   
+---------+--------------
+ main    | (3,30!??,33)
+ b       | (3,30!,3)
+ n       | (3,30!,3)
+ v2      | (3,30!,3)
+ m       | (3,30!,3)
+(5 rows)
+
+COMMIT;
+BEGIN;
+ALTER TABLE step ALTER COLUMN w TYPE text USING w || 'x';
+ROLLBACK;
+SELECT * FROM seen('step') WHERE rows_seen LIKE '(3,%';
+ read_on |  rows_seen   
+---------+--------------
+ main    | (3,30!??,33)
+ b       | (3,30!,3)
+ n       | (3,30!,3)
+ v2      | (3,30!,3)
+ m       | (3,30!,3)
+(5 rows)
+
+DO $$ BEGIN ALTER TABLE step ALTER COLUMN w TYPE text USING w || 'd'; UPDATE step SET w = w || 'o' WHERE id = 3; END $$;
+SELECT * FROM seen('step') WHERE rows_seen LIKE '(3,%';
+ read_on |   rows_seen    
+---------+----------------
+ main    | (3,30!??,33do)
+ b       | (3,30!,3d)
+ n       | (3,30!,3d)
+ v2      | (3,30!,3d)
+ m       | (3,30!,3d)
+(5 rows)
+
+BEGIN;
+SET LOCAL event_triggers = off;
+ALTER TABLE step ALTER COLUMN w TYPE varchar(9) USING w || 'e';
+UPDATE step SET w = 'off' WHERE id = 3;
+COMMIT;
+SELECT * FROM seen('step') WHERE rows_seen LIKE '(3,%';
+ read_on |   rows_seen   
+---------+---------------
+ main    | (3,30!??,off)
+ b       | (3,30!,3de)
+ n       | (3,30!,3de)
+ v2      | (3,30!,3de)
+ m       | (3,30!,3de)
+(5 rows)
+
+BEGIN;
+ALTER TABLE step ALTER COLUMN w TYPE varchar(8);
+SELECT rowbranch.create_branch('late');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE step SET w = 'later' WHERE id = 3;
+SELECT * FROM seen('step') WHERE rows_seen LIKE '(3,%';
+ read_on |    rows_seen    
+---------+-----------------
+ main    | (3,30!??,later)
+ b       | (3,30!,3de)
+ n       | (3,30!,3de)
+ v2      | (3,30!,3de)
+ m       | (3,30!,3de)
+ late    | (3,30!??,off)
+(6 rows)
+
+COMMIT;
+SELECT * FROM seen('step') WHERE rows_seen LIKE '(3,%';
+ read_on |    rows_seen    
+---------+-----------------
+ main    | (3,30!??,later)
+ b       | (3,30!,3de)
+ n       | (3,30!,3de)
+ v2      | (3,30!,3de)
+ m       | (3,30!,3de)
+ late    | (3,30!??,off)
+(6 rows)
+
+\echo == a trigger that writes a row again while its first write after the rewrite is not recorded yet
+== a trigger that writes a row again while its first write after the rewrite is not recorded yet
+CREATE FUNCTION write_again() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.v <> 'twice' THEN UPDATE step SET v = 'twice' WHERE id = NEW.id; END IF; RETURN NULL; END $$;
+CREATE TRIGGER a_first AFTER INSERT OR UPDATE ON step FOR EACH ROW EXECUTE FUNCTION write_again();
+BEGIN;
+ALTER TABLE step ALTER COLUMN w TYPE text USING w || '.';
+UPDATE step SET v = 'once' WHERE id = 5;
+INSERT INTO step VALUES (9, 'once', 'w9');
+COMMIT;
+SELECT * FROM seen('step') WHERE rows_seen ~ '^\((5|9),';
+ read_on |   rows_seen    
+---------+----------------
+ main    | (5,twice,0de.)
+ main    | (9,twice,w9)
+ b       | (5,50!,5de.)
+ n       | (5,50!,5de.)
+ v2      | (5,50!,5de.)
+ m       | (5,50!,5de.)
+ late    | (5,50!,0de.)
+(7 rows)
+
+DROP TRIGGER a_first ON step;
+\echo == an event trigger that writes the table before the statement has ended
+== an event trigger that writes the table before the statement has ended
+CREATE FUNCTION write_at_the_end() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE step SET v = 'at the end' WHERE id = 6; END $$;
+CREATE EVENT TRIGGER a_first ON ddl_command_end WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION write_at_the_end();
+ALTER TABLE step ALTER COLUMN w TYPE varchar(20) USING w || ',';
+DROP EVENT TRIGGER a_first;
+SELECT * FROM seen('step') WHERE rows_seen LIKE '(6,%';
+ read_on |        rows_seen         
+---------+--------------------------
+ main    | (6,"at the end","6de.,")
+ b       | (6,60!bc,"6de.,")
+ n       | (6,60!,"6de.,")
+ v2      | (6,60!,"6de.,")
+ m       | (6,60!b,"6de.,")
+ late    | (6,60!,"6de.,")
+(6 rows)
+
+SELECT rowbranch.drop_branch(name) FROM rowbranch.branch_list WHERE NOT is_tag ORDER BY layer DESC;
+ drop_branch 
+-------------
+ 
+ 
+ 
+ 
+(4 rows)
+
+SELECT rowbranch.create_tag('ahead');
+ create_tag 
+------------
+ 
+(1 row)
+
+\echo == only what a branch or a tag reads is converted
+== only what a branch or a tag reads is converted
+CREATE TABLE word (id integer PRIMARY KEY, w text);
+INSERT INTO word VALUES (1, '1'), (2, '2'), (3, '3'), (4, '4');
+SELECT rowbranch.enable('word');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE word SET w = 'one' WHERE id = 1;
+BEGIN;
+SELECT rowbranch.create_tag('undone');
+ create_tag 
+------------
+ 
+(1 row)
+
+ROLLBACK;
+UPDATE word SET w = '11' WHERE id = 1;
+DELETE FROM word WHERE id = 4;
+INSERT INTO word VALUES (6, 'six');
+UPDATE word SET w = '6' WHERE id = 6;
+SET rowbranch.branch = 'b';
+INSERT INTO word VALUES (5, 'five'), (7, 'seven');
+DELETE FROM word WHERE id = 7;
+SELECT rowbranch.create_branch('n', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE word SET w = 'V' WHERE id = 5;
+BEGIN;
+SELECT rowbranch.create_branch('undone', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+ROLLBACK;
+UPDATE word SET w = '5' WHERE id = 5;
+INSERT INTO word VALUES (7, '7');
+RESET rowbranch.branch;
+\set VERBOSITY default
+ALTER TABLE word ALTER COLUMN w TYPE integer USING w::integer;
+ERROR:  invalid input syntax for type integer: "five"
+DETAIL:  Branch "n" reads or changed such a row of table "word".
+\set VERBOSITY terse
+SELECT rowbranch.drop_branch('n');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+ALTER TABLE word ALTER COLUMN w TYPE integer USING w::integer;
+SELECT rowbranch.create_tag('v3');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE word SET w = 0 WHERE id = 2;
+\set VERBOSITY default
+ALTER TABLE word ADD COLUMN per integer GENERATED ALWAYS AS (10 / w) STORED;
+ERROR:  division by zero
+UPDATE word SET w = 1 WHERE id IN (2, 3);
+UPDATE word SET w = 13 WHERE id = 1;
+ALTER TABLE word ADD COLUMN per integer GENERATED ALWAYS AS (10 / (w - 11)) STORED;
+ERROR:  division by zero
+DETAIL:  Tag "v3" shows such a row of table "word".
+SELECT rowbranch.drop_tag('v3');
+ drop_tag 
+----------
+ 
+(1 row)
+
+ALTER TABLE word ADD COLUMN per integer GENERATED ALWAYS AS (10 / (w - 2)) STORED;
+ERROR:  division by zero
+DETAIL:  Branch "b" reads or changed such a row of table "word".
+SET rowbranch.branch = 'b';
+UPDATE word SET w = 7 WHERE id = 2;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_tag('v2');
+ drop_tag 
+----------
+ 
+(1 row)
+
+SELECT rowbranch.drop_tag('ahead');
+ drop_tag 
+----------
+ 
+(1 row)
+
+\echo == a value that only a row a branch deleted holds fails it, which SET NOT NULL does too
+== a value that only a row a branch deleted holds fails it, which SET NOT NULL does too
+SET rowbranch.branch = 'b';
+UPDATE word SET w = 9 WHERE id = 3;
+DELETE FROM word WHERE id = 3;
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('other');
+ create_branch 
+---------------
+ 
+(1 row)
+
+ALTER TABLE word ADD COLUMN per integer GENERATED ALWAYS AS (10 / (w - 9)) STORED;
+ERROR:  division by zero
+DETAIL:  Branch "b" reads or changed such a row of table "word".
+SELECT * FROM seen('word');
+ read_on | rows_seen 
+---------+-----------
+ main    | (1,13)
+ main    | (2,1)
+ main    | (3,1)
+ main    | (6,6)
+ b       | (1,1)
+ b       | (2,7)
+ b       | (4,4)
+ b       | (5,5)
+ b       | (7,7)
+ other   | (1,13)
+ other   | (2,1)
+ other   | (3,1)
+ other   | (6,6)
+(13 rows)
+
+SELECT rowbranch.drop_branch('other');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+\echo == rows of a branch that the change makes equal, or that break a constraint of the table then
+== rows of a branch that the change makes equal, or that break a constraint of the table then
+CREATE TABLE seat (id integer PRIMARY KEY, row_no numeric UNIQUE, side text NOT NULL CHECK (side <> 'none'), spot integer);
+INSERT INTO seat VALUES (1, 1, 'left', 1), (2, 2, 'right', 2);
+SELECT rowbranch.enable('seat');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'b';
+INSERT INTO seat VALUES (3, 2.2, 'aisle', 3);
+RESET rowbranch.branch;
+ALTER TABLE seat ALTER COLUMN row_no TYPE integer USING row_no::integer;
+ERROR:  could not create unique index "seat_row_no_key"
+DETAIL:  Key (row_no)=(2) is duplicated in the rows that branch "b" reads or changed.
+ALTER TABLE seat ALTER COLUMN side TYPE varchar(5) USING nullif(side, 'aisle');
+ERROR:  column "side" of table public.seat would be null in a row of a branch
+DETAIL:  Branch "b" reads or changed such a row.
+ALTER TABLE seat ALTER COLUMN side TYPE varchar(5) USING replace(side, 'aisle', 'none');
+ERROR:  check constraint "seat_side_check" of relation "seat" is violated by some row
+DETAIL:  Branch "b" reads such a row.
+ALTER TABLE seat ALTER COLUMN side TYPE varchar(4);
+ERROR:  value too long for type character varying(4)
+DETAIL:  Branch "b" reads or changed such a row of table "seat".
+ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot % 2) STORED UNIQUE;
+ERROR:  could not create unique index "seat_held_key"
+DETAIL:  Key (held)=(1) is duplicated in the rows that branch "b" reads or changed.
+ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (nullif(spot, 3)) STORED NOT NULL;
+ERROR:  column "held" of table public.seat would be null in a row of a branch
+DETAIL:  Branch "b" reads or changed such a row.
+ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot) STORED CHECK (held < 3);
+ERROR:  check constraint "seat_held_check" of relation "seat" is violated by some row
+DETAIL:  Branch "b" reads such a row.
+ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot) STORED REFERENCES word;
+ALTER TABLE seat ALTER COLUMN side TYPE integer USING spot / (id - 1);
+ERROR:  operator does not exist: integer <> text
+HINT:  No operator matches the given name and argument types. You might need to add explicit type casts.
+ALTER TABLE seat ALTER COLUMN side TYPE integer;
+ERROR:  column "side" cannot be cast automatically to type integer
+HINT:  You might need to specify "USING side::integer".
+SELECT columns_not_in_step('seat');
+ columns_not_in_step 
+---------------------
+                   0
+(1 row)
+
+ALTER TABLE seat DROP COLUMN held;
+ALTER TABLE seat ALTER COLUMN row_no TYPE bigint USING row_no * 10;
+SET rowbranch.branch = 'b';
+INSERT INTO seat VALUES (4, 22, 'left', 4);
+ERROR:  duplicate key value violates unique constraint "seat_row_no_key"
+DETAIL:  Key (row_no)=(22) already exists.
+INSERT INTO seat VALUES (4, 23, 'none', 4);
+ERROR:  new row for relation "seat" violates check constraint "seat_side_check"
+DETAIL:  Failing row contains (4, 23, none, 4).
+INSERT INTO seat VALUES (4, 23, NULL, 4);
+ERROR:  null value in column "side" of relation "seat" violates not-null constraint
+DETAIL:  Failing row contains (4, 23, null, 4).
+INSERT INTO seat VALUES (4, 23, 'left', 4);
+RESET rowbranch.branch;
+CREATE DOMAIN small AS integer CHECK (VALUE < 4);
+ALTER TABLE seat ALTER COLUMN spot TYPE small;
+ERROR:  value for domain small violates check constraint "small_check"
+DETAIL:  Branch "b" reads or changed such a row of table "seat".
+\set VERBOSITY terse
+\echo == what is refused
+== what is refused
+CREATE SEQUENCE counter;
+\set VERBOSITY default
+ALTER TABLE seat ALTER COLUMN spot TYPE bigint, DROP COLUMN side;
+ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
+HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.
+ALTER TABLE seat ADD COLUMN held bigint GENERATED ALWAYS AS (spot) STORED, ADD COLUMN drawn double precision DEFAULT random();
+ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
+HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.
+ALTER TABLE seat ALTER COLUMN spot TYPE bigint, ALTER COLUMN side SET DEFAULT 'left';
+ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
+HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.
+ALTER TABLE seat ALTER COLUMN side TYPE text USING seat::text;
+ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
+HINT:  A USING expression that reads the whole row or a system column is not taken.
+ALTER TABLE seat ADD COLUMN held double precision GENERATED ALWAYS AS (spot + random()) STORED;
+ERROR:  generation expression is not immutable
+\set VERBOSITY terse
+ALTER TABLE seat ALTER COLUMN id TYPE bigint USING id;
+ERROR:  table public.seat, enabled for branching, cannot change its key column "id" with USING while a branch exists
+ALTER TABLE seat ADD COLUMN held small;
+ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
+ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot) VIRTUAL;
+ERROR:  table public.seat, enabled for branching, cannot have its columns or its key changed this way while a branch exists
+ALTER TABLE seat ADD COLUMN held integer DEFAULT nextval('counter');
+ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
+ALTER TABLE seat ADD COLUMN rb_held integer GENERATED ALWAYS AS (spot) STORED;
+ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
+ALTER TABLE seat SET UNLOGGED;
+ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE seat ALTER COLUMN spot TYPE bigint;
+ERROR:  table public.seat, enabled for branching, cannot be rewritten in a transaction above READ COMMITTED
+ROLLBACK;
+BEGIN;
+SET LOCAL rowbranch.branch = 'b';
+DECLARE open_one CURSOR FOR SELECT * FROM seat;
+FETCH open_one;
+ id | row_no | side  | spot 
+----+--------+-------+------
+  3 |     22 | aisle |    3
+(1 row)
+
+ALTER TABLE seat ALTER COLUMN spot TYPE bigint;
+ERROR:  cannot ALTER TABLE "seat" because it is being used by active queries in this session
+ROLLBACK;
+ALTER TABLE seat ADD COLUMN beside integer REFERENCES seat DEFERRABLE INITIALLY DEFERRED;
+BEGIN;
+SET LOCAL rowbranch.branch = 'b';
+UPDATE seat SET beside = 1 WHERE id = 3;
+ALTER TABLE seat ALTER COLUMN spot TYPE bigint;
+ERROR:  cannot ALTER TABLE "seat" because it has pending trigger events
+ROLLBACK;
+ALTER TABLE seat DROP COLUMN beside;
+SELECT columns_not_in_step('seat');
+ columns_not_in_step 
+---------------------
+                   0
+(1 row)
+
+SELECT * FROM seen('seat');
+ read_on |   rows_seen    
+---------+----------------
+ main    | (1,10,left,1)
+ main    | (2,20,right,2)
+ b       | (1,10,left,1)
+ b       | (2,20,right,2)
+ b       | (3,22,aisle,3)
+ b       | (4,23,left,4)
+(6 rows)
+
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+\echo == as the owner of the table, who is no superuser
+== as the owner of the table, who is no superuser
+CREATE ROLE regress_rb_keeper;
+CREATE ROLE regress_rb_reader;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_keeper, regress_rb_reader;
+GRANT CREATE ON SCHEMA public TO regress_rb_keeper;
+SET ROLE regress_rb_keeper;
+CREATE TABLE vault (id integer PRIMARY KEY, held text, kept_by text);
+CREATE FUNCTION tell(told text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE NOTICE '% read as the %', told, CASE current_user WHEN 'regress_rb_keeper' THEN 'owner' WHEN 'regress_rb_reader' THEN 'reader' ELSE 'superuser' END; RETURN told; END $$;
+INSERT INTO vault VALUES (1, 'main', 'k'), (2, 'other', 'r');
+RESET ROLE;
+SELECT rowbranch.enable('vault');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+GRANT SELECT, UPDATE ON vault TO regress_rb_reader;
+ALTER TABLE vault ENABLE ROW LEVEL SECURITY;
+ALTER TABLE vault FORCE ROW LEVEL SECURITY;
+CREATE POLICY own ON vault USING (kept_by = 'r');
+SET rowbranch.branch = 'b';
+UPDATE vault SET held = 'branch' WHERE id = 1;
+SET ROLE regress_rb_keeper;
+ALTER TABLE vault ALTER COLUMN held TYPE varchar(30) USING tell(held);
+NOTICE:  branch read as the owner
+NOTICE:  main read as the owner
+NOTICE:  other read as the owner
+ALTER TABLE vault ADD COLUMN told text GENERATED ALWAYS AS (tell(held)) STORED;
+NOTICE:  branch read as the owner
+NOTICE:  main read as the owner
+NOTICE:  other read as the owner
+SET ROLE regress_rb_reader;
+ALTER TABLE vault ALTER COLUMN held TYPE text;
+ERROR:  must be owner of table vault
+SELECT * FROM vault;
+ id | held  | kept_by | told  
+----+-------+---------+-------
+  2 | other | r       | other
+(1 row)
+
+UPDATE vault SET held = 'reader';
+NOTICE:  other read as the reader
+NOTICE:  reader read as the reader
+RESET ROLE;
+ALTER TABLE vault DISABLE ROW LEVEL SECURITY;
+ALTER TABLE vault ALTER COLUMN told SET EXPRESSION AS (tell(held || '.'));
+NOTICE:  branch. read as the superuser
+NOTICE:  reader. read as the superuser
+NOTICE:  main. read as the superuser
+NOTICE:  other. read as the superuser
+SELECT * FROM seen('vault');
+ read_on |      rows_seen       
+---------+----------------------
+ main    | (1,main,k,main.)
+ main    | (2,other,r,other.)
+ b       | (1,branch,k,branch.)
+ b       | (2,reader,r,reader.)
+(4 rows)
+
+SELECT DISTINCT c.relowner::regrole FROM rowbranch.enabled e JOIN pg_class c ON c.oid IN (e.history, e.layer, e.layer_history) WHERE e.relid = 'vault'::regclass;
+     relowner      
+-------------------
+ regress_rb_keeper
+(1 row)
+
+RESET rowbranch.branch;
+\echo == two sessions
+== two sessions
+SELECT '/tmp/rowbranch_rewrite_' || pg_backend_pid() AS scratch \gset
+\setenv ROWBRANCH_SCRATCH :scratch
+\setenv ASIDE 'answer=$ROWBRANCH_SCRATCH.$1; shift; psql -X -q -At -v VERBOSITY=terse "$@" > $answer.part 2>&1; mv $answer.part $answer'
+\setenv ANSWERS 'for call in "$@"; do for i in $(seq 200); do test -e $ROWBRANCH_SCRATCH.$call && break; sleep 0.1; done; echo "$call:"; cat $ROWBRANCH_SCRATCH.$call; rm -f $ROWBRANCH_SCRATCH.$call; done'
+CREATE FUNCTION waiters(expected integer) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+    waiting bigint;
+BEGIN
+    FOR attempt IN 1..200 LOOP
+        SELECT count(DISTINCT pid) INTO waiting FROM pg_locks WHERE locktype = 'relation' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
+        EXIT WHEN waiting >= expected;
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+    RETURN waiting;
+END
+$$;
+ALTER TABLE vault DROP COLUMN told;
+BEGIN;
+SET LOCAL rowbranch.branch = 'b';
+UPDATE seat SET spot = 100 WHERE id = 1;
+\! sh -c "$ASIDE" - change -c "ALTER TABLE seat ALTER COLUMN spot TYPE text USING spot || 't'" &
+SELECT waiters(1) AS changes_waiting;
+ changes_waiting 
+-----------------
+               1
+(1 row)
+
+INSERT INTO seat VALUES (5, 50, 'left', 5);
+COMMIT;
+\! sh -c "$ANSWERS" - change
+change:
+SELECT * FROM seen('seat');
+ read_on |    rows_seen     
+---------+------------------
+ main    | (1,10,left,1t)
+ main    | (2,20,right,2t)
+ b       | (1,10,left,100t)
+ b       | (2,20,right,2t)
+ b       | (5,50,left,5t)
+(5 rows)
+
+BEGIN;
+ALTER TABLE seat ALTER COLUMN spot TYPE varchar(3) USING left(spot, 3);
+UPDATE seat SET spot = 'm' WHERE id = 2;
+\! sh -c "$ASIDE" - create -c "SELECT rowbranch.create_branch('c')" &
+SELECT waiters(1) AS creations_waiting;
+ creations_waiting 
+-------------------
+                 1
+(1 row)
+
+UPDATE seat SET spot = 'mm' WHERE id = 2;
+COMMIT;
+\! sh -c "$ANSWERS" - create
+create:
+
+UPDATE seat SET spot = 'mmm' WHERE id = 2;
+SELECT * FROM seen('seat');
+ read_on |    rows_seen     
+---------+------------------
+ main    | (1,10,left,1t)
+ main    | (2,20,right,mmm)
+ b       | (1,10,left,100)
+ b       | (2,20,right,2t)
+ b       | (5,50,left,5t)
+ c       | (1,10,left,1t)
+ c       | (2,20,right,mm)
+(7 rows)
+
+BEGIN;
+ALTER TABLE seat ALTER COLUMN spot TYPE text USING spot || '+';
+\! sh -c "$ASIDE" - merge -c "SELECT rowbranch.merge('b')" -c "SELECT * FROM seat ORDER BY id" &
+SELECT waiters(1) AS merges_waiting;
+ merges_waiting 
+----------------
+              1
+(1 row)
+
+COMMIT;
+\! sh -c "$ANSWERS" - merge
+merge:
+4
+1|10|left|100+
+2|20|right|mmm+
+5|50|left|5t+
+SET rowbranch.branch = 'c';
+INSERT INTO seat VALUES (6, 60, 'left', 'c');
+RESET rowbranch.branch;
+UPDATE vault SET held = 'ahead' WHERE id = 2;
+BEGIN;
+SELECT rowbranch.merge('c');
+ merge 
+-------
+     1
+(1 row)
+
+\! sh -c "$ASIDE" - change -c "UPDATE vault SET held = 'behind' WHERE id = 2" -c "ALTER TABLE vault ALTER COLUMN held TYPE text USING held || '~'" &
+SELECT waiters(1) AS changes_waiting;
+ changes_waiting 
+-----------------
+               1
+(1 row)
+
+COMMIT;
+\! sh -c "$ANSWERS" - change
+change:
+SELECT * FROM seen('vault');
+ read_on |   rows_seen   
+---------+---------------
+ main    | (1,branch~,k)
+ main    | (2,behind~,r)
+ b       | (1,branch~,k)
+ b       | (2,reader~,r)
+ c       | (1,branch~,k)
+ c       | (2,ahead~,r)
+(6 rows)
+
+\echo == a transaction whose snapshot is from before the rewrite
+== a transaction whose snapshot is from before the rewrite
+CREATE TABLE early (id integer PRIMARY KEY, code integer UNIQUE, w integer, label varchar(9));
+INSERT INTO early SELECT i, i, 0, 'l' || i FROM generate_series(1, 5) i;
+SELECT rowbranch.enable('early');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('e');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'e';
+UPDATE early SET w = 1 WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.create_tag('noon');
+ create_tag 
+------------
+ 
+(1 row)
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM pg_class WHERE relname = 'none';
+ count 
+-------
+     0
+(1 row)
+
+\! psql -X -q -c "ALTER TABLE early ALTER COLUMN w TYPE bigint"
+SAVEPOINT before_it;
+SELECT pk FROM rowbranch.diff('c');
+ pk 
+----
+(0 rows)
+
+SELECT pk FROM rowbranch.diff('e');
+ERROR:  could not serialize access to "early" due to a concurrent ALTER TABLE
+ROLLBACK TO before_it;
+SELECT rowbranch.drop_branch('e');
+ERROR:  could not serialize access to "early" due to a concurrent ALTER TABLE
+ROLLBACK TO before_it;
+TRUNCATE early;
+ERROR:  could not serialize access to "early" due to a concurrent ALTER TABLE
+ROLLBACK TO before_it;
+SET LOCAL rowbranch.branch = 'e';
+SELECT count(*) FROM early;
+ERROR:  could not serialize access to "early" due to a concurrent ALTER TABLE
+ROLLBACK TO before_it;
+SET LOCAL rowbranch.branch = 'e';
+INSERT INTO early VALUES (4, 400, 44);
+ERROR:  could not serialize access to "early" due to a concurrent ALTER TABLE
+ROLLBACK TO before_it;
+SET LOCAL rowbranch.branch = 'e';
+INSERT INTO early VALUES (9, 5, 0);
+ERROR:  could not serialize access to "early" due to a concurrent ALTER TABLE
+ROLLBACK;
+UPDATE early SET w = 7 WHERE id <= 2;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SET LOCAL rowbranch.branch = 'noon';
+SELECT count(*) FROM pg_class WHERE relname = 'none';
+ count 
+-------
+     0
+(1 row)
+
+\! psql -X -q -c "ALTER TABLE early SET ACCESS METHOD regress_rb_other_heap"
+SELECT * FROM early ORDER BY id;
+ERROR:  could not serialize access to "early" due to a concurrent ALTER TABLE
+ROLLBACK;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SET LOCAL rowbranch.branch = 'e';
+SELECT count(*) FROM pg_class WHERE relname = 'none';
+ count 
+-------
+     0
+(1 row)
+
+\! psql -X -q -c "ALTER TABLE early ADD COLUMN spare integer DEFAULT 6"
+SELECT * FROM early ORDER BY id;
+ id | code | w | label | spare 
+----+------+---+-------+-------
+  1 |    1 | 1 | l1    |     6
+  2 |    2 | 0 | l2    |     6
+  3 |    3 | 0 | l3    |     6
+  4 |    4 | 0 | l4    |     6
+  5 |    5 | 0 | l5    |     6
+(5 rows)
+
+COMMIT;
+CREATE FUNCTION change_early() RETURNS text LANGUAGE plpgsql AS $$ BEGIN ALTER TABLE early ALTER COLUMN w TYPE integer; RETURN 'changed'; END $$;
+CREATE FUNCTION count_early() RETURNS bigint STABLE LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT count(*) FROM early); END $$;
+SET rowbranch.branch = 'e';
+SELECT count_early(), change_early(), count_early();
+ERROR:  the snapshot of this statement is older than the ALTER TABLE of "early" in the same transaction
+SELECT * FROM early ORDER BY id;
+ id | code | w | label | spare 
+----+------+---+-------+-------
+  1 |    1 | 1 | l1    |     6
+  2 |    2 | 0 | l2    |     6
+  3 |    3 | 0 | l3    |     6
+  4 |    4 | 0 | l4    |     6
+  5 |    5 | 0 | l5    |     6
+(5 rows)
+
+RESET rowbranch.branch;
+\echo == a statement that rewrites nothing does not wait for a branch that is being made
+== a statement that rewrites nothing does not wait for a branch that is being made
+BEGIN;
+SELECT rowbranch.create_branch('open');
+ create_branch 
+---------------
+ 
+(1 row)
+
+\setenv PGOPTIONS '-c lock_timeout=5s'
+\! psql -X -q -v VERBOSITY=terse -c "ALTER TABLE early ADD COLUMN y integer, ALTER COLUMN label TYPE varchar(12), ALTER COLUMN id TYPE integer" -c "ALTER TABLE early SET ACCESS METHOD regress_rb_other_heap"
+\setenv PGOPTIONS
+SET LOCAL rowbranch.branch = 'open';
+UPDATE early SET y = 1, label = 'twelve wide.' WHERE id = 3;
+COMMIT;
+SELECT * FROM seen('early') WHERE rows_seen LIKE '(3,%';
+ read_on |         rows_seen          
+---------+----------------------------
+ main    | (3,3,0,l3,6,)
+ b       | (3,3,0,l3,6,)
+ c       | (3,3,0,l3,6,)
+ e       | (3,3,0,l3,6,)
+ noon    | (3,3,0,l3,6,)
+ open    | (3,3,0,"twelve wide.",6,1)
+(6 rows)
+
+SELECT rowbranch.drop_branch('open');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+\echo == a type whose values a branch does not keep unique
+== a type whose values a branch does not keep unique
+CREATE DOMAIN label AS text;
+CREATE DOMAIN upto AS integer CHECK (VALUE < 1000);
+CREATE TABLE kept (id integer PRIMARY KEY, code integer UNIQUE, part integer, loose integer, span int4range, UNIQUE (part, id), EXCLUDE USING gist (span WITH &&));
+CREATE INDEX kept_loose ON kept (loose);
+INSERT INTO kept VALUES (1, 1, 1, 1, '[1,2)');
+SELECT rowbranch.enable('kept');
+ enable 
+--------
+ 
+(1 row)
+
+\set VERBOSITY default
+ALTER TABLE kept ALTER COLUMN code TYPE upto;
+ERROR:  table public.kept, enabled for branching, cannot change the type of a column under "kept_code_key" to one that is not PostgreSQL's own while a branch exists
+HINT:  A unique index or an exclusion constraint does not hold on a branch for a domain, an enum or another type that is not PostgreSQL's own.
+\set VERBOSITY terse
+ALTER TABLE kept ALTER COLUMN code TYPE label USING code + 1;
+ERROR:  table public.kept, enabled for branching, cannot change the type of a column under "kept_code_key" to one that is not PostgreSQL's own while a branch exists
+ALTER TABLE kept ALTER COLUMN span TYPE label USING 'span';
+ERROR:  table public.kept, enabled for branching, cannot change the type of a column under "kept_span_excl" to one that is not PostgreSQL's own while a branch exists
+ALTER TABLE kept ALTER COLUMN id TYPE upto;
+ERROR:  table public.kept, enabled for branching, cannot change the type of a column under "kept_part_id_key" to one that is not PostgreSQL's own while a branch exists
+ALTER TABLE kept ALTER COLUMN loose TYPE upto;
+SELECT pg_typeof(code) AS code, pg_typeof(id) AS id, pg_typeof(loose) AS loose FROM kept;
+  code   |   id    | loose 
+---------+---------+-------
+ integer | integer | upto
+(1 row)
+
+\echo == a fault behind the change, in a row of one of several branches
+== a fault behind the change, in a row of one of several branches
+CREATE FUNCTION wide(seed text) RETURNS text IMMUTABLE LANGUAGE sql AS $$ SELECT string_agg(md5(seed || n), '') FROM generate_series(1, 200) n $$;
+CREATE TABLE fault (id integer PRIMARY KEY, n integer UNIQUE, note text, CHECK (100 / n > -1000));
+CREATE INDEX fault_note ON fault (note);
+CREATE UNIQUE INDEX fault_expression ON fault ((60 / (n - 40) + n));
+INSERT INTO fault VALUES (1, 1, 'a'), (2, 2, 'b'), (3, 3, 'was');
+SELECT rowbranch.enable('fault');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.drop_tag('noon');
+ drop_tag 
+----------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('f' || i) FROM generate_series(1, 4) i;
+ create_branch 
+---------------
+ 
+ 
+ 
+ 
+(4 rows)
+
+SELECT rowbranch.create_tag('old');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE fault SET note = 'is' WHERE id = 3;
+SELECT rowbranch.create_branch('f5');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'f3';
+INSERT INTO fault VALUES (4, 50, 'c');
+SET rowbranch.branch = 'f4';
+INSERT INTO fault VALUES (4, 7, 'd');
+RESET rowbranch.branch;
+\set VERBOSITY default
+ALTER TABLE fault ALTER COLUMN n TYPE bigint USING CASE n WHEN 50 THEN 0 ELSE n END;
+ERROR:  division by zero
+DETAIL:  Branch "f3" reads or changed such a row of table "fault".
+ALTER TABLE fault ALTER COLUMN n TYPE bigint USING CASE n WHEN 7 THEN 40 ELSE n END;
+ERROR:  division by zero
+DETAIL:  Branch "f4" reads or changed such a row of table "fault".
+ALTER TABLE fault ALTER COLUMN n TYPE bigint USING CASE n WHEN 7 THEN 1 ELSE n END;
+ERROR:  could not create unique index "fault_n_key"
+DETAIL:  Key (n)=(1) is duplicated in the rows that branch "f4" reads or changed.
+ALTER TABLE fault ALTER COLUMN note TYPE varchar(9999) USING CASE note WHEN 'c' THEN wide(note) ELSE note END;
+ERROR:  index row size 6416 exceeds btree version 4 maximum 2704 for index "fault_note"
+DETAIL:  Branch "f3" reads or changed such a row of table "fault".
+HINT:  Values larger than 1/3 of a buffer page cannot be indexed.
+Consider a function index of an MD5 hash of the value, or use full text indexing.
+ALTER TABLE fault ALTER COLUMN note TYPE varchar(9999) USING CASE note WHEN 'was' THEN wide(note) ELSE note END;
+ERROR:  index row size 6416 exceeds btree version 4 maximum 2704 for index "fault_note"
+DETAIL:  Branch "b" reads or changed such a row of table "fault".
+HINT:  Values larger than 1/3 of a buffer page cannot be indexed.
+Consider a function index of an MD5 hash of the value, or use full text indexing.
+ALTER TABLE fault ALTER COLUMN note TYPE varchar(9999) USING CASE note WHEN 'is' THEN wide(note) ELSE note END;
+ERROR:  index row size 6416 exceeds btree version 4 maximum 2704 for index "fault_note"
+DETAIL:  Index row references tuple (0,3) in relation "fault".
+HINT:  Values larger than 1/3 of a buffer page cannot be indexed.
+Consider a function index of an MD5 hash of the value, or use full text indexing.
+\set VERBOSITY terse
+SELECT columns_not_in_step('fault');
+ columns_not_in_step 
+---------------------
+                   0
+(1 row)
+
+SELECT * FROM seen('fault') WHERE rows_seen LIKE '(4,%';
+ read_on | rows_seen 
+---------+-----------
+ f3      | (4,50,c)
+ f4      | (4,7,d)
+(2 rows)
+
+\c :home :boot
+DROP DATABASE regress_rb_rewrite;
+DROP ROLE regress_rb_keeper, regress_rb_reader;

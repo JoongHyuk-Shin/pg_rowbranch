@@ -57,7 +57,6 @@ typedef struct HistoryTarget
 static HTAB *history_targets = NULL;
 
 static HistoryTarget *history_target_of(Trigger *trigger);
-static void mark_as_emptied(Oid table_oid);
 static Oid	relation_named(char *qualified_name);
 static Relation open_key_index(HistoryTarget *target, Trigger *trigger, Relation history);
 static void record_superseded_version(HistoryTarget *target, Trigger *trigger, Relation source, HeapTuple superseded, bool was_absent);
@@ -144,61 +143,58 @@ rowbranch_record_truncate(PG_FUNCTION_ARGS)
 	ExecDropSingleTupleTableSlot(row);
 	table_endscan(scan);
 	UnregisterSnapshot(rows_at_the_truncation);
-	mark_as_emptied(RelationGetRelid(source));
+	rowbranch_mark_as_replaced(RelationGetRelid(source), "TRUNCATE");
 	return PointerGetDatum(NULL);
 }
 
-static void
-mark_as_emptied(Oid table_oid)
+void
+rowbranch_mark_as_replaced(Oid table_oid, const char *statement)
 {
-	Relation	emptied = table_open(get_relname_relid("emptied", get_namespace_oid("rowbranch", false)), RowExclusiveLock);
+	Relation	replaced = table_open(get_relname_relid("replaced", get_namespace_oid("rowbranch", false)), RowExclusiveLock);
+	Datum		values[2] = {ObjectIdGetDatum(table_oid), CStringGetTextDatum(statement)};
+	bool		nulls[2] = {false, false};
+	HeapTuple	mark_now = heap_form_tuple(RelationGetDescr(replaced), values, nulls);
 	ScanKeyData of_the_table;
 	SysScanDesc scan;
 	HeapTuple	mark;
 
 	ScanKeyInit(&of_the_table, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(table_oid));
-	scan = systable_beginscan(emptied, RelationGetPrimaryKeyIndex(emptied, false), true, NULL, 1, &of_the_table);
+	scan = systable_beginscan(replaced, RelationGetPrimaryKeyIndex(replaced, false), true, NULL, 1, &of_the_table);
 	mark = systable_getnext(scan);
 	if (HeapTupleIsValid(mark))
-	{
-		HeapTuple	mark_again = heap_copytuple(mark);
-
-		CatalogTupleUpdate(emptied, &mark_again->t_self, mark_again);
-	}
+		CatalogTupleUpdate(replaced, &mark->t_self, mark_now);
 	else
-	{
-		Datum		values[1] = {ObjectIdGetDatum(table_oid)};
-		bool		nulls[1] = {false};
-
-		CatalogTupleInsert(emptied, heap_form_tuple(RelationGetDescr(emptied), values, nulls));
-	}
+		CatalogTupleInsert(replaced, mark_now);
 	systable_endscan(scan);
-	table_close(emptied, RowExclusiveLock);
+	table_close(replaced, RowExclusiveLock);
 }
 
 void
 rowbranch_refuse_snapshot_older_than_the_mark(Snapshot snapshot, Oid table_oid)
 {
-	Relation	emptied = table_open(get_relname_relid("emptied", get_namespace_oid("rowbranch", false)), AccessShareLock);
+	Relation	replaced = table_open(get_relname_relid("replaced", get_namespace_oid("rowbranch", false)), AccessShareLock);
 	ScanKeyData of_the_table;
 	SysScanDesc scan;
 	HeapTuple	mark;
 
 	ScanKeyInit(&of_the_table, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(table_oid));
-	scan = systable_beginscan(emptied, RelationGetPrimaryKeyIndex(emptied, false), true, NULL, 1, &of_the_table);
+	scan = systable_beginscan(replaced, RelationGetPrimaryKeyIndex(replaced, false), true, NULL, 1, &of_the_table);
 	mark = systable_getnext(scan);
-	if (HeapTupleIsValid(mark) && !table_tuple_satisfies_snapshot(emptied, scan->slot, snapshot))
+	if (HeapTupleIsValid(mark) && !table_tuple_satisfies_snapshot(replaced, scan->slot, snapshot))
 	{
+		bool		is_null;
+		char	   *statement = TextDatumGetCString(heap_getattr(mark, 2, RelationGetDescr(replaced), &is_null));
+
 		if (TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(mark->t_data)))
 			ereport(ERROR,
 					(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-					 errmsg("the snapshot of this statement is older than the TRUNCATE of \"%s\" in the same transaction", get_rel_name(table_oid))));
+					 errmsg("the snapshot of this statement is older than the %s of \"%s\" in the same transaction", statement, get_rel_name(table_oid))));
 		ereport(ERROR,
 				(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
-				 errmsg("could not serialize access to \"%s\" due to a concurrent TRUNCATE", get_rel_name(table_oid))));
+				 errmsg("could not serialize access to \"%s\" due to a concurrent %s", get_rel_name(table_oid), statement)));
 	}
 	systable_endscan(scan);
-	table_close(emptied, AccessShareLock);
+	table_close(replaced, AccessShareLock);
 }
 
 static HistoryTarget *
@@ -281,11 +277,14 @@ record_superseded_version(HistoryTarget *target, Trigger *trigger, Relation sour
 	FullTransactionId died_xid = my_xid;
 	int64		died_seq = 0;
 	int64		newest_seq_of_the_key = 0;
-	bool		is_own_version = !was_absent && TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(superseded->t_data));
+	bool		is_of_this_transaction = !was_absent && TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(superseded->t_data));
+	bool		is_own_version = is_of_this_transaction &&
+		!rowbranch_this_transaction_enabled_after(RelationGetRelid(source), HeapTupleHeaderGetCmin(superseded->t_data));
 	bool		overwrite_trailing = false;
 	bool		is_null;
 
 	CHECK_FOR_INTERRUPTS();
+	rowbranch_note_a_write(RelationGetRelid(source));
 	if (!has_columns_of(history, source))
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -300,7 +299,7 @@ record_superseded_version(HistoryTarget *target, Trigger *trigger, Relation sour
 
 		if (is_own_record && !rowbranch_this_transaction_pinned_after(trailing_died_seq))
 		{
-			if (was_absent || is_own_version)
+			if (was_absent || is_of_this_transaction)
 				goto done;
 			born_xid = DatumGetFullTransactionId(slot_getattr(trailing, COL_BORN_XID + 1, &is_null));
 			born_seq = DatumGetInt64(slot_getattr(trailing, COL_BORN_SEQ + 1, &is_null));
@@ -316,8 +315,7 @@ record_superseded_version(HistoryTarget *target, Trigger *trigger, Relation sour
 			overwrite_trailing = rowbranch_no_pin_can_need(DatumGetInt64(slot_getattr(trailing, COL_BORN_SEQ + 1, &is_null)));
 		}
 	}
-	else if (is_own_version &&
-			 !rowbranch_this_transaction_enabled_after(RelationGetRelid(source), HeapTupleHeaderGetCmin(superseded->t_data)))
+	else if (is_own_version)
 		goto done;
 	if (died_seq == 0)
 		died_seq = rowbranch_seq_of_a_write(newest_seq_of_the_key, !overwrite_trailing);

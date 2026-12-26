@@ -78,22 +78,34 @@ rowbranch_drop_view_of_a_branch(PG_FUNCTION_ARGS)
 Datum
 rowbranch_keep_rewrites_from_branches(PG_FUNCTION_ARGS)
 {
-	Oid			argument_types[2] = {REGCLASSOID, TEXTOID};
-	Datum		arguments[2];
 	Oid			table_oid;
 
 	table_oid =DatumGetObjectId(OidFunctionCall0(F_PG_EVENT_TRIGGER_TABLE_REWRITE_OID));
+	if (rowbranch_rewrite.is_beside_the_table)
+		PG_RETURN_NULL();
 	if (is_kept_beside_a_table(table_oid))
 		ereport(ERROR,
 				(errcode(MAKE_SQLSTATE('R', 'B', '0', '0', '1')),
 				 errmsg("relation \"%s\", which pg_rowbranch keeps beside a table, cannot be rewritten", get_rel_name(table_oid))));
 	if (!rowbranch_is_enabled_table(table_oid))
 		PG_RETURN_NULL();
-	arguments[0] = ObjectIdGetDatum(table_oid);
-	arguments[1] = CStringGetTextDatum("be rewritten");
-	rowbranch_call_as_the_owner_of_the_schema("refuse_beside_a_branch", 2, argument_types, arguments);
+	if (table_oid == rowbranch_rewrite.followed && !IsolationUsesXactSnapshot())
+	{
+		rowbranch_note_rewritten(table_oid, InvalidCommandId);
+		PG_RETURN_NULL();
+	}
+	rowbranch_refuse_beside_a_branch(table_oid, "be rewritten", rowbranch_rewrite.hint);
 	rows_without_history_since = GetTopTransactionId();
 	PG_RETURN_NULL();
+}
+
+void
+rowbranch_refuse_beside_a_branch(Oid table_oid, char *refused, const char *hint)
+{
+	Oid			argument_types[3] = {REGCLASSOID, TEXTOID, TEXTOID};
+	Datum		arguments[3] = {ObjectIdGetDatum(table_oid), CStringGetTextDatum(refused), CStringGetTextDatum(hint == NULL ? "" : hint)};
+
+	rowbranch_call_as_the_owner_of_the_schema("refuse_beside_a_branch", 3, argument_types, arguments);
 }
 
 Datum
@@ -110,6 +122,15 @@ rowbranch_this_transaction_left_rows_without_history(void)
 		TransactionIdEquals(rows_without_history_since, GetTopTransactionIdIfAny());
 }
 
+bool
+rowbranch_pass_the_gate(bool passes)
+{
+	bool		passed = keeping_in_step;
+
+	keeping_in_step = passes;
+	return passed;
+}
+
 static void
 run_the_gate(bool ahead_of_a_branch, bool may_add_a_key)
 {
@@ -118,7 +139,10 @@ run_the_gate(bool ahead_of_a_branch, bool may_add_a_key)
 	keeping_in_step = true;
 	PG_TRY();
 	{
-		bring_in_step(ahead_of_a_branch, may_add_a_key);
+		if (OidIsValid(rowbranch_rewrite.followed) && !ahead_of_a_branch)
+			rowbranch_bring_in_step_behind_a_rewrite();
+		else
+			bring_in_step(ahead_of_a_branch, may_add_a_key);
 	}
 	PG_FINALLY();
 	{
@@ -143,6 +167,12 @@ rowbranch_change_behind_the_gate(void (*change) (Oid table_oid), Oid table_oid)
 		keeping_in_step = was_keeping_in_step;
 	}
 	PG_END_TRY();
+}
+
+void
+rowbranch_bring_in_step(void)
+{
+	bring_in_step(false, true);
 }
 
 static void
@@ -185,14 +215,15 @@ is_kept_beside_a_table(Oid relation_oid)
 	return strncmp(name, "hist_", 5) == 0 || strncmp(name, "layer_", 6) == 0 || strncmp(name, "lhist_", 6) == 0;
 }
 
-void
+Datum
 rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments)
 {
 	Oid			caller;
 	int			caller_security_context;
+	Datum		returned = (Datum) 0;
 
 	if (!OidIsValid(get_namespace_oid("rowbranch", true)))
-		return;
+		return returned;
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
 	PG_TRY();
@@ -200,14 +231,19 @@ rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_coun
 		Oid			body = LookupFuncName(list_make2(makeString("rowbranch"), makeString(function_name)), argument_count, argument_types, true);
 
 		if (OidIsValid(body) && argument_count == 1)
-			(void) OidFunctionCall1(body, arguments[0]);
+			returned = OidFunctionCall1(body, arguments[0]);
+		else if (OidIsValid(body) && argument_count == 2)
+			returned = OidFunctionCall2(body, arguments[0], arguments[1]);
+		else if (OidIsValid(body) && argument_count == 3)
+			returned = OidFunctionCall3(body, arguments[0], arguments[1], arguments[2]);
 		else if (OidIsValid(body))
-			(void) OidFunctionCall2(body, arguments[0], arguments[1]);
+			returned = OidFunctionCall4(body, arguments[0], arguments[1], arguments[2], arguments[3]);
 	}
 	PG_FINALLY();
 	{
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
 	PG_END_TRY();
+	return returned;
 }
 

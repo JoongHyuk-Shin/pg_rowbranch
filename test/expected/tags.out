@@ -954,8 +954,8 @@ SET ROLE regress_rb_tagger;
 SELECT tag, row_seen FROM rowbranch.history('timed', '{"id": 1}') WHERE tag IS NULL OR tag LIKE 'timed%';
 ERROR:  permission denied for table timed
 RESET ROLE;
-\echo == the gate beside tags alone: a change that follows is taken, a rewrite waits for the tags to go
-== the gate beside tags alone: a change that follows is taken, a rewrite waits for the tags to go
+\echo == the gate beside tags alone: a change that follows is taken, another key waits for the tags to go
+== the gate beside tags alone: a change that follows is taken, another key waits for the tags to go
 SELECT rowbranch.drop_tag(name) FROM rowbranch.tags() WHERE name NOT IN ('v2', 'keyed 1');
  drop_tag 
 ----------
@@ -990,7 +990,9 @@ SELECT * FROM item ORDER BY id;
 
 RESET rowbranch.branch;
 ALTER TABLE item ALTER COLUMN qty TYPE bigint;
-ERROR:  table public.item, enabled for branching, cannot be rewritten while a tag exists
+ALTER TABLE item ALTER COLUMN id TYPE bigint;
+ALTER TABLE item ALTER COLUMN id TYPE numeric;
+ERROR:  table public.item, enabled for branching, cannot change its key column "id" from bigint to numeric while a tag exists
 SELECT rowbranch.disable('item');
 ERROR:  table item cannot be disabled while a tag exists
 SELECT rowbranch.drop_tag('v2');
@@ -1006,6 +1008,7 @@ SELECT rowbranch.drop_tag('keyed 1');
 (1 row)
 
 ALTER TABLE item ALTER COLUMN qty TYPE bigint;
+ALTER TABLE item ALTER COLUMN id TYPE bigint;
 SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 1}');
  tag |                     row_seen                      
 -----+---------------------------------------------------

@@ -345,7 +345,7 @@ SET ROLE regress_rb_tagger;
 SELECT tag, row_seen FROM rowbranch.history('timed', '{"id": 1}') WHERE tag IS NULL OR tag LIKE 'timed%';
 RESET ROLE;
 
-\echo == the gate beside tags alone: a change that follows is taken, a rewrite waits for the tags to go
+\echo == the gate beside tags alone: a change that follows is taken, another key waits for the tags to go
 SELECT rowbranch.drop_tag(name) FROM rowbranch.tags() WHERE name NOT IN ('v2', 'keyed 1');
 SELECT * FROM rowbranch.branches();
 ALTER TABLE item ADD COLUMN memo text;
@@ -354,10 +354,13 @@ SET rowbranch.branch = 'v2';
 SELECT * FROM item ORDER BY id;
 RESET rowbranch.branch;
 ALTER TABLE item ALTER COLUMN qty TYPE bigint;
+ALTER TABLE item ALTER COLUMN id TYPE bigint;
+ALTER TABLE item ALTER COLUMN id TYPE numeric;
 SELECT rowbranch.disable('item');
 SELECT rowbranch.drop_tag('v2');
 SELECT rowbranch.drop_tag('keyed 1');
 ALTER TABLE item ALTER COLUMN qty TYPE bigint;
+ALTER TABLE item ALTER COLUMN id TYPE bigint;
 SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 1}');
 SELECT count(*) AS pins_left FROM rowbranch.pins;
 

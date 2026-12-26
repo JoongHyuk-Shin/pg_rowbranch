@@ -184,13 +184,13 @@ case "$mutation" in
     sed -i "s/^    PERFORM rowbranch.bind_to_table(format('rowbranch.branch_%s', layer_id)::regclass, 'rowbranch.branch_list'::regclass);\$/    NULL;/" pg_rowbranch--0.2.sql
     grep -c '^    NULL;$' pg_rowbranch--0.2.sql ;;
   kept_statements_open_to_every_role)
-    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
+    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
     grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
   names_of_kept_rows_start_again_in_every_call)
     sed -i 's/^\tuint64\t\tkept_before = kept_rows_named;$/\tuint64\t\tkept_before = kept_rows_named = 0;/' src/calls.c
     grep -c '^	uint64		kept_before = kept_rows_named = 0;$' src/calls.c ;;
   kept_rows_left_to_the_end_of_the_transaction)
-    sed -i 's/^\t\tdrop_rows_kept_after(kept_before);$/\t\t(void) kept_before;/' src/calls.c
+    sed -i 's/^\t\trowbranch_drop_rows_kept_after(kept_before);$/\t\t(void) kept_before;/' src/calls.c
     grep -c '^		(void) kept_before;$' src/calls.c ;;
   generated_columns_compared)
     sed -i "s/^       AND CASE kept WHEN 'compared' THEN a.attgenerated = ''\$/       AND CASE kept WHEN 'compared' THEN a.attgenerated <> 'v'/" pg_rowbranch--0.2.sql
@@ -589,12 +589,192 @@ case "$mutation" in
   always_overwrite)
     sed -i 's/overwrite_trailing = rowbranch_no_pin_can_need(/overwrite_trailing = true || rowbranch_no_pin_can_need(/' src/history.c
     grep -c 'overwrite_trailing = true ||' src/history.c ;;
+  rewrite_converts_what_no_branch_reads)
+    OLD='is_left = is_read(beside, row, columns, readers);' NEW='is_left = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rewrite_asks_a_tag_older_than_the_table)
+    OLD='     WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  branch_of_a_null_not_named)
+    OLD='DETAIL = whose_row;' NEW='DETAIL = left(whose_row, 0);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  rewrite_converts_the_values_of_a_row_that_was_not_there)
+    OLD='if (is_left && beside->keeps_the_past &&' NEW='if (false && is_left && beside->keeps_the_past &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rows_a_branch_deleted_left_out_of_a_rewrite)
+    OLD='if (!beside->keeps_the_past && reader->layer == layer)' NEW='if (!beside->keeps_the_past && reader->layer == layer && !DatumGetBool(heap_getattr(row, beside->dead_attnum, columns, &is_null)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rewritten_rows_of_a_table_taken_for_recorded)
+    OLD='		rowbranch_note_rewritten(table_oid, InvalidCommandId);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  rewrite_marks_every_row_of_the_transaction)
+    OLD='	rowbranch_note_rewritten(rowbranch_rewrite.followed, GetCurrentCommandId(false));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rewritten_rows_of_a_layer_taken_for_recorded)
+    OLD='		if (!beside->keeps_the_past)
+			rowbranch_note_rewritten' NEW='		if (false)
+			rowbranch_note_rewritten' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  constraints_of_a_layer_left_on_through_a_rewrite)
+    OLD='	if (rewrite->computed_again != NIL)
+		make_way(rewrite);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rewrite_names_the_first_branch)
+    OLD='	while (list_length(readers) > 1)' NEW='	while (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rewrite_names_a_branch_for_a_fault_of_the_statement)
+    OLD='else if (run_apart(&rewrite, NIL, false) == NULL)' NEW='else' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rewrite_beside_other_actions)
+    OLD='	if (rewrite.has_others)
+' NEW='	if (rewrite.has_others && rewrite.followed == NIL)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rewrite_beside_checks_left_to_the_commit)
+    OLD='AfterTriggerPendingOnRel(beside_oid)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  names_of_the_table_left_in_a_rewrite)
+    OLD='		named->fields = list_make1(llast(named->fields));' NEW='		(void) named;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  whole_rows_read_by_a_rewrite)
+    OLD='!bms_is_empty(columns_read) && bms_next_member(columns_read, -1) <= -FirstLowInvalidHeapAttributeNumber' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  default_kept_beside_a_rewritten_table)
+    OLD='		if (rewrite->defaults_to_drop != NIL)' NEW='		if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rewrite_takes_a_virtual_column)
+    OLD=' || TupleDescAttr(RelationGetDescr(table), attnum - 1)->attgenerated == ATTRIBUTE_GENERATED_VIRTUAL)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  new_constraints_put_on_a_layer_by_a_rewrite)
+    OLD='	column->constraints = computed == NULL ? NIL : list_make1(computed);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  key_changed_with_using)
+    OLD='	if (column->raw_default != NULL)
+		rowbranch_refuse_beside_a_branch(' NEW='	if (false)
+		rowbranch_refuse_beside_a_branch(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  key_changed_across_families)
+    OLD='	if (!OidIsValid(change->equality))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  elements_of_a_key_compared_across_types)
+    OLD='IsPolymorphicType(key->rd_opcintype[position]) &&' NEW='false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  key_changed_to_a_collation_that_joins_keys)
+    OLD='	if (change->collation != new_collation &&' NEW='	if (false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  key_changed_by_a_setting)
+    OLD='contain_mutable_functions((Node *) is_the_same_key(change, 0))' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  key_changed_to_another_value)
+    OLD='if (is_null || !DatumGetBool(is_same))' NEW='if (false && (is_null || !DatumGetBool(is_same)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  keys_of_the_table_not_asked_to_stay)
+    OLD='		rowbranch_ask_every_key_to_stay(table, rewrite.key_changes, 0);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  keys_beside_the_table_not_asked_to_stay)
+    OLD='			rowbranch_ask_every_key_to_stay(relation, rewrite->key_changes, beside->fixed_columns);' NEW='			(void) relation;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  key_of_a_row_that_was_not_there_left_as_it_was)
+    OLD='		rowbranch_change_the_key(changer, kept, row);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  key_nobody_reads_asked_to_fit)
+    OLD='!rowbranch_has_a_row_of_the_key(table, row, columns, beside->fixed_columns, now)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  key_of_a_layer_loosened_by_a_rewrite)
+    OLD='
+               AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = storage.layer AND i.indisprimary AND a.attnum = ANY (i.indkey))' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  history_key_without_a_distinct_count_after_a_rewrite)
+    OLD='		assume_that_keys_differ(rewrite->table_oid);' NEW='		(void) assume_that_keys_differ;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  decisions_left_behind_by_a_rewrite)
+    OLD='			rowbranch_renew_the_decisions();
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  decisions_lost_where_only_the_table_is_rewritten)
+    OLD='	keep_the_decisions(&rewrite);' NEW='	if (rewrite.followed != NIL)
+		keep_the_decisions(&rewrite);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  image_of_the_old_columns_left_in_place_by_a_rewrite)
+    in_function keep_the_decisions '    UPDATE rowbranch.decisions d SET seen_image = rowbranch.image_of(ROW()) WHERE d.tbl = keep_the_decisions.tbl;
+' '' ;;
+  image_not_taken_again_after_a_rewrite)
+    in_function renew_the_decisions ', seen_image = f.seen_image' '' ;;
+  key_of_a_decision_not_written_again_after_a_rewrite)
+    in_function renew_the_decisions 'SET pk = f.new_pk, ' 'SET ' ;;
+  decision_out_of_force_taken_up_by_a_rewrite)
+    in_function keep_the_decisions 'CASE WHEN %s THEN true ELSE false END' 'CASE WHEN %s THEN true ELSE true END' ;;
+  decision_out_of_force_left_by_a_rewrite)
+    in_function renew_the_decisions '    DELETE FROM rowbranch.decisions d WHERE' '    DELETE FROM rowbranch.decisions d WHERE false AND' ;;
+  decision_made_during_a_rewrite_dropped)
+    in_function renew_the_decisions "WHERE d.tbl = renew_the_decisions.tbl AND rowbranch.is_row_of_image(d.seen_image, ROW(), '{}');" 'WHERE d.tbl = renew_the_decisions.tbl;' ;;
+  decision_made_during_a_rewrite_written_twice)
+    in_function renew_the_decisions '
+           AND NOT EXISTS (SELECT 1 FROM rowbranch.decisions o WHERE (o.taker, o.giver, o.tbl, o.pk) = (f.taker, f.giver, d.tbl, f.new_pk) AND o.pk <> f.pk)' '' ;;
+  decisions_all_taken_back_fail_a_rewrite)
+    in_function renew_the_decisions '    IF renewed IS NOT NULL THEN' '    IF true THEN' ;;
+  value_not_seen_taken_for_one_seen_by_a_rewrite)
+    in_function keep_the_decisions 'goes_by_the_rules => false' 'goes_by_the_rules => true' ;;
+  value_not_seen_forgotten_by_the_next_rewrite)
+    in_function is_decided_sql 'a.attisdropped OR' 'a.attisdropped OR NOT goes_by_the_rules OR' ;;
+  dropped_column_counts_as_not_seen)
+    in_function is_decided_sql 'a.attisdropped OR ' '' ;;
+  value_seen_when_decided_again_still_not_seen)
+    in_function decide_between ', not_seen = EXCLUDED.not_seen' '' ;;
+  value_not_seen_moved_by_using)
+    OLD='	if (!bms_is_subset(columns_read,' NEW='	if (false && !bms_is_subset(columns_read,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  using_of_the_own_column_taken_for_another)
+    OLD='	if (!bms_is_subset(columns_read,' NEW='	if (true || !bms_is_subset(columns_read,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  value_not_seen_left_by_an_expression)
+    OLD='	else
+		rewrite->given_other_values = lappend_int(rewrite->given_other_values, attnum);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  writes_watched_by_the_last_rewrite_alone)
+    OLD='	watch->outer = rowbranch_rewrite.watch;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  merge_of_the_giver_during_a_rewrite_not_noted)
+    OLD='	rowbranch_note_a_write(InvalidOid);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  decision_taken_up_by_a_key_written_alike)
+    in_function renew_the_decisions ' = %1$s AND %9$s' ' = %1$s AND %9$s IS NOT NULL' ;;
+  decision_taken_up_about_a_row_written_since)
+    OLD='	rowbranch_note_a_write(RelationGetRelid(source));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  row_of_the_taker_taken_for_the_one_decided_about)
+    in_function changes_decided_about "THEN 'rb_parent' ELSE 'rb_now' END" "THEN 'rb_now' ELSE 'rb_parent' END" ;;
+  decisions_kept_with_the_rights_to_read_the_table)
+    in_function keep_the_decisions 'past_rights => true' 'past_policies => true' ;;
+  decisions_renewed_with_the_rights_to_read_the_table)
+    in_function renew_the_decisions 'past_rights => true' 'past_policies => true' ;;
+  changes_read_again_for_each_decision_after_a_rewrite)
+    in_function renew_the_decisions ' SET enable_nestloop = off' '' ;;
+  decisions_kept_in_memory_after_a_rewrite)
+    OLD='	rowbranch_drop_rows_kept_after(rowbranch_rewrite.rows_kept_before);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  decisions_changed_with_the_rights_of_the_extension)
+    OLD='	arguments[2] = ObjectIdGetDatum(GetUserId());' NEW='	arguments[2] = ObjectIdGetDatum(rowbranch_owner_of_the_extension_schema());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  new_type_of_a_key_that_keeps_every_value_left_to_the_gate)
+    OLD='	if ((!rewrite.is_of_the_rows && !rewrite.has_generated && rewrite.key_changes == NIL)' NEW='	if ((!rewrite.is_of_the_rows && !rewrite.has_generated)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  new_type_of_a_key_beside_other_actions)
+    OLD='		if (rewrite.has_generated || rewrite.key_changes != NIL)' NEW='		if (rewrite.has_generated)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  type_a_key_has_taken_for_a_new_one)
+    OLD='	if ((is_the_same_value && now->atttypid == type_oid' NEW='	if ((false && now->atttypid == type_oid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   rewrites_beside_a_branch_let_through)
-    sed -i 's/^\trowbranch_call_as_the_owner_of_the_schema("refuse_beside_a_branch", 2, argument_types, arguments);$/\t(void) argument_types;/' src/columns.c
+    sed -i 's/^\trowbranch_call_as_the_owner_of_the_schema("refuse_beside_a_branch", 3, argument_types, arguments);$/\t(void) argument_types;/' src/columns.c
     grep -c '(void) argument_types;' src/columns.c ;;
   rewrites_that_keep_values_let_through)
     sed -i 's/^\tif (!rowbranch_is_enabled_table(table_oid))$/\tif (!rowbranch_is_enabled_table(table_oid) || (DatumGetInt32(OidFunctionCall0(F_PG_EVENT_TRIGGER_TABLE_REWRITE_REASON)) \& 6) == 0)/' src/columns.c
     grep -c 'F_PG_EVENT_TRIGGER_TABLE_REWRITE_REASON' src/columns.c ;;
+  rows_replaced_by_a_rewrite_leave_no_mark)
+    OLD='	rowbranch_mark_as_replaced(rowbranch_rewrite.followed, "ALTER TABLE");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rows_of_a_branch_behind_a_rewrite_taken_for_none)
+    OLD='if (!is_found && died_after == NULL' NEW='if (false && died_after == NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  rewrite_refused_to_a_branch_with_no_rows_in_the_table)
+    OLD=' && finds_a_row(relation, GetLatestSnapshot(), index_by_layer, layer_id != 0 ? &in_the_layer : NULL, NULL))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  branches_asked_for_before_a_rewrite_is_known)
+    OLD='!rowbranch_is_enabled_table(rewrite.table_oid))
+' NEW='!rowbranch_is_enabled_table(rewrite.table_oid) || !is_a_branch_there())
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  branches_asked_for_before_a_key_changes)
+    OLD='	if ((is_the_same_value && now->atttypid == type_oid' NEW='	if (!is_a_branch_there() || (is_the_same_value && now->atttypid == type_oid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  access_method_a_table_has_taken_for_a_rewrite)
+    OLD='|= get_table_am_oid(command->name != NULL ? command->name : default_table_access_method, false) != table->rd_rel->relam;' NEW='= true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  column_of_a_unique_index_let_go_on_a_branch)
+    OLD='		refuse_a_type_not_held_on_a_branch(rewrite, attnum, type_oid);
+		rewrite->is_of_the_rows' NEW='		rewrite->is_of_the_rows' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  key_column_of_a_unique_index_let_go_on_a_branch)
+    OLD='	refuse_a_type_not_held_on_a_branch(rewrite, attnum, type_oid);
+	rewrite->key_changes' NEW='	rewrite->key_changes' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  type_refused_under_an_index_that_is_not_unique)
+    OLD='WHERE e.relid = tbl AND w.unique_among_live_rows
+       AND EXISTS (SELECT 1 FROM pg_depend d' NEW='WHERE e.relid = tbl
+       AND EXISTS (SELECT 1 FROM pg_depend d' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  fault_behind_a_rewrite_names_no_branch)
+    OLD='	if (!names_a_reader(raised->detail, readers) && run_apart' NEW='	if (false && run_apart' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  fault_behind_a_rewrite_names_its_branch_twice)
+    OLD='	if (!names_a_reader(raised->detail, readers) && run_apart' NEW='	if (run_apart' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  fault_behind_a_rewrite_looked_for_in_every_row)
+    OLD='lengthof(relations_beside) && !rewrite->is_seen_through; nth++)' NEW='lengthof(relations_beside) && false; nth++)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  fault_of_a_copy_told_by_its_own_name)
+    OLD='name < lengthof(names); name++)' NEW='name < 0; name++)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  fault_of_a_copy_tells_where_its_row_is)
+    OLD='strstr(raised->detail, names[1][0]) != NULL)' NEW='false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   branch_made_in_the_transaction_of_a_rewrite)
     sed -i 's/^\tif (rowbranch_this_transaction_left_rows_without_history())$/\tif (false)/' src/pins.c
     grep -c 'if (false)' src/pins.c ;;
@@ -1008,8 +1188,8 @@ case "$mutation" in
     sed -i 's/(SELECT to_jsonb(rb_main) FROM %3\$s rb_main WHERE %4\$s/(SELECT to_jsonb(t) FROM %3$s t WHERE %4$s/g; s/rowbranch.key_list(tbl, '"'"'rowbranch.same_key(rb_main\.%1\$I, rb_key\.%1\$I)'"'"', /rowbranch.key_list(tbl, '"'"'rowbranch.same_key(t.%1$I, rb_key.%1$I)'"'"', /' pg_rowbranch--0.2.sql
     echo $(($(grep -c '(SELECT to_jsonb(t) FROM %3\$s t WHERE %4\$s' pg_rowbranch--0.2.sql) + $(grep -c "rowbranch.key_list(tbl, 'rowbranch.same_key(t\.%1\$I, rb_key\.%1\$I)', " pg_rowbranch--0.2.sql) - 2)) ;;
   rows_written_ahead_of_enable_left_without_a_record)
-    sed -i 's/^\t\t\t !rowbranch_this_transaction_enabled_after(RelationGetRelid(source), HeapTupleHeaderGetCmin(superseded->t_data)))$/\t\t\t true)/' src/history.c
-    grep -c '^			 true)$' src/history.c ;;
+    sed -i 's/^\t\t!rowbranch_this_transaction_enabled_after(RelationGetRelid(source), HeapTupleHeaderGetCmin(superseded->t_data));$/\t\ttrue;/' src/history.c
+    grep -c '^		true;$' src/history.c ;;
   row_of_a_later_command_taken_for_one_ahead_of_enable)
     sed -i 's/^\t\tcommand < enabled->enabled_at;$/\t\ttrue;/' src/storage.c
     grep -c '^		true;$' src/storage.c ;;
@@ -1017,7 +1197,7 @@ case "$mutation" in
     sed -i 's/^\t\tFullTransactionIdEquals(enabled->enabled_by, GetTopFullTransactionIdIfAny()) \&\&$/\t\ttrue \&\&/' src/storage.c
     grep -c '^		true &&$' src/storage.c ;;
   enable_made_again_keeps_the_command_of_the_one_undone)
-    sed -i 's/^\tenabled = hash_search(tables_enabled_here, \&table_oid, HASH_ENTER, NULL);$/\t{ bool found; enabled = hash_search(tables_enabled_here, \&table_oid, HASH_ENTER, \&found); if (found \&\& FullTransactionIdEquals(enabled->enabled_by, GetTopFullTransactionId())) return; }/' src/storage.c
+    sed -i 's/^\tenabled = hash_search(tables_enabled_here, \&relation_oid, HASH_ENTER, NULL);$/\t{ bool found; enabled = hash_search(tables_enabled_here, \&relation_oid, HASH_ENTER, \&found); if (found \&\& FullTransactionIdEquals(enabled->enabled_by, GetTopFullTransactionId())) return; }/' src/storage.c
     grep -c 'bool found; enabled = hash_search(tables_enabled_here' src/storage.c ;;
   statistics_kept_of_the_layer_number_on_the_layer)
     sed -i "s/^    EXECUTE format('ALTER TABLE rowbranch_storage.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_name);\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
@@ -1063,8 +1243,8 @@ case "$mutation" in
     sed -i 's/GetUserNameFromId(GetOuterUserId(), false)/GetUserNameFromId(GetUserId(), false)/' src/pins.c
     grep -c 'GetUserNameFromId(GetUserId(), false)' src/pins.c ;;
   rewrite_beside_tags_alone_refused_in_the_words_of_a_branch)
-    sed -i "s/THEN 'branch' ELSE 'tag' END USING ERRCODE = '0A000';\$/THEN 'branch' ELSE 'branch' END USING ERRCODE = '0A000';/" pg_rowbranch--0.2.sql
-    grep -c "THEN 'branch' ELSE 'branch' END USING ERRCODE = '0A000';\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/THEN 'branch' ELSE 'tag' END);\$/THEN 'branch' ELSE 'branch' END);/" pg_rowbranch--0.2.sql
+    grep -c "THEN 'branch' ELSE 'branch' END);\$" pg_rowbranch--0.2.sql ;;
   disable_beside_tags_alone_refused_in_the_words_of_a_branch)
     sed -i "s/THEN 'branch' ELSE 'tag' END USING ERRCODE = 'RB400';\$/THEN 'branch' ELSE 'branch' END USING ERRCODE = 'RB400';/" pg_rowbranch--0.2.sql
     grep -c "THEN 'branch' ELSE 'branch' END USING ERRCODE = 'RB400';\$" pg_rowbranch--0.2.sql ;;
@@ -1598,20 +1778,20 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i '/^\t\(Unl\|L\)ockRelationOid(sequence, ShareUpdateExclusiveLock);$/d' src/pins.c
     echo $((1 - $(grep -c 'LockRelationOid(sequence' src/pins.c))) ;;
   truncate_on_main_leaves_no_mark)
-    sed -i 's/^\tmark_as_emptied(RelationGetRelid(source));$/\t(void) mark_as_emptied;/' src/history.c
-    grep -c '^	(void) mark_as_emptied;$' src/history.c ;;
+    sed -i 's/^\trowbranch_mark_as_replaced(RelationGetRelid(source), "TRUNCATE");$/\t(void) source;/' src/history.c
+    grep -c '^	(void) source;$' src/history.c ;;
   truncate_of_the_reader_itself_passed_over)
-    sed -i 's/ && !table_tuple_satisfies_snapshot(emptied, scan->slot, snapshot))$/ \&\& !TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(mark->t_data)) \&\& !table_tuple_satisfies_snapshot(emptied, scan->slot, snapshot))/' src/history.c
+    sed -i 's/ && !table_tuple_satisfies_snapshot(replaced, scan->slot, snapshot))$/ \&\& !TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(mark->t_data)) \&\& !table_tuple_satisfies_snapshot(replaced, scan->slot, snapshot))/' src/history.c
     grep -c '!TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(mark->t_data)) &&' src/history.c ;;
   second_truncate_on_main_leaves_the_mark_of_the_first)
-    sed -i '/^\t\tCatalogTupleUpdate(emptied, &mark_again->t_self, mark_again);$/d' src/history.c
-    echo $((1 - $(grep -c 'CatalogTupleUpdate(emptied' src/history.c))) ;;
+    sed -i 's/^\t\tCatalogTupleUpdate(replaced, &mark->t_self, mark_now);$/\t\t(void) mark_now;/' src/history.c
+    echo $((1 - $(grep -c 'CatalogTupleUpdate(replaced' src/history.c))) ;;
   mark_of_another_truncate_written_over_under_an_old_snapshot)
     sed -i '/^\trowbranch_refuse_snapshot_older_than_the_mark(snapshot_of_the_transaction, RelationGetRelid(source));$/d' src/history.c
     echo $((1 - $(grep -c 'older_than_the_mark(snapshot_of_the_transaction' src/history.c))) ;;
   old_snapshot_refused_on_a_branch_only)
-    sed -i 's/^\trefuse_snapshot_older_than_a_truncate(query_desc);$/\tif (is_on_branch()) refuse_snapshot_older_than_a_truncate(query_desc);/' src/routing.c
-    grep -c '^	if (is_on_branch()) refuse_snapshot_older_than_a_truncate(query_desc);$' src/routing.c ;;
+    sed -i 's/^\trefuse_snapshot_older_than_the_rows(query_desc);$/\tif (is_on_branch()) refuse_snapshot_older_than_the_rows(query_desc);/' src/routing.c
+    grep -c '^	if (is_on_branch()) refuse_snapshot_older_than_the_rows(query_desc);$' src/routing.c ;;
   common_point_not_moved_when_the_source_takes)
     in_function merge_between 'UPDATE rowbranch.branch_list b SET common_pin = rowbranch.take_pin() WHERE b.name = giver;' 'PERFORM rowbranch.take_pin();' ;;
   common_point_before_the_last_kept)
@@ -2921,19 +3101,19 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	if (relation == NULL)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   rows_written_beside_the_ddl_not_looked_at)
-    OLD='PushActiveSnapshot(is_changed && !IsolationUsesXactSnapshot() ? GetLatestSnapshot() : GetActiveSnapshot());' NEW='PushActiveSnapshot(GetActiveSnapshot());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+    OLD='is_changed && !IsolationUsesXactSnapshot() ? GetLatestSnapshot() : GetActiveSnapshot()' NEW='GetActiveSnapshot()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   layer_kept_locked_while_a_table_is_waited_for)
-    OLD='	PopActiveSnapshot();
-	relation_close(relation, AccessShareLock);' NEW='	PopActiveSnapshot();
-	relation_close(relation, NoLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+    OLD='	relation_close(relation, AccessShareLock);
+	return is_found;' NEW='	relation_close(relation, NoLock);
+	return is_found;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   dropped_layer_looked_into)
     OLD='	Relation	relation = try_relation_open(relation_oid, NoLock);
 	Oid			index_by_layer' NEW='	Relation	relation = relation_open(relation_oid, NoLock);
 	Oid			index_by_layer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   rows_of_every_layer_looked_at)
-    OLD='layer_id != 0 ? 1 : 0, &in_the_layer' NEW='0, &in_the_layer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+    OLD='in_the_layer != NULL ? 1 : 0, in_the_layer' NEW='0, in_the_layer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   every_death_taken_for_a_later_one)
-    OLD='is_found = died_after == NULL || died_after_the_pin(row, RelationGetDescr(relation), died_seq, died_xid, died_after);' NEW='is_found = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+    OLD='is_found = died_after == NULL || rowbranch_is_after_the_pin(row, RelationGetDescr(relation), died_seq, died_xid, died_after);' NEW='is_found = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   death_ahead_of_the_pin_by_its_transaction_counted)
     OLD='	return !FullTransactionIdEquals(DatumGetFullTransactionId(xid), pin->xid) &&
 		!Datum' NEW='	return !Datum' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
@@ -3136,9 +3316,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   null_of_a_tag_ahead_of_enable_refused)
     OLD='FROM rowbranch.branch_list b WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false' NEW='FROM rowbranch.branch_list b' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   null_looked_for_at_tags_alone)
-    OLD='WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false' NEW='WHERE tbl = ANY (b.tables_at_the_tag)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='branch_list b WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false' NEW='branch_list b WHERE tbl = ANY (b.tables_at_the_tag)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   null_looked_for_at_branches_alone)
-    OLD='WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false' NEW='WHERE NOT b.is_tag' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='branch_list b WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false' NEW='branch_list b WHERE NOT b.is_tag' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   rows_of_a_statement_kept_from_its_triggers)
     OLD='WHERE num_nonnulls(t.tgoldtable, t.tgnewtable) > 0' NEW='WHERE t.is_for_rows AND num_nonnulls(t.tgoldtable, t.tgnewtable) > 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   moved_keys_put_in_the_transition_tables)
