@@ -938,8 +938,8 @@ case "$mutation" in
     sed -i "s/^ \{76\}CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END));\$/                                                                            ''));/" pg_rowbranch--0.2.sql
     grep -c "^ \{76\}''));\$" pg_rowbranch--0.2.sql ;;
   columns_named_like_ours_followed)
-    sed -i "s/^\(           CASE WHEN s.attnum IS NULL\) AND t.attname NOT LIKE 'rb._%'\$/\1/" pg_rowbranch--0.2.sql
-    grep -c "^           CASE WHEN s.attnum IS NULL\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/^\(           CASE WHEN s.attnum IS NULL AND t.attgenerated = ''\) AND t.attname NOT LIKE 'rb._%'\$/\1/" pg_rowbranch--0.2.sql
+    grep -c "^           CASE WHEN s.attnum IS NULL AND t.attgenerated = ''\$" pg_rowbranch--0.2.sql ;;
   columns_of_a_domain_followed)
     sed -i "s/^                     AND (SELECT typtype <> 'd' FROM pg_type WHERE oid = t.atttypid) THEN 'added'\$/                     AND true THEN 'added'/" pg_rowbranch--0.2.sql
     grep -c "^                     AND true THEN 'added'\$" pg_rowbranch--0.2.sql ;;
@@ -3861,6 +3861,14 @@ BEGIN
     in_function bring_in_step 'PERFORM rowbranch.follow_checks(storage);' 'PERFORM rowbranch.follow_checks(storage) WHERE storage = ANY (out_of_step);' ;;
   not_null_of_a_remade_layer_left_to_the_next_command)
     in_function bring_in_step 'PERFORM rowbranch.follow_not_null(storage);' 'PERFORM rowbranch.follow_not_null(storage) WHERE storage = ANY (out_of_step);' ;;
+  branches_held_behind_the_storage_for_not_null)
+    in_function is_asked_of_the_branches 'OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(storage.relid, storage.layer) o WHERE o.table_holds)' '' ;;
+  branches_held_behind_the_storage_for_another_key)
+    in_function is_asked_of_the_branches 'OR EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))' '' ;;
+  branches_held_behind_the_storage_for_a_column_not_followed)
+    in_function is_asked_of_the_branches 'OR EXISTS (SELECT 1 FROM rowbranch.columns_out_of_step(storage.relid, storage.layer, 2) o WHERE o.kind = '"'other'"')' '' ;;
+  generated_column_added_as_a_plain_one)
+    in_function columns_out_of_step "s.attnum IS NULL AND t.attgenerated = '' AND" 's.attnum IS NULL AND' ;;
   expressions_of_the_look_compared_where_they_are)
     OLD='		(void) move_columns_walker(expression, &places);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;

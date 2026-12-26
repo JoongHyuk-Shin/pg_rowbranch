@@ -318,7 +318,7 @@ CREATE FUNCTION rowbranch.columns_out_of_step(tbl regclass, beside regclass, fix
 RETURNS TABLE (attnum integer, table_name name, beside_name name, kind text)
 LANGUAGE sql STABLE AS $$
     SELECT t.attnum::integer, t.attname, s.attname,
-           CASE WHEN s.attnum IS NULL AND t.attname NOT LIKE 'rb\_%'
+           CASE WHEN s.attnum IS NULL AND t.attgenerated = '' AND t.attname NOT LIKE 'rb\_%'
                      AND (SELECT typtype <> 'd' FROM pg_type WHERE oid = t.atttypid) THEN 'added'
                 WHEN t.attisdropped AND NOT s.attisdropped THEN 'dropped'
                 WHEN t.attname NOT LIKE 'rb\_%'
