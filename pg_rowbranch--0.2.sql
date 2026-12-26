@@ -350,6 +350,9 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_copy_index';
 CREATE FUNCTION rowbranch.method_that_excludes(held_by regclass) RETURNS name
 LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_method_that_excludes';
 
+CREATE FUNCTION rowbranch.is_kept_by_known_code(held_by regclass) RETURNS boolean
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_is_kept_by_known_code';
+
 CREATE FUNCTION rowbranch.drop_copy(tbl regclass, copy regclass) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_drop_copy';
 
@@ -379,9 +382,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
      WHERE i.indrelid = tbl AND NOT i.indisprimary AND i.indisvalid
        AND (i.indexprs IS NULL OR (held.on_a_branch AND relation_beside.oid = layer))
        AND (i.indpred IS NULL OR held.on_a_branch)
-       AND NOT EXISTS (SELECT 1 FROM unnest(i.indclass::oid[]) AS class(oid) WHERE class.oid >= 16384)
-       AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (i.indkey) AND a.atttypid >= 16384)
-       AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = i.indexrelid AND a.atttypid >= 16384)
+       AND rowbranch.is_kept_by_known_code(i.indexrelid)
 $$;
 
 CREATE FUNCTION rowbranch.copies_out_of_step(tbl regclass, history regclass, layer regclass, layer_history regclass)
@@ -999,7 +1000,7 @@ BEGIN
      ORDER BY held.relname LIMIT 1;
     IF held_by IS NOT NULL THEN
         PERFORM rowbranch.refuse_beside_a_branch(tbl, format('change the type of a column under "%s" to one that is not PostgreSQL''s own', held_by),
-                                                 'A unique index or an exclusion constraint does not hold on a branch for a domain, an enum or another type that is not PostgreSQL''s own.');
+                                                 'A unique index or an exclusion constraint does not hold on a branch for every type that is not PostgreSQL''s own.');
     END IF;
 END
 $$;
@@ -2393,7 +2394,9 @@ $$;
 
 CREATE FUNCTION rowbranch.same_values_sql(held_by regclass) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT string_agg(format(CASE WHEN i.indisexclusion THEN 'rb_inherited.rb_v%1$s OPERATOR(%2$I.%3$s) rb_new.rb_v%1$s AND rb_new.rb_v%1$s OPERATOR(%2$I.%3$s) rb_inherited.rb_v%1$s'
+    SELECT string_agg(format(CASE WHEN o.oid = 'pg_catalog.=(anyenum, anyenum)'::regoperator THEN 'rowbranch.same_key(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)'
+                                  WHEN o.oid = 'pg_catalog.<>(anyenum, anyenum)'::regoperator THEN 'NOT rowbranch.same_key(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)'
+                                  WHEN i.indisexclusion THEN 'rb_inherited.rb_v%1$s OPERATOR(%2$I.%3$s) rb_new.rb_v%1$s AND rb_new.rb_v%1$s OPERATOR(%2$I.%3$s) rb_inherited.rb_v%1$s'
                                   WHEN i.indnullsnotdistinct
                                   THEN '(rowbranch.same_value(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s) OR (rb_inherited.rb_v%1$s IS NULL AND rb_new.rb_v%1$s IS NULL))'
                                   ELSE 'rowbranch.same_value(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)' END, k, n.nspname, o.oprname), ' AND ' ORDER BY k)
@@ -3469,7 +3472,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_le
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[], oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(rowbranch.enabled[]), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid), rowbranch.branches_near_main(rowbranch.enabled, boolean) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.keys_out_of_step(rowbranch.enabled[]), rowbranch.tables_to_look_at(rowbranch.enabled[]), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_columns_of(regclass), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(regclass), rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass), rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.leave_applied_row_out(), rowbranch.leave_applied_rows_out(), rowbranch.session_branch(), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.keys_out_of_step(rowbranch.enabled[]), rowbranch.tables_to_look_at(rowbranch.enabled[]), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_columns_of(regclass), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(regclass), rowbranch.is_kept_by_known_code(regclass), rowbranch.drop_copy(regclass, regclass), rowbranch.table_is_held(regclass), rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.leave_applied_row_out(), rowbranch.leave_applied_rows_out(), rowbranch.session_branch(), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
 
 CREATE EVENT TRIGGER rowbranch_keep_in_step ON ddl_command_end
     EXECUTE FUNCTION rowbranch.keep_in_step();

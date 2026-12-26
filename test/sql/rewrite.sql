@@ -437,7 +437,7 @@ COMMIT;
 SELECT * FROM seen('early') WHERE rows_seen LIKE '(3,%';
 SELECT rowbranch.drop_branch('open');
 
-\echo == a type whose values a branch does not keep unique
+\echo == a type that is not one of PostgreSQL under a unique index
 CREATE DOMAIN label AS text;
 CREATE DOMAIN upto AS integer CHECK (VALUE < 1000);
 CREATE TABLE kept (id integer PRIMARY KEY, code integer UNIQUE, part integer, loose integer, span int4range, UNIQUE (part, id), EXCLUDE USING gist (span WITH &&));

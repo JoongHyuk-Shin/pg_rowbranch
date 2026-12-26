@@ -438,14 +438,104 @@ SELECT rowbranch.enable('moods');
 (1 row)
 
 SELECT * FROM held_beside('moods');
+                                  holds                                   
+--------------------------------------------------------------------------
+ EXCLUDE USING btree (rb_layer WITH =, felt WITH =) WHERE ((NOT rb_dead))
+(1 row)
+
+CREATE FUNCTION mood_number(mood) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT 1';
+CREATE CAST (mood AS integer) WITH FUNCTION mood_number(mood) AS IMPLICIT;
+INSERT INTO moods VALUES (1, 'calm', 1);
+SELECT rowbranch.create_branch('moody');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'moody';
+INSERT INTO moods VALUES (2, 'cross', 1);
+SELECT tried('INSERT INTO moods VALUES (3, ''calm'', 1)');
+                                                                                 tried                                                                                 
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "moods_felt_excl" / Key (felt)=(calm) conflicts with existing key (felt)=(calm). / moods_felt_excl / public.moods
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('moody');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+CREATE TYPE hours AS RANGE (subtype = time);
+CREATE OPERATOR CLASS apart_ops FOR TYPE int4range USING gist AS OPERATOR 3 &&(anyrange, anyrange),
+  FUNCTION 1 range_gist_consistent(internal, anyrange, smallint, oid, internal), FUNCTION 2 range_gist_union(internal, internal),
+  FUNCTION 5 range_gist_penalty(internal, internal, internal), FUNCTION 6 range_gist_picksplit(internal, internal), FUNCTION 7 range_gist_same(anyrange, anyrange, internal);
+CREATE TABLE shifts (id integer PRIMARY KEY, during hours CONSTRAINT shifts_once UNIQUE, CONSTRAINT shifts_apart EXCLUDE USING gist (during WITH &&));
+CREATE TABLE stays (id integer PRIMARY KEY, during int4range, CONSTRAINT stays_apart EXCLUDE USING gist (during apart_ops WITH &&));
+INSERT INTO shifts VALUES (1, '[08:00,12:00)');
+INSERT INTO stays VALUES (1, '[1,5)');
+SELECT rowbranch.enable('shifts'), rowbranch.enable('stays');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+SELECT * FROM held_beside('shifts') UNION ALL SELECT * FROM held_beside('stays');
  holds 
 -------
 (0 rows)
 
 SET rowbranch.branch = 'latest';
-INSERT INTO moods VALUES (1, 'calm', 1) ON CONFLICT ON CONSTRAINT moods_felt_excl DO NOTHING;
-ERROR:  INSERT ... ON CONFLICT on index "moods_felt_excl" of "moods" is not supported from a session on branch "latest"
+INSERT INTO shifts VALUES (2, '[09:00,10:00)') ON CONFLICT ON CONSTRAINT shifts_apart DO NOTHING;
+ERROR:  INSERT ... ON CONFLICT on index "shifts_apart" of "shifts" is not supported from a session on branch "latest"
 RESET rowbranch.branch;
+ALTER EXTENSION plpgsql ADD TYPE hours;
+ALTER EXTENSION plpgsql ADD OPERATOR CLASS apart_ops USING gist;
+ALTER TABLE shifts ADD COLUMN note text;
+ALTER TABLE stays ADD COLUMN note text;
+SELECT * FROM held_beside('shifts') UNION ALL SELECT * FROM held_beside('stays');
+                                                         holds                                                          
+------------------------------------------------------------------------------------------------------------------------
+ EXCLUDE USING gist (int4range(rb_layer, rb_layer, '[]'::text) WITH &&, during WITH &&) WHERE ((NOT rb_dead))
+ EXCLUDE USING gist (int4range(rb_layer, rb_layer, '[]'::text) WITH &&, during apart_ops WITH &&) WHERE ((NOT rb_dead))
+(2 rows)
+
+SELECT rowbranch.create_branch('extended');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'extended';
+SELECT tried('INSERT INTO shifts VALUES (2, ''[09:00,10:00)'')');
+                                                                                               tried                                                                                                
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "shifts_apart" / Key (during)=([09:00:00,10:00:00)) conflicts with existing key (during)=([08:00:00,12:00:00)). / shifts_apart / public.shifts
+(1 row)
+
+SELECT tried('INSERT INTO stays VALUES (2, ''[4,6)'')');
+                                                                                tried                                                                                
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "stays_apart" / Key (during)=([4,6)) conflicts with existing key (during)=([1,5)). / stays_apart / public.stays
+(1 row)
+
+INSERT INTO stays VALUES (2, '[5,6)');
+SELECT tried('INSERT INTO stays VALUES (3, ''[5,9)'')');
+                                                                                tried                                                                                
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ conflicting key value violates exclusion constraint "stays_apart" / Key (during)=([5,9)) conflicts with existing key (during)=([5,6)). / stays_apart / public.stays
+(1 row)
+
+INSERT INTO shifts VALUES (2, '[13:00,14:00)') ON CONFLICT ON CONSTRAINT shifts_once DO NOTHING;
+ERROR:  INSERT ... ON CONFLICT on index "shifts_once" of "shifts" is not supported from a session on branch "extended"
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('extended');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 SELECT rowbranch.drop_branch('under');
  drop_branch 
 -------------
@@ -542,7 +632,13 @@ SELECT rowbranch.drop_branch('packing');
 (1 row)
 
 DROP TABLE packed;
-DROP TABLE booked, plain_booked, late, hosts, wide, half, moods;
+ALTER EXTENSION plpgsql DROP OPERATOR CLASS apart_ops USING gist;
+ALTER EXTENSION plpgsql DROP TYPE hours;
+DROP TABLE booked, plain_booked, late, hosts, wide, half, moods, shifts, stays;
+DROP OPERATOR FAMILY apart_ops USING gist;
+DROP TYPE hours;
+DROP CAST (mood AS integer);
+DROP FUNCTION mood_number;
 DROP TYPE mood;
 DROP FUNCTION tried, on_both, held_beside, reads_the_index;
 DROP ROLE regress_rb_booking;

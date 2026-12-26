@@ -25,6 +25,7 @@
 #include "catalog/namespace.h"
 #include "catalog/objectaddress.h"
 #include "catalog/objectaccess.h"
+#include "catalog/pg_opclass.h"
 #include "catalog/pg_proc.h"
 #include "commands/extension.h"
 #include "catalog/pg_am.h"
@@ -39,6 +40,7 @@
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
 #include "nodes/readfuncs.h"
 #include "optimizer/optimizer.h"
 #include "parser/parse_func.h"
@@ -73,6 +75,7 @@ PG_FUNCTION_INFO_V1(rowbranch_copy_check);
 PG_FUNCTION_INFO_V1(rowbranch_check_is_copied);
 PG_FUNCTION_INFO_V1(rowbranch_copy_index);
 PG_FUNCTION_INFO_V1(rowbranch_method_that_excludes);
+PG_FUNCTION_INFO_V1(rowbranch_is_kept_by_known_code);
 PG_FUNCTION_INFO_V1(rowbranch_drop_copy);
 PG_FUNCTION_INFO_V1(rowbranch_table_is_held);
 PG_FUNCTION_INFO_V1(rowbranch_has_column_made_from_tableoid);
@@ -112,6 +115,10 @@ static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named,
 static void define_copy(IndexStmt *copy, Oid beside_oid, Oid index_oid, Oid table_oid);
 static void exclude_among_one_branch(IndexStmt *copy, const char *excludes_by, Oid beside_oid);
 static bool every_operator_is_of(Relation index, Oid access_method, int strategy);
+static bool every_class_is_known(HeapTuple index);
+static bool every_type_is_known(HeapTuple index);
+static bool is_known_type(Oid type_oid, bool of_an_extension_too);
+static bool is_known_object(Oid catalog, Oid object, bool of_an_extension_too);
 static AttrMap *places_beside(Relation table, Oid beside_oid);
 static Relation table_under_check(Oid constraint_oid);
 static Node *check_of_the_layer(Oid constraint_oid, Oid layer_oid);
@@ -942,6 +949,71 @@ every_operator_is_of(Relation index, Oid access_method, int strategy)
 			return false;
 	}
 	return true;
+}
+
+Datum
+rowbranch_is_kept_by_known_code(PG_FUNCTION_ARGS)
+{
+	HeapTuple	index = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(PG_GETARG_OID(0)));
+	bool		is_known;
+
+	if (!HeapTupleIsValid(index))
+		PG_RETURN_BOOL(false);
+	is_known = every_class_is_known(index) && every_type_is_known(index);
+	ReleaseSysCache(index);
+	PG_RETURN_BOOL(is_known);
+}
+
+static bool
+every_class_is_known(HeapTuple index)
+{
+	Form_pg_index held = (Form_pg_index) GETSTRUCT(index);
+	oidvector  *classes = (oidvector *) DatumGetPointer(SysCacheGetAttrNotNull(INDEXRELID, index, Anum_pg_index_indclass));
+
+	for (int place = 0; place < held->indnkeyatts; place++)
+	{
+		if (!is_known_object(OperatorClassRelationId, classes->values[place], held->indisexclusion))
+			return false;
+	}
+	return true;
+}
+
+static bool
+every_type_is_known(HeapTuple index)
+{
+	Form_pg_index held = (Form_pg_index) GETSTRUCT(index);
+	bool		has_no_expression;
+	Datum		stored = SysCacheGetAttr(INDEXRELID, index, Anum_pg_index_indexprs, &has_no_expression);
+
+	for (int place = 0; place < held->indnatts; place++)
+	{
+		if (held->indkey.values[place] != 0 && !is_known_type(get_atttype(held->indrelid, held->indkey.values[place]), held->indisexclusion))
+			return false;
+	}
+	if (has_no_expression)
+		return true;
+	foreach_ptr(Node, expression, (List *) stringToNode(TextDatumGetCString(stored)))
+	{
+		Oid			type_oid = exprType(expression);
+
+		if (!is_known_type(type_oid, held->indisexclusion) || (type_oid >= FirstNormalObjectId && get_typtype(type_oid) == TYPTYPE_DOMAIN))
+			return false;
+	}
+	return true;
+}
+
+static bool
+is_known_type(Oid type_oid, bool of_an_extension_too)
+{
+	Oid			base_type = getBaseType(type_oid);
+
+	return type_is_enum(base_type) || is_known_object(TypeRelationId, base_type, of_an_extension_too);
+}
+
+static bool
+is_known_object(Oid catalog, Oid object, bool of_an_extension_too)
+{
+	return object < FirstNormalObjectId || (of_an_extension_too && OidIsValid(getExtensionOfObject(catalog, object)));
 }
 
 static AttrMap *

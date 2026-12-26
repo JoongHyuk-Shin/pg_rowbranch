@@ -1111,14 +1111,34 @@ case "$mutation" in
     sed -i 's/^       AND (i.indpred IS NULL OR held.on_a_branch)$/       AND (true OR held.on_a_branch)/' pg_rowbranch--0.2.sql
     grep -c '^       AND (true OR held.on_a_branch)$' pg_rowbranch--0.2.sql ;;
   indexes_of_operator_classes_that_are_not_of_postgresql_copied)
-    sed -i 's/^       AND NOT EXISTS (SELECT 1 FROM unnest(i.indclass::oid\[\]) AS class(oid) WHERE class.oid >= 16384)$/       AND true/' pg_rowbranch--0.2.sql
-    grep -c '^       AND true$' pg_rowbranch--0.2.sql ;;
+    sed -i 's/^\tis_known = every_class_is_known(index) \&\& every_type_is_known(index);$/\tis_known = (every_class_is_known(index) || true) \&\& every_type_is_known(index);/' src/storage.c
+    grep -c '(every_class_is_known(index) || true)' src/storage.c ;;
   indexes_on_columns_of_types_that_are_not_of_postgresql_copied)
-    sed -i 's/^       AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (i.indkey) AND a.atttypid >= 16384)$/       AND true/' pg_rowbranch--0.2.sql
-    grep -c '^       AND true$' pg_rowbranch--0.2.sql ;;
+    sed -i 's/^\t\tif (held->indkey.values\[place\] != 0 \&\& !is_known_type(/\t\tif (false \&\& !is_known_type(/' src/storage.c
+    grep -c '	if (false && !is_known_type(' src/storage.c ;;
   indexes_on_expressions_of_types_that_are_not_of_postgresql_copied)
-    sed -i 's/^       AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = i.indexrelid AND a.atttypid >= 16384)$/       AND true/' pg_rowbranch--0.2.sql
-    grep -c '^       AND true$' pg_rowbranch--0.2.sql ;;
+    sed -i 's/^\t\tif (!is_known_type(type_oid, held->indisexclusion) || (type_oid/\t\tif ((type_oid/' src/storage.c
+    grep -c '^		if ((type_oid >= FirstNormalObjectId ' src/storage.c ;;
+  indexes_on_expressions_cast_to_a_domain_copied)
+    sed -i 's/^\t\tif (!is_known_type(type_oid, held->indisexclusion) || (type_oid.*$/\t\tif (!is_known_type(type_oid, held->indisexclusion))/' src/storage.c
+    grep -c '^		if (!is_known_type(type_oid, held->indisexclusion))$' src/storage.c ;;
+  unique_values_of_an_enum_not_held)
+    sed -i 's/^\treturn type_is_enum(base_type) || is_known_object(/\treturn is_known_object(/' src/storage.c
+    grep -c '^	return is_known_object(TypeRelationId' src/storage.c ;;
+  unique_values_of_a_domain_not_held)
+    sed -i 's/^\tOid\t\t\tbase_type = getBaseType(type_oid);$/\tOid\t\t\tbase_type = type_oid;/' src/storage.c
+    grep -c '^	Oid			base_type = type_oid;$' src/storage.c ;;
+  exclusions_with_a_class_of_an_extension_not_held)
+    sed -i 's/classes->values\[place\], held->indisexclusion)/classes->values[place], false)/' src/storage.c
+    grep -c 'classes->values\[place\], false)' src/storage.c ;;
+  exclusions_on_a_type_of_an_extension_not_held)
+    sed -i 's/get_atttype(held->indrelid, held->indkey.values\[place\]), held->indisexclusion)/get_atttype(held->indrelid, held->indkey.values[place]), false)/' src/storage.c
+    grep -c 'held->indkey.values\[place\]), false)' src/storage.c ;;
+  unique_indexes_on_a_type_of_an_extension_copied)
+    sed -i 's/get_atttype(held->indrelid, held->indkey.values\[place\]), held->indisexclusion)/get_atttype(held->indrelid, held->indkey.values[place]), true)/' src/storage.c
+    grep -c 'held->indkey.values\[place\]), true)' src/storage.c ;;
+  exclusion_of_an_enum_asked_by_the_name_of_its_operator)
+    in_function same_values_sql "WHEN o.oid = 'pg_catalog.=(anyenum, anyenum)'::regoperator THEN" 'WHEN false THEN' ;;
   layer_behind_the_columns_of_a_copy)
     sed -i 's/^\t\tcopy->indexParams = lcons(layer, copy->indexParams);$/\t\tcopy->indexParams = lappend(copy->indexParams, layer);/' src/storage.c
     grep -c 'copy->indexParams = lappend(copy->indexParams, layer);' src/storage.c ;;

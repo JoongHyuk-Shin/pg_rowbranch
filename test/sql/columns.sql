@@ -754,7 +754,7 @@ CREATE TYPE mood AS ENUM ('low', 'high');
 CREATE FUNCTION backwards(integer, integer) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT btint4cmp($2, $1)';
 CREATE OPERATOR CLASS backwards_ops FOR TYPE integer USING btree AS OPERATOR 1 >, OPERATOR 2 >=, OPERATOR 3 =, OPERATOR 4 <=, OPERATOR 5 <, FUNCTION 1 backwards(integer, integer);
 CREATE DOMAIN handle AS name;
-CREATE TABLE shaped (id integer PRIMARY KEY, a text, b text, m mood, h handle);
+CREATE TABLE shaped (id integer PRIMARY KEY, a text, b text, m mood, h handle, ms mood[]);
 CREATE VIEW copies_of_shaped AS
 SELECT made_as, valid FROM copies WHERE of_table = 'shaped'::regclass AND made_as LIKE '%\_copy ON %';
 CREATE INDEX shaped_a ON shaped (a);
@@ -768,6 +768,9 @@ CREATE INDEX shaped_m ON shaped (m);
 CREATE INDEX shaped_id_backwards ON shaped (id backwards_ops);
 CREATE INDEX shaped_h ON shaped (h);
 CREATE UNIQUE INDEX shaped_m_once ON shaped ((CASE WHEN id < 0 THEN m END));
+CREATE INDEX shaped_ms ON shaped (ms);
+CREATE UNIQUE INDEX shaped_ms_once ON shaped ((CASE WHEN id < 0 THEN ms END));
+CREATE UNIQUE INDEX shaped_h_once ON shaped ((CASE WHEN id < 0 THEN a END::handle));
 INSERT INTO shaped VALUES (1, 'twice', 'twice'), (2, 'twice', 'twice');
 SELECT rowbranch.enable('shaped');
 SELECT made_as FROM copies_of_shaped WHERE made_as LIKE 'CREATE INDEX hist%' OR made_as LIKE 'CREATE UNIQUE%' ORDER BY made_as COLLATE "C";

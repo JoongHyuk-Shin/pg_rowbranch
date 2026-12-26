@@ -1834,6 +1834,44 @@ SELECT rowbranch.drop_branch('recast'), rowbranch.drop_branch('cast');
              | 
 (1 row)
 
+CREATE TABLE tuned (id integer PRIMARY KEY, heard tone UNIQUE, sold shop_tone UNIQUE);
+INSERT INTO tuned VALUES (1, 'a1', 'a1');
+SELECT rowbranch.enable('tuned'), rowbranch.create_branch('tuning');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+SET rowbranch.branch = 'tuning';
+INSERT INTO tuned VALUES (2, 'a2', 'a2');
+INSERT INTO tuned VALUES (3, 'a1', NULL);
+ERROR:  duplicate key value violates unique constraint "tuned_heard_key"
+INSERT INTO tuned VALUES (3, NULL, 'a1');
+ERROR:  duplicate key value violates unique constraint "tuned_sold_key"
+INSERT INTO tuned VALUES (3, 'a2', NULL);
+ERROR:  duplicate key value violates unique constraint "tuned_heard_key"
+INSERT INTO tuned VALUES (3, NULL, 'a2');
+ERROR:  duplicate key value violates unique constraint "tuned_sold_key"
+RESET rowbranch.branch;
+SELECT rowbranch.merge('tuning');
+ merge 
+-------
+     1
+(1 row)
+
+SELECT * FROM tuned ORDER BY id;
+ id | heard | sold 
+----+-------+------
+  1 | a1    | a1
+  2 | a2    | a2
+(2 rows)
+
+SELECT rowbranch.drop_branch('tuning');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 CREATE TABLE formed (k numeric PRIMARY KEY, v text);
 INSERT INTO formed SELECT g, 'main' FROM generate_series(1, 5) g;
 SELECT rowbranch.enable('formed');

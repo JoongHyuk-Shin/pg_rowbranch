@@ -1249,8 +1249,8 @@ SELECT rowbranch.drop_branch('open');
  
 (1 row)
 
-\echo == a type whose values a branch does not keep unique
-== a type whose values a branch does not keep unique
+\echo == a type that is not one of PostgreSQL under a unique index
+== a type that is not one of PostgreSQL under a unique index
 CREATE DOMAIN label AS text;
 CREATE DOMAIN upto AS integer CHECK (VALUE < 1000);
 CREATE TABLE kept (id integer PRIMARY KEY, code integer UNIQUE, part integer, loose integer, span int4range, UNIQUE (part, id), EXCLUDE USING gist (span WITH &&));
@@ -1265,7 +1265,7 @@ SELECT rowbranch.enable('kept');
 \set VERBOSITY default
 ALTER TABLE kept ALTER COLUMN code TYPE upto;
 ERROR:  table public.kept, enabled for branching, cannot change the type of a column under "kept_code_key" to one that is not PostgreSQL's own while a branch exists
-HINT:  A unique index or an exclusion constraint does not hold on a branch for a domain, an enum or another type that is not PostgreSQL's own.
+HINT:  A unique index or an exclusion constraint does not hold on a branch for every type that is not PostgreSQL's own.
 \set VERBOSITY terse
 ALTER TABLE kept ALTER COLUMN code TYPE label USING code + 1;
 ERROR:  table public.kept, enabled for branching, cannot change the type of a column under "kept_code_key" to one that is not PostgreSQL's own while a branch exists
