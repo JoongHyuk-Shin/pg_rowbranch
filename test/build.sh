@@ -4119,6 +4119,11 @@ BEGIN
 		joined_row = PointerGetDatum(earlier);
 	}
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  key_of_a_merge_refused_in_a_condition_of_the_plan)
+    OLD='		refuse_a_taken_key_as_the_row_is_set(merge->onConflict);' NEW='		(void) refuse_a_taken_key_as_the_row_is_set;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_another_row_took_written_over_by_a_merge)
+    OLD='	tombstone_flag->expr = (Expr *) revives_or_refuses;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

@@ -223,6 +223,19 @@ SELECT * FROM asked($$MERGE INTO account t USING (thinned s LEFT JOIN thinned o 
 EXPLAIN (COSTS OFF) MERGE INTO account t USING (SELECT * FROM (SELECT id, n FROM thinned UNION ALL SELECT id, n FROM thinned) u WHERE id = 2) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = s.n WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id) \g (format=unaligned tuples_only=on) | grep -c 'Filter: (u.id = 2)'
 EXPLAIN (COSTS OFF) MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id) \g (format=unaligned tuples_only=on) | grep -c 'rb_own'
 EXPLAIN (COSTS OFF) MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = 0 \g (format=unaligned tuples_only=on) | grep -c 'CASE'
+CREATE FUNCTION top_of_the_plan(stated text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+DECLARE
+    line text;
+BEGIN
+    FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || stated LOOP
+        IF line ~ '^(Merge on|  Conflict)' THEN
+            RETURN NEXT regexp_replace(line, '[0-9]+', 'N');
+        END IF;
+    END LOOP;
+END
+$$;
+SELECT top_of_the_plan($$MERGE INTO account t USING (SELECT 77 AS id) s ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id)$$) AS of_a_narrow_source;
+SELECT top_of_the_plan($$MERGE INTO account t USING (VALUES (77, 'z@x', 1), (78, 'y@x', 2)) s(id, email, n) ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id, email, n) VALUES (s.id, s.email, s.n)$$) AS of_a_wide_source;
 
 PREPARE merged(integer) AS MERGE INTO account t USING (VALUES ($1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = t.n + 1 WHEN NOT MATCHED THEN INSERT (id, n) VALUES (s.id, 0);
 SET plan_cache_mode = force_generic_plan;

@@ -317,6 +317,7 @@ static RangeTblEntry *permission_holder_of(Oid table_oid, Index permission_index
 static List *names_for_errors(Relation table, Oid layer_oid, Query *layer_write);
 static Bitmapset *layer_columns_of(Bitmapset *table_columns);
 static void route_actions(Query *merge, Query *layer_write, RouteContext *context);
+static void refuse_a_taken_key_as_the_row_is_set(OnConflictExpr *conflict);
 static void keep_policies_to_their_actions(Query *merge);
 static Expr *action_is_an_update(Oid collation);
 static Node *merge_action_mutator(Node *node, void *context_pointer);
@@ -2338,6 +2339,7 @@ route_actions(Query *merge, Query *layer_write, RouteContext *context)
 	{
 		add_branch_key_checks(merge, layer_write, context);
 		keep_arms_of(merge->onConflict, NIL, layer_write, NULL);
+		refuse_a_taken_key_as_the_row_is_set(merge->onConflict);
 	}
 	hold_unique_values(merge, layer_write, context);
 	foreach_node(MergeAction, action, merge->mergeActionList)
@@ -2351,6 +2353,17 @@ route_actions(Query *merge, Query *layer_write, RouteContext *context)
 	return_null_for(merge, VAR_RETURNING_OLD, true);
 	return_null_for(merge, VAR_RETURNING_NEW, true);
 	merge->returningList = (List *) merge_action_mutator((Node *) merge->returningList, &named);
+}
+
+static void
+refuse_a_taken_key_as_the_row_is_set(OnConflictExpr *conflict)
+{
+	CaseExpr   *revives_or_refuses = castNode(CaseExpr, conflict->onConflictWhere);
+	TargetEntry *tombstone_flag = get_tle_by_resno(conflict->onConflictSet, LAYER_DEAD_ATTNO);
+
+	linitial_node(CaseWhen, revives_or_refuses->args)->result = tombstone_flag->expr;
+	tombstone_flag->expr = (Expr *) revives_or_refuses;
+	conflict->onConflictWhere = NULL;
 }
 
 static void
