@@ -3876,6 +3876,8 @@ BEGIN
     in_function expressions_out_of_step 'FROM unnest(tables) e))' 'FROM unnest(tables) e)) AND pg_get_expr(d.adbin, d.adrelid) IS NOT NULL' ;;
   expressions_read_for_each_table_again)
     in_function tables_to_look_at 'e.relid IN (SELECT o.relid FROM rowbranch.expressions_out_of_step(tables) o)' 'EXISTS (SELECT 1 FROM rowbranch.expressions_out_of_step(ARRAY[e]))' ;;
+  expressions_read_beside_tables_without_generated_columns)
+    in_function tables_to_look_at 'columns.generated AND ' '' ;;
   expressions_of_every_table_read)
     in_function expressions_out_of_step ' SET enable_seqscan = off' '' ;;
   storage_read_beside_a_table_without_expressions)

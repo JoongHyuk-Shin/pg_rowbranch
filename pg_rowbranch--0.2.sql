@@ -1210,17 +1210,17 @@ LANGUAGE sql STABLE AS $$
     SELECT e.*
       FROM unnest(tables) e
      CROSS JOIN LATERAL (
-           SELECT min(seen.columns) <> max(seen.columns) OR bit_xor(seen.not_null) FILTER (WHERE relation.fixed IN (0, 2)) <> 0
+           SELECT min(seen.columns) <> max(seen.columns) OR bit_xor(seen.not_null) FILTER (WHERE relation.fixed IN (0, 2)) <> 0, bool_or(seen.generated)
              FROM (VALUES (e.relid, 0), (e.history, 5), (e.layer, 2), (e.layer_history, 7)) AS relation(relid, fixed)
             CROSS JOIN LATERAL (
                   SELECT bit_xor(CASE WHEN a.attisdropped THEN hashint4extended(a.attnum - relation.fixed, 1)
                                       ELSE hash_record_extended(ROW(a.attnum - relation.fixed, a.attname, a.atttypid, a.atttypmod, a.attcollation, a.attgenerated), 0) END),
-                         bit_xor(hashint4extended(a.attnum - relation.fixed, 0)) FILTER (WHERE a.attnotnull)
+                         bit_xor(hashint4extended(a.attnum - relation.fixed, 0)) FILTER (WHERE a.attnotnull), bool_or(a.attgenerated <> '')
                     FROM pg_attribute a
-                   WHERE a.attrelid = relation.relid AND a.attnum > relation.fixed) AS seen(columns, not_null)) AS columns(differ)
+                   WHERE a.attrelid = relation.relid AND a.attnum > relation.fixed) AS seen(columns, not_null, generated)) AS columns(differ, generated)
      WHERE columns.differ
         OR e.relid IN (SELECT c.conrelid FROM pg_constraint c WHERE c.contype = 'n' AND NOT c.convalidated)
-        OR e.relid IN (SELECT o.relid FROM rowbranch.expressions_out_of_step(tables) o)
+        OR columns.generated AND e.relid IN (SELECT o.relid FROM rowbranch.expressions_out_of_step(tables) o)
         OR e.relid IN (SELECT o.relid FROM rowbranch.keys_out_of_step(tables) o)
         OR e.relid IN (SELECT o.relid FROM rowbranch.checks_out_of_step(tables, with_not_null => false) o)
         OR e.relid IN (SELECT o.relid FROM rowbranch.layer_triggers_out_of_step(tables) o)
@@ -1274,11 +1274,13 @@ BEGIN
         RAISE EXCEPTION 'table %, enabled for branching, cannot be made unlogged', unlogged USING ERRCODE = '0A000';
     END IF;
     out_of_step := ARRAY(SELECT e FROM rowbranch.tables_to_look_at(tables) e);
-    out_of_step := ARRAY(SELECT e FROM unnest(out_of_step) e WHERE rowbranch.is_out_of_step(e) ORDER BY e.relid::oid);
-    IF NOT ahead_of_a_branch AND EXISTS (SELECT 1 FROM unnest(out_of_step) e WHERE rowbranch.is_asked_of_the_branches(e, may_add_a_key)) THEN
-        LOCK TABLE rowbranch.branch_list IN SHARE MODE;
+    IF cardinality(out_of_step) > 0 THEN
+        out_of_step := ARRAY(SELECT e FROM unnest(out_of_step) e WHERE rowbranch.is_out_of_step(e) ORDER BY e.relid::oid);
+        IF NOT ahead_of_a_branch AND EXISTS (SELECT 1 FROM unnest(out_of_step) e WHERE rowbranch.is_asked_of_the_branches(e, may_add_a_key)) THEN
+            LOCK TABLE rowbranch.branch_list IN SHARE MODE;
+        END IF;
+        PERFORM rowbranch.hold_to_follow(e.layer) FROM unnest(out_of_step) e;
     END IF;
-    PERFORM rowbranch.hold_to_follow(e.layer) FROM unnest(out_of_step) e;
     FOREACH storage IN ARRAY out_of_step LOOP
         CONTINUE WHEN NOT rowbranch.is_out_of_step(storage);
         PERFORM rowbranch.drop_checks_out_of_step(storage);

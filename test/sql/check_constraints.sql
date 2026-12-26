@@ -262,6 +262,9 @@ SELECT rowbranch.enable('tenant_1.orders'), rowbranch.enable('tenant_2.orders');
 SELECT coalesce(sum(calls), 0) AS compared FROM pg_stat_xact_user_functions WHERE funcname = 'is_out_of_step' \gset
 COMMENT ON TABLE tenant_3.orders IS 'no enabled table is out of step';
 SELECT coalesce(sum(calls), 0) - :compared AS compared_whole_in_step FROM pg_stat_xact_user_functions WHERE funcname = 'is_out_of_step';
+SELECT coalesce(sum(seq_scan + idx_scan), 0) AS scans FROM pg_stat_xact_sys_tables WHERE relid = 'pg_attrdef'::regclass \gset
+SELECT count(*) AS out_of_step FROM rowbranch.tables_to_look_at(ARRAY(SELECT e FROM rowbranch.enabled e WHERE e.relid IN ('tenant_1.orders'::regclass, 'tenant_2.orders'::regclass)));
+SELECT coalesce(sum(seq_scan + idx_scan), 0) - :scans AS reads_of_expressions_without_a_generated_column FROM pg_stat_xact_sys_tables WHERE relid = 'pg_attrdef'::regclass;
 SET LOCAL event_triggers = off;
 ALTER TABLE tenant_1.orders ADD COLUMN late integer;
 SET LOCAL event_triggers = on;
