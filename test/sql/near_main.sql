@@ -11,6 +11,19 @@ BEGIN
     RETURN pg_stat_get_xact_numscans(tbl) - read_before;
 END
 $$;
+CREATE FUNCTION answer_to(tbl regclass, statement text, OUT answer text, OUT times_main_was_read bigint) LANGUAGE plpgsql AS $$
+DECLARE
+    read_before bigint := pg_stat_get_xact_numscans(tbl);
+BEGIN
+    BEGIN
+        EXECUTE statement;
+        answer := 'made';
+    EXCEPTION WHEN unique_violation THEN
+        GET STACKED DIAGNOSTICS answer = PG_EXCEPTION_DETAIL;
+    END;
+    times_main_was_read := pg_stat_get_xact_numscans(tbl) - read_before;
+END
+$$;
 CREATE FUNCTION suits(age integer) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS 'BEGIN RETURN true; END';
 CREATE OPERATOR ?? (FUNCTION = suits, RIGHTARG = integer);
 CREATE DOMAIN aged AS integer CHECK (suits(VALUE));
@@ -69,6 +82,19 @@ UPDATE guest SET note = 'again' WHERE id = 6000;
 UPDATE guest SET note = 'and again' WHERE id = 6000;
 SELECT times_read('guest', 'CREATE UNIQUE INDEX guest_bed_again ON guest (bed, id)') AS for_an_index_not_yet_used;
 SELECT indcheckxmin FROM pg_index WHERE indexrelid = 'guest_bed_again'::regclass;
+SELECT answer, times_main_was_read AS before_the_index_is_used FROM answer_to('guest', 'CREATE UNIQUE INDEX guest_code ON guest (code)');
+BEGIN;
+SET LOCAL rowbranch.branch = 'early';
+UPDATE guest SET code = 23 WHERE id = 23;
+SET LOCAL rowbranch.branch = 'main';
+SELECT answer, times_main_was_read AS before_the_index_is_used FROM answer_to('guest', 'CREATE UNIQUE INDEX guest_code ON guest (code)');
+SET LOCAL rowbranch.branch = 'late';
+UPDATE guest SET code = 21 WHERE id = 21;
+SET LOCAL rowbranch.branch = 'under';
+UPDATE guest SET code = 23 WHERE id = 23;
+SET LOCAL rowbranch.branch = 'main';
+SELECT answer, times_main_was_read AS before_the_index_is_used FROM answer_to('guest', 'CREATE UNIQUE INDEX guest_code ON guest (code)');
+ROLLBACK;
 COMMIT PREPARED 'older_than_the_update';
 
 \set VERBOSITY default
@@ -85,7 +111,7 @@ CREATE UNIQUE INDEX guest_code ON guest (code);
 SET rowbranch.branch = 'under';
 UPDATE guest SET code = 23 WHERE id = 23;
 RESET rowbranch.branch;
-CREATE UNIQUE INDEX guest_code ON guest (code);
+SELECT answer, times_main_was_read AS once_the_index_is_used FROM answer_to('guest', 'CREATE UNIQUE INDEX guest_code ON guest (code)');
 CREATE UNIQUE INDEX guest_tag ON guest (tag);
 SET rowbranch.branch = 'under';
 DELETE FROM guest WHERE id = 10;
@@ -206,4 +232,4 @@ SELECT rowbranch.drop_branch('newest');
 DROP TABLE guest, cot, bunk, berth, stay;
 DROP DOMAIN aged;
 DROP OPERATOR ?? (NONE, integer);
-DROP FUNCTION suits(integer), times_read(regclass, text);
+DROP FUNCTION suits(integer), times_read(regclass, text), answer_to(regclass, text);

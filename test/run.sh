@@ -27,6 +27,7 @@ shared_preload_libraries = 'pg_rowbranch'
 max_prepared_transactions = 4
 wal_level = logical
 wal_retrieve_retry_interval = 200ms
+autovacuum_naptime = 2147483
 fsync = off
 listen_addresses = ''
 unix_socket_directories = '$run'

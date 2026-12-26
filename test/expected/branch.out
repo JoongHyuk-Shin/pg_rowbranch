@@ -3649,9 +3649,9 @@ SELECT count(*) BETWEEN 700 AND 1300 AS half_of_the_rows_are_left FROM fed;
 
 ROLLBACK;
 BEGIN;
-MERGE INTO fed t USING (SELECT * FROM feed LIMIT 100) s ON t.id = s.id AND t.id IN (SELECT id FROM feed OFFSET 1950)
+MERGE INTO fed t USING (SELECT * FROM feed ORDER BY id DESC LIMIT 100) s ON t.id = s.id AND t.id IN (SELECT id FROM feed ORDER BY id OFFSET 1950)
 WHEN MATCHED THEN UPDATE SET n = length(s.pad)
-WHEN NOT MATCHED BY SOURCE AND t.id IN (SELECT id FROM feed LIMIT 20) THEN DELETE;
+WHEN NOT MATCHED BY SOURCE AND t.id IN (SELECT id FROM feed ORDER BY id LIMIT 20) THEN DELETE;
 :seen;
  changed | copied 
 ---------+--------

@@ -4110,6 +4110,8 @@ BEGIN
     in_function refuse_values_held_twice 'FROM rb_new WHERE rb_in%4$s' 'FROM rb_new WHERE false%4$s' ;;
   values_of_main_read_for_each_branch)
     in_function refuse_values_held_twice 'IF held.finds_by_the_index AND' 'IF false AND' ;;
+  values_of_main_never_read_for_each_branch)
+    in_function refuse_values_held_twice 'WHEN branch.layer = ANY (near_main)' 'WHEN true' ;;
   nulls_that_are_not_distinct_not_looked_for_in_main)
     in_function refuse_values_held_twice ' AND NOT i.indnullsnotdistinct' '' ;;
   values_looked_up_in_an_index_not_yet_used)
