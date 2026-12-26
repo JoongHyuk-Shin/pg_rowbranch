@@ -1721,11 +1721,24 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/if (scan->xs_recheck \&\& !is_same_value(/if (false \&\& !is_same_value(/' src/deferred.c
     grep -c 'if (false && !is_same_value(' src/deferred.c ;;
   unique_copy_of_an_index_that_fills_the_keys)
-    in_function copies_wanted "ELSE 0 END < current_setting('max_index_keys')::integer" 'ELSE 0 END < 100' ;;
+    in_function copies_wanted "< current_setting('max_index_keys')::integer" '< 100' ;;
   copy_of_a_deferrable_constraint_with_more_columns_than_an_index_takes)
-    in_function copies_wanted ' AND t.typarray = 0)' ' AND false)' ;;
+    in_function columns_of_a_copy ' AND t.typarray = 0)' ' AND false)' ;;
   copy_of_a_deferrable_constraint_counts_included_arrays_twice)
-    in_function copies_wanted '(i.indkey::smallint[])[0:i.indnkeyatts - 1]' 'i.indkey::smallint[]' ;;
+    in_function columns_of_a_copy '(held_by.indkey::smallint[])[0:held_by.indnkeyatts - 1]' 'held_by.indkey::smallint[]' ;;
+  constraint_outgrows_its_copy_beside_a_branch)
+    sed -i 's/^\tif (OidIsValid(outgrown) \&\& is_a_branch_there())$/\tif (false)/' src/rewrite.c
+    grep -c '^	if (false)$' src/rewrite.c ;;
+  constraint_outgrows_its_copy_refused_without_a_branch)
+    sed -i 's/^\tif (OidIsValid(outgrown) \&\& is_a_branch_there())$/\tif (OidIsValid(outgrown))/' src/rewrite.c
+    grep -c '^	if (OidIsValid(outgrown))$' src/rewrite.c ;;
+  constraint_outgrows_its_copy_through_a_parent)
+    in_function constraint_that_outgrows_its_copy 'WHERE inhrelid = followed.oid' 'WHERE false' ;;
+  constraint_outgrows_its_copy_through_a_type)
+    in_function constraint_that_outgrows_its_copy 'WHERE c.oid = followed.oid' 'WHERE false' ;;
+  older_snapshot_asks_about_an_index_it_does_not_show)
+    sed -i 's/^\t\t\tif (!shows_the_index(GetActiveSnapshot(), question->index_oid))$/\t\t\tif (false)/' src/deferred.c
+    grep -c '^			if (false)$' src/deferred.c ;;
   copy_of_a_deferrable_constraint_kept_when_an_enum_becomes_its_domain)
     in_function follow_columns 'k.conrelid = beside.relid AND k.condeferrable' 'k.conrelid = beside.relid AND false' ;;
   copy_of_a_deferrable_constraint_made_again_as_a_new_one)

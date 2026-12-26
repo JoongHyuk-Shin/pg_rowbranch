@@ -252,8 +252,9 @@ SELECT * FROM opening ORDER BY id;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('slots');
 
+CREATE DOMAIN bag AS integer[];
 SELECT format('CREATE TABLE %I (id integer PRIMARY KEY, place integer, %s, CONSTRAINT %s UNIQUE (place) DEFERRABLE, CONSTRAINT %s UNIQUE NULLS NOT DISTINCT (%s%s) DEFERRABLE);', named,
-              string_agg(format('v%s %s', n, CASE WHEN n IN (15, 16) THEN 'text' ELSE 'integer[]' END), ', '), named || '_place', named || '_values', string_agg(format('v%s', n), ', ') FILTER (WHERE n < 17), last_one),
+              string_agg(format('v%s %s', n, CASE n WHEN 15 THEN 'text' WHEN 16 THEN 'bag' ELSE 'integer[]' END), ', '), named || '_place', named || '_values', string_agg(format('v%s', n), ', ') FILTER (WHERE n < 17), last_one),
        format('INSERT INTO %I (id, place) VALUES (1, 1);', named), format('SELECT rowbranch.enable(%L);', named)
   FROM (VALUES ('wide', ') INCLUDE (v17'), ('wider', ', v17')) AS made(named, last_one) CROSS JOIN generate_series(1, 17) AS n GROUP BY named, last_one ORDER BY named \gexec
 SELECT rowbranch.create_branch('widths');
@@ -271,6 +272,19 @@ UPDATE wider SET v17 = '{1}' WHERE id = 2;
 RESET rowbranch.branch;
 SELECT rowbranch.merge('widths');
 SELECT id, place, v17 FROM wider ORDER BY id;
+CREATE TABLE bags (v16 bag);
+ALTER TABLE wide INHERIT bags;
+SELECT format('CREATE TYPE row_of_bags AS (id integer, %s)', string_agg(format('v%s %s', n, CASE n WHEN 16 THEN 'bag' ELSE 'integer[]' END), ', ')),
+       format('CREATE TABLE typed OF row_of_bags (PRIMARY KEY (id), CONSTRAINT typed_values UNIQUE NULLS NOT DISTINCT (%s) DEFERRABLE)', string_agg(format('v%s', n), ', ')) FROM generate_series(1, 16) AS n \gexec
+INSERT INTO typed (id) VALUES (1);
+SELECT rowbranch.enable('typed');
+ALTER TABLE wide ALTER COLUMN v15 TYPE text[] USING string_to_array(v15, ',');
+ALTER TABLE bags ALTER COLUMN v16 TYPE integer[];
+ALTER TYPE row_of_bags ALTER ATTRIBUTE v16 TYPE integer[] CASCADE;
+SET rowbranch.branch = 'widths';
+INSERT INTO wide (id, place) VALUES (3, 3);
+INSERT INTO typed (id) VALUES (2);
+RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('widths');
 
 ALTER TABLE seat ADD COLUMN row_number integer;
@@ -303,6 +317,17 @@ INSERT INTO pass VALUES (6, 'b', '{}');
 RESET rowbranch.branch;
 
 SELECT rowbranch.drop_branch('under'), rowbranch.drop_branch('b'), rowbranch.drop_branch('at_once'), rowbranch.drop_branch('taker');
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE bags ALTER COLUMN v16 TYPE integer[];
+COMMIT;
+ALTER TYPE row_of_bags ALTER ATTRIBUTE v16 TYPE bigint[] CASCADE;
+SELECT rowbranch.create_branch('widths');
+SET rowbranch.branch = 'widths';
+INSERT INTO wide (id, place) VALUES (3, 3);
+INSERT INTO typed (id) VALUES (2);
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('widths');
 DROP SCHEMA held, plain CASCADE;
 DROP DOMAIN public.paint;
 DROP TYPE public.shade, public.pair;

@@ -75,6 +75,11 @@ q -c "alter table held add area circle, add exclude using gist (area with &&) de
 export PGOPTIONS="-c rowbranch.branch=b"
 waits=0 beside "insert into TABLE values (70, 'e70', 70, 70, '<(0,0),1>')" commit "insert into TABLE values (71, 'e71', 71, 71, '<(1.9,1.9),1>') returning id"
 apart=$(q -c "select count(*) from held full join plain on (held.*)::text = (plain.*)::text where held.id is null or plain.id is null")
+answer held "alter table TABLE alter later type varchar" commit "begin isolation level repeatable read; select 'read'; insert into TABLE values (80, 'e80', 80, 80); commit"
+if [ "$(tr '\n' ' ' < "$w/held")" != "read ERROR:  40001 waited=1 " ]; then
+  echo "conflict_targets: a write on the branch under a snapshot older than a change of type answered '$(tr '\n' ' ' < "$w/held")'"
+  wrong=$((wrong + 1))
+fi
 unset PGOPTIONS
 dropdb "$db"
 echo "conflict_targets: ON CONFLICT on a unique column beside another session of the branch: wrong=$wrong rows_apart=$apart"

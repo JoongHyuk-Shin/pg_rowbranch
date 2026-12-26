@@ -9,6 +9,7 @@
 #include "access/transam.h"
 #include "access/xact.h"
 #include "catalog/heap.h"
+#include "catalog/index.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_attribute.h"
 #include "catalog/pg_proc.h"
@@ -102,6 +103,7 @@ static const Beside relations_beside[RELATIONS_BESIDE] = {
 
 RowbranchRewrite rowbranch_rewrite = {0};
 
+static void refuse_to_outgrow_a_copy(AlterTableStmt *alter);
 static void keep_the_decisions(Rewrite *rewrite);
 static void note_drawing(Oid table_oid);
 static void draw_for(RowbranchDrawing *drawing);
@@ -151,6 +153,7 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 	bool		passed;
 
 	rowbranch_rewrite = (RowbranchRewrite) {.watch = rowbranch_rewrite.watch,.drawing = rowbranch_rewrite.drawing};
+	refuse_to_outgrow_a_copy(alter);
 	if (alter->objtype != OBJECT_TABLE || !may_rewrite(alter))
 		return;
 	rewrite.table_oid = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));
@@ -215,6 +218,41 @@ rowbranch_note_the_rows_rewritten(void)
 	CommandCounterIncrement();
 	rowbranch_note_rewritten(rowbranch_rewrite.followed, GetCurrentCommandId(false));
 	rowbranch_mark_as_replaced(rowbranch_rewrite.followed, "ALTER TABLE");
+}
+
+static void
+refuse_to_outgrow_a_copy(AlterTableStmt *alter)
+{
+	Oid			argument_types[3] = {REGCLASSOID, TEXTARRAYOID, OIDARRAYOID};
+	Datum		arguments[3];
+	Datum	   *retyped = palloc(sizeof(Datum) * list_length(alter->cmds));
+	Datum	   *new_types = palloc(sizeof(Datum) * list_length(alter->cmds));
+	int			columns = 0;
+	Oid			altered;
+	Oid			outgrown;
+
+	foreach_node(AlterTableCmd, command, alter->cmds)
+	{
+		Type		new_type = command->subtype == AT_AlterColumnType ? LookupTypeName(NULL, castNode(ColumnDef, command->def)->typeName, NULL, true) : NULL;
+
+		if (new_type == NULL)
+			continue;
+		retyped[columns] = CStringGetTextDatum(command->name);
+		new_types[columns++] = ObjectIdGetDatum(typeTypeId(new_type));
+		ReleaseSysCache(new_type);
+	}
+	if (columns == 0)
+		return;
+	altered = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));
+	if (!OidIsValid(altered))
+		return;
+	arguments[0] = ObjectIdGetDatum(altered);
+	arguments[1] = PointerGetDatum(construct_array_builtin(retyped, columns, TEXTOID));
+	arguments[2] = PointerGetDatum(construct_array_builtin(new_types, columns, OIDOID));
+	outgrown = DatumGetObjectId(rowbranch_call_as_the_owner_of_the_schema("constraint_that_outgrows_its_copy", 3, argument_types, arguments));
+	if (OidIsValid(outgrown) && is_a_branch_there())
+		rowbranch_refuse_beside_a_branch(IndexGetRelation(outgrown, false), psprintf("change the type of a column under \"%s\" to an array", get_rel_name(outgrown)),
+										 "A DEFERRABLE UNIQUE NULLS NOT DISTINCT constraint cannot hold on a branch where it has 32 columns or more, each key column of an array type counted twice. To give it up, drop it first in a statement of its own.");
 }
 
 static void

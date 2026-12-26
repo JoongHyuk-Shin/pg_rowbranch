@@ -359,6 +359,14 @@ LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_drop_copy';
 CREATE FUNCTION rowbranch.table_is_held(tbl regclass) RETURNS boolean
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_table_is_held';
 
+CREATE FUNCTION rowbranch.columns_of_a_copy(held_by pg_index, retyped text[], new_types oid[]) RETURNS bigint
+LANGUAGE sql STABLE AS $$
+    SELECT held_by.indnatts + CASE WHEN held_by.indnullsnotdistinct AND NOT held_by.indimmediate
+                                   THEN (SELECT count(*) FROM pg_attribute a JOIN pg_type t ON t.oid = coalesce(new_types[array_position(retyped, a.attname::text)], a.atttypid)
+                                          WHERE a.attrelid = held_by.indrelid AND a.attnum = ANY ((held_by.indkey::smallint[])[0:held_by.indnkeyatts - 1]) AND t.typarray = 0)
+                                   ELSE 0 END
+$$;
+
 CREATE FUNCTION rowbranch.copies_wanted(tbl regclass, history regclass, layer regclass, layer_history regclass)
 RETURNS TABLE (indexrelid oid, beside oid, named name, unique_among_live_rows boolean, excludes_by name)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -377,10 +385,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       LEFT JOIN LATERAL (SELECT rowbranch.method_that_excludes(i.indexrelid), k.conexclop::text
                            FROM pg_constraint k WHERE k.conrelid = tbl AND k.conindid = i.indexrelid AND k.contype = 'x') AS excluding(excludes_by, operators) ON i.indisexclusion
      CROSS JOIN LATERAL (SELECT (i.indisunique AND NOT i.indisexclusion OR excluding.excludes_by IS NOT NULL)
-                                AND i.indnatts + CASE WHEN i.indnullsnotdistinct AND NOT i.indimmediate
-                                                      THEN (SELECT count(*) FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
-                                                             WHERE a.attrelid = tbl AND a.attnum = ANY ((i.indkey::smallint[])[0:i.indnkeyatts - 1]) AND t.typarray = 0)
-                                                      ELSE 0 END < current_setting('max_index_keys')::integer
+                                AND rowbranch.columns_of_a_copy(i, '{}', '{}') < current_setting('max_index_keys')::integer
                                 AND concat(i.indexprs::text, i.indpred::text) !~ ':varattno 0 ',
                                 CASE WHEN i.indimmediate OR i.indisexclusion THEN excluding.excludes_by ELSE 'btree' END, excluding.operators) AS held(on_a_branch, excludes_by, operators)
      WHERE i.indrelid = tbl AND NOT i.indisprimary AND i.indisvalid
@@ -1026,6 +1031,24 @@ BEGIN
                                                  'A unique index or an exclusion constraint does not hold on a branch for every type that is not PostgreSQL''s own.');
     END IF;
 END
+$$;
+
+CREATE FUNCTION rowbranch.constraint_that_outgrows_its_copy(altered regclass, retyped text[], new_types oid[]) RETURNS oid
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    SELECT coalesce(min(i.indexrelid), 0)
+      FROM rowbranch.enabled e
+     CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
+      JOIN pg_index i ON i.indexrelid = w.indexrelid
+     WHERE altered IN (WITH RECURSIVE followed(oid) AS (
+                           SELECT e.relid::oid
+                           UNION
+                           SELECT above.oid
+                             FROM followed
+                            CROSS JOIN LATERAL (SELECT inhparent FROM pg_inherits WHERE inhrelid = followed.oid
+                                                UNION ALL
+                                                SELECT t.typrelid FROM pg_class c JOIN pg_type t ON t.oid = c.reloftype WHERE c.oid = followed.oid) AS above(oid))
+                       SELECT followed.oid FROM followed)
+       AND w.unique_among_live_rows AND rowbranch.columns_of_a_copy(i, retyped, new_types) >= current_setting('max_index_keys')::integer
 $$;
 
 CREATE FUNCTION rowbranch.pins_read(tbl regclass) RETURNS TABLE (name text, is_tag boolean, layer integer, layer_read integer, seq bigint, xid xid8, snapshot pg_snapshot)
@@ -3558,7 +3581,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean
 REVOKE EXECUTE ON FUNCTION rowbranch.answered_changes_sql(regclass, text, text, text, oid, boolean), rowbranch.computes_from_rows(regclass), rowbranch.copy_rows(regclass, tid[], integer, oid, text), rowbranch.changes_of_the_source_sql(regclass, text, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text), rowbranch.image_of(record) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_rows_of(regclass, integer, boolean), rowbranch.alter_as_the_owner(regclass, text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.constraint_that_outgrows_its_copy(regclass, text[], oid[]), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, regclass, text, text), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text), rowbranch.refuse_values_left_to_the_commit(text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[], oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(rowbranch.enabled[], boolean), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid), rowbranch.branches_near_main(rowbranch.enabled, boolean) FROM PUBLIC;

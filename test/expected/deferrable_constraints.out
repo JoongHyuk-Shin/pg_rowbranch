@@ -431,11 +431,12 @@ SELECT rowbranch.drop_branch('slots');
  
 (1 row)
 
+CREATE DOMAIN bag AS integer[];
 SELECT format('CREATE TABLE %I (id integer PRIMARY KEY, place integer, %s, CONSTRAINT %s UNIQUE (place) DEFERRABLE, CONSTRAINT %s UNIQUE NULLS NOT DISTINCT (%s%s) DEFERRABLE);', named,
-              string_agg(format('v%s %s', n, CASE WHEN n IN (15, 16) THEN 'text' ELSE 'integer[]' END), ', '), named || '_place', named || '_values', string_agg(format('v%s', n), ', ') FILTER (WHERE n < 17), last_one),
+              string_agg(format('v%s %s', n, CASE n WHEN 15 THEN 'text' WHEN 16 THEN 'bag' ELSE 'integer[]' END), ', '), named || '_place', named || '_values', string_agg(format('v%s', n), ', ') FILTER (WHERE n < 17), last_one),
        format('INSERT INTO %I (id, place) VALUES (1, 1);', named), format('SELECT rowbranch.enable(%L);', named)
   FROM (VALUES ('wide', ') INCLUDE (v17'), ('wider', ', v17')) AS made(named, last_one) CROSS JOIN generate_series(1, 17) AS n GROUP BY named, last_one ORDER BY named \gexec
-CREATE TABLE wide (id integer PRIMARY KEY, place integer, v1 integer[], v2 integer[], v3 integer[], v4 integer[], v5 integer[], v6 integer[], v7 integer[], v8 integer[], v9 integer[], v10 integer[], v11 integer[], v12 integer[], v13 integer[], v14 integer[], v15 text, v16 text, v17 integer[], CONSTRAINT wide_place UNIQUE (place) DEFERRABLE, CONSTRAINT wide_values UNIQUE NULLS NOT DISTINCT (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16) INCLUDE (v17) DEFERRABLE);
+CREATE TABLE wide (id integer PRIMARY KEY, place integer, v1 integer[], v2 integer[], v3 integer[], v4 integer[], v5 integer[], v6 integer[], v7 integer[], v8 integer[], v9 integer[], v10 integer[], v11 integer[], v12 integer[], v13 integer[], v14 integer[], v15 text, v16 bag, v17 integer[], CONSTRAINT wide_place UNIQUE (place) DEFERRABLE, CONSTRAINT wide_values UNIQUE NULLS NOT DISTINCT (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16) INCLUDE (v17) DEFERRABLE);
 INSERT INTO wide (id, place) VALUES (1, 1);
 SELECT rowbranch.enable('wide');
  enable 
@@ -443,7 +444,7 @@ SELECT rowbranch.enable('wide');
  
 (1 row)
 
-CREATE TABLE wider (id integer PRIMARY KEY, place integer, v1 integer[], v2 integer[], v3 integer[], v4 integer[], v5 integer[], v6 integer[], v7 integer[], v8 integer[], v9 integer[], v10 integer[], v11 integer[], v12 integer[], v13 integer[], v14 integer[], v15 text, v16 text, v17 integer[], CONSTRAINT wider_place UNIQUE (place) DEFERRABLE, CONSTRAINT wider_values UNIQUE NULLS NOT DISTINCT (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17) DEFERRABLE);
+CREATE TABLE wider (id integer PRIMARY KEY, place integer, v1 integer[], v2 integer[], v3 integer[], v4 integer[], v5 integer[], v6 integer[], v7 integer[], v8 integer[], v9 integer[], v10 integer[], v11 integer[], v12 integer[], v13 integer[], v14 integer[], v15 text, v16 bag, v17 integer[], CONSTRAINT wider_place UNIQUE (place) DEFERRABLE, CONSTRAINT wider_values UNIQUE NULLS NOT DISTINCT (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17) DEFERRABLE);
 INSERT INTO wider (id, place) VALUES (1, 1);
 SELECT rowbranch.enable('wider');
  enable 
@@ -485,6 +486,31 @@ SELECT id, place, v17 FROM wider ORDER BY id;
   2 |     1 | {1}
 (2 rows)
 
+CREATE TABLE bags (v16 bag);
+ALTER TABLE wide INHERIT bags;
+SELECT format('CREATE TYPE row_of_bags AS (id integer, %s)', string_agg(format('v%s %s', n, CASE n WHEN 16 THEN 'bag' ELSE 'integer[]' END), ', ')),
+       format('CREATE TABLE typed OF row_of_bags (PRIMARY KEY (id), CONSTRAINT typed_values UNIQUE NULLS NOT DISTINCT (%s) DEFERRABLE)', string_agg(format('v%s', n), ', ')) FROM generate_series(1, 16) AS n \gexec
+CREATE TYPE row_of_bags AS (id integer, v1 integer[], v2 integer[], v3 integer[], v4 integer[], v5 integer[], v6 integer[], v7 integer[], v8 integer[], v9 integer[], v10 integer[], v11 integer[], v12 integer[], v13 integer[], v14 integer[], v15 integer[], v16 bag)
+CREATE TABLE typed OF row_of_bags (PRIMARY KEY (id), CONSTRAINT typed_values UNIQUE NULLS NOT DISTINCT (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16) DEFERRABLE)
+INSERT INTO typed (id) VALUES (1);
+SELECT rowbranch.enable('typed');
+ enable 
+--------
+ 
+(1 row)
+
+ALTER TABLE wide ALTER COLUMN v15 TYPE text[] USING string_to_array(v15, ',');
+ERROR:  table held.wide, enabled for branching, cannot change the type of a column under "wide_values" to an array while a branch exists
+ALTER TABLE bags ALTER COLUMN v16 TYPE integer[];
+ERROR:  table held.wide, enabled for branching, cannot change the type of a column under "wide_values" to an array while a branch exists
+ALTER TYPE row_of_bags ALTER ATTRIBUTE v16 TYPE integer[] CASCADE;
+ERROR:  table held.typed, enabled for branching, cannot change the type of a column under "typed_values" to an array while a branch exists
+SET rowbranch.branch = 'widths';
+INSERT INTO wide (id, place) VALUES (3, 3);
+ERROR:  duplicate key value violates unique constraint "wide_values"
+INSERT INTO typed (id) VALUES (2);
+ERROR:  duplicate key value violates unique constraint "typed_values"
+RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('widths');
  drop_branch 
 -------------
@@ -531,8 +557,28 @@ SELECT rowbranch.drop_branch('under'), rowbranch.drop_branch('b'), rowbranch.dro
              |             |             | 
 (1 row)
 
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE bags ALTER COLUMN v16 TYPE integer[];
+COMMIT;
+ALTER TYPE row_of_bags ALTER ATTRIBUTE v16 TYPE bigint[] CASCADE;
+SELECT rowbranch.create_branch('widths');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'widths';
+INSERT INTO wide (id, place) VALUES (3, 3);
+INSERT INTO typed (id) VALUES (2);
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('widths');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 DROP SCHEMA held, plain CASCADE;
-NOTICE:  drop cascades to 11 other objects
+NOTICE:  drop cascades to 15 other objects
 DROP DOMAIN public.paint;
 DROP TYPE public.shade, public.pair;
 DROP OWNED BY regress_rb_sitter;

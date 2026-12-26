@@ -8,6 +8,7 @@
 #include "catalog/index.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_collation_d.h"
+#include "catalog/pg_index.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "executor/spi.h"
@@ -19,6 +20,7 @@
 #include "optimizer/optimizer.h"
 #include "storage/lmgr.h"
 #include "utils/builtins.h"
+#include "utils/fmgroids.h"
 #include "utils/guc.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
@@ -59,6 +61,7 @@ static void refuse_the_value(QuestionAboutValues *question, HeapTuple found, Tup
 static QuestionAboutValues *question_about(Relation table, Oid index_oid);
 static bool is_for_now(SPIPlanPtr plan);
 static void ask_for_the_question(QuestionAboutValues *question, Relation table);
+static bool shows_the_index(Snapshot snapshot, Oid index_oid);
 static SPIPlanPtr prepare_question(const char *text, Relation table, const char *path_of_the_caller, Oid running_role);
 static void refuse_another_analysis(List *queries, void *unused);
 
@@ -315,7 +318,13 @@ ask_for_the_question(QuestionAboutValues *question, Relation table)
 
 		SPI_connect();
 		if (SPI_execute_with_args("SELECT * FROM rowbranch.question_about_a_value($1)", 1, index_type, index, NULL, true, 1) != SPI_OK_SELECT || SPI_processed != 1)
+		{
+			if (!shows_the_index(GetActiveSnapshot(), question->index_oid))
+				ereport(ERROR,
+						(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+						 errmsg("could not serialize access to \"%s\" due to a concurrent ALTER TABLE", RelationGetRelationName(table))));
 			elog(ERROR, "could not make the question about the values of index %u", question->index_oid);
+		}
 		question->copy_oid = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 2, &is_null));
 		question->refusal_oid = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 3, &is_null));
 		question->plan = prepare_question(SPI_getvalue(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 1), table, path_of_the_caller, running_role);
@@ -327,6 +336,22 @@ ask_for_the_question(QuestionAboutValues *question, Relation table)
 	}
 	PG_END_TRY();
 	AtEOXact_GUC(true, settings_level);
+}
+
+static bool
+shows_the_index(Snapshot snapshot, Oid index_oid)
+{
+	Relation	indexes = table_open(IndexRelationId, AccessShareLock);
+	ScanKeyData of_the_index;
+	SysScanDesc scan;
+	bool		is_shown;
+
+	ScanKeyInit(&of_the_index, Anum_pg_index_indexrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(index_oid));
+	scan = systable_beginscan(indexes, IndexRelidIndexId, true, snapshot, 1, &of_the_index);
+	is_shown = HeapTupleIsValid(systable_getnext(scan));
+	systable_endscan(scan);
+	table_close(indexes, AccessShareLock);
+	return is_shown;
 }
 
 static SPIPlanPtr
