@@ -1595,7 +1595,7 @@ SELECT made_as FROM copies WHERE of_table = 'singled'::regclass ORDER BY made_as
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (note)
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (tag)
  CREATE INDEX hist_N_key ON rowbranch_storage.hist_N USING btree (id, rb_died_seq DESC) WITH (deduplicate_items=off)
- CREATE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, id, code)
+ CREATE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, id, code) WHERE (NOT rb_dead)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, code)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, id, code)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, note)

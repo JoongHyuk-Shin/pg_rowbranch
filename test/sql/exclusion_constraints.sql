@@ -155,7 +155,7 @@ CREATE CAST (mood AS integer) WITH FUNCTION mood_number(mood) AS IMPLICIT;
 INSERT INTO moods VALUES (1, 'calm', 1);
 SELECT rowbranch.create_branch('moody');
 SET rowbranch.branch = 'moody';
-INSERT INTO moods VALUES (2, 'cross', 1);
+INSERT INTO moods VALUES (2, 'cross', 2);
 SELECT tried('INSERT INTO moods VALUES (3, ''calm'', 1)');
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('moody');

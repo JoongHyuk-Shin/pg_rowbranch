@@ -1,9 +1,9 @@
 MODULE_big = pg_rowbranch
-OBJS = src/module.o src/pins.o src/history.o src/routing.o src/sources.o src/storage.o src/calls.o src/changes.o src/values.o src/copy.o src/columns.o src/keys.o src/relay.o src/actions.o src/triggers.o src/recheck.o src/rewrite.o src/rekey.o src/draw.o
+OBJS = src/module.o src/pins.o src/history.o src/routing.o src/sources.o src/storage.o src/calls.o src/changes.o src/values.o src/copy.o src/columns.o src/keys.o src/relay.o src/actions.o src/triggers.o src/deferred.o src/recheck.o src/rewrite.o src/rekey.o src/draw.o
 EXTENSION = pg_rowbranch
 DATA = pg_rowbranch--0.2.sql
 
-REGRESS = history branch merge both_ways resolve policies by_column merge_rules same_values decided_as_shown check_constraints row_locks foreign_keys triggers conflict_targets merge_statement exclusion_constraints columns tags beside_ddl near_main rewrite key_types drawn_columns
+REGRESS = history branch merge both_ways resolve policies by_column merge_rules same_values decided_as_shown check_constraints row_locks foreign_keys triggers conflict_targets merge_statement exclusion_constraints deferrable_constraints columns tags beside_ddl near_main rewrite key_types drawn_columns
 REGRESS_OPTS = --inputdir=test --expecteddir=test
 NO_LOCALE = 1
 ENCODING = UTF8

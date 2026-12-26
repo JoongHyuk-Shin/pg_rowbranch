@@ -3071,9 +3071,9 @@ SELECT count(*) AS rows_of_the_branch_that_differ_from_the_plain_table
 
 SELECT pg_temp.tried($$INSERT INTO plain_held (id, email, code) VALUES (33, 'u@x', 'c1')$$) AS on_the_plain_table,
        pg_temp.tried($$INSERT INTO held (id, email, code) VALUES (33, 'u@x', 'c1')$$) AS on_the_branch_for_a_constraint_that_can_be_deferred;
-                                                                    on_the_plain_table                                                                    | on_the_branch_for_a_constraint_that_can_be_deferred 
-----------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------
- 23505 / duplicate key value violates unique constraint "plain_held_code_key" / Key (code)=(c1) already exists. / plain_held_code_key / public.plain_held | 1 written
+                                                                    on_the_plain_table                                                                    |                                          on_the_branch_for_a_constraint_that_can_be_deferred                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------
+ 23505 / duplicate key value violates unique constraint "plain_held_code_key" / Key (code)=(c1) already exists. / plain_held_code_key / public.plain_held | 23505 / duplicate key value violates unique constraint "held_code_key" / Key (code)=(c1) already exists. / held_code_key / public.held
 (1 row)
 
 DELETE FROM held WHERE id = 33;

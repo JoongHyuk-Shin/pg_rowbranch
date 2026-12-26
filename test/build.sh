@@ -1650,9 +1650,76 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i "s/^           AND (has_table_privilege(t.oid, 'SELECT')\$/           AND (true/" pg_rowbranch--0.2.sql
     grep -c '^           AND (true$' pg_rowbranch--0.2.sql ;;
   constraint_that_can_be_deferred_held_at_once)
-    OLD='excluding.excludes_by IS NOT NULL) AND i.indimmediate
-' NEW='excluding.excludes_by IS NOT NULL)
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    in_function free_values_sql ' AND (i.indimmediate OR read_for_deferrable_ones IS NOT NULL)' '' ;;
+  constraint_that_can_be_deferred_not_asked_about)
+    in_function layer_triggers_wanted 't.tgconstrindid <> 0 AND t.tgfoid' 'false AND t.tgfoid' ;;
+  constraint_that_can_be_deferred_not_asked_about_under_another_key)
+    in_function layer_triggers_wanted ' OR t.tgfoid = '"'"'unique_key_recheck'"'"'::regproc' '' ;;
+  constraint_that_can_be_deferred_not_asked_about_by_merge_from)
+    in_function take_from_source 'read_for_deferrable_ones => rowbranch.read_sql(storage.relid, new_pin, new_layer, true, new_layers, new_pins_under)' 'read_for_deferrable_ones => NULL' ;;
+  deferrable_values_among_the_rows_of_the_branch_taken_by_merge_from)
+    in_function take_from_source 'read_for_deferrable_ones => rowbranch.read_sql(storage.relid, new_pin, new_layer, true,' 'read_for_deferrable_ones => rowbranch.read_sql(storage.relid, new_pin, new_layer, false,' ;;
+  copy_of_a_deferrable_constraint_compares_a_domain_of_an_enum)
+    sed -i 's/rd_opcintype\[place\] == ANYENUMOID)$/rd_opcintype[place] == InvalidOid)/' src/storage.c
+    grep -c 'rd_opcintype\[place\] == InvalidOid)$' src/storage.c ;;
+  copy_of_a_deferrable_constraint_printed_without_its_cast)
+    sed -i 's/collation_oid, COERCE_EXPLICIT_CAST, -1, false);$/collation_oid, COERCE_IMPLICIT_CAST, -1, false);/' src/storage.c
+    grep -c 'collation_oid, COERCE_IMPLICIT_CAST, -1, false);$' src/storage.c ;;
+  deferrable_values_with_nulls_compared_with_every_row_of_the_branch)
+    in_function same_values_sql 'ARRAY[rb_inherited.rb_v%1$s] OPERATOR(pg_catalog.=) ARRAY[rb_new.rb_v%1$s]' 'true' ;;
+  copy_of_a_deferrable_constraint_named_as_the_others)
+    in_function copies_wanted 'AND NOT i.indimmediate THEN '"'"'deferrable'"'"'' 'AND NOT i.indimmediate THEN NULL' ;;
+  copy_of_a_deferrable_constraint_asks_by_itself)
+    sed -i 's/^\t\trowbranch_leave_rechecks_to_the_relay(beside_oid);$/\t\t(void) is_deferrable;/' src/storage.c
+    grep -c '^		(void) is_deferrable;$' src/storage.c ;;
+  copy_of_a_deferrable_constraint_asks_by_itself_after_a_change_of_type)
+    sed -i 's/^\trowbranch_leave_rechecks_to_the_relay(beside_oid);$/\t(void) caller_context;/' src/storage.c
+    grep -c '^	(void) caller_context;$' src/storage.c ;;
+  copy_of_a_deferrable_constraint_takes_null_for_an_empty_array)
+    sed -i 's/^\tforeach_node(IndexElem, element, nulls_apart)$/\tforeach_node(IndexElem, element, (List *) NIL)/' src/storage.c
+    grep -c '^	foreach_node(IndexElem, element, (List \*) NIL)$' src/storage.c ;;
+  copy_of_a_deferrable_constraint_tells_nulls_apart)
+    sed -i 's/^\t\tif (copy->nulls_not_distinct)$/\t\tif (false)/' src/storage.c
+    grep -c '^		if (false)$' src/storage.c ;;
+  do_nothing_passes_over_deferrable_constraints)
+    sed -i 's/foreach(cell, met->is_every_index ? RelationGetIndexList(table) : list_difference_oid(met->other_indexes, held))$/foreach(cell, list_difference_oid(met->other_indexes, held))/' src/routing.c
+    grep -c '^	foreach(cell, list_difference_oid(met->other_indexes, held))$' src/routing.c ;;
+  branch_made_of_values_left_to_the_commit)
+    in_function create_branch 'PERFORM rowbranch.refuse_values_left_to_the_commit(create_branch.branch);' '' ;;
+  branch_goes_on_from_values_left_to_the_commit)
+    in_function merge_body 'PERFORM rowbranch.refuse_values_left_to_the_commit(merged.name);' '' ;;
+  values_left_to_the_commit_taken_by_a_branch)
+    in_function take_from_source 'PERFORM rowbranch.refuse_values_left_to_the_commit(taker.name);' '' ;;
+  deferrable_values_of_open_transactions_passed_over)
+    sed -i 's/^\twait_for_the_others(/\tif (false)\n\t\twait_for_the_others(/' src/deferred.c
+    grep -c '^		wait_for_the_others(' src/deferred.c ;;
+  deferrable_values_of_open_transactions_not_met)
+    sed -i 's/^\tif (place >= 0 \&\& meets_another(/\tif (false \&\& meets_another(/' src/deferred.c
+    grep -c '^	if (false && meets_another(' src/deferred.c ;;
+  deferrable_values_that_meet_none_left_to_the_commit)
+    sed -i 's/^\treturn rowbranch_statement.writes == KEYS_ARE_MOVED || /\treturn true || /' src/deferred.c
+    grep -c '^	return true || ' src/deferred.c ;;
+  deferrable_values_asked_about_while_keys_move)
+    sed -i 's/^\treturn rowbranch_statement.writes == KEYS_ARE_MOVED || /\treturn /' src/deferred.c
+    grep -c '^	return holds_a_value_twice(table, watched' src/deferred.c ;;
+  deferrable_value_forgotten_when_its_row_changes_again)
+    sed -i 's/if (old_row != NULL && !is_written_by_this_transaction(written_rows->ecxt_innertuple) && !is_changed/if (old_row != NULL \&\& !is_changed/' src/deferred.c
+    grep -c 'if (old_row != NULL && !is_changed' src/deferred.c ;;
+  deferrable_values_asked_at_the_snapshot_of_the_transaction)
+    sed -i 's/SPI_execute_snapshot(question->plan, &row, NULL, GetLatestSnapshot()/SPI_execute_snapshot(question->plan, \&row, NULL, GetTransactionSnapshot()/' src/deferred.c
+    grep -c 'question->plan, &row, NULL, GetTransactionSnapshot()' src/deferred.c ;;
+  question_about_a_value_kept_for_another_role)
+    sed -i 's/^\t\t(!source->dependsOnRLS || .*$/\t\ttrue;/' src/deferred.c
+    grep -c '^		true;$' src/deferred.c ;;
+  question_about_a_value_kept_under_another_search_path)
+    sed -i 's/ \&\& SearchPathMatchesCurrentEnvironment(source->search_path) / /' src/deferred.c
+    grep -c '^	return SPI_plan_is_valid(plan) &&$' src/deferred.c ;;
+  deferrable_value_asked_about_in_a_layer_left_behind)
+    sed -i 's/if (event->is_of_a_layer_left_behind || !table_tuple/if (!table_tuple/' src/deferred.c
+    grep -c '^	if (!table_tuple_satisfies_snapshot(event->layer, event->new_layer_row' src/deferred.c ;;
+  deferrable_values_that_only_look_alike_in_the_index_met)
+    sed -i 's/if (scan->xs_recheck \&\& !is_same_value(/if (false \&\& !is_same_value(/' src/deferred.c
+    grep -c 'if (false && !is_same_value(' src/deferred.c ;;
   unique_copy_of_an_index_that_fills_the_keys)
     sed -i "s/^                                AND i.indnatts < current_setting('max_index_keys')::integer\$/                                AND true/" pg_rowbranch--0.2.sql
     grep -c '^                                AND true$' pg_rowbranch--0.2.sql ;;
@@ -2568,7 +2635,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   keys_moved_under_an_update_trigger)
     OLD='			rowbranch_refuse_to_move_keys_under_triggers(' NEW='			(void) (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_moves_given_to_triggers)
-    OLD='FROM of_the_table t WHERE t.held_by IS NOT NULL AND t.tgtype & 8 = 0' NEW='FROM of_the_table t WHERE t.is_for_rows AND NOT t.is_before' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='FROM of_the_table t WHERE (t.held_by IS NOT NULL AND t.tgtype & 8 = 0' NEW='FROM of_the_table t WHERE (t.is_for_rows AND NOT t.is_before' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   transition_tables_left_out_of_row_triggers)
     OLD='	refuse_rows_of_the_statement(event->table, trigger);
 ' NEW='	(void) refuse_rows_of_the_statement;

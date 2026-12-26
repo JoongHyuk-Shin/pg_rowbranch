@@ -364,6 +364,24 @@ rowbranch_change_layer_trigger(PG_FUNCTION_ARGS)
 	PG_RETURN_VOID();
 }
 
+void
+rowbranch_leave_rechecks_to_the_relay(Oid beside_oid)
+{
+	Relation	beside = table_open(beside_oid, NoLock);
+	TriggerDesc *triggers = beside->trigdesc;
+	List	   *rechecks = NIL;
+	Datum		disabled = CharGetDatum(TRIGGER_DISABLED);
+
+	for (int nth = 0; triggers != NULL && nth < triggers->numtriggers; nth++)
+	{
+		if (OidIsValid(triggers->triggers[nth].tgconstrindid) && triggers->triggers[nth].tgenabled != TRIGGER_DISABLED)
+			rechecks = lappend_oid(rechecks, triggers->triggers[nth].tgoid);
+	}
+	table_close(beside, NoLock);
+	foreach_oid(recheck_oid, rechecks)
+		change_layer_trigger(beside_oid, recheck_oid, 1, (const int[]) {Anum_pg_trigger_tgenabled}, &disabled);
+}
+
 static void
 change_layer_trigger(Oid layer_oid, Oid trigger_oid, int column_count, const int *columns, const Datum *values)
 {
@@ -585,7 +603,9 @@ relay(FunctionCallInfo fcinfo, bool of_a_key_move)
 	relay_under_way = true;
 	PG_TRY();
 	{
-		if (RI_FKey_trigger_type(trigger->tgfoid) == RI_TRIGGER_NONE)
+		if (trigger->tgfoid == F_UNIQUE_KEY_RECHECK)
+			rowbranch_ask_about_the_value(&event, trigger->tgconstrindid);
+		else if (RI_FKey_trigger_type(trigger->tgfoid) == RI_TRIGGER_NONE)
 			rowbranch_call_after_row_trigger(&event, trigger);
 		else if (!event.is_of_a_layer_left_behind)
 			relay_key(&event, trigger, of_a_key_move);

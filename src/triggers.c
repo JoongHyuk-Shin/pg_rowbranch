@@ -29,6 +29,7 @@ typedef struct FollowedTrigger
 {
 	Oid			table_oid;
 	Trigger    *trigger;
+	ValueWatched *value;
 	ExprState  *condition;
 	ExprContext *rows;
 	TupleTableSlot *old_row;
@@ -39,6 +40,7 @@ static bool is_fired_by_the_row(FunctionCallInfo asked);
 static bool is_row_of(Relation layer, TupleTableSlot *row);
 static FollowedTrigger *follow_trigger(Oid trigger_oid, ModifyTableState *writer);
 static bool is_asked_for_the_key(FollowedTrigger *followed, TupleTableSlot *old_row, TupleTableSlot *new_row);
+static bool is_asked_about_the_value(FollowedTrigger *followed, ModifyTableState *writer, TupleTableSlot *old_row, TupleTableSlot *new_row);
 static bool is_of_the_write(Trigger *trigger, int16 timing, int16 written, Bitmapset *assigned);
 static bool names_an_assigned_column(Trigger *trigger, Bitmapset *assigned);
 static bool condition_holds(Relation table, Trigger *trigger, TupleTableSlot *old_row, TupleTableSlot *new_row);
@@ -110,6 +112,8 @@ is_fired_by_the_row(FunctionCallInfo asked)
 		(void) rowbranch_store_row_of_the_table(new_row, written_rows->ecxt_outertuple);
 	if (RI_FKey_trigger_type(followed->trigger->tgfoid) != RI_TRIGGER_NONE)
 		return is_asked_for_the_key(followed, old_row, new_row);
+	if (followed->value != NULL)
+		return new_row != NULL && is_asked_about_the_value(followed, writer, old_row, new_row);
 	if (rowbranch_statement.is_of_a_merge)
 		return false;
 	ResetExprContext(followed->rows);
@@ -134,6 +138,8 @@ follow_trigger(Oid trigger_oid, ModifyTableState *writer)
 
 	followed->table_oid = RelationGetRelid(table);
 	followed->trigger = rowbranch_copy_trigger(table, trigger_oid);
+	if (followed->trigger != NULL && followed->trigger->tgfoid == F_UNIQUE_KEY_RECHECK)
+		followed->value = rowbranch_watch_the_value(table, followed->trigger->tgconstrindid, writer);
 	followed->rows = CreateExprContext(estate);
 	followed->old_row = rowbranch_empty_row_of(table, CreateTupleDescCopy(RelationGetDescr(table)));
 	followed->new_row = rowbranch_empty_row_of(table, CreateTupleDescCopy(RelationGetDescr(table)));
@@ -154,6 +160,16 @@ is_asked_for_the_key(FollowedTrigger *followed, TupleTableSlot *old_row, TupleTa
 		return true;
 	table = table_open(followed->table_oid, NoLock);
 	is_asked = RI_FKey_pk_upd_check_required(followed->trigger, table, old_row, new_row);
+	table_close(table, NoLock);
+	return is_asked;
+}
+
+static bool
+is_asked_about_the_value(FollowedTrigger *followed, ModifyTableState *writer, TupleTableSlot *old_row, TupleTableSlot *new_row)
+{
+	Relation	table = table_open(followed->table_oid, NoLock);
+	bool		is_asked = rowbranch_is_asked_about_the_value(followed->value, table, writer, old_row, new_row);
+
 	table_close(table, NoLock);
 	return is_asked;
 }

@@ -54,6 +54,8 @@ typedef struct RowbranchRowEvent
 	bool		is_of_a_layer_left_behind;
 } RowbranchRowEvent;
 
+typedef struct ValueWatched ValueWatched;
+
 typedef struct RowbranchPin
 {
 	int64		seq;
@@ -150,6 +152,10 @@ extern void rowbranch_refuse_to_move_keys_under_triggers(Oid table_oid);
 extern void rowbranch_silence_triggers(EState *estate);
 extern bool rowbranch_call_before_row_triggers(RowbranchRowEvent *event, HeapTuple *replaced);
 extern void rowbranch_call_after_row_trigger(RowbranchRowEvent *event, Trigger *trigger);
+extern ValueWatched *rowbranch_watch_the_value(Relation table, Oid index_oid, ModifyTableState *writer);
+extern bool rowbranch_is_asked_about_the_value(ValueWatched *watched, Relation table, ModifyTableState *writer, TupleTableSlot *old_row, TupleTableSlot *new_row);
+extern void rowbranch_ask_about_the_value(RowbranchRowEvent *event, Oid index_oid);
+extern void rowbranch_leave_rechecks_to_the_relay(Oid beside_oid);
 extern void rowbranch_put_in_transition_tables(RowbranchRowEvent *event);
 extern void rowbranch_watch_write(ModifyTableState *writer, bool is_of_a_merge);
 extern void rowbranch_call_truncate_triggers(Oid table_oid, bool is_over);

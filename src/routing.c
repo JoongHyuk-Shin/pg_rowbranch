@@ -838,7 +838,7 @@ every_index_that_holds(Oid layer_oid)
 	{
 		Relation	index = index_open(index_oid, AccessShareLock);
 
-		if (index->rd_index->indisunique || index->rd_index->indisexclusion)
+		if ((index->rd_index->indisunique || index->rd_index->indisexclusion) && index->rd_index->indimmediate)
 			holding = lappend_oid(holding, index_oid);
 		index_close(index, NoLock);
 	}
@@ -1704,10 +1704,15 @@ refuse_index_not_held(ConflictTarget *met, Query *layer_write, Relation table)
 
 	for (int nth = TEMPLATE_CHECKS_AHEAD_OF_VALUES; nth < list_length(layer_write->returningList); nth++)
 		held = lappend_oid(held, index_of_the_check(layer_write, nth, &copy_name));
-	foreach(cell, list_difference_oid(met->other_indexes, held))
+	foreach(cell, met->is_every_index ? RelationGetIndexList(table) : list_difference_oid(met->other_indexes, held))
 	{
 		Relation	index = index_open(lfirst_oid(cell), AccessShareLock);
 
+		if (met->is_every_index && index->rd_index->indimmediate)
+		{
+			index_close(index, NoLock);
+			continue;
+		}
 		if (!index->rd_index->indimmediate)
 			ereport(ERROR,
 					(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),

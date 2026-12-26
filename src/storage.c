@@ -26,6 +26,7 @@
 #include "catalog/objectaddress.h"
 #include "catalog/objectaccess.h"
 #include "catalog/pg_opclass.h"
+#include "catalog/pg_operator.h"
 #include "catalog/pg_proc.h"
 #include "commands/extension.h"
 #include "catalog/pg_am.h"
@@ -48,6 +49,7 @@
 #include "parser/parser.h"
 #include "replication/logicalworker.h"
 #include "utils/acl.h"
+#include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/guc.h"
@@ -113,6 +115,11 @@ static void start_the_next_transaction(MemoryContext of_the_portal);
 static void drop_concurrently(Oid copy_oid);
 static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool concurrently);
 static void define_copy(IndexStmt *copy, Oid beside_oid, Oid index_oid, Oid table_oid);
+static void exclude_the_same_values(IndexStmt *copy, Relation unique_index, Oid beside_oid);
+static IndexElem *is_null(Node *column);
+static Node *column_as_its_base_type(Oid beside_oid, AttrNumber attnum);
+static Node *column_with_null_as_a_value(Oid beside_oid, AttrNumber attnum);
+static List *qualified_name_of_the_operator(Oid operator_oid);
 static void exclude_among_one_branch(IndexStmt *copy, const char *excludes_by, Oid beside_oid);
 static bool every_operator_is_of(Relation index, Oid access_method, int strategy);
 static bool every_class_is_known(HeapTuple index);
@@ -458,6 +465,7 @@ rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 	AtEOXact_GUC(false, settings_level);
 	SetUserIdAndSecContext(caller, caller_context);
 	CommandCounterIncrement();
+	rowbranch_leave_rechecks_to_the_relay(beside_oid);
 	PG_RETURN_VOID();
 }
 
@@ -826,6 +834,7 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	Relation	table = try_table_open(table_oid, AccessShareLock);
 	Relation	index_of_the_table;
 	IndexStmt  *copy;
+	bool		is_deferrable;
 
 	if (table == NULL)
 		return;
@@ -847,6 +856,7 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	table_close(table, NoLock);
 	copy->idxname = named;
 	copy->concurrent = concurrently;
+	is_deferrable = unique_among_live_rows && !index_of_the_table->rd_index->indimmediate;
 	if (unique_among_live_rows)
 	{
 		Node	   *is_live = (Node *) makeBoolExpr(NOT_EXPR, list_make1(makeVar(1, get_attnum(beside_oid, "rb_dead"), BOOLOID, -1, InvalidOid, 0)), -1);
@@ -861,8 +871,10 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	}
 	copy->iswithoutoverlaps = false;
 	copy->isconstraint = false;
-	copy->deferrable = false;
-	copy->initdeferred = false;
+	copy->deferrable = is_deferrable;
+	copy->initdeferred = is_deferrable;
+	if (is_deferrable && copy->unique)
+		exclude_the_same_values(copy, index_of_the_table, beside_oid);
 	if (excludes_by != NULL)
 		exclude_among_one_branch(copy, excludes_by, beside_oid);
 	else
@@ -882,6 +894,8 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 		DefineIndex(beside_oid, copy, InvalidOid, InvalidOid, InvalidOid, -1, false, false, true, false, true);
 	else
 		define_copy(copy, beside_oid, index_oid, table_oid);
+	if (is_deferrable)
+		rowbranch_leave_rechecks_to_the_relay(beside_oid);
 }
 
 static void
@@ -909,6 +923,113 @@ define_copy(IndexStmt *copy, Oid beside_oid, Oid index_oid, Oid table_oid)
 		ReThrowError(raised);
 	}
 	PG_END_TRY();
+}
+
+static void
+exclude_the_same_values(IndexStmt *copy, Relation unique_index, Oid beside_oid)
+{
+	int			place = 0;
+	List	   *nulls_apart = NIL;
+
+	foreach_node(IndexElem, element, copy->indexParams)
+	{
+		Oid			equality = get_opfamily_member(unique_index->rd_opfamily[place], unique_index->rd_opcintype[place], unique_index->rd_opcintype[place], BTEqualStrategyNumber);
+
+		if (copy->nulls_not_distinct)
+		{
+			element->expr = column_with_null_as_a_value(beside_oid, get_attnum(beside_oid, element->name));
+			element->name = NULL;
+			element->opclass = element->opclassopts = NIL;
+			if (IsA(element->expr, ArrayExpr))
+				equality = ARRAY_EQ_OP;
+			else
+				nulls_apart = lappend(nulls_apart, is_null(linitial(castNode(CoalesceExpr, element->expr)->args)));
+		}
+		else if (unique_index->rd_opcintype[place] == ANYENUMOID)
+		{
+			element->expr = column_as_its_base_type(beside_oid, get_attnum(beside_oid, element->name));
+			element->name = NULL;
+		}
+		copy->excludeOpNames = lappend(copy->excludeOpNames, qualified_name_of_the_operator(equality));
+		place++;
+	}
+	foreach_node(IndexElem, element, nulls_apart)
+	{
+		copy->indexParams = lappend(copy->indexParams, element);
+		copy->excludeOpNames = lappend(copy->excludeOpNames, qualified_name_of_the_operator(BooleanEqualOperator));
+	}
+	copy->unique = false;
+	copy->nulls_not_distinct = false;
+}
+
+static IndexElem *
+is_null(Node *column)
+{
+	IndexElem  *element = makeNode(IndexElem);
+	NullTest   *test = makeNode(NullTest);
+
+	test->arg = (Expr *) copyObject(column);
+	test->nulltesttype = IS_NULL;
+	test->location = -1;
+	element->expr = (Node *) test;
+	return element;
+}
+
+static Node *
+column_as_its_base_type(Oid beside_oid, AttrNumber attnum)
+{
+	Oid			type_oid;
+	int32		modifier;
+	Oid			collation_oid;
+
+	get_atttypetypmodcoll(beside_oid, attnum, &type_oid, &modifier, &collation_oid);
+	return applyRelabelType((Node *) makeVar(1, attnum, type_oid, modifier, collation_oid, 0), getBaseType(type_oid), -1, collation_oid, COERCE_EXPLICIT_CAST, -1, false);
+}
+
+static Node *
+column_with_null_as_a_value(Oid beside_oid, AttrNumber attnum)
+{
+	Oid			type_oid;
+	int32		modifier;
+	Oid			collation_oid;
+	Node	   *column;
+	Oid			array_type;
+
+	get_atttypetypmodcoll(beside_oid, attnum, &type_oid, &modifier, &collation_oid);
+	column = (Node *) makeVar(1, attnum, type_oid, modifier, collation_oid, 0);
+	array_type = get_array_type(type_oid);
+	if (OidIsValid(array_type))
+	{
+		ArrayExpr  *around_it = makeNode(ArrayExpr);
+
+		around_it->element_typeid = type_oid;
+		around_it->array_typeid = array_type;
+		around_it->array_collid = collation_oid;
+		around_it->elements = list_make1(column);
+		around_it->location = -1;
+		return (Node *) around_it;
+	}
+	else
+	{
+		CoalesceExpr *or_empty = makeNode(CoalesceExpr);
+
+		or_empty->coalescetype = type_oid;
+		or_empty->coalescecollid = collation_oid;
+		or_empty->args = list_make2(column, makeConst(type_oid, -1, collation_oid, -1, PointerGetDatum(construct_empty_array(get_element_type(type_oid))), false, false));
+		or_empty->location = -1;
+		return (Node *) or_empty;
+	}
+}
+
+static List *
+qualified_name_of_the_operator(Oid operator_oid)
+{
+	HeapTuple	tuple = SearchSysCache1(OPEROID, ObjectIdGetDatum(operator_oid));
+	Form_pg_operator found = (Form_pg_operator) GETSTRUCT(tuple);
+	List	   *name = list_make2(makeString(get_namespace_name(found->oprnamespace)), makeString(pstrdup(NameStr(found->oprname))));
+
+	ReleaseSysCache(tuple);
+	return name;
 }
 
 static void

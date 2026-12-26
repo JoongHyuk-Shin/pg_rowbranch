@@ -438,10 +438,11 @@ SELECT rowbranch.enable('moods');
 (1 row)
 
 SELECT * FROM held_beside('moods');
-                                  holds                                   
---------------------------------------------------------------------------
+                                                holds                                                
+-----------------------------------------------------------------------------------------------------
  EXCLUDE USING btree (rb_layer WITH =, felt WITH =) WHERE ((NOT rb_dead))
-(1 row)
+ EXCLUDE USING btree (rb_layer WITH =, n WITH =) WHERE ((NOT rb_dead)) DEFERRABLE INITIALLY DEFERRED
+(2 rows)
 
 CREATE FUNCTION mood_number(mood) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT 1';
 CREATE CAST (mood AS integer) WITH FUNCTION mood_number(mood) AS IMPLICIT;
@@ -453,7 +454,7 @@ SELECT rowbranch.create_branch('moody');
 (1 row)
 
 SET rowbranch.branch = 'moody';
-INSERT INTO moods VALUES (2, 'cross', 1);
+INSERT INTO moods VALUES (2, 'cross', 2);
 SELECT tried('INSERT INTO moods VALUES (3, ''calm'', 1)');
                                                                                  tried                                                                                 
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------

@@ -1,0 +1,245 @@
+\set VERBOSITY terse
+SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS pg_rowbranch;
+RESET client_min_messages;
+CREATE SCHEMA plain;
+CREATE SCHEMA held;
+SELECT format('SET search_path = %s;', s),
+       'CREATE TABLE seat (id integer PRIMARY KEY, place integer, turn integer, span int4range, note text, CONSTRAINT seat_place UNIQUE (place) DEFERRABLE, CONSTRAINT seat_turn UNIQUE (turn) DEFERRABLE INITIALLY DEFERRED, CONSTRAINT seat_span EXCLUDE USING gist (span WITH &&) WHERE (note IS NULL) DEFERRABLE)',
+       'CREATE TABLE pass (id integer PRIMARY KEY, code text, zones integer[], CONSTRAINT pass_code UNIQUE NULLS NOT DISTINCT (code, zones) DEFERRABLE INITIALLY DEFERRED)',
+       'INSERT INTO seat SELECT n, n, n, int4range(n * 10, n * 10 + 5) FROM generate_series(1, 5) AS n',
+       'INSERT INTO pass VALUES (1, NULL, NULL), (2, ''a'', NULL), (3, ''a'', ''{1}'')'
+  FROM unnest(ARRAY['plain', 'held']) AS s \gexec
+SET search_path = held, public;
+SELECT rowbranch.enable('seat'), rowbranch.enable('pass');
+SELECT rowbranch.create_branch('b');
+\pset format unaligned
+SELECT c.relname LIKE 'layer%' AS on_the_layer, pg_get_constraintdef(k.oid) AS holds
+  FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
+ WHERE c.relnamespace = 'rowbranch_storage'::regnamespace AND k.contype = 'x' ORDER BY k.oid;
+\pset format aligned
+
+CREATE FUNCTION answers_of(schema_name text, statements text[]) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    answers text[] := '{}';
+    stated text;
+    code text;
+    said text;
+    shown text;
+    written bigint;
+BEGIN
+    PERFORM set_config('search_path', schema_name || ', public', true);
+    BEGIN
+        FOREACH stated IN ARRAY statements || 'SET CONSTRAINTS ALL IMMEDIATE'::text LOOP
+            EXECUTE stated;
+            GET DIAGNOSTICS written = ROW_COUNT;
+            answers := answers || CASE WHEN stated LIKE 'SET %' THEN 'set' ELSE written || ' written' END;
+        END LOOP;
+        SELECT string_agg(s::text, ' ' ORDER BY s.id) INTO said FROM seat s;
+        SELECT concat_ws(' ', said, string_agg(p::text, ' ' ORDER BY p.id)) INTO said FROM pass p;
+        RAISE EXCEPTION USING ERRCODE = 'ZZ999', MESSAGE = md5(said);
+    EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS code = RETURNED_SQLSTATE, said = MESSAGE_TEXT, shown = PG_EXCEPTION_DETAIL;
+        answers := answers || CASE WHEN code = 'ZZ999' THEN 'rows ' || said ELSE concat_ws(' ', code, said, shown) END;
+    END;
+    RETURN array_to_string(answers, ', ');
+END
+$$;
+CREATE TABLE cases (place integer GENERATED ALWAYS AS IDENTITY, what text, statements text[]);
+INSERT INTO cases (what, statements) VALUES
+    ('two values change places in one statement', ARRAY['UPDATE seat SET place = 3 - place WHERE id IN (1, 2)']),
+    ('two values change places in two statements, asked at the end of each', ARRAY['UPDATE seat SET place = 2 WHERE id = 1', 'UPDATE seat SET place = 1 WHERE id = 2']),
+    ('the same, asked later', ARRAY['SET CONSTRAINTS seat_place DEFERRED', 'UPDATE seat SET place = 2 WHERE id = 1', 'UPDATE seat SET place = 1 WHERE id = 2']),
+    ('two values change places in two statements, asked at the commit', ARRAY['UPDATE seat SET turn = 2 WHERE id = 1', 'UPDATE seat SET turn = 1 WHERE id = 2']),
+    ('two spans change places', ARRAY['UPDATE seat SET span = int4range(30 - lower(span), 35 - lower(span)) WHERE id IN (1, 2)']),
+    ('a value of an inherited row', ARRAY['INSERT INTO seat (id, place) VALUES (6, 1)']),
+    ('a value of a row of the branch', ARRAY['INSERT INTO seat (id, place) VALUES (6, 60)', 'INSERT INTO seat (id, place) VALUES (7, 60)']),
+    ('a value of an inherited row, asked at the commit', ARRAY['INSERT INTO seat (id, turn) VALUES (6, 1)', 'INSERT INTO seat (id, turn) VALUES (7, 70)']),
+    ('a value of an inherited row, asked when the constraint is set', ARRAY['INSERT INTO seat (id, turn) VALUES (6, 1)', 'SET CONSTRAINTS seat_turn IMMEDIATE', 'INSERT INTO seat (id) VALUES (8)']),
+    ('a span of an inherited row', ARRAY['UPDATE seat SET span = ''[21,23)'' WHERE id = 1']),
+    ('a span outside the condition of the constraint', ARRAY['UPDATE seat SET span = ''[21,23)'', note = ''x'' WHERE id = 1', 'UPDATE seat SET note = NULL WHERE id = 1']),
+    ('a value given up before the commit', ARRAY['INSERT INTO seat (id, turn) VALUES (6, 1)', 'DELETE FROM seat WHERE id = 1']),
+    ('a new row taken back before the commit', ARRAY['INSERT INTO seat (id, turn) VALUES (6, 1)', 'DELETE FROM seat WHERE id = 6']),
+    ('a new row changed before the commit', ARRAY['INSERT INTO seat (id, turn) VALUES (6, 1)', 'UPDATE seat SET turn = 6 WHERE id = 6']),
+    ('a row under another key', ARRAY['UPDATE seat SET id = 6, turn = 1 WHERE id = 2']),
+    ('every row under another key', ARRAY['UPDATE seat SET id = id + 10']),
+    ('another column', ARRAY['UPDATE seat SET note = ''x''', 'INSERT INTO seat (id) VALUES (6), (7)']),
+    ('ON CONFLICT without a target', ARRAY['INSERT INTO seat (id, turn) VALUES (6, 6) ON CONFLICT DO NOTHING']),
+    ('ON CONFLICT with the constraint as its target', ARRAY['INSERT INTO seat (id, turn) VALUES (6, 6) ON CONFLICT (turn) DO NOTHING']),
+    ('ON CONFLICT with the key as its target', ARRAY['INSERT INTO seat (id, turn) VALUES (1, 2) ON CONFLICT (id) DO UPDATE SET turn = excluded.turn']),
+    ('MERGE', ARRAY['MERGE INTO seat USING (VALUES (1, 2), (6, 6)) AS given (id, turn) ON seat.id = given.id WHEN MATCHED THEN UPDATE SET turn = given.turn WHEN NOT MATCHED THEN INSERT (id, turn) VALUES (given.id, given.turn)']),
+    ('null is a value', ARRAY['INSERT INTO pass VALUES (4, NULL, NULL)']),
+    ('null in one of two columns', ARRAY['INSERT INTO pass VALUES (4, ''a'', NULL)']),
+    ('null is not an empty array', ARRAY['INSERT INTO pass VALUES (4, ''b'', NULL), (5, ''b'', ''{}'')']);
+SET rowbranch.branch = 'b';
+SELECT c.what, answered.on_the_plain_table, CASE WHEN answered.on_the_branch <> answered.on_the_plain_table THEN answered.on_the_branch END AS otherwise_on_the_branch
+  FROM cases c CROSS JOIN LATERAL (SELECT answers_of('plain', c.statements), answers_of('held', c.statements)) AS answered (on_the_plain_table, on_the_branch) ORDER BY c.place;
+CREATE FUNCTION plan_of_the_question(held_by regclass) RETURNS json LANGUAGE plpgsql SET enable_seqscan = off AS $$
+DECLARE
+    plan json;
+BEGIN
+    EXECUTE (SELECT 'EXPLAIN (COSTS OFF, GENERIC_PLAN, FORMAT JSON) ' || question FROM rowbranch.question_about_a_value(held_by)) INTO plan;
+    RETURN plan;
+END
+$$;
+SELECT plan_of_the_question('pass_code')::text ~ '"Index Cond": "[^"]*ARRAY\[code\]' AS reads_the_rows_of_the_branch_by_their_index;
+
+BEGIN;
+INSERT INTO plain.seat (id, turn) VALUES (6, 1);
+COMMIT;
+BEGIN;
+INSERT INTO seat (id, turn) VALUES (6, 1);
+COMMIT;
+BEGIN;
+INSERT INTO seat (id, turn) VALUES (6, 1);
+ALTER TABLE seat RENAME CONSTRAINT seat_turn TO seat_round;
+SET CONSTRAINTS seat_round IMMEDIATE;
+ROLLBACK;
+BEGIN;
+INSERT INTO seat (id, turn) VALUES (6, 6);
+ALTER TABLE seat ADD COLUMN extra integer;
+ROLLBACK;
+
+SELECT rowbranch.create_branch('under', 'b');
+BEGIN;
+INSERT INTO seat (id, turn) VALUES (6, 6);
+SET LOCAL rowbranch.branch = 'under';
+INSERT INTO seat (id, turn) VALUES (7, 6);
+COMMIT;
+BEGIN;
+INSERT INTO seat (id, turn) VALUES (8, 7);
+SET LOCAL rowbranch.branch = 'under';
+INSERT INTO seat (id, turn) VALUES (8, 6);
+COMMIT;
+
+CREATE ROLE regress_rb_sitter;
+GRANT USAGE ON SCHEMA held, plain TO regress_rb_sitter;
+GRANT INSERT ON seat, plain.seat TO regress_rb_sitter;
+ALTER TABLE seat ENABLE ROW LEVEL SECURITY;
+CREATE POLICY writes_only ON seat TO regress_rb_sitter USING (false) WITH CHECK (true);
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+INSERT INTO seat (id, turn) VALUES (9, 1);
+SET ROLE regress_rb_sitter;
+INSERT INTO plain.seat (id, turn) VALUES (9, 1);
+INSERT INTO seat (id, turn) VALUES (9, 1);
+INSERT INTO plain.seat (id, span) VALUES (9, '[11,12)');
+INSERT INTO seat (id, span) VALUES (9, '[11,12)');
+RESET ROLE;
+INSERT INTO seat (id, turn) VALUES (9, 1);
+\set VERBOSITY terse
+ALTER TABLE seat DISABLE ROW LEVEL SECURITY;
+
+BEGIN;
+INSERT INTO seat (id, turn) VALUES (9, 1);
+SELECT rowbranch.create_branch('never', 'b');
+ROLLBACK;
+BEGIN;
+INSERT INTO seat (id, turn) VALUES (9, 1);
+SELECT rowbranch.merge('b');
+ROLLBACK;
+RESET rowbranch.branch;
+BEGIN;
+INSERT INTO seat (id, turn) VALUES (9, 1);
+SET LOCAL rowbranch.branch = 'b';
+SELECT rowbranch.merge_from('main');
+ROLLBACK;
+BEGIN;
+INSERT INTO seat (id, turn) VALUES (9, 9);
+SELECT rowbranch.create_branch('at_once');
+COMMIT;
+
+SELECT rowbranch.create_branch('taker');
+UPDATE seat SET place = 3 - place WHERE id IN (1, 2);
+SET rowbranch.branch = 'taker';
+UPDATE seat SET note = 'x' WHERE id IN (1, 2);
+SELECT rowbranch.merge_from('main');
+SELECT id, place, note FROM seat WHERE id IN (1, 2) ORDER BY id;
+INSERT INTO seat (id, turn) VALUES (10, 100);
+RESET rowbranch.branch;
+INSERT INTO seat (id, turn) VALUES (11, 100);
+SET rowbranch.branch = 'taker';
+SELECT rowbranch.merge_from('main');
+UPDATE seat SET place = 9 - place WHERE id IN (4, 5);
+UPDATE seat SET turn = 10 WHERE id = 10;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('taker');
+SELECT id, place, turn FROM seat WHERE id IN (4, 5, 10) ORDER BY id;
+
+SELECT rowbranch.create_branch('owner'), rowbranch.create_branch('under_owner', 'owner');
+SET rowbranch.branch = 'owner';
+UPDATE seat SET turn = 30 WHERE id = 3;
+UPDATE seat SET place = 70 WHERE id = 4;
+RESET rowbranch.branch;
+UPDATE seat SET place = 70 WHERE id = 3;
+SET rowbranch.branch = 'owner';
+SELECT rowbranch.merge_from('main');
+UPDATE seat SET place = 71, span = '[401,403)' WHERE id = 4;
+RESET rowbranch.branch;
+UPDATE seat SET span = '[400,402)' WHERE id = 3;
+SET rowbranch.branch = 'owner';
+SELECT rowbranch.merge_from('main');
+UPDATE seat SET span = '[402,403)' WHERE id = 4;
+SELECT rowbranch.create_branch('under_the_owner', 'owner');
+BEGIN;
+UPDATE seat SET turn = 31 WHERE id = 4;
+UPDATE seat SET turn = 31 WHERE id = 5;
+UPDATE seat SET turn = 32 WHERE id = 4;
+SELECT rowbranch.merge_from('main');
+UPDATE seat SET turn = 33 WHERE id = 5;
+UPDATE seat SET turn = 31 WHERE id = 4;
+COMMIT;
+SELECT id, place, turn, span FROM seat WHERE id IN (3, 4, 5) ORDER BY id;
+SET search_path = held, public, plain;
+INSERT INTO seat (id, turn) VALUES (12, 31);
+SET search_path = held, public;
+RESET rowbranch.branch;
+
+CREATE TYPE public.shade AS ENUM ('red', 'green', 'blue');
+CREATE DOMAIN public.paint AS public.shade;
+CREATE TABLE door (id integer PRIMARY KEY, colour public.paint, inside public.paint DEFAULT 'red', CONSTRAINT door_colour UNIQUE (colour, inside) DEFERRABLE);
+INSERT INTO door VALUES (1, 'red'), (2, 'green');
+SELECT rowbranch.enable('door');
+SET rowbranch.branch = 'owner';
+UPDATE door SET colour = (CASE id WHEN 1 THEN 'green' ELSE 'red' END)::public.paint;
+INSERT INTO door VALUES (3, 'green');
+INSERT INTO door VALUES (3, 'blue'), (4, 'blue');
+RESET rowbranch.branch;
+ALTER TABLE door ALTER COLUMN inside TYPE public.shade;
+SELECT rowbranch.drop_branch('under_the_owner'), rowbranch.drop_branch('under_owner'), rowbranch.drop_branch('owner');
+
+ALTER TABLE seat ADD COLUMN row_number integer;
+SET rowbranch.branch = 'taker';
+UPDATE seat SET row_number = 1 WHERE id IN (4, 5);
+RESET rowbranch.branch;
+ALTER TABLE seat ADD CONSTRAINT seat_row UNIQUE (row_number) DEFERRABLE;
+SET rowbranch.branch = 'taker';
+UPDATE seat SET row_number = 2 WHERE id = 5;
+RESET rowbranch.branch;
+ALTER TABLE seat ADD CONSTRAINT seat_row UNIQUE (row_number) DEFERRABLE;
+SET rowbranch.branch = 'taker';
+UPDATE seat SET row_number = 1 WHERE id = 5;
+RESET rowbranch.branch;
+ALTER TABLE seat DROP CONSTRAINT seat_row, ADD CONSTRAINT seat_row UNIQUE (row_number);
+SET rowbranch.branch = 'taker';
+UPDATE seat SET row_number = 1 WHERE id = 5;
+RESET rowbranch.branch;
+ALTER TABLE seat DROP CONSTRAINT seat_span, ADD CONSTRAINT seat_span EXCLUDE USING gist (span WITH &&) WHERE (note IS NULL);
+SET rowbranch.branch = 'taker';
+UPDATE seat SET span = '[90,92)' WHERE id = 4;
+UPDATE seat SET span = '[91,93)' WHERE id = 5;
+INSERT INTO pass VALUES (4, 'b', NULL), (5, 'b', '{}');
+RESET rowbranch.branch;
+ALTER TABLE pass DROP CONSTRAINT pass_code;
+ALTER TABLE pass ADD CONSTRAINT pass_code UNIQUE NULLS NOT DISTINCT (code, zones) DEFERRABLE;
+SET rowbranch.branch = 'taker';
+INSERT INTO pass VALUES (6, 'b', NULL);
+INSERT INTO pass VALUES (6, 'b', '{}');
+RESET rowbranch.branch;
+
+SELECT rowbranch.drop_branch('under'), rowbranch.drop_branch('b'), rowbranch.drop_branch('at_once'), rowbranch.drop_branch('taker');
+DROP SCHEMA held, plain CASCADE;
+DROP DOMAIN public.paint;
+DROP TYPE public.shade;
+DROP OWNED BY regress_rb_sitter;
+DROP ROLE regress_rb_sitter;
