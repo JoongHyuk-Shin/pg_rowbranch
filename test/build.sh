@@ -3852,6 +3852,9 @@ BEGIN
   table_asked_about_before_enable_holds_it)
     OLD='	LockRelationOid(table_oid, ShareRowExclusiveLock);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  table_not_asked_for_again_once_enable_holds_it)
+    OLD='	require_table_of_the_caller(table_oid);
+	name_the_caller_sees' NEW='	name_the_caller_sees' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   triggers_of_a_remade_layer_left_to_the_next_command)
     in_function bring_in_step 'PERFORM rowbranch.follow_triggers(e, may_add_a_key) FROM rowbranch.enabled e WHERE e.relid = storage.relid;' '' ;;
   enabled_tables_read_ahead_of_their_triggers)

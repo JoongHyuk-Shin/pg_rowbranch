@@ -58,6 +58,7 @@ PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) WRITER_SECS="${WRITER_SECS:-3}"
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/foreign_keys.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/conflict_targets.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/ddl_beside_enable.sh" || status=1
+PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/calls_beside_drop.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/following_beside_ddl.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/rows_in_key_order.sh" || status=1
 PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/merge_sources.sh" || status=1
