@@ -140,6 +140,69 @@ SELECT rowbranch.drop_branch('after');
  
 (1 row)
 
+CREATE TYPE shade AS ENUM ('dark', 'light');
+CREATE CAST (integer AS date) WITHOUT FUNCTION;
+CREATE TABLE alone (id integer PRIMARY KEY, n text, tone text, page xml, day integer);
+INSERT INTO alone VALUES (1, '10', 'dark', NULL, 1), (2, 'none', 'light', NULL, 2), (3, 'none', 'red', NULL, 3);
+SELECT rowbranch.enable('alone');
+ enable 
+--------
+ 
+(1 row)
+
+UPDATE alone SET n = '20' WHERE id = 2;
+DELETE FROM alone WHERE id = 3;
+ALTER TABLE alone ALTER COLUMN n TYPE integer USING n::integer;
+ALTER TABLE alone ALTER COLUMN tone TYPE shade USING tone::shade, ADD CONSTRAINT not_too_many CHECK (n < 50);
+SELECT columns_not_in_step('alone');
+ columns_not_in_step 
+---------------------
+                   0
+(1 row)
+
+BEGIN;
+ALTER TABLE alone ALTER COLUMN page TYPE text;
+SELECT rowbranch.create_branch('beside_text');
+ create_branch 
+---------------
+ 
+(1 row)
+
+COMMIT;
+UPDATE alone SET n = 21, tone = 'dark' WHERE id = 2;
+SET rowbranch.branch = 'beside_text';
+SELECT * FROM alone ORDER BY id;
+ id | n  | tone  | page | day 
+----+----+-------+------+-----
+  1 | 10 | dark  |      |   1
+  2 | 20 | light |      |   2
+(2 rows)
+
+RESET rowbranch.branch;
+SELECT * FROM alone ORDER BY id;
+ id | n  | tone | page | day 
+----+----+------+------+-----
+  1 | 10 | dark |      |   1
+  2 | 21 | dark |      |   2
+(2 rows)
+
+ALTER TABLE alone ALTER COLUMN day TYPE date USING day::date;
+ERROR:  table public.alone, enabled for branching, cannot have its columns or its key changed this way while a branch exists
+SELECT rowbranch.drop_branch('beside_text');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+ALTER TABLE alone ALTER COLUMN day TYPE date USING day::date;
+SELECT id, day FROM alone ORDER BY id;
+ id |    day     
+----+------------
+  1 | 01-02-2000
+  2 | 01-03-2000
+(2 rows)
+
+DROP CAST (integer AS date);
 CREATE TABLE stock (id integer PRIMARY KEY, qty integer NOT NULL);
 INSERT INTO stock VALUES (1, 10), (2, 20), (3, 30);
 SELECT rowbranch.enable('stock');

@@ -44,6 +44,7 @@
 #include "nodes/nodeFuncs.h"
 #include "nodes/readfuncs.h"
 #include "optimizer/optimizer.h"
+#include "parser/parse_coerce.h"
 #include "parser/parse_func.h"
 #include "parser/parse_utilcmd.h"
 #include "parser/parser.h"
@@ -70,6 +71,7 @@ PG_FUNCTION_INFO_V1(rowbranch_drop_beside);
 PG_FUNCTION_INFO_V1(rowbranch_add_system_triggers);
 PG_FUNCTION_INFO_V1(rowbranch_leave_applied_row_out);
 PG_FUNCTION_INFO_V1(rowbranch_alter_as_the_owner);
+PG_FUNCTION_INFO_V1(rowbranch_is_cast_on_assignment);
 PG_FUNCTION_INFO_V1(rowbranch_copy_missing_value);
 PG_FUNCTION_INFO_V1(rowbranch_copy_generation_expression);
 PG_FUNCTION_INFO_V1(rowbranch_generation_expression_is_copied);
@@ -467,6 +469,15 @@ rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 	CommandCounterIncrement();
 	rowbranch_leave_rechecks_to_the_relay(beside_oid);
 	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_is_cast_on_assignment(PG_FUNCTION_ARGS)
+{
+	Oid			from_type = PG_GETARG_OID(0);
+	Oid			to_type = PG_GETARG_OID(1);
+
+	PG_RETURN_BOOL(can_coerce_type(1, &from_type, &to_type, COERCION_ASSIGNMENT));
 }
 
 Datum

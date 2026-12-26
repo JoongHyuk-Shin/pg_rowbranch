@@ -986,6 +986,15 @@ case "$mutation" in
   retyped_columns_not_followed)
     sed -i "s/ = ANY (i.indkey::smallint\[\])) THEN 'retyped'\$/ = ANY (i.indkey::smallint[])) THEN 'other'/" pg_rowbranch--0.2.sql
     grep -c " = ANY (i.indkey::smallint\[\])) THEN 'other'\$" pg_rowbranch--0.2.sql ;;
+  type_change_followed_without_its_using)
+    OLD='                     AND rowbranch.is_cast_on_assignment(s.atttypid, t.atttypid)
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  type_change_followed_by_a_cast_that_has_to_be_written)
+    OLD='can_coerce_type(1, &from_type, &to_type, COERCION_ASSIGNMENT)' NEW='can_coerce_type(1, &from_type, &to_type, COERCION_EXPLICIT)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  type_change_followed_by_a_written_cast_without_a_function)
+    OLD='AND rowbranch.is_cast_on_assignment(s.atttypid, t.atttypid)' NEW="AND (rowbranch.is_cast_on_assignment(s.atttypid, t.atttypid) OR EXISTS (SELECT 1 FROM pg_cast c WHERE c.castsource = s.atttypid AND c.casttarget = t.atttypid AND c.castmethod = 'b'))" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  type_change_followed_by_an_implicit_cast_alone)
+    OLD='can_coerce_type(1, &from_type, &to_type, COERCION_ASSIGNMENT)' NEW='can_coerce_type(1, &from_type, &to_type, COERCION_IMPLICIT)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   key_columns_retyped)
     sed -i "s/^                     AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = t.attrelid AND i.indisprimary AND t.attnum = ANY (i.indkey::smallint\[\])) THEN 'retyped'\$/                     AND true THEN 'retyped'/" pg_rowbranch--0.2.sql
     grep -c "^                     AND true THEN 'retyped'\$" pg_rowbranch--0.2.sql ;;
