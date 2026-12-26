@@ -212,7 +212,18 @@ ALTER TABLE door ALTER COLUMN inside TYPE public.shade;
 SELECT t.tgenabled AS copy_asks_by_itself_after_the_change
   FROM rowbranch.enabled e JOIN pg_trigger t ON t.tgrelid = e.layer AND t.tgfoid = 'unique_key_recheck'::regproc WHERE e.relid = 'door'::regclass GROUP BY 1;
 \pset format aligned
+CREATE TABLE booked (id integer PRIMARY KEY, during int4range, note text, CONSTRAINT booked_apart EXCLUDE USING gist (during WITH &&) DEFERRABLE);
+INSERT INTO booked VALUES (1, '[1,3)', 'main');
+SELECT rowbranch.enable('booked');
+ALTER TABLE booked ALTER COLUMN note TYPE varchar(10), ALTER COLUMN during TYPE int4range;
+SET rowbranch.branch = 'owner';
+BEGIN;
+SET CONSTRAINTS booked_apart DEFERRED;
+INSERT INTO booked VALUES (2, '[5,7)', 'one'), (3, '[6,8)', 'two');
+COMMIT;
+RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('under_the_owner'), rowbranch.drop_branch('under_owner'), rowbranch.drop_branch('owner');
+DROP TABLE booked;
 
 CREATE TYPE public.pair AS (one integer, other integer);
 CREATE TABLE slot (id integer PRIMARY KEY, place integer, is_held boolean, note text, colour public.shade, both_sides public.pair,

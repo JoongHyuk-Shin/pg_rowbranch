@@ -1681,6 +1681,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   copy_of_a_deferrable_constraint_asks_by_itself_after_a_change_of_type)
     sed -i 's/^\trowbranch_leave_rechecks_to_the_relay(beside_oid);$/\t(void) caller_context;/' src/storage.c
     grep -c '^	(void) caller_context;$' src/storage.c ;;
+  copy_of_a_deferrable_constraint_asks_by_itself_after_a_change_of_two_types)
+    OLD='	rowbranch_leave_rechecks_to_the_relay(beside_oid);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   copy_of_a_deferrable_constraint_takes_null_for_an_empty_array)
     sed -i 's/^\tforeach_node(IndexElem, element, nulls_apart)$/\tforeach_node(IndexElem, element, (List *) NIL)/' src/storage.c
     grep -c '^	foreach_node(IndexElem, element, (List \*) NIL)$' src/storage.c ;;

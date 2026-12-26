@@ -1129,6 +1129,7 @@ alter_beside(Rewrite *rewrite, Oid beside_oid, const char *name, List *commands)
 	}
 	PG_END_TRY();
 	CommandCounterIncrement();
+	rowbranch_leave_rechecks_to_the_relay(beside_oid);
 }
 
 static Oid
