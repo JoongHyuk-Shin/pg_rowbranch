@@ -62,6 +62,29 @@ typedef struct RowbranchPin
 
 typedef struct RowbranchKeyChange RowbranchKeyChange;
 typedef struct RowbranchKeyChanger RowbranchKeyChanger;
+typedef struct RowbranchKeyFinder RowbranchKeyFinder;
+
+#define RELATIONS_BESIDE 3
+
+typedef struct RowbranchBesides
+{
+	Oid			oids[RELATIONS_BESIDE];
+	int			fixed_columns[RELATIONS_BESIDE];
+} RowbranchBesides;
+
+typedef struct RowbranchDrawing
+{
+	Oid			table_oid;
+	AttrNumber	columns_before;
+	RelFileNumber stored_in;
+	Oid			drawn_by;
+	int			security_context;
+	char	   *path;
+	bool		is_under_way;
+	int			drawn_in;
+	ItemPointerData drawn_at;
+	struct RowbranchDrawing *outer;
+} RowbranchDrawing;
 
 typedef struct RowbranchWatch
 {
@@ -80,6 +103,7 @@ typedef struct RowbranchRewrite
 	uint64		rows_kept_before;
 	char	   *decisions_kept;
 	RowbranchWatch *watch;
+	RowbranchDrawing *drawing;
 } RowbranchRewrite;
 
 extern RowbranchRewrite rowbranch_rewrite;
@@ -132,6 +156,7 @@ extern void rowbranch_note_key_statement_of_the_table(void);
 extern bool rowbranch_is_enabled_table(Oid table_oid);
 extern void rowbranch_mark_as_replaced(Oid table_oid, const char *statement);
 extern void rowbranch_refuse_snapshot_older_than_the_mark(Snapshot snapshot, Oid table_oid);
+extern void rowbranch_refuse_snapshot_older_than_any_mark(Snapshot snapshot);
 extern Oid	rowbranch_owner_of_the_extension_schema(void);
 extern void rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as, TableReads table_reads);
 extern bool rowbranch_no_pin_can_need(int64 born_seq);
@@ -155,6 +180,12 @@ extern RowbranchKeyChanger *rowbranch_changer_of_keys(List *changes, int fixed_c
 extern void rowbranch_change_the_key(RowbranchKeyChanger *changer, TupleTableSlot *row, TupleTableSlot *changed_row);
 extern void rowbranch_end_changing_keys(RowbranchKeyChanger *changer);
 extern bool rowbranch_has_a_row_of_the_key(Relation table, HeapTuple row, TupleDesc columns, int fixed_columns, Snapshot now);
+extern RowbranchKeyFinder *rowbranch_finder_of_keys(Relation table, Snapshot now);
+extern TupleTableSlot *rowbranch_row_of_the_key(RowbranchKeyFinder *finder, TupleTableSlot *row, int fixed_columns);
+extern bool rowbranch_is_of_the_key_sought(RowbranchKeyFinder *finder, TupleTableSlot *row, int fixed_columns);
+extern void rowbranch_end_finding(RowbranchKeyFinder *finder);
+extern void rowbranch_give_what_was_drawn(RowbranchDrawing *noted, const RowbranchBesides *beside);
+extern void rowbranch_follow_what_is_drawn(void);
 extern void rowbranch_ask_every_key_to_stay(Relation relation, List *changes, int fixed_columns);
 extern void rowbranch_refuse_beside_a_branch(Oid table_oid, char *refused, const char *hint);
 extern void rowbranch_follow_catalog_changes(void);

@@ -49,6 +49,14 @@ struct RowbranchKeyChanger
 	List	   *columns;
 };
 
+struct RowbranchKeyFinder
+{
+	Relation	key;
+	IndexScanDesc scan;
+	ScanKeyData sought[INDEX_MAX_KEYS];
+	TupleTableSlot *found;
+};
+
 static Oid	equality_of_the_two_types(Relation table, const RowbranchKeyChange *change);
 static Node *changed_key(const RowbranchKeyChange *change, int fixed_columns);
 static Expr *is_the_same_key(const RowbranchKeyChange *change, int fixed_columns);
@@ -199,26 +207,66 @@ rowbranch_ask_every_key_to_stay(Relation relation, List *changes, int fixed_colu
 bool
 rowbranch_has_a_row_of_the_key(Relation table, HeapTuple row, TupleDesc columns, int fixed_columns, Snapshot now)
 {
-	Relation	key = index_open(RelationGetPrimaryKeyIndex(table, false), AccessShareLock);
-	int			key_columns = IndexRelationGetNumberOfKeyAttributes(key);
-	ScanKeyData sought[INDEX_MAX_KEYS];
-	IndexScanDesc scan = index_beginscan(table, key, now, NULL, key_columns, 0);
-	TupleTableSlot *found = table_slot_create(table, NULL);
+	RowbranchKeyFinder *finder = rowbranch_finder_of_keys(table, now);
+	TupleTableSlot *sought = MakeSingleTupleTableSlot(columns, &TTSOpsHeapTuple);
 	bool		is_there;
 
-	for (int position = 0; position < key_columns; position++)
+	ExecStoreHeapTuple(row, sought, false);
+	is_there = rowbranch_row_of_the_key(finder, sought, fixed_columns) != NULL;
+	ExecDropSingleTupleTableSlot(sought);
+	rowbranch_end_finding(finder);
+	return is_there;
+}
+
+RowbranchKeyFinder *
+rowbranch_finder_of_keys(Relation table, Snapshot now)
+{
+	RowbranchKeyFinder *finder = palloc0(sizeof(RowbranchKeyFinder));
+
+	finder->key = index_open(RelationGetPrimaryKeyIndex(table, false), AccessShareLock);
+	finder->scan = index_beginscan(table, finder->key, now, NULL, IndexRelationGetNumberOfKeyAttributes(finder->key), 0);
+	finder->found = table_slot_create(table, NULL);
+	for (int position = 0; position < IndexRelationGetNumberOfKeyAttributes(finder->key); position++)
 	{
-		Oid			input = key->rd_opcintype[position];
+		Oid			input = finder->key->rd_opcintype[position];
+
+		ScanKeyEntryInitialize(&finder->sought[position], 0, position + 1, BTEqualStrategyNumber, input, finder->key->rd_indcollation[position],
+							   get_opcode(get_opfamily_member(finder->key->rd_opfamily[position], input, input, BTEqualStrategyNumber)), (Datum) 0);
+	}
+	return finder;
+}
+
+TupleTableSlot *
+rowbranch_row_of_the_key(RowbranchKeyFinder *finder, TupleTableSlot *row, int fixed_columns)
+{
+	int			key_columns = IndexRelationGetNumberOfKeyAttributes(finder->key);
+	bool		is_null;
+
+	for (int position = 0; position < key_columns; position++)
+		finder->sought[position].sk_argument = slot_getattr(row, finder->key->rd_index->indkey.values[position] + fixed_columns, &is_null);
+	index_rescan(finder->scan, finder->sought, key_columns, NULL, 0);
+	return index_getnext_slot(finder->scan, ForwardScanDirection, finder->found) ? finder->found : NULL;
+}
+
+bool
+rowbranch_is_of_the_key_sought(RowbranchKeyFinder *finder, TupleTableSlot *row, int fixed_columns)
+{
+	for (int position = 0; position < IndexRelationGetNumberOfKeyAttributes(finder->key); position++)
+	{
+		ScanKey		sought = &finder->sought[position];
 		bool		is_null;
 
-		ScanKeyEntryInitialize(&sought[position], 0, position + 1, BTEqualStrategyNumber, input, key->rd_indcollation[position],
-							   get_opcode(get_opfamily_member(key->rd_opfamily[position], input, input, BTEqualStrategyNumber)),
-							   heap_getattr(row, key->rd_index->indkey.values[position] + fixed_columns, columns, &is_null));
+		if (!DatumGetBool(FunctionCall2Coll(&sought->sk_func, sought->sk_collation, sought->sk_argument,
+											slot_getattr(row, finder->key->rd_index->indkey.values[position] + fixed_columns, &is_null))))
+			return false;
 	}
-	index_rescan(scan, sought, key_columns, NULL, 0);
-	is_there = index_getnext_slot(scan, ForwardScanDirection, found);
-	index_endscan(scan);
-	ExecDropSingleTupleTableSlot(found);
-	index_close(key, NoLock);
-	return is_there;
+	return true;
+}
+
+void
+rowbranch_end_finding(RowbranchKeyFinder *finder)
+{
+	index_endscan(finder->scan);
+	ExecDropSingleTupleTableSlot(finder->found);
+	index_close(finder->key, NoLock);
 }

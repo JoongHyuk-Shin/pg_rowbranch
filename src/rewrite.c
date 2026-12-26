@@ -11,6 +11,7 @@
 #include "catalog/heap.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_attribute.h"
+#include "catalog/pg_proc.h"
 #include "catalog/pg_type.h"
 #include "commands/defrem.h"
 #include "commands/event_trigger.h"
@@ -32,6 +33,7 @@
 #include "tcop/utility.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
+#include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/relcache.h"
@@ -86,10 +88,13 @@ typedef struct Rewrite
 	bool		is_of_the_rows;
 	bool		has_generated;
 	bool		has_others;
+	bool		has_stable_default;
+	bool		draws;
+	RowbranchDrawing *drawing;
 	void		(*step) (struct Rewrite *rewrite, List *readers);
 } Rewrite;
 
-static const Beside relations_beside[] = {
+static const Beside relations_beside[RELATIONS_BESIDE] = {
 	{"hist_", 5, InvalidAttrNumber, InvalidAttrNumber, true},
 	{"layer_", 2, 1, 2, false},
 	{"lhist_", 7, 6, 7, true}
@@ -98,6 +103,10 @@ static const Beside relations_beside[] = {
 RowbranchRewrite rowbranch_rewrite = {0};
 
 static void keep_the_decisions(Rewrite *rewrite);
+static void note_drawing(Oid table_oid);
+static void draw_for(RowbranchDrawing *drawing);
+static void give_what_was_drawn(Rewrite *rewrite, List *readers);
+static void name_whoever_reads_the_key(RowbranchDrawing *drawing, ErrorData *raised, List *readers);
 static void follow(Oid table_oid);
 static RelFileNumber storage_of(Oid table_oid);
 static bool may_rewrite(AlterTableStmt *alter);
@@ -109,7 +118,7 @@ static void refuse_a_type_not_held_on_a_branch(Rewrite *rewrite, AttrNumber attn
 static bool keeps_the_value(Node *changed, AttrNumber attnum);
 static void sort_change_of_expression(Rewrite *rewrite, Relation table, AlterTableCmd *command);
 static void sort_new_column(Rewrite *rewrite, Relation table, AlterTableCmd *command);
-static bool is_constant(Relation table, ColumnDef *column, Node *stated_default);
+static char volatility_of(ColumnDef *column, Node *stated_default);
 static bool is_of_the_key(Relation table, AttrNumber attnum);
 static bool name_columns_alone(Node *node, Relation table);
 static ParseState *parse_state_of(Relation table, const char *query_string);
@@ -120,9 +129,11 @@ static void bring_in_step_for(Rewrite *rewrite, List *readers);
 static bool names_a_reader(const char *detail, List *readers);
 static bool is_of_the_server(ErrorData *raised);
 static void raise_for_the_reader(Rewrite *rewrite, ErrorData *raised, List *readers);
+static void tell_whose_row_it_is(ErrorData *raised, Reader *reader, Oid table_oid);
 static void rewrite_for(Rewrite *rewrite, List *readers);
 static void make_way(Rewrite *rewrite);
 static Tuplestorestate *leave_what_is_read(Rewrite *rewrite, const Beside *beside, Relation relation, List *readers, TupleDesc *columns_aside);
+static bool tells_of_no_row(const Beside *beside, HeapTuple row, TupleDesc columns);
 static bool is_read(const Beside *beside, HeapTuple row, TupleDesc columns, List *readers);
 static HeapTuple key_alone(HeapTuple row, TupleDesc columns, int fixed_columns, Bitmapset *key);
 static void put_back(Rewrite *rewrite, const Beside *beside, Relation relation, Tuplestorestate *aside, TupleDesc columns_aside);
@@ -139,26 +150,31 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 	ErrorData  *raised;
 	bool		passed;
 
-	rowbranch_rewrite = (RowbranchRewrite) {.watch = rowbranch_rewrite.watch};
+	rowbranch_rewrite = (RowbranchRewrite) {.watch = rowbranch_rewrite.watch,.drawing = rowbranch_rewrite.drawing};
 	if (alter->objtype != OBJECT_TABLE || !may_rewrite(alter))
 		return;
 	rewrite.table_oid = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));
 	if (!OidIsValid(rewrite.table_oid) || !rowbranch_is_enabled_table(rewrite.table_oid))
 		return;
 	sort_actions(&rewrite);
-	if ((!rewrite.is_of_the_rows && !rewrite.has_generated && rewrite.key_changes == NIL) || !is_a_branch_there())
+	rewrite.has_others |= rewrite.draws ? rewrite.is_of_the_rows || rewrite.has_generated || rewrite.key_changes != NIL : rewrite.has_stable_default;
+	if ((!rewrite.is_of_the_rows && !rewrite.has_generated && rewrite.key_changes == NIL && !rewrite.draws) || !is_a_branch_there())
 		return;
 	if (rewrite.has_others)
 	{
-		rowbranch_rewrite.hint = "Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.";
-		if (rewrite.has_generated || rewrite.key_changes != NIL)
+		rowbranch_rewrite.hint = rewrite.draws ?
+			"Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity, and others with a default or none, but no generated ones, and do nothing else." :
+			"Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.";
+		if (rewrite.has_generated || rewrite.key_changes != NIL || rewrite.draws)
 			rowbranch_refuse_beside_a_branch(rewrite.table_oid, "be rewritten", rowbranch_rewrite.hint);
 		return;
 	}
 	if (rewrite.followed != NIL)
 		hold_what_is_beside(rewrite.table_oid);
 	keep_the_decisions(&rewrite);
-	if (rewrite.followed == NIL)
+	if (rewrite.draws)
+		note_drawing(rewrite.table_oid);
+	if (rewrite.followed == NIL || rewrite.draws)
 	{
 		follow(rewrite.table_oid);
 		return;
@@ -242,6 +258,149 @@ rowbranch_renew_the_decisions(void)
 	CommandCounterIncrement();
 	rowbranch_call_as_the_owner_of_the_schema("renew_the_decisions", 4, argument_types, arguments);
 	rowbranch_drop_rows_kept_after(rowbranch_rewrite.rows_kept_before);
+}
+
+static void
+note_drawing(Oid table_oid)
+{
+	RowbranchDrawing *drawing = palloc0(sizeof(RowbranchDrawing));
+	Relation	table = table_open(table_oid, NoLock);
+
+	drawing->table_oid = table_oid;
+	drawing->columns_before = RelationGetDescr(table)->natts;
+	drawing->stored_in = table->rd_locator.relNumber;
+	table_close(table, NoLock);
+	GetUserIdAndSecContext(&drawing->drawn_by, &drawing->security_context);
+	drawing->path = pstrdup(namespace_search_path);
+	drawing->outer = rowbranch_rewrite.drawing;
+	rowbranch_rewrite.drawing = drawing;
+}
+
+void
+rowbranch_follow_what_is_drawn(void)
+{
+	for (RowbranchDrawing *drawing = rowbranch_rewrite.drawing; drawing != NULL; drawing = drawing->outer)
+	{
+		if (!rowbranch_is_enabled_table(drawing->table_oid) || get_attname(drawing->table_oid, drawing->columns_before + 1, true) == NULL)
+			continue;
+		if (drawing->is_under_way || storage_of(drawing->table_oid) == drawing->stored_in)
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("a DDL command cannot run while the rows of table \"%s\", enabled for branching, get the values of a new column", get_rel_name(drawing->table_oid))));
+		if (get_attname(relation_beside(&relations_beside[0], drawing->table_oid), drawing->columns_before + 1 + relations_beside[0].fixed_columns, true) == NULL)
+			draw_for(drawing);
+	}
+}
+
+static void
+draw_for(RowbranchDrawing *drawing)
+{
+	Rewrite		rewrite = {.table_oid = drawing->table_oid,.drawing = drawing,.step = give_what_was_drawn};
+	List	   *readers;
+	ErrorData  *raised;
+
+	CommandCounterIncrement();
+	ItemPointerSetInvalid(&drawing->drawn_at);
+	drawing->is_under_way = true;
+	readers = readers_of_the_branches(drawing->table_oid);
+	raised = run_apart(&rewrite, readers, true);
+	drawing->is_under_way = false;
+	if (raised != NULL && ItemPointerIsValid(&drawing->drawn_at) && !is_of_the_server(raised))
+		name_whoever_reads_the_key(drawing, raised, readers);
+	if (raised != NULL)
+		ReThrowError(raised);
+	rowbranch_note_rewritten(relation_beside(&relations_beside[1], drawing->table_oid), GetCurrentCommandId(false));
+}
+
+static void
+give_what_was_drawn(Rewrite *rewrite, List *readers)
+{
+	RowbranchDrawing *drawing = rewrite->drawing;
+	Oid			argument_types[1] = {REGCLASSOID};
+	Datum		arguments[1] = {ObjectIdGetDatum(drawing->table_oid)};
+	RowbranchBesides beside;
+	Tuplestorestate *aside[RELATIONS_BESIDE];
+	TupleDesc	columns_aside[RELATIONS_BESIDE];
+	Oid			caller;
+	int			caller_security_context;
+	int			settings_level;
+
+	for (int nth = 0; nth < RELATIONS_BESIDE; nth++)
+	{
+		Relation	relation;
+
+		beside.oids[nth] = relation_beside(&relations_beside[nth], drawing->table_oid);
+		beside.fixed_columns[nth] = relations_beside[nth].fixed_columns;
+		relation = table_open(beside.oids[nth], NoLock);
+		aside[nth] = leave_what_is_read(rewrite, &relations_beside[nth], relation, readers, &columns_aside[nth]);
+		table_close(relation, NoLock);
+	}
+	rowbranch_call_as_the_owner_of_the_schema("follow_columns_of", 1, argument_types, arguments);
+	CommandCounterIncrement();
+	GetUserIdAndSecContext(&caller, &caller_security_context);
+	SetUserIdAndSecContext(drawing->drawn_by, drawing->security_context);
+	settings_level = NewGUCNestLevel();
+	(void) set_config_option("search_path", drawing->path, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	rowbranch_give_what_was_drawn(drawing, &beside);
+	for (int nth = 0; nth < RELATIONS_BESIDE; nth++)
+	{
+		Relation	relation;
+
+		if (aside[nth] == NULL)
+			continue;
+		relation = table_open(beside.oids[nth], NoLock);
+		put_back(rewrite, &relations_beside[nth], relation, aside[nth], columns_aside[nth]);
+		table_close(relation, NoLock);
+		tuplestore_end(aside[nth]);
+	}
+	CommandCounterIncrement();
+	AtEOXact_GUC(false, settings_level);
+	SetUserIdAndSecContext(caller, caller_security_context);
+}
+
+static void
+name_whoever_reads_the_key(RowbranchDrawing *drawing, ErrorData *raised, List *readers)
+{
+	Relation	table = table_open(drawing->table_oid, NoLock);
+	Snapshot	now = RegisterSnapshot(GetLatestSnapshot());
+	RowbranchKeyFinder *finder = rowbranch_finder_of_keys(table, now);
+	Relation	drawn_in = table_open(relation_beside(&relations_beside[drawing->drawn_in], drawing->table_oid), NoLock);
+	TupleTableSlot *drawn_for = table_slot_create(drawn_in, NULL);
+	Reader	   *whose = NULL;
+
+	if (!table_tuple_fetch_row_version(drawn_in, &drawing->drawn_at, now, drawn_for))
+		elog(ERROR, "could not find the row that a value was drawn for");
+	(void) rowbranch_row_of_the_key(finder, drawn_for, relations_beside[drawing->drawn_in].fixed_columns);
+	for (int nth = 0; nth < RELATIONS_BESIDE && whose == NULL; nth++)
+	{
+		const Beside *beside = &relations_beside[nth];
+		Relation	relation = table_open(relation_beside(beside, drawing->table_oid), NoLock);
+		TupleTableSlot *version = MakeSingleTupleTableSlot(RelationGetDescr(relation), &TTSOpsHeapTuple);
+		TableScanDesc scan = table_beginscan(relation, now, 0, NULL);
+		HeapTuple	row;
+
+		while (whose == NULL && (row = heap_getnext(scan, ForwardScanDirection)) != NULL)
+		{
+			CHECK_FOR_INTERRUPTS();
+			ExecStoreHeapTuple(row, version, false);
+			if (!rowbranch_is_of_the_key_sought(finder, version, beside->fixed_columns) || tells_of_no_row(beside, row, RelationGetDescr(relation)))
+				continue;
+			foreach_ptr(Reader, reader, readers)
+			{
+				if (whose == NULL && is_read(beside, row, RelationGetDescr(relation), list_make1(reader)))
+					whose = reader;
+			}
+		}
+		table_endscan(scan);
+		ExecDropSingleTupleTableSlot(version);
+		table_close(relation, NoLock);
+	}
+	ExecDropSingleTupleTableSlot(drawn_for);
+	table_close(drawn_in, NoLock);
+	rowbranch_end_finding(finder);
+	UnregisterSnapshot(now);
+	table_close(table, NoLock);
+	tell_whose_row_it_is(raised, whose, drawing->table_oid);
 }
 
 static void
@@ -431,25 +590,29 @@ sort_new_column(Rewrite *rewrite, Relation table, AlterTableCmd *command)
 {
 	ColumnDef  *column = castNode(ColumnDef, command->def);
 	Constraint *computed = NULL;
+	bool		is_generated;
+	char		volatility;
 
 	if (command->missing_ok && get_attnum(rewrite->table_oid, column->colname) != InvalidAttrNumber)
 		return;
 	foreach_node(Constraint, constraint, column->constraints)
 	{
-		if (constraint->contype == CONSTR_GENERATED || constraint->contype == CONSTR_DEFAULT)
+		if (constraint->contype == CONSTR_GENERATED || constraint->contype == CONSTR_DEFAULT || constraint->contype == CONSTR_IDENTITY)
 			computed = constraint;
-		if (constraint->contype == CONSTR_IDENTITY)
-			rewrite->has_others = true;
 	}
-	if (strncmp(column->colname, "rb_", 3) == 0 ||
-		(computed != NULL && computed->contype == CONSTR_GENERATED && computed->generated_kind != ATTRIBUTE_GENERATED_STORED) ||
-		((computed == NULL || computed->contype == CONSTR_DEFAULT) && !is_constant(table, column, computed == NULL ? NULL : computed->raw_expr)))
+	is_generated = computed != NULL && computed->contype == CONSTR_GENERATED;
+	volatility = is_generated ? PROVOLATILE_IMMUTABLE : volatility_of(column, computed == NULL ? NULL : computed->raw_expr);
+	if (volatility != '\0' && computed != NULL && computed->contype == CONSTR_IDENTITY)
+		volatility = PROVOLATILE_VOLATILE;
+	if (strncmp(column->colname, "rb_", 3) == 0 || volatility == '\0' || (is_generated && computed->generated_kind != ATTRIBUTE_GENERATED_STORED))
 	{
 		rewrite->has_others = true;
 		return;
 	}
+	rewrite->draws |= volatility == PROVOLATILE_VOLATILE;
+	rewrite->has_stable_default |= volatility == PROVOLATILE_STABLE;
 	column->constraints = computed == NULL ? NIL : list_make1(computed);
-	if (computed != NULL && computed->contype == CONSTR_GENERATED)
+	if (is_generated)
 	{
 		rewrite->has_generated = true;
 		(void) name_columns_alone(computed->raw_expr, table);
@@ -466,21 +629,27 @@ sort_new_column(Rewrite *rewrite, Relation table, AlterTableCmd *command)
 	rewrite->followed = lappend(rewrite->followed, command);
 }
 
-static bool
-is_constant(Relation table, ColumnDef *column, Node *stated_default)
+static char
+volatility_of(ColumnDef *column, Node *stated_default)
 {
 	Type		type = LookupTypeName(NULL, column->typeName, NULL, true);
 	Oid			type_oid;
 	int32		type_modifier;
+	Node	   *cooked;
 
 	if (type == NULL)
-		return false;
+		return PROVOLATILE_VOLATILE;
 	ReleaseSysCache(type);
 	typenameTypeIdAndMod(NULL, column->typeName, &type_oid, &type_modifier);
 	if (get_typtype(type_oid) == TYPTYPE_DOMAIN)
-		return false;
-	return stated_default == NULL ||
-		!contain_mutable_functions(cookDefault(make_parsestate(NULL), copyObject(stated_default), type_oid, type_modifier, column->colname, '\0'));
+		return '\0';
+	if (stated_default == NULL)
+		return PROVOLATILE_IMMUTABLE;
+	cooked = cookDefault(make_parsestate(NULL), copyObject(stated_default), type_oid, type_modifier, column->colname, '\0');
+	cooked = (Node *) expression_planner((Expr *) cooked);
+	if (contain_volatile_functions(cooked))
+		return PROVOLATILE_VOLATILE;
+	return contain_mutable_functions(cooked) ? PROVOLATILE_STABLE : PROVOLATILE_IMMUTABLE;
 }
 
 static bool
@@ -615,9 +784,11 @@ void
 rowbranch_bring_in_step_behind_a_rewrite(void)
 {
 	Rewrite		rewrite = {.table_oid = rowbranch_rewrite.followed,.step = bring_in_step_for};
-	ErrorData  *raised = run_apart(&rewrite, NIL, true);
+	ErrorData  *raised;
 	List	   *readers;
 
+	rowbranch_follow_what_is_drawn();
+	raised = run_apart(&rewrite, NIL, true);
 	if (raised == NULL)
 		return;
 	if (is_of_the_server(raised))
@@ -673,8 +844,6 @@ is_of_the_server(ErrorData *raised)
 static void
 raise_for_the_reader(Rewrite *rewrite, ErrorData *raised, List *readers)
 {
-	Reader	   *reader;
-	char	   *whose_row;
 	bool		is_narrowed = false;
 	ErrorData  *raised_for_the_last;
 
@@ -688,11 +857,21 @@ raise_for_the_reader(Rewrite *rewrite, ErrorData *raised, List *readers)
 	raised_for_the_last = is_narrowed ? run_apart(rewrite, readers, false) : NULL;
 	if (raised_for_the_last != NULL)
 		raised = raised_for_the_last;
-	reader = linitial(readers);
-	whose_row = psprintf(reader->is_tag ? "Tag \"%s\" shows such a row of table \"%s\"." : "Branch \"%s\" reads or changed such a row of table \"%s\".",
-						 reader->name, get_rel_name(rewrite->table_oid));
-	raised->detail = raised->detail == NULL ? whose_row : psprintf("%s\n%s", raised->detail, whose_row);
+	tell_whose_row_it_is(raised, linitial(readers), rewrite->table_oid);
 	ReThrowError(raised);
+}
+
+static void
+tell_whose_row_it_is(ErrorData *raised, Reader *reader, Oid table_oid)
+{
+	char	   *whose_row;
+
+	if (reader == NULL)
+		whose_row = psprintf("No branch and no tag shows such a row of table \"%s\" any more.", get_rel_name(table_oid));
+	else
+		whose_row = psprintf(reader->is_tag ? "Tag \"%s\" shows such a row of table \"%s\"." : "Branch \"%s\" reads or changed such a row of table \"%s\".",
+							 reader->name, get_rel_name(table_oid));
+	raised->detail = raised->detail == NULL ? whose_row : psprintf("%s\n%s", raised->detail, whose_row);
 }
 
 static void
@@ -773,9 +952,7 @@ leave_what_is_read(Rewrite *rewrite, const Beside *beside, Relation relation, Li
 		if (is_left && rewrite->key_changes != NIL && beside->layer_attnum == InvalidAttrNumber &&
 			DatumGetBool(heap_getattr(row, COL_ABSENT + 1, columns, &is_null)) && !rowbranch_has_a_row_of_the_key(table, row, columns, beside->fixed_columns, now))
 			is_left = false;
-		if (is_left && beside->keeps_the_past &&
-			(DatumGetBool(heap_getattr(row, COL_ABSENT + 1, columns, &is_null)) ||
-			 (beside->dead_attnum != InvalidAttrNumber && DatumGetBool(heap_getattr(row, beside->dead_attnum, columns, &is_null)))))
+		if (is_left && tells_of_no_row(beside, row, columns))
 		{
 			if (aside == NULL)
 			{
@@ -794,6 +971,16 @@ leave_what_is_read(Rewrite *rewrite, const Beside *beside, Relation relation, Li
 	UnregisterSnapshot(now);
 	table_close(table, NoLock);
 	return aside;
+}
+
+static bool
+tells_of_no_row(const Beside *beside, HeapTuple row, TupleDesc columns)
+{
+	bool		is_null;
+
+	return beside->keeps_the_past &&
+		(DatumGetBool(heap_getattr(row, COL_ABSENT + 1, columns, &is_null)) ||
+		 (beside->dead_attnum != InvalidAttrNumber && DatumGetBool(heap_getattr(row, beside->dead_attnum, columns, &is_null))));
 }
 
 static bool

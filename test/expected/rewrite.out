@@ -843,14 +843,13 @@ DETAIL:  Branch "b" reads or changed such a row of table "seat".
 \set VERBOSITY terse
 \echo == what is refused
 == what is refused
-CREATE SEQUENCE counter;
 \set VERBOSITY default
 ALTER TABLE seat ALTER COLUMN spot TYPE bigint, DROP COLUMN side;
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
 HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.
 ALTER TABLE seat ADD COLUMN held bigint GENERATED ALWAYS AS (spot) STORED, ADD COLUMN drawn double precision DEFAULT random();
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
-HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.
+HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity, and others with a default or none, but no generated ones, and do nothing else.
 ALTER TABLE seat ALTER COLUMN spot TYPE bigint, ALTER COLUMN side SET DEFAULT 'left';
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
 HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.
@@ -866,8 +865,6 @@ ALTER TABLE seat ADD COLUMN held small;
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
 ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot) VIRTUAL;
 ERROR:  table public.seat, enabled for branching, cannot have its columns or its key changed this way while a branch exists
-ALTER TABLE seat ADD COLUMN held integer DEFAULT nextval('counter');
-ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
 ALTER TABLE seat ADD COLUMN rb_held integer GENERATED ALWAYS AS (spot) STORED;
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
 ALTER TABLE seat SET UNLOGGED;

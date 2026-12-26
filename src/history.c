@@ -197,6 +197,25 @@ rowbranch_refuse_snapshot_older_than_the_mark(Snapshot snapshot, Oid table_oid)
 	table_close(replaced, AccessShareLock);
 }
 
+void
+rowbranch_refuse_snapshot_older_than_any_mark(Snapshot snapshot)
+{
+	Relation	replaced = table_open(get_relname_relid("replaced", get_namespace_oid("rowbranch", false)), AccessShareLock);
+	SysScanDesc scan = systable_beginscan(replaced, InvalidOid, false, NULL, 0, NULL);
+	HeapTuple	mark;
+
+	while (HeapTupleIsValid(mark = systable_getnext(scan)))
+	{
+		bool		is_null;
+		Oid			table_oid = DatumGetObjectId(heap_getattr(mark, 1, RelationGetDescr(replaced), &is_null));
+
+		if (rowbranch_is_enabled_table(table_oid))
+			rowbranch_refuse_snapshot_older_than_the_mark(snapshot, table_oid);
+	}
+	systable_endscan(scan);
+	table_close(replaced, AccessShareLock);
+}
+
 static HistoryTarget *
 history_target_of(Trigger *trigger)
 {

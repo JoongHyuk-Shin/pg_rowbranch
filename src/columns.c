@@ -181,6 +181,7 @@ bring_in_step(bool ahead_of_a_branch, bool may_add_a_key)
 	Oid			argument_types[2] = {BOOLOID, BOOLOID};
 	Datum		arguments[2] = {BoolGetDatum(ahead_of_a_branch), BoolGetDatum(may_add_a_key)};
 
+	rowbranch_follow_what_is_drawn();
 	rowbranch_call_as_the_owner_of_the_schema("bring_in_step", 2, argument_types, arguments);
 }
 

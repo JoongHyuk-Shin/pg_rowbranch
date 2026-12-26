@@ -106,6 +106,8 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	bool		may_write = query_of_the_snapshot != NULL && !IsA(query_of_the_snapshot, ExecuteStmt) && may_write_enabled_table(query_of_the_snapshot);
 	bool		takes_its_snapshot_behind_the_lock = may_write || (query_of_the_snapshot != NULL && may_lock_rows_of_enabled_table(query_of_the_snapshot));
 
+	if (rowbranch_rewrite.drawing != NULL && context != PROCESS_UTILITY_SUBCOMMAND && GetCommandLogLevel(statement->utilityStmt) == LOGSTMT_DDL)
+		rowbranch_follow_what_is_drawn();
 	if (IsA(statement->utilityStmt, TruncateStmt) && route_truncate((TruncateStmt *) statement->utilityStmt, branch))
 	{
 		if (completion)
@@ -154,6 +156,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 									dest, completion);
 		if (alters_a_table)
 		{
+			rowbranch_follow_what_is_drawn();
 			rowbranch_note_the_rows_rewritten();
 			rowbranch_renew_the_decisions();
 		}

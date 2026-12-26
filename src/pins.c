@@ -343,6 +343,8 @@ rowbranch_take_pin(PG_FUNCTION_ARGS)
 		reserve_pin(pins);
 	PG_TRY();
 	{
+		if (at_transaction_snapshot)
+			rowbranch_refuse_snapshot_older_than_any_mark(GetTransactionSnapshot());
 		PushActiveSnapshot(at_transaction_snapshot ? GetTransactionSnapshot() : GetLatestSnapshot());
 		snapshot_text = DatumGetCString(DirectFunctionCall1(pg_snapshot_out,
 															DirectFunctionCall1Coll(pg_current_snapshot, InvalidOid, (Datum) 0)));

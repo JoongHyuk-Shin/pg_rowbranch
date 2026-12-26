@@ -254,7 +254,6 @@ ALTER TABLE seat ALTER COLUMN spot TYPE small;
 \set VERBOSITY terse
 
 \echo == what is refused
-CREATE SEQUENCE counter;
 \set VERBOSITY default
 ALTER TABLE seat ALTER COLUMN spot TYPE bigint, DROP COLUMN side;
 ALTER TABLE seat ADD COLUMN held bigint GENERATED ALWAYS AS (spot) STORED, ADD COLUMN drawn double precision DEFAULT random();
@@ -265,7 +264,6 @@ ALTER TABLE seat ADD COLUMN held double precision GENERATED ALWAYS AS (spot + ra
 ALTER TABLE seat ALTER COLUMN id TYPE bigint USING id;
 ALTER TABLE seat ADD COLUMN held small;
 ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot) VIRTUAL;
-ALTER TABLE seat ADD COLUMN held integer DEFAULT nextval('counter');
 ALTER TABLE seat ADD COLUMN rb_held integer GENERATED ALWAYS AS (spot) STORED;
 ALTER TABLE seat SET UNLOGGED;
 BEGIN ISOLATION LEVEL REPEATABLE READ;

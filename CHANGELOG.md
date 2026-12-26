@@ -22,6 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An enabled table stays the table it was, with its own indexes and constraints, instead of becoming a view.
 - A merge combines a row that both sides changed column by column. It is a conflict only where both gave one column different values, where one side deleted the row, or where both inserted it. Values that PostgreSQL shows as the same text are the same, also where it stores them in different ways.
 - A table can be enabled while branches exist.
+- An `ALTER TABLE` that rewrites an enabled table while branches exist takes the tags along with the branches and, but for the cases the README names, keeps the decisions of `resolve`: another type for a column, a stored generated column added, changed or made a plain one, another access method, and a new column with a volatile default, `serial` or an identity.
+- `ADD COLUMN` with a volatile default, `serial` or an identity gives each key one value, the same on `main`, on every branch and on every tag, so the new column shows in no `diff` as changed and causes no conflict. In 0.1 a row that either side had changed got another value on the branch than on `main`.
+- While a branch or a tag exists, an `ALTER TABLE` that 0.1 took can raise `0A000`: a type with `USING` for a column of the primary key, or one from another operator family, such as `numeric` for `integer`; a new column of a domain type; one of the rewrites above in one statement with an action such as `DROP COLUMN` or `ADD CONSTRAINT`; and a new column whose default calls a function that runs DDL. The README lists them all under "What does not work yet".
 - `diff` and `conflicts` write the dates in ranges in the ISO style whatever `DateStyle` is, as they write all other dates.
 
 ## [0.1.2] - 2026-12-14

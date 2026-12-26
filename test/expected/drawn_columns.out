@@ -1,0 +1,707 @@
+\set VERBOSITY terse
+\set SHOW_CONTEXT never
+SELECT current_user AS boot, current_database() AS home \gset
+CREATE DATABASE regress_rb_drawn;
+\c regress_rb_drawn :boot
+CREATE EXTENSION pg_rowbranch;
+CREATE FUNCTION seen(tbl regclass) RETURNS TABLE (read_on text, rows_seen text) LANGUAGE plpgsql AS $$
+DECLARE
+    was text := current_setting('rowbranch.branch', true);
+BEGIN
+    FOR read_on IN SELECT 'main' UNION ALL (SELECT name FROM rowbranch.branch_list ORDER BY layer) LOOP
+        PERFORM set_config('rowbranch.branch', read_on, true);
+        FOR rows_seen IN EXECUTE format('SELECT t::text FROM %s t ORDER BY id', tbl) LOOP
+            RETURN NEXT;
+        END LOOP;
+    END LOOP;
+    PERFORM set_config('rowbranch.branch', coalesce(was, ''), true);
+END
+$$;
+\echo == a key has one value, on main, on every branch and on every tag
+== a key has one value, on main, on every branch and on every tag
+CREATE TABLE ticket (id numeric PRIMARY KEY, code text, seats integer, note text);
+INSERT INTO ticket SELECT i, 'c' || i, i, 'n' || i FROM generate_series(1, 6) i;
+SELECT rowbranch.enable('ticket');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_tag('v1');
+ create_tag 
+------------
+ 
+(1 row)
+
+DELETE FROM ticket WHERE id = 6;
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'b';
+UPDATE ticket SET seats = 10 WHERE id = 1;
+UPDATE ticket SET seats = 20 WHERE id = 2;
+UPDATE ticket SET seats = 30 WHERE id = 3;
+UPDATE ticket SET seats = 3 WHERE id = 3;
+INSERT INTO ticket VALUES (7, 'c7', 7, 'n7'), (8.0, 'c8', 8, 'n8');
+SELECT rowbranch.create_branch('n', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'n';
+UPDATE ticket SET note = 'by n' WHERE id = 7;
+UPDATE ticket SET code = 'by n' WHERE id = 1;
+DELETE FROM ticket WHERE id = 8;
+INSERT INTO ticket VALUES (8.00, 'again', 8, 'n8');
+RESET rowbranch.branch;
+UPDATE ticket SET note = 'by main' WHERE id = 1;
+UPDATE ticket SET seats = 21 WHERE id = 2;
+DELETE FROM ticket WHERE id = 5;
+SELECT rowbranch.resolve('b', 'ticket', '{"id": 2}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+CREATE TEMP TABLE before AS
+    SELECT 'b' AS branch, pk, op, old_row, new_row FROM rowbranch.diff('b') UNION ALL SELECT 'n', pk, op, old_row, new_row FROM rowbranch.diff('n')
+    UNION ALL SELECT 'b in conflict', pk, columns::text, NULL, NULL FROM rowbranch.conflicts('b');
+ALTER TABLE ticket ADD COLUMN no serial UNIQUE, ADD COLUMN token text DEFAULT 't' || length(gen_random_uuid()::text), ADD COLUMN sold boolean DEFAULT false, ADD COLUMN at timestamptz DEFAULT now(), ADD COLUMN spare integer;
+SELECT read_on, regexp_replace(rows_seen, '"[^"]* 20[^"]*"', 'now') FROM seen('ticket');
+ read_on |         regexp_replace          
+---------+---------------------------------
+ main    | (1,c1,1,"by main",3,t36,f,now,)
+ main    | (2,c2,21,n2,4,t36,f,now,)
+ main    | (3,c3,3,n3,1,t36,f,now,)
+ main    | (4,c4,4,n4,2,t36,f,now,)
+ v1      | (1,c1,1,n1,3,t36,f,now,)
+ v1      | (2,c2,2,n2,4,t36,f,now,)
+ v1      | (3,c3,3,n3,1,t36,f,now,)
+ v1      | (4,c4,4,n4,2,t36,f,now,)
+ v1      | (5,c5,5,n5,5,t36,f,now,)
+ v1      | (6,c6,6,n6,6,t36,f,now,)
+ b       | (1,c1,10,n1,3,t36,f,now,)
+ b       | (2,c2,20,n2,4,t36,f,now,)
+ b       | (3,c3,3,n3,1,t36,f,now,)
+ b       | (4,c4,4,n4,2,t36,f,now,)
+ b       | (5,c5,5,n5,5,t36,f,now,)
+ b       | (7,c7,7,n7,7,t36,f,now,)
+ b       | (8.0,c8,8,n8,8,t36,f,now,)
+ n       | (1,"by n",10,n1,3,t36,f,now,)
+ n       | (2,c2,20,n2,4,t36,f,now,)
+ n       | (3,c3,3,n3,1,t36,f,now,)
+ n       | (4,c4,4,n4,2,t36,f,now,)
+ n       | (5,c5,5,n5,5,t36,f,now,)
+ n       | (7,c7,7,"by n",7,t36,f,now,)
+ n       | (8.00,again,8,n8,8,t36,f,now,)
+(24 rows)
+
+SELECT branch, pk, op, old_row, new_row FROM before
+EXCEPT SELECT 'b', pk, op, old_row - '{no,token,sold,at,spare}'::text[], new_row - '{no,token,sold,at,spare}'::text[] FROM rowbranch.diff('b')
+EXCEPT SELECT 'n', pk, op, old_row - '{no,token,sold,at,spare}'::text[], new_row - '{no,token,sold,at,spare}'::text[] FROM rowbranch.diff('n')
+EXCEPT SELECT 'b in conflict', pk, columns::text, NULL, NULL FROM rowbranch.conflicts('b');
+ branch | pk | op | old_row | new_row 
+--------+----+----+---------+---------
+(0 rows)
+
+SELECT pk, columns FROM rowbranch.conflicts_from('b');
+ pk | columns 
+----+---------
+(0 rows)
+
+SET rowbranch.branch = 'b';
+INSERT INTO ticket (id) VALUES (9) RETURNING no;
+ no 
+----
+  9
+(1 row)
+
+INSERT INTO ticket (id, no) VALUES (10, 2);
+ERROR:  duplicate key value violates unique constraint "ticket_no_key"
+RESET rowbranch.branch;
+INSERT INTO ticket (id) VALUES (11) RETURNING no;
+ no 
+----
+ 10
+(1 row)
+
+ALTER TABLE ticket ADD COLUMN counted integer GENERATED ALWAYS AS IDENTITY;
+SELECT rowbranch.merge('n');
+ merge 
+-------
+     3
+(1 row)
+
+SELECT rowbranch.merge('b');
+ merge 
+-------
+     5
+(1 row)
+
+SELECT id, code, seats, note, no, counted FROM ticket ORDER BY id;
+  id  | code  | seats |  note   | no | counted 
+------+-------+-------+---------+----+---------
+    1 | by n  |    10 | by main |  3 |       3
+    2 | c2    |    21 | n2      |  4 |       4
+    3 | c3    |     3 | n3      |  1 |       1
+    4 | c4    |     4 | n4      |  2 |       2
+    7 | c7    |     7 | by n    |  7 |       8
+ 8.00 | again |     8 | n8      |  8 |       9
+    9 |       |       |         |  9 |      10
+   11 |       |       |         | 10 |       5
+(8 rows)
+
+SELECT rowbranch.drop_branch('n');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_tag('v1');
+ drop_tag 
+----------
+ 
+(1 row)
+
+\echo == a key that no branch and no tag reads takes no number, and what one never had it goes on not having
+== a key that no branch and no tag reads takes no number, and what one never had it goes on not having
+CREATE TABLE parcel (id integer PRIMARY KEY, v text);
+SELECT rowbranch.enable('parcel');
+ enable 
+--------
+ 
+(1 row)
+
+INSERT INTO parcel VALUES (1, 'main'), (2, 'the tag alone'), (3, 'p and the tag');
+SELECT rowbranch.create_tag('v1');
+ create_tag 
+------------
+ 
+(1 row)
+
+DELETE FROM parcel WHERE id = 2;
+SELECT rowbranch.create_branch('p');
+ create_branch 
+---------------
+ 
+(1 row)
+
+INSERT INTO parcel VALUES (4, 'main, since p'), (5, 'nobody');
+UPDATE parcel SET v = 'nobody still' WHERE id = 5;
+DELETE FROM parcel WHERE id IN (3, 5);
+INSERT INTO parcel VALUES (6, 'a dropped tag');
+SELECT rowbranch.create_tag('gone');
+ create_tag 
+------------
+ 
+(1 row)
+
+DELETE FROM parcel WHERE id = 6;
+SELECT rowbranch.drop_tag('gone');
+ drop_tag 
+----------
+ 
+(1 row)
+
+SET rowbranch.branch = 'p';
+INSERT INTO parcel VALUES (7, 'c alone');
+SELECT rowbranch.create_branch('c', 'p');
+ create_branch 
+---------------
+ 
+(1 row)
+
+DELETE FROM parcel WHERE id = 7;
+INSERT INTO parcel VALUES (8, 'p alone');
+RESET rowbranch.branch;
+ALTER TABLE parcel ADD COLUMN no serial;
+SELECT last_value AS numbers_given FROM parcel_no_seq;
+ numbers_given 
+---------------
+             6
+(1 row)
+
+SELECT * FROM seen('parcel');
+ read_on |       rows_seen       
+---------+-----------------------
+ main    | (1,main,1)
+ main    | (4,"main, since p",2)
+ v1      | (1,main,1)
+ v1      | (2,"the tag alone",3)
+ v1      | (3,"p and the tag",4)
+ p       | (1,main,1)
+ p       | (3,"p and the tag",4)
+ p       | (8,"p alone",6)
+ c       | (1,main,1)
+ c       | (3,"p and the tag",4)
+ c       | (7,"c alone",5)
+(11 rows)
+
+SELECT rowbranch.drop_branch('c');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('p');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_tag('v1');
+ drop_tag 
+----------
+ 
+(1 row)
+
+\echo == what is read where two branches last met, and on main under the branch that a branch was made from
+== what is read where two branches last met, and on main under the branch that a branch was made from
+CREATE TABLE met (id integer PRIMARY KEY, v text);
+INSERT INTO met VALUES (1, 'main');
+SELECT rowbranch.enable('met');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('p');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'p';
+INSERT INTO met VALUES (5, 'p');
+RESET rowbranch.branch;
+SELECT rowbranch.merge_from('p');
+ merge_from 
+------------
+          1
+(1 row)
+
+SET rowbranch.branch = 'p';
+DELETE FROM met WHERE id = 5;
+RESET rowbranch.branch;
+DELETE FROM met WHERE id = 5;
+INSERT INTO met VALUES (5, 'main again');
+ALTER TABLE met ADD COLUMN no serial;
+SELECT * FROM rowbranch.diff('p');
+ tbl |    pk     |   op   |           old_row            | new_row 
+-----+-----------+--------+------------------------------+---------
+ met | {"id": 5} | delete | {"v": "p", "id": 5, "no": 2} | 
+(1 row)
+
+SELECT rowbranch.drop_branch('p');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+CREATE TABLE under (id integer PRIMARY KEY, v text);
+INSERT INTO under VALUES (1, 'main'), (2, 'c alone');
+SELECT rowbranch.enable('under');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('p');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('c', 'p');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.merge('p');
+ merge 
+-------
+     0
+(1 row)
+
+DELETE FROM under WHERE id = 2;
+SELECT rowbranch.merge('p');
+ merge 
+-------
+     0
+(1 row)
+
+ALTER TABLE under ADD COLUMN no serial;
+SELECT * FROM seen('under');
+ read_on |    rows_seen    
+---------+-----------------
+ main    | (1,main,1)
+ c       | (1,main,1)
+ c       | (2,"c alone",2)
+ p       | (1,main,1)
+(4 rows)
+
+SELECT rowbranch.drop_branch('c');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('p');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+\echo == a tag or a branch made under a snapshot from before the statement
+== a tag or a branch made under a snapshot from before the statement
+\setenv PGDATABASE :DBNAME
+CREATE TABLE crate (id integer PRIMARY KEY, v text);
+CREATE TABLE dropped (id integer PRIMARY KEY);
+SELECT rowbranch.enable('crate');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.enable('dropped');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('p');
+ create_branch 
+---------------
+ 
+(1 row)
+
+INSERT INTO crate VALUES (1, 'main'), (2, 'main');
+SELECT rowbranch.pin_reserve();
+ pin_reserve 
+-------------
+ 
+(1 row)
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT * FROM crate;
+ id |  v   
+----+------
+  1 | main
+  2 | main
+(2 rows)
+
+\! psql -X -q -c "DELETE FROM crate WHERE id = 2" -c "ALTER TABLE dropped ADD COLUMN no serial" -c "DROP TABLE dropped"
+SELECT rowbranch.create_tag('held');
+ create_tag 
+------------
+ 
+(1 row)
+
+COMMIT;
+SELECT * FROM seen('crate');
+ read_on | rows_seen 
+---------+-----------
+ main    | (1,main)
+ held    | (1,main)
+ held    | (2,main)
+(3 rows)
+
+SELECT rowbranch.pin_reserve();
+ pin_reserve 
+-------------
+ 
+(1 row)
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT 1 AS snapshot_taken;
+ snapshot_taken 
+----------------
+              1
+(1 row)
+
+\! psql -X -q -c "DELETE FROM crate WHERE id = 1" -c "ALTER TABLE crate ADD COLUMN no serial"
+SELECT rowbranch.create_branch('late');
+ERROR:  could not serialize access to "crate" due to a concurrent ALTER TABLE
+ROLLBACK;
+SELECT rowbranch.drop_tag('held');
+ drop_tag 
+----------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('p');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+\echo == what is written before and after it in one transaction is recorded, for the branch made from the branch too
+== what is written before and after it in one transaction is recorded, for the branch made from the branch too
+CREATE TABLE step (id integer PRIMARY KEY, v text);
+INSERT INTO step SELECT i, 'v' || i FROM generate_series(1, 4) i;
+SELECT rowbranch.enable('step');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'b';
+UPDATE step SET v = 'b' WHERE id = 4;
+INSERT INTO step VALUES (5, 'b alone');
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('n', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+BEGIN;
+UPDATE step SET v = 'before' WHERE id = 1;
+SET LOCAL rowbranch.branch = 'b';
+UPDATE step SET v = 'b before' WHERE id = 2;
+SELECT rowbranch.create_tag('between');
+ create_tag 
+------------
+ 
+(1 row)
+
+ALTER TABLE step ADD COLUMN no serial;
+UPDATE step SET v = v || ', after' WHERE id IN (2, 3, 4);
+SELECT rowbranch.create_branch('m', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE step SET v = v || ', later' WHERE id IN (2, 3);
+SET LOCAL rowbranch.branch = 'main';
+UPDATE step SET v = v || ', after' WHERE id IN (1, 4);
+COMMIT;
+SELECT * FROM seen('step');
+ read_on |           rows_seen            
+---------+--------------------------------
+ main    | (1,"before, after",4)
+ main    | (2,v2,1)
+ main    | (3,v3,2)
+ main    | (4,"v4, after",3)
+ b       | (1,v1,4)
+ b       | (2,"b before, after, later",1)
+ b       | (3,"v3, after, later",2)
+ b       | (4,"b, after",3)
+ b       | (5,"b alone",5)
+ n       | (1,v1,4)
+ n       | (2,v2,1)
+ n       | (3,v3,2)
+ n       | (4,b,3)
+ n       | (5,"b alone",5)
+ between | (1,before,4)
+ between | (2,v2,1)
+ between | (3,v3,2)
+ between | (4,v4,3)
+ m       | (1,v1,4)
+ m       | (2,"b before, after",1)
+ m       | (3,"v3, after",2)
+ m       | (4,"b, after",3)
+ m       | (5,"b alone",5)
+(23 rows)
+
+BEGIN;
+ALTER TABLE step ADD COLUMN undone serial;
+ROLLBACK;
+SELECT * FROM seen('step') WHERE rows_seen LIKE '(1,%';
+ read_on |       rows_seen       
+---------+-----------------------
+ main    | (1,"before, after",4)
+ b       | (1,v1,4)
+ n       | (1,v1,4)
+ between | (1,before,4)
+ m       | (1,v1,4)
+(5 rows)
+
+SELECT rowbranch.drop_tag('between');
+ drop_tag 
+----------
+ 
+(1 row)
+
+CREATE FUNCTION starting_state() RETURNS text LANGUAGE sql AS $$ SELECT 'open' $$;
+ALTER TABLE step ADD COLUMN state text DEFAULT starting_state();
+ALTER TABLE step ADD COLUMN ready boolean DEFAULT true, ADD COLUMN turn serial;
+\echo == DDL that an event trigger runs before the statement has ended, no event triggers, and DDL in the default
+== DDL that an event trigger runs before the statement has ended, no event triggers, and DDL in the default
+CREATE TABLE to_run (command text);
+CREATE FUNCTION run_it() RETURNS event_trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+    stated text;
+BEGIN
+    DELETE FROM public.to_run RETURNING command INTO stated;
+    IF stated IS NOT NULL THEN
+        EXECUTE stated;
+    END IF;
+END
+$$;
+CREATE EVENT TRIGGER a_first ON ddl_command_end WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION run_it();
+INSERT INTO to_run VALUES ('DROP SEQUENCE public.step_plain_seq CASCADE');
+ALTER TABLE step ADD COLUMN plain serial;
+NOTICE:  drop cascades to default value for column plain of table public.step
+CREATE ROLE regress_rb_drawer;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_drawer;
+CREATE SCHEMA own AUTHORIZATION regress_rb_drawer;
+SET ROLE regress_rb_drawer;
+SET search_path = own, public;
+CREATE FUNCTION own.who() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN format('%s with %s', current_user, current_setting('search_path')); END $$;
+CREATE TABLE own.vault (id integer PRIMARY KEY, held text);
+INSERT INTO own.vault VALUES (1, 'one'), (2, 'two');
+ALTER TABLE own.vault ENABLE ROW LEVEL SECURITY;
+ALTER TABLE own.vault FORCE ROW LEVEL SECURITY;
+SELECT rowbranch.enable('own.vault');
+ enable 
+--------
+ 
+(1 row)
+
+RESET ROLE;
+SET rowbranch.branch = 'b';
+INSERT INTO own.vault VALUES (3, 'three');
+UPDATE own.vault SET held = 'b' WHERE id = 2;
+RESET rowbranch.branch;
+INSERT INTO to_run VALUES ('CREATE TABLE public.noted (id integer)');
+SET ROLE regress_rb_drawer;
+ALTER TABLE vault ADD COLUMN by text DEFAULT who();
+RESET ROLE;
+RESET search_path;
+SELECT * FROM seen('own.vault') WHERE read_on IN ('main', 'b');
+ read_on |                   rows_seen                    
+---------+------------------------------------------------
+ main    | (1,one,"regress_rb_drawer with own, public")
+ main    | (2,two,"regress_rb_drawer with own, public")
+ b       | (1,one,"regress_rb_drawer with own, public")
+ b       | (2,b,"regress_rb_drawer with own, public")
+ b       | (3,three,"regress_rb_drawer with own, public")
+(5 rows)
+
+DROP EVENT TRIGGER a_first;
+BEGIN;
+SET LOCAL event_triggers = off;
+ALTER TABLE step ADD COLUMN off serial;
+COMMIT;
+SELECT * FROM seen('step');
+ read_on |                  rows_seen                  
+---------+---------------------------------------------
+ main    | (1,"before, after",4,open,t,4,4,4)
+ main    | (2,v2,1,open,t,1,1,1)
+ main    | (3,v3,2,open,t,2,2,2)
+ main    | (4,"v4, after",3,open,t,3,3,3)
+ b       | (1,v1,4,open,t,4,4,4)
+ b       | (2,"b before, after, later",1,open,t,1,1,1)
+ b       | (3,"v3, after, later",2,open,t,2,2,2)
+ b       | (4,"b, after",3,open,t,3,3,3)
+ b       | (5,"b alone",5,open,t,5,5,5)
+ n       | (1,v1,4,open,t,4,4,4)
+ n       | (2,v2,1,open,t,1,1,1)
+ n       | (3,v3,2,open,t,2,2,2)
+ n       | (4,b,3,open,t,3,3,3)
+ n       | (5,"b alone",5,open,t,5,5,5)
+ m       | (1,v1,4,open,t,4,4,4)
+ m       | (2,"b before, after",1,open,t,1,1,1)
+ m       | (3,"v3, after",2,open,t,2,2,2)
+ m       | (4,"b, after",3,open,t,3,3,3)
+ m       | (5,"b alone",5,open,t,5,5,5)
+(19 rows)
+
+CREATE SEQUENCE calls;
+CREATE FUNCTION makes_a_table() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN IF nextval('calls') = 1 THEN CREATE TABLE made (id integer); END IF; RETURN 1; END $$;
+ALTER TABLE step ADD COLUMN made integer DEFAULT makes_a_table();
+ERROR:  a DDL command cannot run while the rows of table "step", enabled for branching, get the values of a new column
+ALTER SEQUENCE calls RESTART;
+CREATE TABLE only_on_b (id integer PRIMARY KEY);
+SELECT rowbranch.enable('only_on_b');
+ enable 
+--------
+ 
+(1 row)
+
+SET rowbranch.branch = 'b';
+INSERT INTO only_on_b VALUES (1);
+RESET rowbranch.branch;
+ALTER TABLE only_on_b ADD COLUMN made integer DEFAULT makes_a_table();
+ERROR:  a DDL command cannot run while the rows of table "only_on_b", enabled for branching, get the values of a new column
+\echo == a value that breaks a constraint on a branch alone, and what is refused
+== a value that breaks a constraint on a branch alone, and what is refused
+CREATE SEQUENCE counter;
+CREATE FUNCTION until_two() RETURNS integer LANGUAGE sql AS $$ SELECT nullif(least(nextval('counter'), 3), 3)::integer $$;
+CREATE DOMAIN small AS integer;
+CREATE TABLE lot (id integer PRIMARY KEY, v text);
+INSERT INTO lot VALUES (1, 'v1');
+SELECT rowbranch.enable('lot');
+ enable 
+--------
+ 
+(1 row)
+
+UPDATE lot SET v = 'main' WHERE id = 1;
+INSERT INTO lot VALUES (4, 'v4');
+SELECT rowbranch.create_branch('late');
+ create_branch 
+---------------
+ 
+(1 row)
+
+DELETE FROM lot WHERE id = 4;
+SET rowbranch.branch = 'b';
+INSERT INTO lot VALUES (8, 'b');
+RESET rowbranch.branch;
+CREATE SEQUENCE lots;
+CREATE FUNCTION not_the_second() RETURNS integer LANGUAGE sql AS $$ SELECT 1 / (nextval('lots') - 2)::integer $$;
+\set VERBOSITY default
+ALTER TABLE lot ADD COLUMN no integer DEFAULT not_the_second();
+ERROR:  division by zero
+DETAIL:  Branch "late" reads or changed such a row of table "lot".
+ALTER TABLE lot ADD COLUMN no serial CHECK (1 / (no - 3) < 1);
+ERROR:  division by zero
+DETAIL:  Branch "b" reads or changed such a row of table "lot".
+ALTER TABLE own.vault ADD COLUMN held_by integer DEFAULT until_two() NOT NULL;
+ERROR:  column "held_by" of table own.vault would be null in a row of a branch
+DETAIL:  Branch "b" reads or changed such a row.
+ALTER TABLE step ADD COLUMN more serial, DROP COLUMN v;
+ERROR:  table public.step, enabled for branching, cannot be rewritten while a branch exists
+HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity, and others with a default or none, but no generated ones, and do nothing else.
+ALTER TABLE step ADD COLUMN more serial, ALTER COLUMN v TYPE varchar(40);
+ERROR:  table public.step, enabled for branching, cannot be rewritten while a branch exists
+HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity, and others with a default or none, but no generated ones, and do nothing else.
+ALTER TABLE step ADD COLUMN more small DEFAULT random()::integer;
+ERROR:  table public.step, enabled for branching, cannot be rewritten while a branch exists
+\set VERBOSITY terse
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE step ADD COLUMN more serial;
+ERROR:  table public.step, enabled for branching, cannot be rewritten in a transaction above READ COMMITTED
+ROLLBACK;
+SELECT rowbranch.drop_branch(name) FROM rowbranch.branch_list ORDER BY layer DESC;
+ drop_branch 
+-------------
+ 
+ 
+ 
+ 
+(4 rows)
+
+\c :home :boot
+DROP DATABASE regress_rb_drawn;
+DROP ROLE regress_rb_drawer;
