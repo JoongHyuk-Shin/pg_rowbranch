@@ -202,7 +202,7 @@ All functions are in schema `rowbranch`.
 
 | Function | Returns | What it does |
 |---|---|---|
-| `enable(tbl regclass)` | `void` | Lets a table have branches. It keeps its name and its rows, which are those of `main`. It needs a primary key |
+| `enable(tbl regclass)` | `void` | Lets a table have branches. It keeps its name and its rows, which are those of `main`. It needs a primary key, and it cannot be a partition or have inheritance children. The call waits for the transactions that write to the table or alter it, and goes by the table as they leave it |
 | `disable(tbl regclass)` | `void` | Takes that back, once there is no branch and no tag |
 | `create_branch(branch text, source text DEFAULT 'main')` | `void` | Makes a branch of the rows that `source` holds now. No rows are copied |
 | `drop_branch(branch text)` | `void` | Drops a branch with the rows it changed |

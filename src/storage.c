@@ -108,6 +108,7 @@ static HTAB *tables_enabled_here = NULL;
 
 static void make_storage(Oid table_oid);
 static void call_body_for_the_owner_of(Oid table_oid, char *body_name);
+static void require_table_of_the_caller(Oid table_oid);
 static CreateTrigStmt *trigger_calling(char *trigger_name, char *function_name);
 static void add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ObjectAddress *history);
 static void require_owner(Oid relation_oid);
@@ -147,6 +148,8 @@ rowbranch_enable(PG_FUNCTION_ARGS)
 static void
 make_storage(Oid table_oid)
 {
+	require_table_of_the_caller(table_oid);
+	LockRelationOid(table_oid, ShareRowExclusiveLock);
 	call_body_for_the_owner_of(table_oid, "enable_body");
 }
 
@@ -414,12 +417,8 @@ call_body_for_the_owner_of(Oid table_oid, char *body_name)
 	Oid			caller;
 	int			caller_security_context;
 
-	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(table_oid)))
-		ereport(ERROR,
-				(errcode(ERRCODE_UNDEFINED_TABLE),
-				 errmsg("relation with OID %u does not exist", table_oid)));
-	require_owner(table_oid);
-	name_the_caller_sees =CStringGetTextDatum(DatumGetCString(DirectFunctionCall1(regclassout, ObjectIdGetDatum(table_oid))));
+	require_table_of_the_caller(table_oid);
+	name_the_caller_sees = CStringGetTextDatum(DatumGetCString(DirectFunctionCall1(regclassout, ObjectIdGetDatum(table_oid))));
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
 	rowbranch_follows_what_is_there_now = true;
@@ -435,6 +434,16 @@ call_body_for_the_owner_of(Oid table_oid, char *body_name)
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
 	PG_END_TRY();
+}
+
+static void
+require_table_of_the_caller(Oid table_oid)
+{
+	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(table_oid)))
+		ereport(ERROR,
+				(errcode(ERRCODE_UNDEFINED_TABLE),
+				 errmsg("relation with OID %u does not exist", table_oid)));
+	require_owner(table_oid);
 }
 
 Datum

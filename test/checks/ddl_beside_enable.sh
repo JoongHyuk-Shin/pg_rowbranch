@@ -42,6 +42,30 @@ beside() {
 }
 beside "select rowbranch.enable('taken_up')" pg_trigger
 beside "select rowbranch.disable('given_up')" pg_attribute
+
+enable_after() {
+  local change=$1 answer_wanted=$2 level answer committed first_session
+  for level in "read committed" "repeatable read"; do
+    q -c "set client_min_messages = warning" -c "drop table if exists changed, parted, child, renamed" -c "create table changed (id int primary key, qty int)" -c "create table parted (id int primary key, qty int) partition by range (id)"
+    PGAPPNAME=first q -c "begin" -c "$change" -c "$(until_the_other second "wait_event_type = 'Lock'")" -c "commit" > "$w/first" 2>&1 &
+    first_session=$!
+    for i in $(seq 600); do
+      [ "$(q -c "select count(*) from pg_stat_activity where application_name = 'first' and wait_event = 'PgSleep'")" = 1 ] && break
+      sleep 0.05
+    done
+    answer=$(PGAPPNAME=second q -v VERBOSITY=sqlstate -c "begin isolation level $level" -c "select from plain" -c "do \$\$ begin perform rowbranch.enable('changed'); end \$\$" -c "commit" 2>&1) || true
+    committed=1
+    wait "$first_session" || committed=0
+    if [ "$committed" != 1 ] || [ "$answer" != "$answer_wanted" ]; then
+      echo "ddl_beside_enable: an enable in $level that waited for '$change', committed=$committed, answered '$answer' and not '$answer_wanted'"
+      wrong=$((wrong + 1))
+    fi
+  done
+}
+enable_after "alter table parted attach partition changed for values from (0) to (10)" "ERROR:  RB400"
+enable_after "create table child () inherits (changed)" "ERROR:  RB400"
+enable_after "alter table changed drop constraint changed_pkey" "ERROR:  RB400"
+enable_after "alter table changed rename to renamed" ""
 enabled=$(q -c "select string_agg(relid::text, ',' order by relid::text) from rowbranch.enabled")
 q -c "select rowbranch.create_branch('made_before')" -c "insert into kept values (2)" > /dev/null
 PGAPPNAME=first q -c "begin" -c "select rowbranch.create_branch('open')" -c "do \$\$ begin
@@ -63,5 +87,5 @@ if [ "$read_on_the_branch" != "1 has 1, 2 has 2" ]; then
   wrong=$((wrong + 1))
 fi
 dropdb "$db"
-echo "ddl_beside_enable: a DDL statement while another session enables and disables a table: wrong=$wrong enabled=$enabled"
-if [ "$wrong" = 0 ] && [ "$enabled" = kept,taken_up ]; then echo "ddl_beside_enable: PASS"; else echo "ddl_beside_enable: FAIL"; exit 1; fi
+echo "ddl_beside_enable: a DDL statement and an enable while another session enables, disables or alters a table: wrong=$wrong enabled=$enabled"
+if [ "$wrong" = 0 ] && [ "$enabled" = kept,renamed,taken_up ]; then echo "ddl_beside_enable: PASS"; else echo "ddl_beside_enable: FAIL"; exit 1; fi

@@ -518,7 +518,7 @@ case "$mutation" in
     sed -i 's/if (attno > 0 && TupleDescAttr(RelationGetDescr(table), attno - 1)->attgenerated)/if (false)/' src/copy.c
     grep -c 'if (false)' src/copy.c ;;
   enable_without_asking_who_owns_the_table)
-    sed -i '/^call_body_for_the_owner_of(/,/^}$/s/^\trequire_owner(table_oid);$/\t(void) require_owner;/' src/storage.c
+    sed -i '/^require_table_of_the_caller(/,/^}$/s/^\trequire_owner(table_oid);$/\t(void) require_owner;/' src/storage.c
     grep -c '(void) require_owner;' src/storage.c ;;
   enable_as_the_caller)
     sed -i '/^call_body_for_the_owner_of(Oid table_oid, char \*body_name)$/,/^}$/s/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\t(void) rowbranch_owner_of_the_extension_schema;/' src/storage.c
@@ -3849,6 +3849,9 @@ BEGIN
   history_held_ahead_of_the_layer_by_a_rewrite)
     sed -i '/^hold_what_is_beside(Oid table_oid)$/,/^}$/s/relation_beside(&relations_beside\[1\], table_oid)/relation_beside(\&relations_beside[0], table_oid)/' src/rewrite.c
     grep -c 'LockRelationOid(relation_beside(&relations_beside\[0\], table_oid)' src/rewrite.c ;;
+  table_asked_about_before_enable_holds_it)
+    OLD='	LockRelationOid(table_oid, ShareRowExclusiveLock);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   triggers_of_a_remade_layer_left_to_the_next_command)
     in_function bring_in_step 'PERFORM rowbranch.follow_triggers(e, may_add_a_key) FROM rowbranch.enabled e WHERE e.relid = storage.relid;' '' ;;
   enabled_tables_read_ahead_of_their_triggers)
