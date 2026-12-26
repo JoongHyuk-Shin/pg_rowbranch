@@ -17,6 +17,15 @@ create table e (id int primary key, n int);
 create table never_enabled (id int primary key, n int);
 create table o (id int primary key, n int);
 create view seen as select id, n from e where n > 0;
+create sequence asked;
+create function is_asked(int) returns boolean language plpgsql stable as \$\$ begin perform nextval('asked'); return true; end \$\$;
+create table gate (least int);
+insert into gate values (0);
+create function least_now() returns int language plpgsql volatile as \$\$ begin return (select least from gate); end \$\$;
+create function is_over(int, int default least_now()) returns boolean language plpgsql immutable as \$\$ begin return \$1 > \$2; end \$\$;
+create function is_over_the_least(int) returns boolean language sql as 'select \$1 > least_now()';
+create function is_over_the_least(int, int) returns boolean language plpgsql as \$\$ begin return \$1 + \$2 > least_now(); end \$\$;
+create operator >>> (function = is_over_the_least, leftarg = int, rightarg = int);
 insert into t select g, g from generate_series(1, 5) g;
 insert into never_enabled table t;
 insert into o table t;
@@ -97,7 +106,7 @@ beside "$changed" "$by_hash select 'UPDATE', t.id, t.n, e.id from never_enabled 
 joined "$moved" "$by_hash with w as (delete from never_enabled t using e where e.id = t.n $found) select * from w"
 joined "$moved" "$by_hash select 'UPDATE', o.id, s.n from o join (select t.id, t.n from never_enabled t join e on e.id = t.n for update of t) s on s.id = o.id"
 joined "update never_enabled set n = 1 where id = 3" "$by_index select 'UPDATE', t.id, t.n, e.id from never_enabled t left join e on e.id + 0 = t.n + 4 for update of t"
-beside "$changed" "$by_hash update never_enabled t set n = s.n from (select id, n, random() from e union all select id + 10, n, random() from o) s where s.id = t.id $found"
+joined "$moved" "$by_hash delete from never_enabled t using (select id, random() from e union all select id + 10, random() from o) s where s.id = t.n $found"
 every_row_changed() {
   local branched
   q -c "update branched.never_enabled set n = id"
@@ -121,6 +130,23 @@ for merged in "$united merge into never_enabled t using s $actions $answers" "$u
   every_row_changed "$changed" "$merged" "INSERT|106|600 UPDATE|1|101 UPDATE|2|212 UPDATE|3|303 UPDATE|4|404 UPDATE|5|505"
 done
 joined "update t set n = 3 where id = 2" "$by_hash delete from t using e where e.id = t.n $found"
+every_row_changed "update never_enabled set n = n + 10 where id in (2, 4)" \
+  "$by_hash alter sequence asked restart; delete from never_enabled t using e where e.id = t.id and is_asked(e.n) and e.n <= (select max(n) from e) $found + 0 * least_now(); select 'ASKED', last_value from asked" \
+  "ASKED|7 UPDATE|1|1 UPDATE|2|12 UPDATE|3|3 UPDATE|4|14 UPDATE|5|5"
+every_row_changed "$changed" "$nested set local enable_material = off; update never_enabled t set n = coalesce(s.n, 0) from (select id from o union all select id + 10 from o) u left join e s on s.n = u.id * 100 where u.id + 0 = t.id + 0 $found" "$to_the_source"
+beside "$changed" "$by_hash select 'UPDATE', t.id, s.n from never_enabled t left join (select id, coalesce(n, 0) as n from e) s on s.id = t.id for update of t"
+asked_again() {
+  q -c "update plain.gate set least = 0" -c "update branched.gate set least = 0"
+  joined "$changed; update gate set least = 250" "$by_hash $1"
+}
+for condition in "e.n > least_now()" "is_over(e.n)" "is_over_the_least(e.n)" "e.n >>> 0" \
+  "e.n > (select least_now() from o where o.id = e.id)" \
+  "exists (select from generate_series(least_now(), e.n))" \
+  "e.n > (select x from (values (least_now() + 0 * e.id)) v (x))"; do
+  asked_again "delete from never_enabled t using e where e.id = t.id and $condition $found"
+done
+asked_again "delete from never_enabled t using (select id from e where n > least_now()) s where s.id = t.id $found"
+asked_again "select 'UPDATE', o.id, (select t.n from never_enabled t join e on e.id = t.id and e.n > least_now() where t.id = o.id for update of t) from o"
 dropdb "$db"
 echo "merge_sources: a statement that waits for another session of its branch answers as on a plain table: wrong=$wrong"
 if [ "$wrong" = 0 ]; then echo "merge_sources: PASS"; else echo "merge_sources: FAIL"; exit 1; fi

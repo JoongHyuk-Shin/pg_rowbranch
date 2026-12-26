@@ -2995,10 +2995,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   source_read_again_after_a_wait)
     OLD='	if (is_on_branch())
-		rowbranch_hold_sources_through_a_wait(plan);
+		rowbranch_hold_sources_through_a_wait(plan, asks_again);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   source_of_a_write_in_with_read_again)
-    OLD='	hold_sources_of_each(plan->subplans, plan);
+    OLD='	hold_sources_of_each(plan->subplans, plan, asks_again, NULL);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
   source_of_a_locking_subquery_read_again)
     OLD='if (IsA(plan, SubqueryScan))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
@@ -4082,6 +4082,43 @@ BEGIN
 	take_the_key_of(row, rows);' NEW='	estate->es_output_cid = estate->es_snapshot->curcid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   own_rows_of_a_cursor_locked_as_they_are_fetched)
     perl -0pi -e 's/(\n\} RouteContext;.*?RouteContext context = \{)NIL(\};.*?bool\t\tlocks_every_row = )/$places++; "\n\tbool\t\tis_of_a_cursor;$1.is_of_a_cursor = (cursor_options & CURSOR_OPT_FAST_PLAN) != 0$2!context->is_of_a_cursor && "/gse; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  source_read_again_for_every_row_that_waited)
+    OLD='if (source_state->columns != NIL)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  value_of_a_subquery_taken_for_one_of_a_joined_row)
+    OLD='!bms_overlap(plan->extParam, values_of_joined_rows)' NEW='bms_membership(plan->extParam) != BMS_MULTIPLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  volatile_condition_of_a_source_not_asked_again)
+    OLD='!asks_again && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  volatile_function_in_a_subquery_of_a_condition_not_seen)
+    OLD='return calls_a_volatile_function((Node *) &all_but_its_values)' NEW='return (!statement->hasSubLinks && calls_a_volatile_function((Node *) &all_but_its_values))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  volatile_default_of_an_argument_not_seen)
+    OLD=' || volatile_default_walker(node, NULL)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  volatile_condition_of_a_subquery_in_from_not_seen)
+    OLD='(Node *) &all_but_its_values' NEW='(Node *) statement->jointree' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  volatile_condition_of_a_subquery_among_the_values_not_seen)
+    OLD=' || volatile_condition_walker((Node *) values, NULL)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  volatile_function_among_the_values_taken_for_a_condition)
+    OLD='(Node *) &all_but_its_values' NEW='(Node *) statement' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  expression_over_a_source_taken_for_a_column)
+    OLD='if (!IsA(read, Var) || read->varnosyn != source)' NEW='if (!IsA(read, Var))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  source_row_given_to_the_first_joined_row_only)
+    OLD='		recheck->relsubs_done[source - 1] = recheck->relsubs_blocked[source - 1];' NEW='		(void) source;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
+  source_row_of_an_earlier_wait_given_again)
+    OLD='	joined_row = ExecGetJunkAttribute(recheck->origslot, mark->wholeAttNo, &is_null);
+' NEW='	joined_row = ExecGetJunkAttribute(recheck->origslot, mark->wholeAttNo, &is_null);
+	if (!is_null)
+	{
+		static HeapTupleHeader earlier;
+
+		if (earlier == NULL)
+		{
+			MemoryContext caller = MemoryContextSwitchTo(TopMemoryContext);
+
+			earlier = DatumGetHeapTupleHeaderCopy(joined_row);
+			MemoryContextSwitchTo(caller);
+		}
+		joined_row = PointerGetDatum(earlier);
+	}
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

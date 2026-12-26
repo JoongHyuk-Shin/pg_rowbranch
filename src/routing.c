@@ -726,6 +726,7 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 	PlannedStmt *plan;
 	ListCell   *cell;
 	bool		is_rule_statement_of_key_action = is_on_branch() && InNoForceRLSOperation() && parse->querySource != QSRC_ORIGINAL;
+	bool		asks_again = is_on_branch() && rowbranch_has_a_volatile_condition(parse);
 
 	if (is_on_branch() && (!InNoForceRLSOperation() || rowbranch_relay_is_under_way()))
 	{
@@ -751,7 +752,7 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 	foreach(cell, plan->subplans)
 		add_arbiters(plan, lfirst(cell));
 	if (is_on_branch())
-		rowbranch_hold_sources_through_a_wait(plan);
+		rowbranch_hold_sources_through_a_wait(plan, asks_again);
 	if (reported_command != CMD_UNKNOWN)
 		plan->commandType = reported_command;
 	return plan;
