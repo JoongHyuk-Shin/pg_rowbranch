@@ -258,6 +258,7 @@ ALTER TABLE orders ADD COLUMN counted integer;
 SELECT :compared_alone > 0 AS compared, sum(calls) - :compared - :compared_alone AS more_beside_checks_of_the_same_name FROM pg_stat_xact_user_functions WHERE funcname = 'check_is_copied';
 ROLLBACK;
 RESET track_functions;
+SELECT rowbranch.check_is_copied(held_by => 0, layer_check => 0) AS nothing_to_copy_from_a_dropped_check;
 BEGIN;
 ALTER TABLE tenant_3.orders DROP CONSTRAINT orders_v_check;
 \! psql -X -q -At -v VERBOSITY=terse -c "SET lock_timeout = '300ms'" -c "ALTER TABLE orders ADD COLUMN note text" -c "CREATE TRIGGER unchanged BEFORE UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()" -c "ALTER TABLE orders ADD CONSTRAINT noted CHECK (note <> '')"

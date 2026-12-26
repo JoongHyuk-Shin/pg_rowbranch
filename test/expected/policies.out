@@ -1241,7 +1241,7 @@ BEGIN ISOLATION LEVEL REPEATABLE READ;
 SET LOCAL rowbranch.branch = 'late';
 UPDATE marked SET note = 'latest' WHERE id = 1;
 SET LOCAL rowbranch.branch = 'main';
-\! psql -X -q -c "SET rowbranch.branch = 'beside'" -c "UPDATE marked SET note = 'new' WHERE id = 1"
+\! psql -X -q -c "SET lock_timeout = '10s'" -c "SET rowbranch.branch = 'beside'" -c "UPDATE marked SET note = 'new' WHERE id = 1"
 SELECT rowbranch.drop_branch('late');
  drop_branch 
 -------------

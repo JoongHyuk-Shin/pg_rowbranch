@@ -21,6 +21,7 @@
 #include "rowbranch.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_keep_in_step);
+PG_FUNCTION_INFO_V1(rowbranch_keep_enabled_tables_apart);
 PG_FUNCTION_INFO_V1(rowbranch_drop_view_of_a_branch);
 PG_FUNCTION_INFO_V1(rowbranch_keep_rewrites_from_branches);
 PG_FUNCTION_INFO_V1(rowbranch_note_rows_without_history);
@@ -52,6 +53,13 @@ takes_a_partition_off(Node *statement)
 		return false;
 	kind = linitial_node(AlterTableCmd, ((AlterTableStmt *) statement)->cmds)->subtype;
 	return kind == AT_DetachPartition || kind == AT_DetachPartitionFinalize;
+}
+
+Datum
+rowbranch_keep_enabled_tables_apart(PG_FUNCTION_ARGS)
+{
+	rowbranch_call_as_the_owner_of_the_schema("refuse_enabled_tables_joined", 0, NULL, NULL);
+	PG_RETURN_NULL();
 }
 
 Datum
@@ -219,6 +227,7 @@ is_kept_beside_a_table(Oid relation_oid)
 Datum
 rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments)
 {
+	bool		followed_in_the_caller = rowbranch_follows_what_is_there_now;
 	Oid			caller;
 	int			caller_security_context;
 	Datum		returned = (Datum) 0;
@@ -227,12 +236,15 @@ rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_coun
 		return returned;
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
+	rowbranch_follows_what_is_there_now = true;
 	PG_TRY();
 	{
 		Oid			body = LookupFuncName(list_make2(makeString("rowbranch"), makeString(function_name)), argument_count, argument_types, true);
 
-		if (OidIsValid(body) && argument_count == 1)
-			returned = OidFunctionCall1(body, arguments[0]);
+		if (OidIsValid(body) && argument_count == 0)
+			returned = OidFunctionCall0(body);
+		else if (OidIsValid(body) && argument_count == 1)
+			returned =OidFunctionCall1(body, arguments[0]);
 		else if (OidIsValid(body) && argument_count == 2)
 			returned = OidFunctionCall2(body, arguments[0], arguments[1]);
 		else if (OidIsValid(body) && argument_count == 3)
@@ -242,6 +254,7 @@ rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_coun
 	}
 	PG_FINALLY();
 	{
+		rowbranch_follows_what_is_there_now = followed_in_the_caller;
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
 	PG_END_TRY();

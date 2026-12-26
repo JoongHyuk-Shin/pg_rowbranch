@@ -725,6 +725,7 @@ parse_state_of(Relation table, const char *query_string)
 static void
 hold_what_is_beside(Oid table_oid)
 {
+	LockRelationOid(relation_beside(&relations_beside[1], table_oid), AccessExclusiveLock);
 	for (int nth = 0; nth < lengthof(relations_beside); nth++)
 	{
 		Oid			beside_oid = relation_beside(&relations_beside[nth], table_oid);
@@ -743,11 +744,13 @@ readers_of_the_branches(Oid table_oid)
 	MemoryContext caller_context = CurrentMemoryContext;
 	List	   *readers = NIL;
 	Reader	   *reader = NULL;
+	bool		followed_in_the_caller = rowbranch_follows_what_is_there_now;
 	Oid			caller;
 	int			caller_security_context;
 
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
+	rowbranch_follows_what_is_there_now = true;
 	PG_TRY();
 	{
 		SPI_connect();
@@ -781,6 +784,7 @@ readers_of_the_branches(Oid table_oid)
 	}
 	PG_FINALLY();
 	{
+		rowbranch_follows_what_is_there_now = followed_in_the_caller;
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
 	PG_END_TRY();

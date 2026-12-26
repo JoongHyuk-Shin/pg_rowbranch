@@ -130,11 +130,10 @@ COMMIT;
 BEGIN;
 LOCK TABLE harbour;
 \! sh -c "$ASIDE" - create_branch -c "SELECT rowbranch.create_branch('m', 'b')" &
-SELECT waiters('relation', 1) AS calls_waiting;
+\! sh -c "$ANSWERS" - create_branch
 ALTER TABLE harbour DROP CONSTRAINT width_is_small;
 ALTER TABLE harbour ADD CONSTRAINT width_is_large CHECK (width > 0);
 COMMIT;
-\! sh -c "$ANSWERS" - create_branch
 
 CREATE ROLE regress_rb_stranger;
 GRANT USAGE ON SCHEMA rowbranch TO regress_rb_stranger;
@@ -235,16 +234,14 @@ COMMIT;
 BEGIN;
 DROP TABLE sign;
 \! sh -c "$ASIDE" - create_tag -c "SELECT rowbranch.create_tag('after')" &
-SELECT waiters('relation', 1) AS calls_waiting;
-COMMIT;
 \! sh -c "$ANSWERS" - create_tag
+COMMIT;
 
 BEGIN;
 DROP TABLE buoy;
 \! sh -c "$ASIDE" - create_branch -c "SELECT rowbranch.create_branch('d', 'b')" &
-SELECT waiters('relation', 1) AS calls_waiting;
-COMMIT;
 \! sh -c "$ANSWERS" - create_branch
+COMMIT;
 
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SELECT count(*) FROM crew;

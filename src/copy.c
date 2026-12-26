@@ -102,6 +102,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	bool		alters_a_table = IsA(statement->utilityStmt, AlterTableStmt);
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
 	RowbranchRewrite rewrite_in_the_caller = rowbranch_rewrite;
+	bool		followed_in_the_caller = rowbranch_follows_what_is_there_now;
 	Node	   *query_of_the_snapshot = branch != NULL && !IsolationUsesXactSnapshot() ? query_run_under_the_snapshot_of(statement->utilityStmt) : NULL;
 	bool		may_write = query_of_the_snapshot != NULL && !IsA(query_of_the_snapshot, ExecuteStmt) && may_write_enabled_table(query_of_the_snapshot);
 	bool		takes_its_snapshot_behind_the_lock = may_write || (query_of_the_snapshot != NULL && may_lock_rows_of_enabled_table(query_of_the_snapshot));
@@ -144,6 +145,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 			rowbranch_wait_for_whoever_holds_back_writers();
 		PushActiveSnapshot(GetTransactionSnapshot());
 	}
+	rowbranch_follows_what_is_there_now = false;
 	PG_TRY();
 	{
 		if (alters_a_table)
@@ -165,6 +167,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	{
 		truncate_restarts_identity = restarts_identity_in_the_caller;
 		rowbranch_rewrite = rewrite_in_the_caller;
+		rowbranch_follows_what_is_there_now = followed_in_the_caller;
 	}
 	PG_END_TRY();
 	if (is_reset_of_the_branch)

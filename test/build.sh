@@ -900,7 +900,7 @@ case "$mutation" in
     sed -i "/^CREATE FUNCTION rowbranch.refuse_null_at_a_pin(/,/^\\\$\\\$;/s/^    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
   not_null_alone_not_looked_at)
-    in_function bring_in_step 'OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(storage.relid, storage.layer))' '' ;;
+    in_function is_out_of_step 'OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(storage.relid, storage.layer))' '' ;;
   not_null_followed_before_the_columns_are_in_step)
     sed -i '/^CREATE FUNCTION rowbranch.bring_in_step(/,/^\$\$;/s/^        PERFORM rowbranch.follow_columns(storage);$/        PERFORM rowbranch.follow_columns(storage); PERFORM rowbranch.follow_not_null(storage);/' pg_rowbranch--0.2.sql
     grep -c '^        PERFORM rowbranch.follow_columns(storage); PERFORM rowbranch.follow_not_null(storage);$' pg_rowbranch--0.2.sql ;;
@@ -1086,7 +1086,7 @@ case "$mutation" in
     sed -i "/^CREATE FUNCTION rowbranch.refuse_beside_a_branch(/,/^\\\$\\\$;/s/^    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
   key_not_kept_in_step)
-    in_function bring_in_step 'AND (EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))' 'AND (false' ;;
+    in_function is_out_of_step 'AND (EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))' 'AND (false' ;;
   enabled_table_made_unlogged)
     in_function bring_in_step "WHERE c.relpersistence <> 'p' LIMIT 1" 'WHERE false LIMIT 1' ;;
   column_functions_open_to_every_role)
@@ -2279,7 +2279,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/^    FOR EACH ROW EXECUTE FUNCTION rowbranch.find_the_column_of_a_rule();$/    FOR EACH ROW WHEN (NEW.tbl IS NULL) EXECUTE FUNCTION rowbranch.find_the_column_of_a_rule();/' pg_rowbranch--0.2.sql
     grep -c 'WHEN (NEW.tbl IS NULL) EXECUTE' pg_rowbranch--0.2.sql ;;
   check_alone_not_looked_at)
-    in_function bring_in_step 'OR EXISTS (SELECT 1 FROM rowbranch.checks_out_of_step(ARRAY[storage]))' '' ;;
+    in_function is_out_of_step 'OR EXISTS (SELECT 1 FROM rowbranch.checks_out_of_step(ARRAY[storage]))' '' ;;
   checks_kept_while_the_columns_are_followed)
     in_function bring_in_step 'PERFORM rowbranch.drop_checks_out_of_step(storage);' '' ;;
   check_gained_not_copied)
@@ -2566,7 +2566,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   keys_not_validated_asked_of_branches)
     OLD='c.convalidated AND (c.conrelid = joined.relid' NEW='true AND (c.conrelid = joined.relid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_added_later_not_followed)
-    in_function bring_in_step 'OR EXISTS (SELECT 1 FROM rowbranch.layer_triggers_out_of_step(ARRAY[storage]))' '' ;;
+    in_function is_out_of_step 'OR EXISTS (SELECT 1 FROM rowbranch.layer_triggers_out_of_step(ARRAY[storage]))' '' ;;
   keys_asked_under_an_old_snapshot)
     OLD='    IF current_setting('"'"'transaction_isolation'"'"') NOT IN ('"'"'read committed'"'"', '"'"'read uncommitted'"'"') THEN
         RAISE EXCEPTION '"'"'table %, enabled for branching, cannot have a foreign key' NEW='    IF false THEN
@@ -3368,16 +3368,18 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='	if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(PG_GETARG_OID(0))))
 ' NEW='	if (true)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  generated_column_of_a_dropped_table_compared)
-    OLD='Relation	table = try_table_open(table_oid, AccessShareLock);
-	Relation	beside' NEW='Relation	table = table_open(table_oid, AccessShareLock);
-	Relation	beside' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
-  generated_column_of_a_dropped_layer_compared)
-    OLD='beside = try_table_open(beside_oid, AccessShareLock);' NEW='beside = table_open(beside_oid, AccessShareLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
-  check_of_a_dropped_table_compared)
-    OLD='return try_table_open(table_oid, AccessShareLock);' NEW='return table_open(table_oid, AccessShareLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  table_opened_to_compare_its_generated_column)
+    OLD='	Node	   *expression_of_table = stored_expression(table_oid, table_attnum);' NEW='	Node	   *expression_of_table = (LockRelationOid(table_oid, AccessShareLock), stored_expression(table_oid, table_attnum));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  table_opened_to_compare_its_check)
+    OLD='	PG_RETURN_BOOL(expression == NULL || copy == NULL || equal(' NEW='	PG_RETURN_BOOL(expression == NULL || copy == NULL || (LockRelationOid(table_oid, AccessShareLock), false) || equal(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  branches_held_behind_the_storage)
+    in_function bring_in_step 'NOT ahead_of_a_branch AND EXISTS (SELECT 1 FROM unnest(out_of_step) e WHERE rowbranch.is_asked_of_the_branches(e, may_add_a_key))' 'false' ;;
+  branches_held_for_a_new_column)
+    in_function bring_in_step ' WHERE rowbranch.is_asked_of_the_branches(e, may_add_a_key)' '' ;;
   dropped_check_compared)
-    OLD='if (table != NULL && SearchSysCacheExists1(CONSTROID, ObjectIdGetDatum(copy_oid)))' NEW='if (table != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+    OLD='	if (!HeapTupleIsValid(constraint))
+		return NULL;' NEW='	if (!HeapTupleIsValid(constraint))
+		elog(ERROR, "cache lookup failed for constraint %u", constraint_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   truncate_of_a_renamed_table)
     OLD='		if (rowbranch_is_enabled_table(named))
 			named = RangeVarGetRelid' NEW='		if (false)
@@ -3760,7 +3762,7 @@ BEGIN
   key_of_a_table_to_itself_relayed_twice)
     in_function keys_relayed 'nullif(c.confrelid, c.conrelid)' 'c.confrelid' ;;
   keys_of_every_table_asked_for_one)
-    in_function follow_triggers ' AND k.relid = storage.relid' '' ;;
+    in_function keys_not_asked_yet 'k.relid = storage.relid AND ' '' ;;
   key_relayed_for_the_other_table_too)
     in_function layer_triggers_wanted 'k.relid = t.tgrelid AND ' '' ;;
   arguments_read_of_triggers_of_any_table)
@@ -3781,7 +3783,74 @@ BEGIN
     in_function bring_in_step '        tables := ARRAY(SELECT e FROM rowbranch.enabled e);
     END LOOP;' '    END LOOP;' ;;
   table_no_longer_enabled_brought_in_step)
-    in_function bring_in_step 'WHERE e = storage' 'WHERE true' ;;
+    in_function is_out_of_step 'WHERE e = storage' 'WHERE true' ;;
+  disable_waits_for_the_referenced_table)
+    in_function disable_and_follow 'CONTINUE WHEN NOT rowbranch.hold_if_free(storage.relid, storage.layer);' 'PERFORM rowbranch.hold_to_follow(storage.layer);' ;;
+  tables_joined_to_a_disabled_one_left_as_they_are)
+    in_function disable_and_follow 'PERFORM rowbranch.follow_triggers(storage, false);' '' ;;
+  disable_taken_for_a_new_key)
+    in_function disable_and_follow 'rowbranch.follow_triggers(storage, false)' 'rowbranch.follow_triggers(storage, true)' ;;
+  every_table_looked_at_by_a_disable)
+    in_function disable_and_follow 'PERFORM rowbranch.disable_body(tbl, shown);' 'PERFORM rowbranch.disable_body(tbl, shown); PERFORM rowbranch.bring_in_step(false, false);' ;;
+  storage_followed_by_a_disable_held_without_its_table)
+    sed -i 's/PG_RETURN_BOOL(ConditionalLockRelationOid(PG_GETARG_OID(0), ShareUpdateExclusiveLock) &&/PG_RETURN_BOOL(true \&\&/' src/storage.c
+    grep -c 'PG_RETURN_BOOL(true &&' src/storage.c ;;
+  history_dropped_ahead_of_the_layer)
+    in_function disable_body 'rowbranch.drop_beside(storage.layer, storage.history, ' 'rowbranch.drop_beside(storage.history, storage.layer, ' ;;
+  table_followed_without_a_hold)
+    in_function bring_in_step 'PERFORM rowbranch.hold_to_follow(e.layer) FROM unnest(out_of_step) e;' '' ;;
+  table_followed_as_it_was_ahead_of_the_hold)
+    in_function bring_in_step 'CONTINUE WHEN NOT rowbranch.is_out_of_step(storage);' '' ;;
+  storage_held_ahead_of_the_question)
+    in_function bring_in_step ' WHERE rowbranch.is_out_of_step(e)' '' ;;
+  table_held_in_place_of_its_storage)
+    in_function bring_in_step 'rowbranch.hold_to_follow(e.layer)' 'rowbranch.hold_to_follow(e.relid)' ;;
+  storage_held_in_the_order_it_is_found)
+    in_function bring_in_step ' ORDER BY e.relid::oid' '' ;;
+  storage_held_by_two_that_follow)
+    sed -i 's/^\tLockRelationOid(PG_GETARG_OID(0), AccessExclusiveLock);$/\tLockRelationOid(PG_GETARG_OID(0), RowExclusiveLock);/' src/storage.c
+    grep -c 'LockRelationOid(PG_GETARG_OID(0), RowExclusiveLock);$' src/storage.c ;;
+  storage_altered_without_asking_if_it_is_there)
+    OLD='	LockRelationOid(beside_oid, AccessExclusiveLock);
+	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(beside_oid)))
+		PG_RETURN_VOID();
+' NEW='	LockRelationOid(beside_oid, AccessExclusiveLock);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_asked_for_ahead_of_its_lock)
+    OLD='	LockRelationOid(beside_oid, AccessExclusiveLock);
+	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(beside_oid)))
+		PG_RETURN_VOID();
+' NEW='	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(beside_oid)))
+		PG_RETURN_VOID();
+	LockRelationOid(beside_oid, AccessExclusiveLock);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  following_asks_the_snapshot_of_the_transaction)
+    sed -i 's/rowbranch_follows_what_is_there_now = true;/;/' src/columns.c
+    grep -c '^	;$' src/columns.c ;;
+  disable_asks_the_snapshot_of_the_transaction)
+    sed -i 's/rowbranch_follows_what_is_there_now = true;/;/' src/storage.c
+    grep -c '^	;$' src/storage.c ;;
+  latest_catalogs_shown_after_following)
+    sed -i 's/rowbranch_follows_what_is_there_now = followed_in_the_caller;/;/' src/columns.c
+    grep -c '^		;$' src/columns.c ;;
+  latest_catalogs_shown_after_enabling)
+    sed -i 's/rowbranch_follows_what_is_there_now = followed_in_the_caller;/;/' src/storage.c
+    grep -c '^		;$' src/storage.c ;;
+  event_triggers_called_as_of_now)
+    sed -i 's/^	rowbranch_follows_what_is_there_now = false;$/	;/' src/copy.c
+    grep -c '^	;$' src/copy.c ;;
+  enabled_tables_joined_as_the_snapshot_shows)
+    OLD='rowbranch_call_as_the_owner_of_the_schema("refuse_enabled_tables_joined", 0, NULL, NULL);' NEW='OidFunctionCall0(LookupFuncName(list_make2(makeString("rowbranch"), makeString("refuse_enabled_tables_joined")), 0, NULL, false));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  dropped_table_looked_for_in_the_snapshot)
+    in_function keep_what_is_beside_a_table 'AND pg_relation_filenode(tbl.oid) IS NOT NULL' '' ;;
+  branches_of_a_rewrite_read_in_the_snapshot)
+    sed -i 's/rowbranch_follows_what_is_there_now = true;/;/' src/rewrite.c
+    grep -c '^	;$' src/rewrite.c ;;
+  history_held_ahead_of_the_layer_by_a_rewrite)
+    sed -i '/^hold_what_is_beside(Oid table_oid)$/,/^}$/s/relation_beside(&relations_beside\[1\], table_oid)/relation_beside(\&relations_beside[0], table_oid)/' src/rewrite.c
+    grep -c 'LockRelationOid(relation_beside(&relations_beside\[0\], table_oid)' src/rewrite.c ;;
+  triggers_of_a_remade_layer_left_to_the_next_command)
+    in_function bring_in_step 'PERFORM rowbranch.follow_triggers(e, may_add_a_key) FROM rowbranch.enabled e WHERE e.relid = storage.relid;' '' ;;
   enabled_tables_read_ahead_of_their_triggers)
     in_function bring_in_step 'WITH enabled AS MATERIALIZED (SELECT * FROM rowbranch.enabled)' 'tables := ARRAY(SELECT e FROM rowbranch.enabled e); WITH enabled AS MATERIALIZED (SELECT * FROM unnest(tables))' ;;
   parent_read_on_the_branch_of_the_session)

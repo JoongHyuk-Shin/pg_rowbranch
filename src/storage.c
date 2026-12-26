@@ -81,6 +81,8 @@ PG_FUNCTION_INFO_V1(rowbranch_copy_index);
 PG_FUNCTION_INFO_V1(rowbranch_method_that_excludes);
 PG_FUNCTION_INFO_V1(rowbranch_is_kept_by_known_code);
 PG_FUNCTION_INFO_V1(rowbranch_drop_copy);
+PG_FUNCTION_INFO_V1(rowbranch_hold_to_follow);
+PG_FUNCTION_INFO_V1(rowbranch_hold_if_free);
 PG_FUNCTION_INFO_V1(rowbranch_table_is_held);
 PG_FUNCTION_INFO_V1(rowbranch_has_column_made_from_tableoid);
 
@@ -129,8 +131,8 @@ static bool every_type_is_known(HeapTuple index);
 static bool is_known_type(Oid type_oid, bool of_an_extension_too);
 static bool is_known_object(Oid catalog, Oid object, bool of_an_extension_too);
 static AttrMap *places_beside(Relation table, Oid beside_oid);
-static Relation table_under_check(Oid constraint_oid);
-static Node *check_of_the_layer(Oid constraint_oid, Oid layer_oid);
+static Node *stored_expression(Oid table_oid, int attnum);
+static Node *check_of_the_layer(Node *expression, Oid layer_oid);
 static Node *check_expression(Oid constraint_oid, Oid *relation_oid);
 static bool is_not_null(HeapTuple constraint);
 static Node *column_is_not_null(Oid table_oid, AttrNumber attnum);
@@ -151,7 +153,7 @@ make_storage(Oid table_oid)
 Datum
 rowbranch_disable(PG_FUNCTION_ARGS)
 {
-	call_body_for_the_owner_of(PG_GETARG_OID(0), "disable_body");
+	call_body_for_the_owner_of(PG_GETARG_OID(0), "disable_and_follow");
 	PG_RETURN_VOID();
 }
 
@@ -407,6 +409,7 @@ static void
 call_body_for_the_owner_of(Oid table_oid, char *body_name)
 {
 	Oid			argument_types[2] = {REGCLASSOID, TEXTOID};
+	bool		followed_in_the_caller = rowbranch_follows_what_is_there_now;
 	Datum		name_the_caller_sees;
 	Oid			caller;
 	int			caller_security_context;
@@ -419,6 +422,7 @@ call_body_for_the_owner_of(Oid table_oid, char *body_name)
 	name_the_caller_sees =CStringGetTextDatum(DatumGetCString(DirectFunctionCall1(regclassout, ObjectIdGetDatum(table_oid))));
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
+	rowbranch_follows_what_is_there_now = true;
 	PG_TRY();
 	{
 		Oid			body = LookupFuncName(list_make2(makeString("rowbranch"), makeString(body_name)), 2, argument_types, false);
@@ -427,6 +431,7 @@ call_body_for_the_owner_of(Oid table_oid, char *body_name)
 	}
 	PG_FINALLY();
 	{
+		rowbranch_follows_what_is_there_now = followed_in_the_caller;
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
 	PG_END_TRY();
@@ -436,28 +441,34 @@ Datum
 rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 {
 	Oid			beside_oid = PG_GETARG_OID(0);
-	char	   *alteration = psprintf("ALTER TABLE %s %s", quote_qualified_identifier(get_namespace_name(get_rel_namespace(beside_oid)), get_rel_name(beside_oid)),
-								text_to_cstring(PG_GETARG_TEXT_PP(1)));
-	RawStmt    *parsed = linitial_node(RawStmt, raw_parser(alteration, RAW_PARSE_DEFAULT));
-	AlterTableStmt *statement = castNode(AlterTableStmt, parsed->stmt);
 	PlannedStmt *wrapper = makeNode(PlannedStmt);
-	LOCKMODE	mode = AlterTableGetLockLevel(statement->cmds);
-	AlterTableUtilityContext context = {.pstmt = wrapper,.queryString = alteration,.relid = beside_oid};
-	int			settings_level = NewGUCNestLevel();
+	AlterTableUtilityContext context = {.pstmt = wrapper,.relid = beside_oid};
+	char	   *alteration;
+	RawStmt    *parsed;
+	AlterTableStmt *statement;
+	int			settings_level;
 	Oid			caller;
 	int			caller_context;
 
+	LockRelationOid(beside_oid, AccessExclusiveLock);
+	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(beside_oid)))
+		PG_RETURN_VOID();
+	alteration = psprintf("ALTER TABLE %s %s", quote_qualified_identifier(get_namespace_name(get_rel_namespace(beside_oid)), get_rel_name(beside_oid)),
+						  text_to_cstring(PG_GETARG_TEXT_PP(1)));
+	parsed = linitial_node(RawStmt, raw_parser(alteration, RAW_PARSE_DEFAULT));
+	statement = castNode(AlterTableStmt, parsed->stmt);
+	context.queryString = alteration;
 	wrapper->commandType = CMD_UTILITY;
 	wrapper->utilityStmt = (Node *) statement;
 	wrapper->stmt_len = parsed->stmt_len;
-	LockRelationOid(beside_oid, mode);
+	settings_level = NewGUCNestLevel();
 	GetUserIdAndSecContext(&caller, &caller_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_relation(beside_oid), caller_context | SECURITY_RESTRICTED_OPERATION);
 	RestrictSearchPath();
 	EventTriggerInhibitCommandCollection();
 	PG_TRY();
 	{
-		AlterTable(statement, mode, &context);
+		AlterTable(statement, AccessExclusiveLock, &context);
 	}
 	PG_FINALLY();
 	{
@@ -559,31 +570,47 @@ rowbranch_generation_expression_is_copied(PG_FUNCTION_ARGS)
 	int			table_attnum = PG_GETARG_INT32(1);
 	Oid			beside_oid = PG_GETARG_OID(2);
 	int			fixed = PG_GETARG_INT32(3);
-	Relation	table = try_table_open(table_oid, AccessShareLock);
-	Relation	beside = try_table_open(beside_oid, AccessShareLock);
-	bool		is_copied = table == NULL || beside == NULL;
+	Node	   *expression_of_table = stored_expression(table_oid, table_attnum);
+	Node	   *expression_beside = stored_expression(beside_oid, table_attnum + fixed);
+	bool		is_copied = expression_of_table == NULL || expression_beside == NULL;
 
-	if (!is_copied && table_attnum >= 1 && table_attnum <= RelationGetDescr(table)->natts && fixed >= 0 &&
-		table_attnum + fixed <= RelationGetDescr(beside)->natts)
+	if (!is_copied)
 	{
-		Node	   *expression_of_table = TupleDescGetDefault(RelationGetDescr(table), table_attnum);
-		Node	   *expression_beside = TupleDescGetDefault(RelationGetDescr(beside), table_attnum + fixed);
+		AttrMap    *places = make_attrmap(MaxHeapAttributeNumber);
+		bool		found_whole_row;
 
-		if (expression_of_table != NULL && expression_beside != NULL)
+		for (int place = 0; place < places->maplen; place++)
 		{
-			AttrMap    *places = make_attrmap(RelationGetDescr(table)->natts);
-			bool		found_whole_row;
-
-			for (int place = 0; place < places->maplen; place++)
-				places->attnums[place] = place + 1 + fixed;
-			is_copied = equal(map_variable_attnos(expression_of_table, 1, 0, places, InvalidOid, &found_whole_row), expression_beside);
+			places->attnums[place] = place + 1 + fixed;
 		}
+		is_copied = equal(map_variable_attnos(expression_of_table, 1, 0, places, InvalidOid, &found_whole_row), expression_beside);
 	}
-	if (beside != NULL)
-		table_close(beside, AccessShareLock);
-	if (table != NULL)
-		table_close(table, AccessShareLock);
 	PG_RETURN_BOOL(is_copied);
+}
+
+static Node *
+stored_expression(Oid table_oid, int attnum)
+{
+	Relation	expressions = table_open(AttrDefaultRelationId, AccessShareLock);
+	ScanKeyData keys[2];
+	SysScanDesc scan;
+	HeapTuple	tuple;
+	Node	   *expression = NULL;
+
+	ScanKeyInit(&keys[0], Anum_pg_attrdef_adrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(table_oid));
+	ScanKeyInit(&keys[1], Anum_pg_attrdef_adnum, BTEqualStrategyNumber, F_INT2EQ, Int16GetDatum(attnum));
+	scan = systable_beginscan(expressions, AttrDefaultIndexId, true, NULL, 2, keys);
+	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
+	{
+		bool		is_null;
+		Datum		stored = heap_getattr(tuple, Anum_pg_attrdef_adbin, RelationGetDescr(expressions), &is_null);
+
+		if (!is_null)
+			expression = stringToNode(TextDatumGetCString(stored));
+	}
+	systable_endscan(scan);
+	table_close(expressions, AccessShareLock);
+	return expression;
 }
 
 Datum
@@ -591,14 +618,18 @@ rowbranch_copy_check(PG_FUNCTION_ARGS)
 {
 	Oid			constraint_oid = PG_GETARG_OID(0);
 	Oid			layer_oid = PG_GETARG_OID(1);
+	Oid			table_oid;
+	Node	   *expression = check_expression(constraint_oid, &table_oid);
 	Constraint *copy = makeNode(Constraint);
 	Relation	layer;
 	HeapTuple	constraint;
 
+	if (expression == NULL)
+		elog(ERROR, "cache lookup failed for constraint %u", constraint_oid);
 	rowbranch_require_own_storage_relation(layer_oid);
 	layer = table_open(layer_oid, AccessExclusiveLock);
 	copy->contype = CONSTR_CHECK;
-	copy->cooked_expr = nodeToString(check_of_the_layer(constraint_oid, layer_oid));
+	copy->cooked_expr = nodeToString(check_of_the_layer(expression, layer_oid));
 	copy->is_enforced = true;
 	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(constraint_oid));
 	if (!HeapTupleIsValid(constraint))
@@ -615,49 +646,23 @@ rowbranch_copy_check(PG_FUNCTION_ARGS)
 Datum
 rowbranch_check_is_copied(PG_FUNCTION_ARGS)
 {
-	Oid			constraint_oid = PG_GETARG_OID(0);
-	Oid			copy_oid = PG_GETARG_OID(1);
-	Relation	table = table_under_check(constraint_oid);
-	bool		is_copied = true;
-
-	if (table != NULL && SearchSysCacheExists1(CONSTROID, ObjectIdGetDatum(copy_oid)))
-	{
-		Oid			layer_oid;
-		Node	   *copy = check_expression(copy_oid, &layer_oid);
-
-		is_copied = equal(check_of_the_layer(constraint_oid, layer_oid), copy);
-	}
-	if (table != NULL)
-		table_close(table, AccessShareLock);
-	PG_RETURN_BOOL(is_copied);
-}
-
-static Relation
-table_under_check(Oid constraint_oid)
-{
-	HeapTuple	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(constraint_oid));
 	Oid			table_oid;
+	Oid			layer_oid;
+	Node	   *expression = check_expression(PG_GETARG_OID(0), &table_oid);
+	Node	   *copy = check_expression(PG_GETARG_OID(1), &layer_oid);
 
-	if (!HeapTupleIsValid(constraint))
-		return NULL;
-	table_oid = ((Form_pg_constraint) GETSTRUCT(constraint))->conrelid;
-	ReleaseSysCache(constraint);
-	return try_table_open(table_oid, AccessShareLock);
+	PG_RETURN_BOOL(expression == NULL || copy == NULL || equal(check_of_the_layer(expression, layer_oid), copy));
 }
 
 static Node *
-check_of_the_layer(Oid constraint_oid, Oid layer_oid)
+check_of_the_layer(Node *expression, Oid layer_oid)
 {
-	Oid			table_oid;
-	Node	   *expression = check_expression(constraint_oid, &table_oid);
 	Node	   *is_dead = (Node *) makeVar(1, get_attnum(layer_oid, "rb_dead"), BOOLOID, -1, InvalidOid, 0);
-	Relation	table = table_open(table_oid, AccessShareLock);
-	AttrMap    *places = make_attrmap(RelationGetDescr(table)->natts);
+	AttrMap    *places = make_attrmap(MaxHeapAttributeNumber);
 	bool		found_whole_row;
 
 	for (int place = 0; place < places->maplen; place++)
 		places->attnums[place] = place + 1 + LAYER_FIXED_COLUMNS;
-	table_close(table, AccessShareLock);
 	expression = map_variable_attnos(expression, 1, 0, places, InvalidOid, &found_whole_row);
 	return (Node *) makeBoolExpr(OR_EXPR, list_make2(is_dead, expression), -1);
 }
@@ -668,7 +673,9 @@ check_expression(Oid constraint_oid, Oid *relation_oid)
 	HeapTuple	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(constraint_oid));
 	Node	   *expression;
 
-	if (!HeapTupleIsValid(constraint) || (((Form_pg_constraint) GETSTRUCT(constraint))->contype != CONSTRAINT_CHECK && !is_not_null(constraint)))
+	if (!HeapTupleIsValid(constraint))
+		return NULL;
+	if (((Form_pg_constraint) GETSTRUCT(constraint))->contype != CONSTRAINT_CHECK && !is_not_null(constraint))
 		elog(ERROR, "constraint %u is not a CHECK or NOT NULL constraint", constraint_oid);
 	*relation_oid = ((Form_pg_constraint) GETSTRUCT(constraint))->conrelid;
 	if (is_not_null(constraint))
@@ -688,15 +695,18 @@ is_not_null(HeapTuple constraint)
 static Node *
 column_is_not_null(Oid table_oid, AttrNumber attnum)
 {
-	NullTest   *is_given = makeNode(NullTest);
-	Oid			type_oid;
-	int32		type_modifier;
-	Oid			collation_oid;
+	HeapTuple	attribute = SearchSysCacheAttNum(table_oid, attnum);
+	Form_pg_attribute column;
+	NullTest   *is_given;
 
-	get_atttypetypmodcoll(table_oid, attnum, &type_oid, &type_modifier, &collation_oid);
-	is_given->arg = (Expr *) makeVar(1, attnum, type_oid, type_modifier, collation_oid, 0);
+	if (!HeapTupleIsValid(attribute))
+		return NULL;
+	column = (Form_pg_attribute) GETSTRUCT(attribute);
+	is_given = makeNode(NullTest);
+	is_given->arg = (Expr *) makeVar(1, attnum, column->atttypid, column->atttypmod, column->attcollation, 0);
 	is_given->nulltesttype = IS_NOT_NULL;
 	is_given->location = -1;
+	ReleaseSysCache(attribute);
 	return (Node *) is_given;
 }
 
@@ -710,6 +720,20 @@ rowbranch_copy_index(PG_FUNCTION_ARGS)
 	make_copy(index_oid, IndexGetRelation(index_oid, true), beside_oid, NameStr(*PG_GETARG_NAME(2)), PG_GETARG_BOOL(3),
 			  PG_ARGISNULL(4) ? NULL : NameStr(*PG_GETARG_NAME(4)), false);
 	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_hold_to_follow(PG_FUNCTION_ARGS)
+{
+	LockRelationOid(PG_GETARG_OID(0), AccessExclusiveLock);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_hold_if_free(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_BOOL(ConditionalLockRelationOid(PG_GETARG_OID(0), ShareUpdateExclusiveLock) &&
+				   ConditionalLockRelationOid(PG_GETARG_OID(1), AccessExclusiveLock));
 }
 
 Datum

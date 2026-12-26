@@ -231,6 +231,7 @@ static needs_fmgr_hook_type previous_needs_fmgr_hook = NULL;
 static ExecutorStart_hook_type previous_executor_start_hook = NULL;
 static ExecutorRun_hook_type previous_executor_run_hook = NULL;
 static ExecutorFinish_hook_type previous_executor_finish_hook = NULL;
+bool		rowbranch_follows_what_is_there_now = false;
 static char *session_branch = NULL;
 static Oid	storage_last_seen = InvalidOid;
 static Oid *storage_the_branch_is_of = NULL;
@@ -3420,6 +3421,7 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 {
 	bool		claims_as_it_starts = query_desc->operation == CMD_SELECT && !query_desc->plannedstmt->hasModifyingCTE &&
 		query_desc->plannedstmt->resultRelations != NIL && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0;
+	bool		is_asked_as_of_now = rowbranch_follows_what_is_there_now && IsolationUsesXactSnapshot() && !IsInParallelMode();
 
 	if (moves_under_way != NIL)
 		refuse_rows_of_branches_under_a_move(query_desc->plannedstmt);
@@ -3468,10 +3470,18 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 	}
 	if (claims_as_it_starts)
 		AfterTriggerBeginQuery();
+	if (is_asked_as_of_now)
+	{
+		UnregisterSnapshot(query_desc->snapshot);
+		query_desc->snapshot = RegisterSnapshot(GetLatestSnapshot());
+		PushActiveSnapshot(query_desc->snapshot);
+	}
 	if (previous_executor_start_hook)
 		previous_executor_start_hook(query_desc, eflags);
 	else
 		standard_ExecutorStart(query_desc, eflags);
+	if (is_asked_as_of_now)
+		PopActiveSnapshot();
 	if (is_of_a_merge(query_desc, eflags))
 	{
 		rowbranch_silence_triggers(query_desc->estate);
@@ -3711,12 +3721,17 @@ run_with_the_statement_noted(QueryDesc *query_desc, ScanDirection direction, uin
 	RowbranchStatement statement_of_the_caller = rowbranch_statement;
 	int			security_context;
 	bool		is_relayed = rowbranch_run_as_nested_in_the_relay(&security_context);
+	bool		is_asked_as_of_now = GetActiveSnapshot() != query_desc->snapshot;
 
 	rowbranch_statement = statement_of(query_desc, &statement_of_the_caller);
 	PG_TRY();
 	{
+		if (is_asked_as_of_now)
+			PushActiveSnapshot(query_desc->snapshot);
 		watch_writes_of(query_desc);
 		claim_before_run(query_desc, direction, count);
+		if (is_asked_as_of_now)
+			PopActiveSnapshot();
 	}
 	PG_FINALLY();
 	{
