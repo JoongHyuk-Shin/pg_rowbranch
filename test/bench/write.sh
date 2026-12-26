@@ -7,6 +7,7 @@ many_secs=${MANY_SECS:-10}
 db=rowbranch_bench
 w=$(mktemp -d)
 export PGUSER=${PGUSER:-postgres}
+ask() { psql -X -q -v ON_ERROR_STOP=1 -At -F ' ' -d postgres "$@"; }
 q() { psql -X -q -v ON_ERROR_STOP=1 -At -d "$db" "$@"; }
 on() { PGOPTIONS="-c rowbranch.branch=$1" psql -X -q -v ON_ERROR_STOP=1 -At -d "$db" -c "$2"; }
 ms() { PGOPTIONS="-c rowbranch.branch=$1" psql -X -q -v ON_ERROR_STOP=1 -At -d "$db" -c '\timing on' -c "$2" 2>&1 | awk '/^Time:/ {print $2}' | tail -1; }
@@ -14,6 +15,7 @@ median() { printf '%s\n' "$@" | sort -g | sed -n "$(( ($# + 1) / 2 ))p"; }
 
 dropdb --if-exists "$db" 2>/dev/null
 createdb "$db"
+ask -c "alter database $db set track_io_timing = on"
 q > /dev/null <<SQL
 create extension pg_rowbranch;
 create table p (id bigint primary key, k int not null, v int not null, pad text not null);
@@ -54,18 +56,35 @@ lat() {
   done
   median "${out[@]}"
 }
+read_so_far() {
+  while [ "$(ask -c "select count(*) from pg_stat_activity where datname = '$db' and backend_type = 'client backend'")" -gt 0 ]; do sleep 0.1; done
+  ask -c "select blks_read, round(blk_read_time) from pg_stat_database where datname = '$db'"
+}
+sample_waits() {
+  for _ in $(seq "$((many_secs * 5))"); do
+    echo "select coalesce(wait_event_type || ':' || wait_event, 'running') from pg_stat_activity where datname = '$db' and application_name = 'pgbench' and state = 'active'; select pg_sleep(0.2);"
+  done | ask | grep .
+}
 many() {
-  local script=$1 tbl=$2 branch=$3 res
+  local script=$1 tbl=$2 branch=$3 cell=$4 res before after
   sed "s/:tbl/$tbl/g" "$w/$script.sql" > "$w/run_many.sql"
+  before=$(read_so_far)
+  sample_waits > "$w/waits" &
   res=$(PGOPTIONS="-c rowbranch.branch=$branch" pgbench -n -c 8 -j 8 -T "$many_secs" --max-tries=1 --failures-detailed -f "$w/run_many.sql" "$db" 2>&1 || true)
+  wait
+  after=$(read_so_far)
+  echo "reads and waits, $cell: blks_read=$((${after% *} - ${before% *})) blk_read_time_ms=$((${after#* } - ${before#* })) sampled waits: $(sort "$w/waits" | uniq -c | sort -rn | awk '{printf "%s=%s ", $2, $1}')" >> "$w/reads"
   echo "processed=$(echo "$res" | awk '/number of transactions actually processed/ {print $6}') failed=$(echo "$res" | awk '/number of failed transactions/ {print $5}')"
 }
+tell_reads() { cat "$w/reads"; rm "$w/reads"; }
 echo "update of one row, 1 client, ms, simple: plain=$(lat w_point p main) main=$(lat w_point t main) branch, random row=$(lat w_point t first) branch, row written before=$(lat w_held t held)"
 echo "update of one row, 1 client, ms, prepared: plain=$(lat w_point p main prepared) main=$(lat w_point t main prepared) branch, random row=$(lat w_point t first prepared) branch, row written before=$(lat w_held t held prepared)"
 q -c "vacuum analyze" -c "checkpoint"
-echo "8 clients, random rows: plain: $(many w_point p main); main: $(many w_point t main); branch: $(many w_point t many)"
+echo "8 clients, random rows: plain: $(many w_point p main "random rows, plain"); main: $(many w_point t main "random rows, main"); branch: $(many w_point t many "random rows, branch")"
+tell_reads
 q -c "vacuum analyze" -c "checkpoint"
-echo "8 clients, one row: plain: $(many w_same p main); main: $(many w_same t main); branch: $(many w_same t same)"
+echo "8 clients, one row: plain: $(many w_same p main "one row, plain"); main: $(many w_same t main "one row, main"); branch: $(many w_same t same "one row, branch")"
+tell_reads
 echo "writers check: branch many sum=$(on many 'select sum(v) from t') branch same value=$(on same 'select v from t where id = 4200') (each equals its processed count when nothing was lost)"
 third() { PGOPTIONS="-c rowbranch.branch=$1" psql -X -q -At -d "$db" -c "$2" -c "$2" -c "$2" | grep -E 'Planning Time|Execution Time' | tail -2 | tr '\n' ' '; }
 echo "third run in one session, update of one row: plain: $(third main "explain (analyze, costs off, timing off) update p set v = v + 1 where id = 777"); main: $(third main "explain (analyze, costs off, timing off) update t set v = v + 1 where id = 777"); branch: $(third probe "explain (analyze, costs off, timing off) update t set v = v + 1 where id = 777")"
