@@ -3553,6 +3553,8 @@ BEGIN
     in_function follow_triggers ' AND k.relid = storage.relid' '' ;;
   key_relayed_for_the_other_table_too)
     in_function layer_triggers_wanted 'k.relid = t.tgrelid AND ' '' ;;
+  arguments_read_of_triggers_of_any_table)
+    in_function layer_triggers_made 'CASE WHEN t.tgrelid = e.layer THEN octet_length(t.tgargs) - 1 END' 'octet_length(t.tgargs) - 1' ;;
   one_relay_for_each_trigger_ahead_of_the_row)
     in_function layer_triggers_wanted 'SELECT DISTINCT t.relid, '"'"'relay_before' 'SELECT t.relid, '"'"'relay_before' ;;
   one_relay_for_each_trigger_with_transition_tables)

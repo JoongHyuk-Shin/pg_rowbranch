@@ -682,7 +682,7 @@ LANGUAGE sql STABLE AS $$
       FROM unnest(tables) e
       JOIN pg_trigger t ON t.tgrelid = e.layer
       JOIN pg_proc p ON p.oid = t.tgfoid
-     CROSS JOIN LATERAL string_to_array(encode(substring(t.tgargs FOR octet_length(t.tgargs) - 1), 'escape'), ' ') AS argument(words)
+     CROSS JOIN LATERAL string_to_array(encode(substring(t.tgargs FOR CASE WHEN t.tgrelid = e.layer THEN octet_length(t.tgargs) - 1 END), 'escape'), ' ') AS argument(words)
      WHERE t.tgisinternal
 $$;
 

@@ -1142,4 +1142,52 @@ DROP SCHEMA plain, held CASCADE;
 DROP VIEW layer_triggers;
 DROP FUNCTION say(), put_yearly(), set_book(), set_twofold(), keep_book(), count_books(), touch_shelf(), say_new_rows(), say_old_rows(), say_both_rows(), hush();
 RESET client_min_messages;
+\echo == DDL whatever the statistics of pg_trigger say
+== DDL whatever the statistics of pg_trigger say
+SELECT current_user AS boot, current_database() AS home \gset
+CREATE DATABASE regress_rb_triggers;
+\c regress_rb_triggers :boot
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE shelf (id integer PRIMARY KEY);
+CREATE TABLE book (id integer PRIMARY KEY, shelf integer REFERENCES shelf);
+CREATE TABLE page (id integer PRIMARY KEY, shelf integer REFERENCES shelf);
+SELECT rowbranch.enable('shelf');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.enable('book');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.enable('page');
+ enable 
+--------
+ 
+(1 row)
+
+BEGIN;
+ANALYZE pg_trigger;
+DO $$
+DECLARE
+    refused text[] := '{}';
+BEGIN
+    FOR many IN 1..60 LOOP
+        UPDATE pg_class SET relpages = 60, reltuples = many WHERE oid = 'pg_trigger'::regclass;
+        BEGIN
+            COMMENT ON TABLE shelf IS 'asked for';
+        EXCEPTION WHEN OTHERS THEN
+            refused := refused || (many || ': ' || SQLERRM);
+        END;
+    END LOOP;
+    RAISE NOTICE 'refused: %', refused;
+END
+$$;
+NOTICE:  refused: {}
+ROLLBACK;
+\c :home :boot
+DROP DATABASE regress_rb_triggers;
 \set VERBOSITY default
