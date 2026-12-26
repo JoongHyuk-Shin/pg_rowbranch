@@ -1214,9 +1214,19 @@ every_type_is_known(HeapTuple index)
 static bool
 is_known_type(Oid type_oid, bool of_an_extension_too)
 {
-	Oid			base_type = getBaseType(type_oid);
+	HeapTuple	type = SearchSysCache1(TYPEOID, ObjectIdGetDatum(type_oid));
+	Form_pg_type held;
+	bool		is_known;
 
-	return type_is_enum(base_type) || is_known_object(TypeRelationId, base_type, of_an_extension_too);
+	if (!HeapTupleIsValid(type))
+		return false;
+	held = (Form_pg_type) GETSTRUCT(type);
+	if (held->typtype == TYPTYPE_DOMAIN)
+		is_known = is_known_type(held->typbasetype, of_an_extension_too);
+	else
+		is_known = held->typtype == TYPTYPE_ENUM || is_known_object(TypeRelationId, type_oid, of_an_extension_too);
+	ReleaseSysCache(type);
+	return is_known;
 }
 
 static bool

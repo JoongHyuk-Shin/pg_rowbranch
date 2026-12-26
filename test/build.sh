@@ -1146,11 +1146,11 @@ case "$mutation" in
     sed -i 's/^\t\tif (!is_known_type(type_oid, held->indisexclusion) || (type_oid.*$/\t\tif (!is_known_type(type_oid, held->indisexclusion))/' src/storage.c
     grep -c '^		if (!is_known_type(type_oid, held->indisexclusion))$' src/storage.c ;;
   unique_values_of_an_enum_not_held)
-    sed -i 's/^\treturn type_is_enum(base_type) || is_known_object(/\treturn is_known_object(/' src/storage.c
-    grep -c '^	return is_known_object(TypeRelationId' src/storage.c ;;
+    sed -i 's/is_known = held->typtype == TYPTYPE_ENUM || is_known_object(/is_known = is_known_object(/' src/storage.c
+    grep -c 'is_known = is_known_object(' src/storage.c ;;
   unique_values_of_a_domain_not_held)
-    sed -i 's/^\tOid\t\t\tbase_type = getBaseType(type_oid);$/\tOid\t\t\tbase_type = type_oid;/' src/storage.c
-    grep -c '^	Oid			base_type = type_oid;$' src/storage.c ;;
+    sed -i 's/^\tif (held->typtype == TYPTYPE_DOMAIN)$/\tif (false)/' src/storage.c
+    grep -c '^	if (false)$' src/storage.c ;;
   exclusions_with_a_class_of_an_extension_not_held)
     sed -i 's/classes->values\[place\], held->indisexclusion)/classes->values[place], false)/' src/storage.c
     grep -c 'classes->values\[place\], false)' src/storage.c ;;
