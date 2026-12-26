@@ -3555,6 +3555,12 @@ BEGIN
     in_function layer_triggers_wanted 'k.relid = t.tgrelid AND ' '' ;;
   arguments_read_of_triggers_of_any_table)
     in_function layer_triggers_made 'CASE WHEN t.tgrelid = e.layer THEN octet_length(t.tgargs) - 1 END' 'octet_length(t.tgargs) - 1' ;;
+  arguments_of_no_length_read_as_empty)
+    in_function layer_triggers_made 'CASE WHEN t.tgrelid = e.layer THEN octet_length(t.tgargs) - 1 END' 'greatest(octet_length(t.tgargs) - 1, 0)' ;;
+  arguments_read_of_any_trigger_that_has_some)
+    in_function layer_triggers_made 'CASE WHEN t.tgrelid = e.layer THEN octet_length(t.tgargs) - 1 END' 'CASE WHEN t.tgnargs > 0 THEN octet_length(t.tgargs) - 1 END' ;;
+  arguments_read_ahead_of_the_layer_they_are_for)
+    in_function layer_triggers_made 'CASE WHEN t.tgrelid = e.layer THEN octet_length(t.tgargs) - 1 END' 'CASE WHEN e.layer IS NOT NULL THEN octet_length(t.tgargs) - 1 END' ;;
   one_relay_for_each_trigger_ahead_of_the_row)
     in_function layer_triggers_wanted 'SELECT DISTINCT t.relid, '"'"'relay_before' 'SELECT t.relid, '"'"'relay_before' ;;
   one_relay_for_each_trigger_with_transition_tables)

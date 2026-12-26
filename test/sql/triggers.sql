@@ -468,6 +468,23 @@ BEGIN
     RAISE NOTICE 'refused: %', refused;
 END
 $$;
+SET LOCAL enable_nestloop = off;
+DO $$
+DECLARE
+    refused text[] := '{}';
+BEGIN
+    FOR threshold IN 2..12 BY 10 LOOP
+        PERFORM set_config('geqo_threshold', threshold::text, true);
+        UPDATE pg_class SET reltuples = 20 WHERE oid = 'pg_trigger'::regclass;
+        BEGIN
+            EXECUTE format('ALTER TABLE shelf ADD COLUMN added_%s integer', threshold);
+        EXCEPTION WHEN OTHERS THEN
+            refused := refused || format('%s: %s %s', threshold, SQLSTATE, SQLERRM);
+        END;
+    END LOOP;
+    RAISE NOTICE 'refused without nested loops: %', refused;
+END
+$$;
 ROLLBACK;
 \c :home :boot
 DROP DATABASE regress_rb_triggers;
