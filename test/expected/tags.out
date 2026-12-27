@@ -1023,9 +1023,9 @@ SELECT count(*) AS pins_left FROM rowbranch.pins;
 
 \echo == a tag beside a table changed behind the gate: the tag is made once the table is followed
 == a tag beside a table changed behind the gate: the tag is made once the table is followed
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE item ADD COLUMN late integer;
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 SELECT rowbranch.create_tag('caught up');
  create_tag 
 ------------

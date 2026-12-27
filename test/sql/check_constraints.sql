@@ -192,9 +192,9 @@ UPDATE owned SET v = 7 WHERE id = 1;
 RESET rowbranch.branch;
 ALTER TABLE owned VALIDATE CONSTRAINT not_nine;
 SELECT * FROM checks_beside('owned');
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE owned ADD CONSTRAINT not_eight CHECK (v <> 8);
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 SET rowbranch.branch = 'owning';
 BEGIN;
 UPDATE owned SET v = 8 WHERE id = 1;
@@ -265,9 +265,9 @@ SELECT coalesce(sum(calls), 0) - :compared AS compared_whole_in_step FROM pg_sta
 SELECT coalesce(sum(seq_scan + idx_scan), 0) AS scans FROM pg_stat_xact_sys_tables WHERE relid = 'pg_attrdef'::regclass \gset
 SELECT count(*) AS out_of_step FROM rowbranch.tables_to_look_at(ARRAY(SELECT e FROM rowbranch.enabled e WHERE e.relid IN ('tenant_1.orders'::regclass, 'tenant_2.orders'::regclass)));
 SELECT coalesce(sum(seq_scan + idx_scan), 0) - :scans AS reads_of_expressions_without_a_generated_column FROM pg_stat_xact_sys_tables WHERE relid = 'pg_attrdef'::regclass;
-SET LOCAL event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE tenant_1.orders ADD COLUMN late integer;
-SET LOCAL event_triggers = on;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 SELECT coalesce(sum(calls), 0) AS compared FROM pg_stat_xact_user_functions WHERE funcname = 'is_out_of_step' \gset
 COMMENT ON TABLE tenant_3.orders IS 'one enabled table is out of step';
 SELECT sum(calls) - :compared AS compared_whole_out_of_step FROM pg_stat_xact_user_functions WHERE funcname = 'is_out_of_step';
@@ -302,9 +302,9 @@ COMMENT ON TABLE tenant_5.orders IS 'the plan is made while few tables have defa
 SELECT * FROM pg_temp.expressions_read() \gset
 COMMENT ON TABLE tenant_5.orders IS 'four tables with a generated column';
 SELECT fetched - :fetched AS fetched_beside_four FROM pg_temp.expressions_read() \gset
-SET LOCAL event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 DO $$ BEGIN FOR n IN 1..200 LOOP EXECUTE format('CREATE TABLE not_enabled_%s (a integer DEFAULT 1, b integer DEFAULT 2)', n); END LOOP; END $$;
-SET LOCAL event_triggers = on;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 SELECT * FROM pg_temp.expressions_read() \gset
 COMMENT ON TABLE tenant_5.orders IS 'the same beside 200 tables with defaults that are not enabled';
 SELECT fetched - :fetched - :fetched_beside_four AS more_expressions_beside_other_tables FROM pg_temp.expressions_read();

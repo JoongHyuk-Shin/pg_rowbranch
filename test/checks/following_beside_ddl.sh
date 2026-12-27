@@ -4,6 +4,7 @@ db=rowbranch_following_beside_ddl
 w=$(mktemp -d /tmp/rowbranch-following.XXXXXX)
 trap 'rm -rf "$w"' EXIT
 q() { psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -At -d "$db" "$@"; }
+behind_the_gate() { q -c "alter event trigger rowbranch_keep_in_step disable" "$@" -c "alter event trigger rowbranch_keep_in_step enable always"; }
 
 dropdb --if-exists "$db" 2>/dev/null
 createdb "$db"
@@ -52,15 +53,15 @@ beside() {
 kept_beside() { q -c "select $1 from rowbranch.enabled where relid = '$2'::regclass"; }
 named_on_the_layer() { q -c "select string_agg(t.tgname, ',') from rowbranch.enabled e join pg_trigger t on t.tgrelid = e.layer and t.tgfoid = 'rowbranch.relay_row'::regproc where e.relid = 'renamed'::regclass"; }
 
-q -c "set event_triggers = off" -c "alter table gone add late int"
+behind_the_gate -c "alter table gone add late int"
 beside "a table out of step is disabled" "select rowbranch.disable('gone')" "$the_second_waits" "comment on table plain is 'beside a disable'"
 
 q -c "select rowbranch.enable('renamed'), rowbranch.enable('loose')" > /dev/null
-q -c "set event_triggers = off" -c "alter trigger one on renamed rename to two"
+behind_the_gate -c "alter trigger one on renamed rename to two"
 beside "a table out of step is brought in step by both" "comment on table other is 'followed'" "$the_second_waits" "comment on table plain is 'beside another that follows'"
 names=$(named_on_the_layer)
 
-q -c "set event_triggers = off" -c "alter trigger two on renamed rename to three"
+behind_the_gate -c "alter trigger two on renamed rename to three"
 beside "a table out of step is written, one in step is altered and a branch is made" \
   "insert into renamed values (1); lock table loose, $(kept_beside layer loose) in access exclusive mode; lock table rowbranch.branch_list in row exclusive mode" "obj_description('plain'::regclass) = 'beside a writer'" "comment on table plain is 'beside a writer'"
 names=$names,$(named_on_the_layer)
@@ -68,8 +69,9 @@ names=$names,$(named_on_the_layer)
 history=$(kept_beside history renamed)
 beside "storage is altered while it is dropped" "select rowbranch.disable('renamed')" "$the_second_waits" "do \$\$ begin perform rowbranch.alter_as_the_owner('$history', 'ADD COLUMN late int'); end \$\$"
 
-q -c "select rowbranch.enable('high'), rowbranch.enable('low')" -c "set event_triggers = off" -c "alter table high add late int" -c "alter table low add late int" \
-  -c "do \$\$ begin for i in 1..90 loop execute 'alter table low set (fillfactor = ' || 10 + i || ')'; end loop; end \$\$" > /dev/null
+q -c "select rowbranch.enable('high'), rowbranch.enable('low')" > /dev/null
+behind_the_gate -c "alter table high add late int" -c "alter table low add late int" \
+  -c "do \$\$ begin for i in 1..90 loop execute 'alter table low set (fillfactor = ' || 10 + i || ')'; end loop; end \$\$"
 beside "two tables out of step are brought in step while their storage is locked" "lock table $(kept_beside layer low) in access exclusive mode" "$the_second_waits" "comment on table plain is 'beside storage'" \
   "lock table $(kept_beside layer high), $(kept_beside history low) in access exclusive mode"
 beside "a table is disabled while its storage is locked" "lock table $(kept_beside layer low) in access exclusive mode" "$the_second_waits" "do \$\$ begin perform rowbranch.disable('low'); end \$\$" \
@@ -105,8 +107,9 @@ begin
     raise exception ''an event trigger read what was added after the snapshot'' using errcode = ''P0002'';
   end if;
 end';
-set event_triggers = off;
+alter event trigger rowbranch_keep_in_step disable;
 alter table loose add late int;
+alter event trigger rowbranch_keep_in_step enable always;
 SQL
 after_the_snapshot "a table out of step is disabled meanwhile" "select rowbranch.disable('loose')" "" "comment on table plain is 'after a disable'"
 after_the_snapshot "a table enabled meanwhile gets a column" "select rowbranch.enable('enabled_late')" "" "alter table enabled_late add late int"
@@ -126,7 +129,7 @@ select rowbranch.enable('keyed');
 SQL
 after_the_snapshot "the key of a table read by a branch made meanwhile takes another type" "select rowbranch.create_branch('d'); update keyed set qty = 2 where id = 'a'; delete from keyed where id = 'b'" "" "alter table keyed alter id type text"
 kept=$(q -c "set rowbranch.branch = 'd'" -c "select string_agg(id || qty, ',' order by id) from keyed")
-q -c "set event_triggers = off" -c "alter table keyed drop early"
+behind_the_gate -c "alter table keyed drop early"
 beside "a table out of step is rewritten while another session brings it in step" "lock table $(kept_beside layer keyed) in access exclusive mode" "$the_second_waits" "alter table keyed alter qty type bigint" \
   "comment on table plain is 'beside a rewrite'"
 
@@ -160,8 +163,9 @@ insert into named values (1);
 create table naming (id int primary key, named int);
 alter table naming add constraint names foreign key (named) references named not valid;
 select rowbranch.enable('named'), rowbranch.enable('naming');
-set event_triggers = off;
+alter event trigger rowbranch_keep_in_step disable;
 alter table naming validate constraint names;
+alter event trigger rowbranch_keep_in_step enable always;
 SQL
 PGAPPNAME=third q -c "begin" -c "lock table naming in share update exclusive mode" -c "$(until_it_is_so "exists (select from pg_stat_activity where application_name = 'first' and wait_event = 'PgSleep')")" -c "commit" > /dev/null &
 q -c "$(until_it_is_so "exists (select from pg_locks where relation = 'naming'::regclass and mode = 'ShareUpdateExclusiveLock' and granted)")"

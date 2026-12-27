@@ -523,9 +523,10 @@ SELECT * FROM seen('step') WHERE rows_seen LIKE '(3,%';
 (5 rows)
 
 BEGIN;
-SET LOCAL event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE step ALTER COLUMN w TYPE varchar(9) USING w || 'e';
 UPDATE step SET w = 'off' WHERE id = 3;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 COMMIT;
 SELECT * FROM seen('step') WHERE rows_seen LIKE '(3,%';
  read_on |   rows_seen   

@@ -62,9 +62,10 @@ SQL
 with_other_tables() {
   local db=$1 wanted=$2
   psql -X -q -v ON_ERROR_STOP=1 -At -d "$db" > /dev/null <<SQL
-set event_triggers = off;
+alter event trigger rowbranch_keep_in_step disable;
 select format('create table other_%s (a integer default 1, b integer default 2)', n) from generate_series(1, $wanted) n
 \gexec
+alter event trigger rowbranch_keep_in_step enable always;
 SQL
   echo "other tables with two defaults each=$wanted"
 }

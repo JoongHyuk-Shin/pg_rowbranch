@@ -365,9 +365,9 @@ SELECT tag, row_seen FROM rowbranch.history('item', '{"id": 1}');
 SELECT count(*) AS pins_left FROM rowbranch.pins;
 
 \echo == a tag beside a table changed behind the gate: the tag is made once the table is followed
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE item ADD COLUMN late integer;
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 SELECT rowbranch.create_tag('caught up');
 UPDATE item SET late = 5 WHERE id = 1;
 SET rowbranch.branch = 'caught up';
@@ -507,9 +507,9 @@ CREATE VIEW indexes_of_the_records AS
      WHERE i.indrelid IN (SELECT unnest(ARRAY[history, layer_history]) FROM rowbranch.enabled WHERE relid = 'enabled_before'::regclass) AND c.relname LIKE '%\_key';
 SELECT count(*), bool_and(keeps_an_order) FROM indexes_of_the_records;
 \set ECHO none
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 SELECT format('DROP INDEX %s', made), format('CREATE INDEX %I ON %s (%s)', named, records, CASE WHEN named LIKE 'l%' THEN 'rb_layer, id' ELSE 'id' END) FROM indexes_of_the_records \gexec
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 \set ECHO all
 SELECT rowbranch.create_branch('before_0');
 UPDATE enabled_before SET v = 1;

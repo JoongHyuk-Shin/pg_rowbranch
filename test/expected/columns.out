@@ -487,14 +487,14 @@ SELECT made FROM made ORDER BY id;
 RESET rowbranch.branch;
 CREATE TABLE ungated (id integer PRIMARY KEY, v integer, half integer GENERATED ALWAYS AS (v / 2) VIRTUAL);
 INSERT INTO ungated VALUES (1, 10);
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 SELECT rowbranch.enable('ungated');
  enable 
 --------
  
 (1 row)
 
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 UPDATE ungated SET v = 20 WHERE id = 1;
 SET rowbranch.branch = 'kept';
 INSERT INTO ungated VALUES (2, 30);
@@ -588,10 +588,10 @@ SELECT rowbranch.enable('refilled');
 SET rowbranch.branch = 'kept';
 UPDATE refilled SET a = 11 WHERE id = 1;
 RESET rowbranch.branch;
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE refilled DROP COLUMN b;
 ALTER TABLE refilled RENAME COLUMN a TO b;
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 COMMENT ON TABLE refilled IS 'the next command of the database';
 SET rowbranch.branch = 'kept';
 SELECT * FROM refilled;
@@ -612,11 +612,11 @@ SELECT rowbranch.enable('exchanged');
 SET rowbranch.branch = 'kept';
 UPDATE exchanged SET a = 11 WHERE id = 1;
 RESET rowbranch.branch;
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE exchanged RENAME COLUMN a TO spare;
 ALTER TABLE exchanged RENAME COLUMN b TO a;
 ALTER TABLE exchanged RENAME COLUMN spare TO b;
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 COMMENT ON TABLE exchanged IS 'the next command of the database';
 SET rowbranch.branch = 'kept';
 SELECT * FROM exchanged;
@@ -945,9 +945,9 @@ UPDATE emptied SET w = NULL, x = 0 WHERE id = 2;
 DELETE FROM emptied WHERE id = 2;
 UPDATE emptied SET x = 4 WHERE id = 3;
 RESET rowbranch.branch;
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE emptied ALTER COLUMN w SET NOT NULL;
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 SELECT '/tmp/rowbranch_columns_' || pg_backend_pid() AS scratch \gset
 \setenv ROWBRANCH_SCRATCH :scratch
 SET rowbranch.branch = 'emptying';
@@ -1226,10 +1226,10 @@ SELECT rowbranch.enable('swapped');
  
 (1 row)
 
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE swapped ALTER COLUMN a TYPE integer USING 5;
 ALTER TABLE swapped DROP COLUMN a;
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 CREATE TABLE elsewhere (i integer);
 UPDATE swapped SET v = 1 WHERE id = 1;
 SELECT id, v FROM swapped;
@@ -1338,10 +1338,10 @@ UPDATE stuck SET v = 11 WHERE id = 1;
 RESET rowbranch.branch;
 SELECT format('rowbranch.branch_%s', layer) AS view_of_two FROM rowbranch.branch_list WHERE name = 'two' \gset
 CREATE VIEW leaning AS SELECT * FROM :view_of_two;
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE stuck ADD COLUMN extra integer;
 ALTER TABLE stuck DROP COLUMN extra;
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 COMMENT ON TABLE stuck IS 'a statement of the database beside two branches';
 ERROR:  table public.stuck, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 SELECT rowbranch.drop_branch('one');
@@ -1358,9 +1358,9 @@ ERROR:  2BP01
 \set VERBOSITY terse
 COMMENT ON TABLE stuck IS 'a statement after a call that ended in an error';
 ERROR:  table public.stuck, enabled for branching, cannot have its columns or its key changed this way while a branch exists
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 DROP VIEW leaning;
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 SELECT rowbranch.drop_branch('two');
  drop_branch 
 -------------
@@ -1409,11 +1409,11 @@ SELECT rowbranch.enable('ahead');
  
 (1 row)
 
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE ahead RENAME COLUMN v TO w;
 ALTER TABLE ahead ADD COLUMN extra integer;
 ALTER TABLE ahead DROP COLUMN extra;
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 SELECT rowbranch.create_branch('first');
 ERROR:  table public.ahead, enabled for branching, was changed in a way that cannot be followed, and a branch cannot be made until another DDL statement has made its history again
 COMMENT ON TABLE ahead IS 'another statement of the database';
@@ -1446,9 +1446,9 @@ SELECT rowbranch.enable('caught_up');
  
 (1 row)
 
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 ALTER TABLE caught_up ADD COLUMN extra integer;
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 SELECT rowbranch.create_branch('second');
  create_branch 
 ---------------
@@ -1949,9 +1949,9 @@ SELECT count(*) AS copies_on_b FROM copies_of_shaped WHERE made_as ~ '\((rb_laye
            6
 (1 row)
 
-SET event_triggers = off;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
 CREATE INDEX shaped_id ON shaped (id);
-RESET event_triggers;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 CREATE UNIQUE INDEX CONCURRENTLY shaped_b_a ON shaped (b, a);
 ERROR:  could not create unique index "shaped_b_a"
 CREATE TABLE beside_the_point (id integer PRIMARY KEY);
@@ -2429,11 +2429,12 @@ BEGIN
             EXECUTE format(changed.seen, tbl, tbl::regclass::oid);
         END IF;
     END LOOP;
-    SET LOCAL event_triggers = off;
+    ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
     FOR changed IN SELECT * FROM changed_unseen LOOP
         tbl := replace('changed ' || changed.what, ' ', '_');
         EXECUTE format(changed.unseen, tbl, tbl::regclass::oid);
     END LOOP;
+    ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 END
 $$;
 SELECT * FROM looked_at WHERE NOT is_looked_at ORDER BY what COLLATE "C";
