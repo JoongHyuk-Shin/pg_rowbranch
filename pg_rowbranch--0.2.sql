@@ -295,7 +295,7 @@ END
 $$;
 
 CREATE EVENT TRIGGER rowbranch_keep_enabled_tables_apart ON ddl_command_end
-    WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE')
+    WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE', 'CREATE SCHEMA', 'CREATE FOREIGN TABLE', 'ALTER FOREIGN TABLE', 'IMPORT FOREIGN SCHEMA')
     EXECUTE FUNCTION rowbranch.keep_enabled_tables_apart();
 ALTER EVENT TRIGGER rowbranch_keep_enabled_tables_apart ENABLE ALWAYS;
 

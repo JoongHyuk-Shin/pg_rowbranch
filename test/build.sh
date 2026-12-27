@@ -4474,6 +4474,15 @@ BEGIN
     OLD=' && IsolationUsesXactSnapshot() && !IsInParallelMode();' NEW=' && IsolationUsesXactSnapshot();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   unique_values_of_a_domain_over_a_domain_not_held)
     OLD='is_known = is_known_type(held->typbasetype, of_an_extension_too);' NEW='is_known = get_typtype(held->typbasetype) != TYPTYPE_DOMAIN && is_known_type(held->typbasetype, of_an_extension_too);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  child_made_with_a_schema_let_through)
+    sed -i "s/^\(    WHEN TAG IN ('CREATE TABLE', .*\), 'CREATE SCHEMA'/\1/" pg_rowbranch--0.2.sql
+    grep "^    WHEN TAG IN ('CREATE TABLE', " pg_rowbranch--0.2.sql | grep -vc "'CREATE SCHEMA'" ;;
+  foreign_child_let_through)
+    sed -i "s/^\(    WHEN TAG IN ('CREATE TABLE', .*\), 'CREATE FOREIGN TABLE'/\1/" pg_rowbranch--0.2.sql
+    grep "^    WHEN TAG IN ('CREATE TABLE', " pg_rowbranch--0.2.sql | grep -vc "'CREATE FOREIGN TABLE'" ;;
+  foreign_table_made_a_child_let_through)
+    sed -i "s/^\(    WHEN TAG IN ('CREATE TABLE', .*\), 'ALTER FOREIGN TABLE'/\1/" pg_rowbranch--0.2.sql
+    grep "^    WHEN TAG IN ('CREATE TABLE', " pg_rowbranch--0.2.sql | grep -vc "'ALTER FOREIGN TABLE'" ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

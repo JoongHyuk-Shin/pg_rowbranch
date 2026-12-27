@@ -153,6 +153,16 @@ CREATE TABLE late_child (id integer NOT NULL, v integer NOT NULL);
 ALTER TABLE whole ATTACH PARTITION apart FOR VALUES FROM (10) TO (20);
 CREATE TABLE born_child () INHERITS (chained);
 ALTER TABLE late_child INHERIT chained;
+CREATE SCHEMA regress_rb_children CREATE TABLE in_a_schema () INHERITS (public.chained);
+CREATE FOREIGN DATA WRAPPER regress_rb_nowhere;
+CREATE SERVER regress_rb_nowhere FOREIGN DATA WRAPPER regress_rb_nowhere;
+CREATE FOREIGN TABLE born_foreign_child () INHERITS (chained) SERVER regress_rb_nowhere;
+CREATE FOREIGN TABLE late_foreign_child (id integer NOT NULL, v integer NOT NULL) SERVER regress_rb_nowhere;
+ALTER FOREIGN TABLE late_foreign_child INHERIT chained;
+SELECT inhrelid::regclass AS child_of_chained FROM pg_inherits WHERE inhparent = 'chained'::regclass;
+DROP FOREIGN TABLE late_foreign_child;
+DROP SERVER regress_rb_nowhere;
+DROP FOREIGN DATA WRAPPER regress_rb_nowhere;
 \set VERBOSITY terse
 ALTER TABLE apart INHERIT parent;
 SELECT inhparent::regclass AS parent_of_apart FROM pg_inherits WHERE inhrelid = 'apart'::regclass OR inhparent = 'apart'::regclass;
