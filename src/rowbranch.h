@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "access/tupdesc.h"
+#include "catalog/objectaccess.h"
 #include "commands/trigger.h"
 #include "nodes/execnodes.h"
 #include "nodes/plannodes.h"
@@ -98,6 +99,11 @@ typedef struct RowbranchWatch
 	struct RowbranchWatch *outer;
 } RowbranchWatch;
 
+typedef struct RowbranchStandIn
+{
+	List	   *without_history;
+} RowbranchStandIn;
+
 typedef struct RowbranchRewrite
 {
 	Oid			followed;
@@ -134,6 +140,7 @@ typedef struct RowbranchRecordings
 
 extern RowbranchRecordings *rowbranch_recordings;
 extern RowbranchRewrite rowbranch_rewrite;
+extern RowbranchStandIn *rowbranch_standing_in;
 extern RowbranchStatement rowbranch_statement;
 extern bool rowbranch_writes_are_copies;
 extern bool rowbranch_follows_what_is_there_now;
@@ -211,6 +218,11 @@ extern void rowbranch_renew_the_decisions(void);
 extern void rowbranch_note_a_write(Oid relation_oid);
 extern void rowbranch_bring_in_step_behind_a_rewrite(void);
 extern void rowbranch_bring_in_step(void);
+extern void rowbranch_run_the_gate_behind(Node *statement);
+extern void rowbranch_keep_a_rewrite_from_branches(Oid table_oid);
+extern void rowbranch_begin_standing_in(RowbranchStandIn *stand_in, Node *statement);
+extern void rowbranch_do_what_event_triggers_do(Node *statement);
+extern void rowbranch_note_what_is_done(ObjectAccessType access, Oid class_oid, Oid object_oid, void *argument);
 extern Expr *rowbranch_as_operand(Node *key, Oid operand_type);
 extern RowbranchKeyChange *rowbranch_change_of_a_key(Relation table, AttrNumber attnum, Oid new_type, int32 new_type_modifier, Oid new_collation);
 extern RowbranchKeyChanger *rowbranch_changer_of_keys(List *changes, int fixed_columns);

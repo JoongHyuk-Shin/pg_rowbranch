@@ -105,6 +105,8 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	RowbranchRewrite rewrite_in_the_caller = rowbranch_rewrite;
 	bool		followed_in_the_caller = rowbranch_follows_what_is_there_now;
 	RowbranchRecordings recordings = {.lasting = CurrentMemoryContext,.outer = rowbranch_recordings};
+	RowbranchStandIn stand_in = {0};
+	RowbranchStandIn *standing_in_in_the_caller = rowbranch_standing_in;
 	Node	   *query_of_the_snapshot = branch != NULL && !IsolationUsesXactSnapshot() ? query_run_under_the_snapshot_of(statement->utilityStmt) : NULL;
 	bool		may_write = query_of_the_snapshot != NULL && !IsA(query_of_the_snapshot, ExecuteStmt) && may_write_enabled_table(query_of_the_snapshot);
 	bool		takes_its_snapshot_behind_the_lock = may_write || (query_of_the_snapshot != NULL && may_lock_rows_of_enabled_table(query_of_the_snapshot));
@@ -150,6 +152,8 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	}
 	rowbranch_follows_what_is_there_now = false;
 	rowbranch_recordings = &recordings;
+	if (context != PROCESS_UTILITY_SUBCOMMAND)
+		rowbranch_begin_standing_in(&stand_in, statement->utilityStmt);
 	PG_TRY();
 	{
 		if (alters_a_table)
@@ -157,6 +161,8 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		rowbranch_run_utility(&(RowbranchUtilityCall) {.statement = statement,.query_string = query_string,.read_only_tree = read_only_tree,
 							  .context = context,.params = params,.query_environment = query_environment,.dest = dest,.completion = completion,
 							  .run = previous_process_utility_hook ? previous_process_utility_hook : standard_ProcessUtility});
+		if (rowbranch_standing_in == &stand_in)
+			rowbranch_do_what_event_triggers_do(statement->utilityStmt);
 		if (alters_a_table)
 		{
 			rowbranch_follow_what_is_drawn();
@@ -170,6 +176,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		rowbranch_recordings = recordings.outer;
 		truncate_restarts_identity = restarts_identity_in_the_caller;
 		rowbranch_rewrite = rewrite_in_the_caller;
+		rowbranch_standing_in = standing_in_in_the_caller;
 		rowbranch_follows_what_is_there_now = followed_in_the_caller;
 	}
 	PG_END_TRY();

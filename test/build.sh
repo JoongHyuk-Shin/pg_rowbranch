@@ -838,7 +838,7 @@ case "$mutation" in
     sed -i 's/^\tif (rowbranch_this_transaction_left_rows_without_history())$/\tif (false)/' src/pins.c
     grep -c 'if (false)' src/pins.c ;;
   rewrite_leaves_no_mark)
-    sed -i '/^rowbranch_keep_rewrites_from_branches(/,/^}$/s/^\trows_without_history_since = GetTopTransactionId();$/\t(void) rows_without_history_since;/' src/columns.c
+    sed -i '/^rowbranch_keep_a_rewrite_from_branches(/,/^}$/s/^\trows_without_history_since = GetTopTransactionId();$/\t(void) rows_without_history_since;/' src/columns.c
     grep -c '(void) rows_without_history_since;' src/columns.c ;;
   history_made_again_leaves_no_mark)
     in_function bring_in_step 'PERFORM rowbranch.note_rows_without_history();' '' ;;
@@ -3682,7 +3682,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   branch_of_a_statement_passed_over_by_a_subscription)
     OLD='source >= PGC_S_SESSION;' NEW='false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   partitions_taken_off_asked_as_new_keys)
-    OLD='	run_the_gate(false, !takes_a_partition_off(((EventTriggerData *) fcinfo->context)->parsetree));' NEW='	run_the_gate(false, !takes_a_partition_off(((EventTriggerData *) fcinfo->context)->parsetree) || true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+    OLD='	run_the_gate(false, !takes_a_partition_off(statement));' NEW='	run_the_gate(false, !takes_a_partition_off(statement) || true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
   storage_locked_ahead_of_its_table)
     OLD="        EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', tbl);
         LOCK TABLE rowbranch.branch_list" NEW="        LOCK TABLE rowbranch.branch_list" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
@@ -4561,6 +4561,54 @@ BEGIN
     OLD='TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(link->t_data))' NEW='TransactionIdEquals(HeapTupleHeaderGetXmin(link->t_data), GetTopTransactionIdIfAny())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   child_kept_from_leaving_an_enabled_table)
     OLD='OidIsValid(enabled_oid) && inherits_from(child_oid, parent_oid)' NEW='OidIsValid(enabled_oid)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  gate_run_twice_with_event_triggers_on)
+    OLD='(!event_triggers || !IsUnderPostmaster) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  gate_left_out_in_single_user_mode)
+    OLD='(!event_triggers || !IsUnderPostmaster)' NEW='!event_triggers' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  statement_that_fires_no_event_trigger_stood_in_for)
+    OLD=' && command_tag_event_trigger_ok(CreateCommandTag(statement))' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  comment_on_a_shared_object_stood_in_for)
+    OLD='IsA(statement, CommentStmt)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  grant_on_a_shared_object_stood_in_for)
+    OLD='IsA(statement, GrantStmt)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  partition_taken_off_asked_as_a_new_key_without_event_triggers)
+    OLD='rowbranch_run_the_gate_behind(statement);' NEW='rowbranch_run_the_gate_behind(statement ? (Node *) makeNode(CommentStmt) : NULL);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  statement_in_another_taken_for_the_outer_one)
+    OLD='	rowbranch_standing_in = NULL;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  gate_run_while_the_extension_is_created)
+    OLD='	if (!HeapTupleIsValid(gate))
+		return false;' NEW='	if (!HeapTupleIsValid(gate))
+		return true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  gate_disabled_by_name_run)
+    OLD='((Form_pg_event_trigger) GETSTRUCT(gate))->evtenabled != TRIGGER_DISABLED' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  gate_run_for_a_part_of_a_statement)
+    OLD='	if (context != PROCESS_UTILITY_SUBCOMMAND)
+		rowbranch_begin' NEW='	if (true)
+		rowbranch_begin' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  gate_left_out_without_event_triggers)
+    OLD='if (rowbranch_standing_in == &stand_in)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  statement_in_another_ends_the_standing_in)
+    OLD='rowbranch_standing_in = standing_in_in_the_caller;' NEW='(void) standing_in_in_the_caller;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  table_rewritten_without_event_triggers)
+    OLD='if (OidIsValid(table_oid))
+			rowbranch_keep' NEW='if (false)
+			rowbranch_keep' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  storage_dropped_without_event_triggers)
+    OLD='if (RELKIND_HAS_STORAGE(get_rel_relkind(table_oid)))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  table_dropped_with_its_storage_refused_without_event_triggers)
+    OLD='if (RELKIND_HAS_STORAGE(get_rel_relkind(table_oid)))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  storage_the_extension_drops_kept_without_event_triggers)
+    OLD=' && (((ObjectAccessDrop *) argument)->dropflags & PERFORM_DELETION_INTERNAL) == 0' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  trigger_of_the_table_taken_for_that_of_the_history)
+    OLD='strcmp(NameStr(form->tgname), psprintf("rowbranch_history_%u", trigger_oid)) == 0' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  storage_dropped_with_the_extension_refused_without_event_triggers)
+    OLD='	if (!is_gate_switched_on())
+		return;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  new_values_taken_for_a_rewrite_without_event_triggers)
+    OLD='	rowbranch_standing_in = NULL;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/draw.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

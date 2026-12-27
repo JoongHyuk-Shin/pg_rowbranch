@@ -1440,6 +1440,7 @@ CREATE TABLE of_parts (id integer PRIMARY KEY, part integer REFERENCES in_parts)
 CREATE TABLE whole (id integer PRIMARY KEY);
 CREATE TABLE of_whole (id integer, whole integer REFERENCES whole) PARTITION BY RANGE (id);
 CREATE TABLE of_whole_low PARTITION OF of_whole FOR VALUES FROM (0) TO (100);
+CREATE TABLE of_whole_high PARTITION OF of_whole FOR VALUES FROM (100) TO (200);
 INSERT INTO in_parts VALUES (1), (101);
 INSERT INTO of_parts VALUES (1, 1), (2, 101);
 SELECT rowbranch.enable('of_parts'), rowbranch.enable('whole'), rowbranch.create_branch('beside_parts');
@@ -1451,9 +1452,12 @@ SELECT rowbranch.enable('of_parts'), rowbranch.enable('whole'), rowbranch.create
 UPDATE of_parts SET part = part WHERE id = 1;
 ALTER TABLE of_parts ADD COLUMN added integer;
 INSERT INTO whole VALUES (50);
-INSERT INTO of_whole VALUES (2, 50);
+INSERT INTO of_whole VALUES (2, 50), (102, 50);
 ALTER TABLE whole ADD COLUMN added integer;
 ALTER TABLE of_whole DETACH PARTITION of_whole_low CONCURRENTLY;
+SET event_triggers = off;
+ALTER TABLE of_whole DETACH PARTITION of_whole_high;
+RESET event_triggers;
 SELECT rowbranch.drop_branch('beside_parts');
  drop_branch 
 -------------

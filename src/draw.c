@@ -77,6 +77,7 @@ rowbranch_give_what_was_drawn(RowbranchDrawing *noted, const RowbranchBesides *b
 	drawn_by_place = draw_for_the_other_keys(&drawing);
 	drawing.next_drawn = MakeSingleTupleTableSlot(drawing.drawn, &TTSOpsMinimalTuple);
 	(void) tuplesort_gettupleslot(drawn_by_place, true, true, drawing.next_drawn, NULL);
+	rowbranch_standing_in = NULL;
 	for (int nth = 0; nth < RELATIONS_BESIDE; nth++)
 		give_to(&drawing, nth, drawn_by_place);
 	ExecDropSingleTupleTableSlot(drawing.next_drawn);

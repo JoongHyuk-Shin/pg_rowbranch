@@ -281,6 +281,7 @@ follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, in
 {
 	if (previous_object_access_hook)
 		previous_object_access_hook(access, class_oid, object_oid, sub_id, argument);
+	rowbranch_note_what_is_done(access, class_oid, object_oid, argument);
 	if (access == OAT_POST_CREATE && class_oid == AttrDefaultRelationId)
 		refuse_stored_expression_that_reads_tableoid(object_oid, sub_id);
 	if (access == OAT_POST_ALTER && class_oid == TriggerRelationId)

@@ -40,8 +40,14 @@ Datum
 rowbranch_keep_in_step(PG_FUNCTION_ARGS)
 {
 	rowbranch_refuse_tables_joined_ahead_of_the_library();
-	run_the_gate(false, !takes_a_partition_off(((EventTriggerData *) fcinfo->context)->parsetree));
+	rowbranch_run_the_gate_behind(((EventTriggerData *) fcinfo->context)->parsetree);
 	PG_RETURN_NULL();
+}
+
+void
+rowbranch_run_the_gate_behind(Node *statement)
+{
+	run_the_gate(false, !takes_a_partition_off(statement));
 }
 
 static bool
@@ -79,25 +85,28 @@ rowbranch_drop_view_of_a_branch(PG_FUNCTION_ARGS)
 Datum
 rowbranch_keep_rewrites_from_branches(PG_FUNCTION_ARGS)
 {
-	Oid			table_oid;
+	rowbranch_keep_a_rewrite_from_branches(DatumGetObjectId(OidFunctionCall0(F_PG_EVENT_TRIGGER_TABLE_REWRITE_OID)));
+	PG_RETURN_NULL();
+}
 
-	table_oid =DatumGetObjectId(OidFunctionCall0(F_PG_EVENT_TRIGGER_TABLE_REWRITE_OID));
+void
+rowbranch_keep_a_rewrite_from_branches(Oid table_oid)
+{
 	if (rowbranch_rewrite.is_beside_the_table)
-		PG_RETURN_NULL();
+		return;
 	if (is_kept_beside_a_table(table_oid))
 		ereport(ERROR,
 				(errcode(MAKE_SQLSTATE('R', 'B', '0', '0', '1')),
 				 errmsg("relation \"%s\", which pg_rowbranch keeps beside a table, cannot be rewritten", get_rel_name(table_oid))));
 	if (!rowbranch_is_enabled_table(table_oid))
-		PG_RETURN_NULL();
+		return;
 	if (table_oid == rowbranch_rewrite.followed && !IsolationUsesXactSnapshot())
 	{
 		rowbranch_note_rewritten(table_oid, InvalidCommandId);
-		PG_RETURN_NULL();
+		return;
 	}
 	rowbranch_refuse_beside_a_branch(table_oid, "be rewritten", rowbranch_rewrite.hint);
 	rows_without_history_since = GetTopTransactionId();
-	PG_RETURN_NULL();
 }
 
 void
