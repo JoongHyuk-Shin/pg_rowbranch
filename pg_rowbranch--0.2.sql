@@ -1281,7 +1281,7 @@ BEGIN
     PERFORM rowbranch.give_to_the_owner_of(enabled_table.oid, beside.oid)
        FROM unnest(tables) e
        JOIN pg_class enabled_table ON enabled_table.oid = e.relid
-       JOIN pg_class beside ON beside.oid IN (e.history, e.layer, e.layer_history)
+      CROSS JOIN LATERAL (SELECT c.oid, c.relowner FROM pg_class c WHERE c.oid IN (e.history, e.layer, e.layer_history) OFFSET 0) AS beside
       WHERE beside.relowner <> enabled_table.relowner;
     PERFORM rowbranch.refuse_values_held_twice(e.relid, out_of_step.to_copy)
        FROM unnest(tables) e

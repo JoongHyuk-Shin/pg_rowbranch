@@ -3098,7 +3098,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   restored_storage_given_to_another_owner)
     OLD='       FROM unnest(tables) e
        JOIN pg_class enabled_table ON enabled_table.oid = e.relid
-       JOIN pg_class beside ON beside.oid IN (e.history, e.layer, e.layer_history)
+      CROSS JOIN LATERAL (SELECT c.oid, c.relowner FROM pg_class c WHERE c.oid IN (e.history, e.layer, e.layer_history) OFFSET 0) AS beside
       WHERE beside' NEW='       FROM pg_class beside
        JOIN pg_class enabled_table ON enabled_table.oid = substring(beside.relname from '\''[0-9]+$'\'')::oid
       WHERE beside.relnamespace = '\''rowbranch_storage'\''::regnamespace AND beside.relkind = '\''r'\'' AND beside' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
