@@ -79,7 +79,11 @@ WITH locked AS (SELECT n FROM job FOR UPDATE) UPDATE job SET id = 41, note = (SE
 BEGIN READ ONLY;
 SELECT id FROM job WHERE id = 1 FOR UPDATE;
 ROLLBACK;
+CREATE ROLE regress_job_reader;
+GRANT SELECT ON job, plain_job TO regress_job_reader;
 SET plan_cache_mode = force_generic_plan;
+PREPARE plain_locked(integer) AS SELECT id, n FROM plain_job WHERE id = $1 FOR UPDATE;
+EXECUTE plain_locked(2);
 PREPARE locked(integer) AS SELECT id, n FROM job WHERE id = $1 FOR UPDATE;
 EXECUTE locked(2);
 SET rowbranch.branch = 'c';
@@ -90,6 +94,12 @@ BEGIN;
 EXECUTE locked(2);
 SELECT mode FROM pg_locks WHERE pid = pg_backend_pid() AND relation = (SELECT format('rowbranch.branch_%s', layer)::regclass FROM rowbranch.branch_list WHERE name = 'b');
 ROLLBACK;
+SET ROLE regress_job_reader;
+EXECUTE locked(2);
+EXECUTE plain_locked(2);
+RESET ROLE;
+REVOKE SELECT ON job, plain_job FROM regress_job_reader;
+DROP ROLE regress_job_reader;
 RESET plan_cache_mode;
 
 \echo == a lock another transaction holds

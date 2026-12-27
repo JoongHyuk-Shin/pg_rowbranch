@@ -1865,8 +1865,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/^\t\ttruncate_restarts_identity = restarts_identity_in_the_caller;$/\t\t(void) restarts_identity_in_the_caller;/' src/copy.c
     grep -c '(void) restarts_identity_in_the_caller;$' src/copy.c ;;
   move_noted_after_its_last_put)
-    sed -i '/^\tif (TupIsNull(row))$/,/^\t\tforget_move(put);$/d' src/routing.c
-    echo $((1 - $(grep -c 'forget_move(put);$' src/routing.c))) ;;
+    OLD='	if (TupIsNull(row))
+		forget_move(put);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   move_noted_after_a_subtransaction_abort)
     sed -i 's/^\t\tforget_moves_from(GetCurrentTransactionNestLevel());$/\t\tforget_moves_from(GetCurrentTransactionNestLevel() + 1);/' src/routing.c
     grep -c 'forget_moves_from(GetCurrentTransactionNestLevel() + 1);$' src/routing.c ;;
