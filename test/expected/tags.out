@@ -1164,6 +1164,101 @@ SELECT rowbranch.disable('enabled_late'), rowbranch.disable('enabled_later');
          | 
 (1 row)
 
+\echo == a tag made above READ COMMITTED goes by the tables that were enabled when its pin was taken, as a branch does
+== a tag made above READ COMMITTED goes by the tables that were enabled when its pin was taken, as a branch does
+CREATE TABLE enabled_beside (id integer PRIMARY KEY, v text);
+CREATE TABLE enabled_again (id integer PRIMARY KEY, v text);
+CREATE TABLE enabled_behind (id integer PRIMARY KEY, v text);
+INSERT INTO enabled_beside VALUES (1, 'at the tag');
+INSERT INTO enabled_again VALUES (1, 'at the tag');
+INSERT INTO enabled_behind VALUES (1, 'at the tag');
+SELECT rowbranch.enable('enabled_again');
+ enable 
+--------
+ 
+(1 row)
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM enabled_beside;
+ count 
+-------
+     1
+(1 row)
+
+\! psql -X -q -At -c "SELECT rowbranch.enable('enabled_beside'), rowbranch.disable('enabled_again')"
+|
+SELECT rowbranch.create_tag('above'), rowbranch.create_branch('above_too');
+ create_tag | create_branch 
+------------+---------------
+            | 
+(1 row)
+
+COMMIT;
+UPDATE enabled_beside SET v = 'now';
+UPDATE enabled_again SET v = 'when enabled again';
+SELECT rowbranch.enable('enabled_again');
+ enable 
+--------
+ 
+(1 row)
+
+SET rowbranch.branch = 'above';
+SELECT * FROM enabled_beside;
+ id |     v      
+----+------------
+  1 | at the tag
+(1 row)
+
+SELECT * FROM enabled_again;
+ERROR:  table public.enabled_again was enabled for branching after tag "above" was made
+SET rowbranch.branch = 'above_too';
+SELECT * FROM enabled_beside;
+ id |     v      
+----+------------
+  1 | at the tag
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.pin_reserve();
+ pin_reserve 
+-------------
+ 
+(1 row)
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM enabled_behind;
+ count 
+-------
+     1
+(1 row)
+
+\! psql -X -q -At -c "UPDATE enabled_behind SET v = 'when enabled'" -c "SELECT rowbranch.enable('enabled_behind')"
+
+SELECT rowbranch.create_tag('at the snapshot');
+ create_tag 
+------------
+ 
+(1 row)
+
+COMMIT;
+SET rowbranch.branch = 'at the snapshot';
+SELECT * FROM enabled_behind;
+ERROR:  table public.enabled_behind was enabled for branching after tag "at the snapshot" was made
+RESET rowbranch.branch;
+SELECT rowbranch.drop_tag(name) FROM rowbranch.tags();
+ drop_tag 
+----------
+ 
+ 
+(2 rows)
+
+SELECT rowbranch.drop_branch('above_too');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE enabled_beside, enabled_again, enabled_behind;
 \echo == a write finds the last record of its row without reading the ones before it
 == a write finds the last record of its row without reading the ones before it
 CREATE TABLE rewritten (id integer PRIMARY KEY, v integer);

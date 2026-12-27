@@ -4483,6 +4483,10 @@ BEGIN
   foreign_table_made_a_child_let_through)
     sed -i "s/^\(    WHEN TAG IN ('CREATE TABLE', .*\), 'ALTER FOREIGN TABLE'/\1/" pg_rowbranch--0.2.sql
     grep "^    WHEN TAG IN ('CREATE TABLE', " pg_rowbranch--0.2.sql | grep -vc "'ALTER FOREIGN TABLE'" ;;
+  tag_goes_by_the_tables_of_an_older_snapshot)
+    in_function create_tag 'taken.tables_enabled' 'ARRAY(SELECT e.relid FROM rowbranch.enabled e)' ;;
+  tag_at_an_older_pin_goes_by_the_tables_of_now)
+    OLD='*tables_enabled = tables_enabled_in_the_snapshot();' NEW='{PushActiveSnapshot(GetLatestSnapshot()); *tables_enabled = tables_enabled_in_the_snapshot(); PopActiveSnapshot();}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

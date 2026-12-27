@@ -412,6 +412,41 @@ ALTER TABLE enabled_later ALTER COLUMN v SET NOT NULL;
 SELECT rowbranch.drop_tag(name) FROM rowbranch.tags();
 SELECT rowbranch.disable('enabled_late'), rowbranch.disable('enabled_later');
 
+\echo == a tag made above READ COMMITTED goes by the tables that were enabled when its pin was taken, as a branch does
+CREATE TABLE enabled_beside (id integer PRIMARY KEY, v text);
+CREATE TABLE enabled_again (id integer PRIMARY KEY, v text);
+CREATE TABLE enabled_behind (id integer PRIMARY KEY, v text);
+INSERT INTO enabled_beside VALUES (1, 'at the tag');
+INSERT INTO enabled_again VALUES (1, 'at the tag');
+INSERT INTO enabled_behind VALUES (1, 'at the tag');
+SELECT rowbranch.enable('enabled_again');
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM enabled_beside;
+\! psql -X -q -At -c "SELECT rowbranch.enable('enabled_beside'), rowbranch.disable('enabled_again')"
+SELECT rowbranch.create_tag('above'), rowbranch.create_branch('above_too');
+COMMIT;
+UPDATE enabled_beside SET v = 'now';
+UPDATE enabled_again SET v = 'when enabled again';
+SELECT rowbranch.enable('enabled_again');
+SET rowbranch.branch = 'above';
+SELECT * FROM enabled_beside;
+SELECT * FROM enabled_again;
+SET rowbranch.branch = 'above_too';
+SELECT * FROM enabled_beside;
+RESET rowbranch.branch;
+SELECT rowbranch.pin_reserve();
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM enabled_behind;
+\! psql -X -q -At -c "UPDATE enabled_behind SET v = 'when enabled'" -c "SELECT rowbranch.enable('enabled_behind')"
+SELECT rowbranch.create_tag('at the snapshot');
+COMMIT;
+SET rowbranch.branch = 'at the snapshot';
+SELECT * FROM enabled_behind;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_tag(name) FROM rowbranch.tags();
+SELECT rowbranch.drop_branch('above_too');
+DROP TABLE enabled_beside, enabled_again, enabled_behind;
+
 \echo == a write finds the last record of its row without reading the ones before it
 CREATE TABLE rewritten (id integer PRIMARY KEY, v integer);
 INSERT INTO rewritten VALUES (1, 0);

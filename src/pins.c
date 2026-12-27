@@ -13,6 +13,7 @@
 #include "fmgr.h"
 #include "funcapi.h"
 #include "miscadmin.h"
+#include "parser/parse_func.h"
 #include "port/atomics.h"
 #include "storage/ipc.h"
 #include "storage/lmgr.h"
@@ -31,6 +32,7 @@
 
 PG_FUNCTION_INFO_V1(rowbranch_pin_reserve);
 PG_FUNCTION_INFO_V1(rowbranch_take_pin);
+PG_FUNCTION_INFO_V1(rowbranch_take_pin_of_a_tag);
 PG_FUNCTION_INFO_V1(rowbranch_next_layer);
 PG_FUNCTION_INFO_V1(rowbranch_pin_state);
 
@@ -65,6 +67,8 @@ static uint64 pins_taken = 0;
 static DatabasePins *slot_of_this_database(bool is_wanted);
 static void free_slots_of_dropped_databases(void);
 static int64 newest_pin_seq(DatabasePins *pins);
+static int64 take_pin(Datum *tables_enabled);
+static Datum tables_enabled_in_the_snapshot(void);
 static int64 number_after_the_last_of(Oid sequence, int64 at_least, int64 step);
 
 static void
@@ -328,6 +332,25 @@ rowbranch_pin_reserve(PG_FUNCTION_ARGS)
 Datum
 rowbranch_take_pin(PG_FUNCTION_ARGS)
 {
+	PG_RETURN_INT64(take_pin(NULL));
+}
+
+Datum
+rowbranch_take_pin_of_a_tag(PG_FUNCTION_ARGS)
+{
+	TupleDesc	result_type;
+	Datum		values[2];
+	bool		nulls[2] = {false, false};
+
+	if (get_call_result_type(fcinfo, NULL, &result_type) != TYPEFUNC_COMPOSITE)
+		elog(ERROR, "rowbranch.take_pin_of_a_tag() must return a row");
+	values[0] = Int64GetDatum(take_pin(&values[1]));
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(result_type), values, nulls)));
+}
+
+static int64
+take_pin(Datum *tables_enabled)
+{
 	DatabasePins *pins = pins_of_this_database();
 	Oid			write_seq = get_relname_relid("write_seq", get_namespace_oid("rowbranch", false));
 	bool		at_transaction_snapshot = pin_reserved && IsolationUsesXactSnapshot() &&
@@ -348,6 +371,8 @@ rowbranch_take_pin(PG_FUNCTION_ARGS)
 		PushActiveSnapshot(at_transaction_snapshot ? GetTransactionSnapshot() : GetLatestSnapshot());
 		snapshot_text = DatumGetCString(DirectFunctionCall1(pg_snapshot_out,
 															DirectFunctionCall1Coll(pg_current_snapshot, InvalidOid, (Datum) 0)));
+		if (tables_enabled != NULL)
+			*tables_enabled = tables_enabled_in_the_snapshot();
 		PopActiveSnapshot();
 		pin_seq = number_after_the_last_of(write_seq, newest_pin_seq(pins), SEQS_BETWEEN_PINS);
 		publish_pin_seq(pins, pin_seq);
@@ -361,7 +386,13 @@ rowbranch_take_pin(PG_FUNCTION_ARGS)
 	own_pin_xid = GetTopFullTransactionId();
 	own_pin_seq = pin_seq;
 	pins_taken++;
-	PG_RETURN_INT64(pin_seq);
+	return pin_seq;
+}
+
+static Datum
+tables_enabled_in_the_snapshot(void)
+{
+	return OidFunctionCall0(LookupFuncName(list_make2(makeString("rowbranch"), makeString("oids_of_enabled_tables")), 0, NULL, false));
 }
 
 Datum
