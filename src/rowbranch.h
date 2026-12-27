@@ -226,6 +226,7 @@ extern void rowbranch_follow_what_is_drawn(void);
 extern void rowbranch_ask_every_key_to_stay(Relation relation, List *changes, int fixed_columns);
 extern void rowbranch_refuse_beside_a_branch(Oid table_oid, char *refused, const char *hint);
 extern void rowbranch_follow_catalog_changes(void);
+extern void rowbranch_refuse_tables_joined_ahead_of_the_library(void);
 extern void rowbranch_hold_back_writers_of_the_branch(void);
 extern void rowbranch_wait_for_whoever_holds_back_writers(void);
 extern bool rowbranch_truncate_restarts_identity(void);

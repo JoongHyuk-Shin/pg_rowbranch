@@ -21,7 +21,6 @@
 #include "rowbranch.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_keep_in_step);
-PG_FUNCTION_INFO_V1(rowbranch_keep_enabled_tables_apart);
 PG_FUNCTION_INFO_V1(rowbranch_drop_view_of_a_branch);
 PG_FUNCTION_INFO_V1(rowbranch_keep_rewrites_from_branches);
 PG_FUNCTION_INFO_V1(rowbranch_note_rows_without_history);
@@ -40,6 +39,7 @@ static bool is_kept_beside_a_table(Oid relation_oid);
 Datum
 rowbranch_keep_in_step(PG_FUNCTION_ARGS)
 {
+	rowbranch_refuse_tables_joined_ahead_of_the_library();
 	run_the_gate(false, !takes_a_partition_off(((EventTriggerData *) fcinfo->context)->parsetree));
 	PG_RETURN_NULL();
 }
@@ -53,13 +53,6 @@ takes_a_partition_off(Node *statement)
 		return false;
 	kind = linitial_node(AlterTableCmd, ((AlterTableStmt *) statement)->cmds)->subtype;
 	return kind == AT_DetachPartition || kind == AT_DetachPartitionFinalize;
-}
-
-Datum
-rowbranch_keep_enabled_tables_apart(PG_FUNCTION_ARGS)
-{
-	rowbranch_call_as_the_owner_of_the_schema("refuse_enabled_tables_joined", 0, NULL, NULL);
-	PG_RETURN_NULL();
 }
 
 Datum

@@ -28,9 +28,6 @@ case "$mutation" in
   enable_takes_a_deferrable_key)
     sed -i 's/^    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = tbl AND contype = .p. AND condeferrable) THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
-  let_enabled_tables_be_joined)
-    sed -i 's/^    IF joined IS NOT NULL THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
-    grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
   marks_a_statement_can_write)
     OLD='strncmp(reference->eref->aliasname, mark, strlen(mark)) == 0;' NEW='strncmp(reference->eref->aliasname, mark, strlen(reference->eref->aliasname)) == 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   system_columns_at_the_top_level_only)
@@ -847,13 +844,10 @@ case "$mutation" in
     in_function bring_in_step 'PERFORM rowbranch.note_rows_without_history();' '' ;;
   rewrite_gate_off_in_replica)
     sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_rewrites_from_branches ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
-    echo $((4 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
+    echo $((3 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
   column_gate_off_in_replica)
     sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
-    echo $((4 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
-  tables_joined_in_replica)
-    sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_enabled_tables_apart ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
-    echo $((4 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
+    echo $((3 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
   columns_followed_as_the_caller)
     sed -i '/^rowbranch_call_as_the_owner_of_the_schema(/,/^}$/s/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\t(void) rowbranch_owner_of_the_extension_schema;/' src/columns.c
     grep -c '(void) rowbranch_owner_of_the_extension_schema;' src/columns.c ;;
@@ -3849,8 +3843,6 @@ BEGIN
   event_triggers_called_as_of_now)
     sed -i 's/^	rowbranch_follows_what_is_there_now = false;$/	;/' src/copy.c
     grep -c '^	;$' src/copy.c ;;
-  enabled_tables_joined_as_the_snapshot_shows)
-    OLD='rowbranch_call_as_the_owner_of_the_schema("refuse_enabled_tables_joined", 0, NULL, NULL);' NEW='OidFunctionCall0(LookupFuncName(list_make2(makeString("rowbranch"), makeString("refuse_enabled_tables_joined")), 0, NULL, false));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
   dropped_table_looked_for_in_the_snapshot)
     in_function keep_what_is_beside_a_table 'AND pg_relation_filenode(tbl.oid) IS NOT NULL' '' ;;
   branches_of_a_rewrite_read_in_the_snapshot)
@@ -4482,15 +4474,6 @@ BEGIN
     OLD=' && IsolationUsesXactSnapshot() && !IsInParallelMode();' NEW=' && IsolationUsesXactSnapshot();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   unique_values_of_a_domain_over_a_domain_not_held)
     OLD='is_known = is_known_type(held->typbasetype, of_an_extension_too);' NEW='is_known = get_typtype(held->typbasetype) != TYPTYPE_DOMAIN && is_known_type(held->typbasetype, of_an_extension_too);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
-  child_made_with_a_schema_let_through)
-    sed -i "s/^\(    WHEN TAG IN ('CREATE TABLE', .*\), 'CREATE SCHEMA'/\1/" pg_rowbranch--0.2.sql
-    grep "^    WHEN TAG IN ('CREATE TABLE', " pg_rowbranch--0.2.sql | grep -vc "'CREATE SCHEMA'" ;;
-  foreign_child_let_through)
-    sed -i "s/^\(    WHEN TAG IN ('CREATE TABLE', .*\), 'CREATE FOREIGN TABLE'/\1/" pg_rowbranch--0.2.sql
-    grep "^    WHEN TAG IN ('CREATE TABLE', " pg_rowbranch--0.2.sql | grep -vc "'CREATE FOREIGN TABLE'" ;;
-  foreign_table_made_a_child_let_through)
-    sed -i "s/^\(    WHEN TAG IN ('CREATE TABLE', .*\), 'ALTER FOREIGN TABLE'/\1/" pg_rowbranch--0.2.sql
-    grep "^    WHEN TAG IN ('CREATE TABLE', " pg_rowbranch--0.2.sql | grep -vc "'ALTER FOREIGN TABLE'" ;;
   tag_goes_by_the_tables_of_an_older_snapshot)
     in_function create_tag 'taken.tables_enabled' 'ARRAY(SELECT e.relid FROM rowbranch.enabled e)' ;;
   tag_at_an_older_pin_goes_by_the_tables_of_now)
@@ -4560,6 +4543,24 @@ BEGIN
     OLD='raised->schema_name == NULL || strcmp(' NEW='strcmp(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   history_of_a_branch_told_as_that_of_main)
     OLD='"A branch has or had such a row."' NEW='"The history kept since the table was enabled has such a row, whether or not a branch or a tag still reads it."' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  child_of_an_enabled_table_let_through)
+    OLD='has_a_layer(parent_oid) ? parent_oid : InvalidOid' NEW='InvalidOid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  enabled_table_made_a_partition)
+    OLD='get_rel_relkind(parent_oid) == RELKIND_PARTITIONED_TABLE && has_a_layer(child_oid)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  enabled_table_refused_as_a_child)
+    OLD='get_rel_relkind(parent_oid) == RELKIND_PARTITIONED_TABLE && has_a_layer(child_oid)' NEW='has_a_layer(child_oid)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  child_of_another_parent_kept_from_leaving)
+    OLD='is_found = ((Form_pg_inherits) GETSTRUCT(link))->inhparent == parent_oid;' NEW='is_found = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  statement_that_loads_the_library_not_asked)
+    OLD='rowbranch_refuse_tables_joined_ahead_of_the_library();' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  every_statement_asked_as_the_one_that_loads_the_library)
+    OLD='if (statement_that_loaded_the_library != GetCurrentStatementStartTimestamp())' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  child_there_before_the_library_refused)
+    OLD='if (TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(link->t_data)))' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  link_made_in_a_subtransaction_let_through)
+    OLD='TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(link->t_data))' NEW='TransactionIdEquals(HeapTupleHeaderGetXmin(link->t_data), GetTopTransactionIdIfAny())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  child_kept_from_leaving_an_enabled_table)
+    OLD='OidIsValid(enabled_oid) && inherits_from(child_oid, parent_oid)' NEW='OidIsValid(enabled_oid)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

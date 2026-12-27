@@ -1,9 +1,11 @@
 #include "postgres.h"
 
+#include "commands/defrem.h"
 #include "executor/executor.h"
 #include "executor/instrument.h"
 #include "executor/spi.h"
 #include "fmgr.h"
+#include "foreign/fdwapi.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/builtins.h"
 
@@ -11,8 +13,10 @@ PG_MODULE_MAGIC;
 
 PG_FUNCTION_INFO_V1(run_stopped_after);
 PG_FUNCTION_INFO_V1(most_rows_of_a_step);
+PG_FUNCTION_INFO_V1(imports_what_the_options_say);
 
 void		_PG_init(void);
+static List *commands_in_the_options(ImportForeignSchemaStmt *statement, Oid server_oid);
 static void count_rows_of_steps(QueryDesc *query_desc, int eflags);
 static void note_rows_of_steps(QueryDesc *query_desc);
 static bool note_rows_of_step(PlanState *step, void *context);
@@ -67,6 +71,25 @@ most_rows_of_a_step(PG_FUNCTION_ARGS)
 	PG_END_TRY();
 	SPI_finish();
 	PG_RETURN_INT64((int64) most_rows);
+}
+
+Datum
+imports_what_the_options_say(PG_FUNCTION_ARGS)
+{
+	FdwRoutine *routine = makeNode(FdwRoutine);
+
+	routine->ImportForeignSchema = commands_in_the_options;
+	PG_RETURN_POINTER(routine);
+}
+
+static List *
+commands_in_the_options(ImportForeignSchemaStmt *statement, Oid server_oid)
+{
+	List	   *commands = NIL;
+
+	foreach_node(DefElem, option, statement->options)
+		commands = lappend(commands, defGetString(option));
+	return commands;
 }
 
 static void

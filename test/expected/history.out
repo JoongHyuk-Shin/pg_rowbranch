@@ -343,12 +343,15 @@ ALTER TABLE late_child INHERIT chained;
 ERROR:  42809
 CREATE SCHEMA regress_rb_children CREATE TABLE in_a_schema () INHERITS (public.chained);
 ERROR:  42809
-CREATE FOREIGN DATA WRAPPER regress_rb_nowhere;
+CREATE FUNCTION imports_what_the_options_say() RETURNS fdw_handler LANGUAGE c AS 'rowbranch_test', 'imports_what_the_options_say';
+CREATE FOREIGN DATA WRAPPER regress_rb_nowhere HANDLER imports_what_the_options_say;
 CREATE SERVER regress_rb_nowhere FOREIGN DATA WRAPPER regress_rb_nowhere;
 CREATE FOREIGN TABLE born_foreign_child () INHERITS (chained) SERVER regress_rb_nowhere;
 ERROR:  42809
 CREATE FOREIGN TABLE late_foreign_child (id integer NOT NULL, v integer NOT NULL) SERVER regress_rb_nowhere;
 ALTER FOREIGN TABLE late_foreign_child INHERIT chained;
+ERROR:  42809
+IMPORT FOREIGN SCHEMA anywhere FROM SERVER regress_rb_nowhere INTO public OPTIONS (command 'CREATE FOREIGN TABLE imported_child () INHERITS (chained) SERVER regress_rb_nowhere');
 ERROR:  42809
 SELECT inhrelid::regclass AS child_of_chained FROM pg_inherits WHERE inhparent = 'chained'::regclass;
  child_of_chained 
@@ -358,6 +361,20 @@ SELECT inhrelid::regclass AS child_of_chained FROM pg_inherits WHERE inhparent =
 DROP FOREIGN TABLE late_foreign_child;
 DROP SERVER regress_rb_nowhere;
 DROP FOREIGN DATA WRAPPER regress_rb_nowhere;
+DROP FUNCTION imports_what_the_options_say();
+INSERT INTO pg_inherits VALUES ('late_child'::regclass, 'chained'::regclass, 1, false);
+UPDATE pg_attribute SET attinhcount = 1 WHERE attrelid = 'late_child'::regclass AND attnum > 0;
+UPDATE pg_constraint SET coninhcount = 1 WHERE conrelid = 'late_child'::regclass;
+ALTER TABLE late_child ADD COLUMN made_later integer;
+ALTER TABLE late_child INHERIT parent;
+ALTER TABLE late_child NO INHERIT chained;
+SELECT count(*) AS children_of_chained FROM pg_inherits WHERE inhparent = 'chained'::regclass;
+ children_of_chained 
+---------------------
+                   0
+(1 row)
+
+DROP TABLE late_child;
 \set VERBOSITY terse
 ALTER TABLE apart INHERIT parent;
 SELECT inhparent::regclass AS parent_of_apart FROM pg_inherits WHERE inhrelid = 'apart'::regclass OR inhparent = 'apart'::regclass;

@@ -12,6 +12,7 @@
 #include "catalog/pg_attrdef.h"
 #include "catalog/pg_collation.h"
 #include "catalog/pg_depend.h"
+#include "catalog/pg_inherits.h"
 #include "catalog/pg_constraint.h"
 #include "storage/lmgr.h"
 #include "tcop/pquery.h"
@@ -113,6 +114,9 @@ static void require_table_of_the_caller(Oid table_oid);
 static CreateTrigStmt *trigger_calling(char *trigger_name, char *function_name);
 static void add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ArrayType *beside);
 static void require_owner(Oid relation_oid);
+static void refuse_enabled_tables_joined(Oid child_oid, Oid parent_oid);
+static bool has_a_layer(Oid table_oid);
+static bool inherits_from(Oid child_oid, Oid parent_oid);
 static void refuse_stored_expression_that_reads_tableoid(Oid table_oid, int attnum);
 static bool reads_system_column(char *stored_expression);
 static void keep_trigger_firing(Oid trigger_oid);
@@ -270,6 +274,7 @@ rowbranch_add_system_triggers(PG_FUNCTION_ARGS)
 }
 
 static object_access_hook_type previous_object_access_hook = NULL;
+static TimestampTz statement_that_loaded_the_library = 0;
 
 static void
 follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, int sub_id, void *argument)
@@ -280,6 +285,48 @@ follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, in
 		refuse_stored_expression_that_reads_tableoid(object_oid, sub_id);
 	if (access == OAT_POST_ALTER && class_oid == TriggerRelationId)
 		keep_trigger_firing(object_oid);
+	if (access == OAT_POST_ALTER && class_oid == InheritsRelationId)
+		refuse_enabled_tables_joined(object_oid, ((ObjectAccessPostAlter *) argument)->auxiliary_id);
+}
+
+static void
+refuse_enabled_tables_joined(Oid child_oid, Oid parent_oid)
+{
+	Oid			enabled_oid = has_a_layer(parent_oid) ? parent_oid : InvalidOid;
+
+	if (get_rel_relkind(parent_oid) == RELKIND_PARTITIONED_TABLE && has_a_layer(child_oid))
+		enabled_oid = child_oid;
+	if (OidIsValid(enabled_oid) && inherits_from(child_oid, parent_oid))
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("table %s is enabled for branching and cannot be a partition or have children",
+						DatumGetCString(DirectFunctionCall1(regclassout, ObjectIdGetDatum(enabled_oid))))));
+}
+
+static bool
+has_a_layer(Oid table_oid)
+{
+	Oid			storage_namespace = get_namespace_oid("rowbranch_storage", true);
+
+	return rowbranch_is_bound_to_table(get_relname_relid(psprintf("layer_%u", table_oid), storage_namespace), table_oid);
+}
+
+static bool
+inherits_from(Oid child_oid, Oid parent_oid)
+{
+	Relation	inheritance = table_open(InheritsRelationId, AccessShareLock);
+	ScanKeyData child_is;
+	SysScanDesc scan;
+	HeapTuple	link;
+	bool		is_found = false;
+
+	ScanKeyInit(&child_is, Anum_pg_inherits_inhrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(child_oid));
+	scan = systable_beginscan(inheritance, InheritsRelidSeqnoIndexId, true, SnapshotSelf, 1, &child_is);
+	while (!is_found && HeapTupleIsValid(link = systable_getnext(scan)))
+		is_found = ((Form_pg_inherits) GETSTRUCT(link))->inhparent == parent_oid;
+	systable_endscan(scan);
+	table_close(inheritance, AccessShareLock);
+	return is_found;
 }
 
 static void
@@ -376,6 +423,27 @@ rowbranch_follow_catalog_changes(void)
 {
 	previous_object_access_hook = object_access_hook;
 	object_access_hook = follow_catalog_change;
+	statement_that_loaded_the_library = GetCurrentStatementStartTimestamp();
+}
+
+void
+rowbranch_refuse_tables_joined_ahead_of_the_library(void)
+{
+	Relation	inheritance;
+	SysScanDesc scan;
+	HeapTuple	link;
+
+	if (statement_that_loaded_the_library != GetCurrentStatementStartTimestamp())
+		return;
+	inheritance = table_open(InheritsRelationId, AccessShareLock);
+	scan = systable_beginscan(inheritance, InvalidOid, false, NULL, 0, NULL);
+	while (HeapTupleIsValid(link = systable_getnext(scan)))
+	{
+		if (TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(link->t_data)))
+			refuse_enabled_tables_joined(((Form_pg_inherits) GETSTRUCT(link))->inhrelid, ((Form_pg_inherits) GETSTRUCT(link))->inhparent);
+	}
+	systable_endscan(scan);
+	table_close(inheritance, AccessShareLock);
 }
 
 bool

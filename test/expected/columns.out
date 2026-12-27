@@ -373,7 +373,7 @@ ALTER TABLE stock ALTER COLUMN amount TYPE integer USING amount + 1000;
 ALTER TABLE stock RENAME COLUMN spare TO rb_spare;
 ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 CREATE TABLE stock_child () INHERITS (stock);
-ERROR:  table public.stock is enabled for branching and cannot be a partition or have children
+ERROR:  table stock is enabled for branching and cannot be a partition or have children
 RESET session_replication_role;
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 ALTER TABLE stock ADD COLUMN late integer;
@@ -2074,11 +2074,10 @@ SELECT count(*) AS rows_beside_the_point FROM beside_the_point;
 SELECT evtname, evtevent, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'rowbranch%' ORDER BY evtname;
                 evtname                |    evtevent     | evtenabled 
 ---------------------------------------+-----------------+------------
- rowbranch_keep_enabled_tables_apart   | ddl_command_end | A
  rowbranch_keep_in_step                | ddl_command_end | A
  rowbranch_keep_rewrites_from_branches | table_rewrite   | A
  rowbranch_keep_what_is_beside_a_table | sql_drop        | A
-(4 rows)
+(3 rows)
 
 \set VERBOSITY sqlstate
 DROP TABLE :shaped_layer;
