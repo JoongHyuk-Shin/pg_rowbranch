@@ -1635,10 +1635,12 @@ DROP TABLE quartered, left_alone;
 DROP FUNCTION most_rows_of_a_step(text), rows_planned(text);
 
 CREATE FUNCTION run_without_catalog_hooks(statement text) RETURNS void LANGUAGE c AS 'rowbranch_test', 'run_without_catalog_hooks';
-CREATE TABLE divided (id integer PRIMARY KEY, v integer) PARTITION BY RANGE (id);
+CREATE TABLE dividers (v integer PRIMARY KEY);
+INSERT INTO dividers SELECT generate_series(1, 15) UNION ALL SELECT generate_series(100, 200);
+CREATE TABLE divided (id integer PRIMARY KEY REFERENCES dividers ON UPDATE CASCADE, v integer) PARTITION BY RANGE (id);
 CREATE TABLE divided_high PARTITION OF divided FOR VALUES FROM (100) TO (200);
 CREATE TABLE divided_top PARTITION OF divided FOR VALUES FROM (200) TO (300);
-CREATE TABLE divided_low (id integer PRIMARY KEY, v integer);
+CREATE TABLE divided_low (id integer PRIMARY KEY REFERENCES dividers ON UPDATE CASCADE, v integer REFERENCES dividers ON UPDATE CASCADE ON DELETE CASCADE);
 INSERT INTO divided_low VALUES (1, 10);
 INSERT INTO divided VALUES (100, 10);
 SELECT rowbranch.enable('divided_low');
@@ -1661,6 +1663,13 @@ COPY divided FROM stdin;
 4	15
 \.
 SELECT tableoid::regclass AS held_by, id, v FROM divided ORDER BY id;
+SET rowbranch.branch = 'dividing';
+UPDATE dividers SET v = 20 WHERE v = 14;
+DELETE FROM dividers WHERE v = 15;
+UPDATE dividers SET v = 50 WHERE v = 103;
+TABLE divided_low ORDER BY id;
+RESET rowbranch.branch;
+TABLE divided_low ORDER BY id;
 SELECT rowbranch.drop_branch('dividing');
-DROP TABLE divided;
+DROP TABLE divided, dividers;
 DROP FUNCTION run_without_catalog_hooks(text);

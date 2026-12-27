@@ -4621,6 +4621,10 @@ BEGIN
   row_refused_ahead_of_the_missing_preload)
     OLD='rowbranch_require_the_preload();
 		' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  key_action_on_a_partition_refused_on_a_branch)
+    OLD=' && TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_branch' NEW=' && rowbranch_branch' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  row_moved_into_a_partition_by_a_key_action_let_through)
+    perl -0pi -e 's/ && rowbranch_branch_of_the_session\(\) != NULL\)/$places++; " && rowbranch_branch_of_the_session() != NULL && ActivePortal->commandTag != CMDTAG_UPDATE)"/ge; s/#include "utils\/fmgroids.h"\n(?=#include "utils\/fmgrprotos.h")/$places++; "$&#include \"tcop\/pquery.h\"\n"/ge; s/(refuse_rows_given_to_a_partition\(EState \*estate\)\n\{\n\tif \(!is_on_branch\(\))/$places++; "$1 || DatumGetInt32(OidFunctionCall0(F_PG_TRIGGER_DEPTH)) > 0"/ge; print STDOUT $places == 3 ? 1 : 0, "\n" if $ARGV eq "src/routing.c"' src/history.c src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
