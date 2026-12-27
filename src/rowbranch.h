@@ -157,6 +157,8 @@ extern Datum rowbranch_call_as_the_owner_of_the_schema(char *function_name, int 
 extern void rowbranch_install_routing(void);
 extern void rowbranch_install_copy_routing(void);
 extern const char *rowbranch_branch_of_the_session(void);
+extern void rowbranch_refuse_write_of_main(char *table_name);
+extern void rowbranch_require_the_preload(void);
 extern char *rowbranch_name_of_the_branch_at(int32 layer);
 extern Oid	rowbranch_owner_of_relation(Oid relation_oid);
 extern void rowbranch_require_own_storage_relation(Oid beside_oid);

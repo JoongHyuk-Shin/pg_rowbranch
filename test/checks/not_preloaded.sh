@@ -16,6 +16,10 @@ create table held (id integer primary key, v integer);
 select rowbranch.enable('t'), rowbranch.enable('held');
 create function run_without_catalog_hooks(statement text) returns void language c as 'rowbranch_test', 'run_without_catalog_hooks';
 select run_without_catalog_hooks('create table kid_there () inherits (held)');
+create table part (id integer primary key, v integer);
+select rowbranch.enable('part');
+select run_without_catalog_hooks('alter table p attach partition part for values from (0) to (10)');
+select rowbranch.create_branch('b');
 SQL
   exit 0
 fi
@@ -32,9 +36,11 @@ for statement in 'alter table p attach partition t default' 'create table kid ()
   answer=$(psql -X -q -v VERBOSITY=sqlstate -d "$enabled" -c "$statement" 2>&1 || true)
   joined+="${answer:-done} "
 done
+written=$(psql -X -q -v VERBOSITY=sqlstate -d "$enabled" -c "set rowbranch.branch = 'b'" -c 'insert into part values (1, 1)' 2>&1 || true)
 links=$(psql -X -q -At -d "$enabled" -c 'select count(*) from pg_inherits')
 echo "not_preloaded: statements that join an enabled table, and three that join nothing, each the first of its session: said='$joined' links=$links"
-if [ "$(head -n 1 <<< "$said")" != "$wanted" ] || [ "${joined//ERROR:  /}" != '42809 42809 42809 42809 42809 42809 done done done ' ] || [ "$links" != 1 ]; then
+echo "not_preloaded: a row for an enabled partition from a session on a branch: said='$written'"
+if [ "$(head -n 1 <<< "$said")" != "$wanted" ] || [ "${joined//ERROR:  /}" != '42809 42809 42809 42809 42809 42809 done done done ' ] || [ "$links" != 2 ] || [ "$written" != 'ERROR:  55000' ]; then
   echo "not_preloaded: FAIL"
   exit 1
 fi

@@ -4602,6 +4602,25 @@ BEGIN
   new_values_taken_for_a_rewrite_without_event_triggers)
     OLD='	rowbranch_standing_in = NULL;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/draw.c ;;
+  row_copied_into_a_partition_let_through)
+    OLD='source->rd_rel->relispartition && TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_branch_of_the_session() != NULL' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  row_of_main_kept_from_a_partition)
+    OLD=' && rowbranch_branch_of_the_session() != NULL)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  row_given_to_a_partition_let_through)
+    OLD='refuse_rows_given_to_a_partition(query_desc->estate);' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_given_to_a_partition_by_main_refused)
+    OLD='	if (!is_on_branch())
+		return;
+	foreach_ptr' NEW='	foreach_ptr' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_given_to_any_partition_refused)
+    OLD='if (rowbranch_is_enabled_table(RelationGetRelid(partition->ri_RelationDesc)))' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_given_to_the_first_partition_alone_refused)
+    OLD='foreach_ptr(ResultRelInfo, partition, estate->es_tuple_routing_result_relations)' NEW='foreach_ptr(ResultRelInfo, partition, list_truncate(list_copy(estate->es_tuple_routing_result_relations), 1))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_given_to_the_last_partition_alone_refused)
+    OLD='foreach_ptr(ResultRelInfo, partition, estate->es_tuple_routing_result_relations)' NEW='foreach_ptr(ResultRelInfo, partition, list_copy_tail(estate->es_tuple_routing_result_relations, list_length(estate->es_tuple_routing_result_relations) - 1))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_refused_ahead_of_the_missing_preload)
+    OLD='rowbranch_require_the_preload();
+		' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "catalog/objectaccess.h"
 #include "commands/defrem.h"
 #include "executor/executor.h"
 #include "executor/instrument.h"
@@ -14,6 +15,7 @@ PG_MODULE_MAGIC;
 PG_FUNCTION_INFO_V1(run_stopped_after);
 PG_FUNCTION_INFO_V1(most_rows_of_a_step);
 PG_FUNCTION_INFO_V1(imports_what_the_options_say);
+PG_FUNCTION_INFO_V1(run_without_catalog_hooks);
 
 void		_PG_init(void);
 static List *commands_in_the_options(ImportForeignSchemaStmt *statement, Oid server_oid);
@@ -80,6 +82,29 @@ imports_what_the_options_say(PG_FUNCTION_ARGS)
 
 	routine->ImportForeignSchema = commands_in_the_options;
 	PG_RETURN_POINTER(routine);
+}
+
+Datum
+run_without_catalog_hooks(PG_FUNCTION_ARGS)
+{
+	char	   *statement = text_to_cstring(PG_GETARG_TEXT_PP(0));
+	object_access_hook_type hook = object_access_hook;
+
+	if (SPI_connect() != SPI_OK_CONNECT)
+		elog(ERROR, "SPI_connect failed");
+	object_access_hook = NULL;
+	PG_TRY();
+	{
+		if (SPI_execute(statement, false, 0) < 0)
+			elog(ERROR, "could not run \"%s\"", statement);
+	}
+	PG_FINALLY();
+	{
+		object_access_hook = hook;
+	}
+	PG_END_TRY();
+	SPI_finish();
+	PG_RETURN_VOID();
 }
 
 static List *

@@ -110,6 +110,11 @@ rowbranch_record_history(PG_FUNCTION_ARGS)
 				(errcode(ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED),
 				 errmsg("rowbranch.record_history() must be fired as an AFTER ROW trigger")));
 	source = trigdata->tg_relation;
+	if (source->rd_rel->relispartition && TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_branch_of_the_session() != NULL)
+	{
+		rowbranch_require_the_preload();
+		rowbranch_refuse_write_of_main(RelationGetRelationName(source));
+	}
 	recording = recording_of(trigdata->tg_trigger, source);
 	recording->is_in_use = true;
 	if (TRIGGER_FIRED_BY_INSERT(trigdata->tg_event))

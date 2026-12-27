@@ -1633,3 +1633,34 @@ SELECT rowbranch.drop_branch('under_a_quarter');
 SELECT count(rowbranch.drop_branch('quarter_' || g)) AS branches FROM generate_series(0, 3) g;
 DROP TABLE quartered, left_alone;
 DROP FUNCTION most_rows_of_a_step(text), rows_planned(text);
+
+CREATE FUNCTION run_without_catalog_hooks(statement text) RETURNS void LANGUAGE c AS 'rowbranch_test', 'run_without_catalog_hooks';
+CREATE TABLE divided (id integer PRIMARY KEY, v integer) PARTITION BY RANGE (id);
+CREATE TABLE divided_high PARTITION OF divided FOR VALUES FROM (100) TO (200);
+CREATE TABLE divided_top PARTITION OF divided FOR VALUES FROM (200) TO (300);
+CREATE TABLE divided_low (id integer PRIMARY KEY, v integer);
+INSERT INTO divided_low VALUES (1, 10);
+INSERT INTO divided VALUES (100, 10);
+SELECT rowbranch.enable('divided_low');
+SELECT run_without_catalog_hooks('ALTER TABLE divided ATTACH PARTITION divided_low FOR VALUES FROM (0) TO (100)');
+SELECT rowbranch.create_branch('dividing');
+SET rowbranch.branch = 'dividing';
+INSERT INTO divided VALUES (101, 11), (2, 11);
+COPY divided FROM stdin;
+2	11
+\.
+INSERT INTO divided VALUES (100, 11), (1, 11), (200, 11) ON CONFLICT (id) DO UPDATE SET v = excluded.v;
+UPDATE divided SET id = 2 WHERE id = 100;
+INSERT INTO divided VALUES (102, 12) ON CONFLICT (id) DO UPDATE SET v = excluded.v;
+COPY divided FROM stdin;
+103	13
+\.
+RESET rowbranch.branch;
+INSERT INTO divided VALUES (1, 14), (3, 14) ON CONFLICT (id) DO UPDATE SET v = excluded.v;
+COPY divided FROM stdin;
+4	15
+\.
+SELECT tableoid::regclass AS held_by, id, v FROM divided ORDER BY id;
+SELECT rowbranch.drop_branch('dividing');
+DROP TABLE divided;
+DROP FUNCTION run_without_catalog_hooks(text);

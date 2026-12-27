@@ -422,6 +422,7 @@ static TupleTableSlot *each_row_to_claim(PlanState *rows);
 static TupleTableSlot *each_row_under_its_own_command(PlanState *rows);
 static TupleTableSlot *each_added_row_under_its_own_command(PlanState *rows);
 static void finish_with_the_errors_of_the_table(QueryDesc *query_desc);
+static void refuse_rows_given_to_a_partition(EState *estate);
 static void raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context);
 static void raise_lock_of_the_table(ErrorData *raised, List *names);
 static void raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid);
@@ -3626,14 +3627,19 @@ refuse_reference_left_on_main(RangeTblEntry *reference, bool is_written)
 {
 	ResetPlanCache();
 	if (is_written)
-		ereport(ERROR,
-				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-				 errmsg("this way of writing \"%s\" from a session on branch \"%s\" is not supported yet",
-						get_rel_name(reference->relid), session_branch)));
+		rowbranch_refuse_write_of_main(get_rel_name(reference->relid));
 	ereport(ERROR,
 			(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 			 errmsg("statement would read \"%s\" of main from a session on branch \"%s\"",
 					get_rel_name(reference->relid), session_branch)));
+}
+
+void
+rowbranch_refuse_write_of_main(char *table_name)
+{
+	ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg("this way of writing \"%s\" from a session on branch \"%s\" is not supported yet", table_name, session_branch)));
 }
 
 static void
@@ -3827,6 +3833,7 @@ finish_with_the_statement_noted(QueryDesc *query_desc)
 	PG_TRY();
 	{
 		finish_with_the_errors_of_the_table(query_desc);
+		refuse_rows_given_to_a_partition(query_desc->estate);
 		rowbranch_close_recordings(&recordings);
 	}
 	PG_FINALLY();
@@ -3836,6 +3843,18 @@ finish_with_the_statement_noted(QueryDesc *query_desc)
 		rowbranch_go_on_with_the_relay(is_relayed, security_context);
 	}
 	PG_END_TRY();
+}
+
+static void
+refuse_rows_given_to_a_partition(EState *estate)
+{
+	if (!is_on_branch())
+		return;
+	foreach_ptr(ResultRelInfo, partition, estate->es_tuple_routing_result_relations)
+	{
+		if (rowbranch_is_enabled_table(RelationGetRelid(partition->ri_RelationDesc)))
+			rowbranch_refuse_write_of_main(RelationGetRelationName(partition->ri_RelationDesc));
+	}
 }
 
 static RowbranchStatement
