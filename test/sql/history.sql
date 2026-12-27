@@ -284,13 +284,17 @@ SELECT v AS the_branch_of_a_branch_reads_of_key_1 FROM owned WHERE id = 1;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('of_a_branch');
 SELECT rowbranch.drop_branch('beside_switched_triggers');
+CREATE TABLE never_altered (id integer PRIMARY KEY, v integer);
+INSERT INTO never_altered VALUES (1, 10), (2, 20);
+SELECT rowbranch.enable('never_altered');
 SELECT rowbranch.take_pin() AS pin_before_truncate \gset
 SET session_replication_role = replica;
-TRUNCATE owned;
+TRUNCATE never_altered;
 RESET session_replication_role;
-SELECT rowbranch.as_of_sql('owned', :pin_before_truncate) AS owned_before_truncate \gset
-SELECT * FROM (:owned_before_truncate) at_pin ORDER BY id;
-SELECT count(*) AS rows_left_after_truncate FROM owned;
+SELECT rowbranch.as_of_sql('never_altered', :pin_before_truncate) AS never_altered_before_truncate \gset
+SELECT * FROM (:never_altered_before_truncate) at_pin ORDER BY id;
+SELECT count(*) AS rows_left_after_truncate FROM never_altered;
+DROP TABLE never_altered;
 SELECT history AS owned_history, layer AS owned_layer FROM rowbranch.enabled WHERE relid = 'owned'::regclass \gset
 CREATE FUNCTION owners_beside_owned() RETURNS TABLE (relations_and_indexes_beside bigint, owner regrole) LANGUAGE sql AS $$
     SELECT count(*), c.relowner::regrole
