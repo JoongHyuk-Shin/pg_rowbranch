@@ -195,8 +195,6 @@ BEGIN
     EXECUTE format('ALTER TABLE rowbranch_storage.%I ENABLE ALWAYS TRIGGER rowbranch_history', layer_name);
     PERFORM rowbranch.bind_to_table(format('rowbranch_storage.%I', beside_name)::regclass, tbl)
        FROM unnest(ARRAY[history_name, layer_name, layer_history_name]) AS beside_name;
-    PERFORM rowbranch.give_to_the_owner_of(tbl, format('rowbranch_storage.%I', beside_name)::regclass)
-       FROM unnest(ARRAY[history_name, layer_name, layer_history_name]) AS beside_name;
     INSERT INTO rowbranch.kept_beside VALUES (tbl) ON CONFLICT DO NOTHING;
 END
 $$;
@@ -538,7 +536,6 @@ BEGIN
         RAISE EXCEPTION 'table %, enabled for branching, cannot have a column set NOT NULL in a transaction above READ COMMITTED', tbl USING ERRCODE = '0A000';
     END IF;
     LOCK TABLE rowbranch.branch_list IN SHARE MODE;
-    EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', layer);
     FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false ORDER BY b.name LOOP
         SELECT found.is_any INTO is_null_at_the_pin
           FROM rowbranch.rows_as((SELECT c.relowner FROM pg_class c WHERE c.oid = tbl),
@@ -612,7 +609,6 @@ DECLARE
     is_broken boolean;
 BEGIN
     LOCK TABLE rowbranch.branch_list IN SHARE MODE;
-    EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', storage.layer);
     IF pg_relation_size(storage.layer) = 0 AND pg_relation_size(storage.history) = 0 THEN
         RETURN;
     END IF;
