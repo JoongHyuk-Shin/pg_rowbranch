@@ -316,15 +316,15 @@ ask_for_the_question(QuestionAboutValues *question, Relation table)
 	{
 		bool		is_null;
 
+		if (!shows_the_index(GetActiveSnapshot(), question->index_oid))
+			ereport(ERROR,
+					(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+					 errmsg("could not serialize access to \"%s\" due to a concurrent ALTER TABLE", RelationGetRelationName(table))));
 		SPI_connect();
+		PushActiveSnapshot(GetLatestSnapshot());
 		if (SPI_execute_with_args("SELECT * FROM rowbranch.question_about_a_value($1)", 1, index_type, index, NULL, true, 1) != SPI_OK_SELECT || SPI_processed != 1)
-		{
-			if (!shows_the_index(GetActiveSnapshot(), question->index_oid))
-				ereport(ERROR,
-						(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
-						 errmsg("could not serialize access to \"%s\" due to a concurrent ALTER TABLE", RelationGetRelationName(table))));
 			elog(ERROR, "could not make the question about the values of index %u", question->index_oid);
-		}
+		PopActiveSnapshot();
 		question->copy_oid = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 2, &is_null));
 		question->refusal_oid = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 3, &is_null));
 		question->plan = prepare_question(SPI_getvalue(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 1), table, path_of_the_caller, running_role);

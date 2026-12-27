@@ -1748,8 +1748,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   constraint_outgrows_its_copy_through_a_type)
     in_function constraint_that_outgrows_its_copy 'WHERE c.oid = followed.oid' 'WHERE false' ;;
   older_snapshot_asks_about_an_index_it_does_not_show)
-    sed -i 's/^\t\t\tif (!shows_the_index(GetActiveSnapshot(), question->index_oid))$/\t\t\tif (false)/' src/deferred.c
-    grep -c '^			if (false)$' src/deferred.c ;;
+    sed -i 's/^\t\tif (!shows_the_index(GetActiveSnapshot(), question->index_oid))$/\t\tif (false)/' src/deferred.c
+    grep -c '^		if (false)$' src/deferred.c ;;
   copy_of_a_deferrable_constraint_kept_when_an_enum_becomes_its_domain)
     in_function follow_columns 'k.conrelid = beside.relid AND k.condeferrable' 'k.conrelid = beside.relid AND false' ;;
   copy_of_a_deferrable_constraint_made_again_as_a_new_one)
@@ -4487,6 +4487,8 @@ BEGIN
     in_function create_tag 'taken.tables_enabled' 'ARRAY(SELECT e.relid FROM rowbranch.enabled e)' ;;
   tag_at_an_older_pin_goes_by_the_tables_of_now)
     OLD='*tables_enabled = tables_enabled_in_the_snapshot();' NEW='{PushActiveSnapshot(GetLatestSnapshot()); *tables_enabled = tables_enabled_in_the_snapshot(); PopActiveSnapshot();}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
+  question_of_a_value_looked_up_by_an_older_snapshot)
+    OLD='PushActiveSnapshot(GetLatestSnapshot());' NEW='PushActiveSnapshot(GetActiveSnapshot());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/deferred.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

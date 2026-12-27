@@ -340,6 +340,22 @@ INSERT INTO wide (id, place) VALUES (3, 3);
 INSERT INTO typed (id) VALUES (2);
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('widths');
+
+\setenv PGDATABASE :DBNAME
+CREATE TABLE public.enabled_since (id integer PRIMARY KEY, place integer UNIQUE DEFERRABLE INITIALLY DEFERRED);
+INSERT INTO public.enabled_since VALUES (1, 1), (2, 2);
+SELECT rowbranch.create_branch('from_before');
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM pass;
+\! psql -X -q -At -c "SELECT rowbranch.enable('public.enabled_since')"
+SET LOCAL rowbranch.branch = 'from_before';
+UPDATE public.enabled_since SET place = 3 - place;
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT * FROM public.enabled_since ORDER BY id;
+INSERT INTO public.enabled_since VALUES (3, 1);
+COMMIT;
+SELECT rowbranch.drop_branch('from_before');
+DROP TABLE public.enabled_since;
 DROP SCHEMA held, plain CASCADE;
 DROP DOMAIN public.coat, public.paint;
 DROP TYPE public.shade, public.pair;

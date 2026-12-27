@@ -595,6 +595,44 @@ SELECT rowbranch.drop_branch('widths');
  
 (1 row)
 
+\setenv PGDATABASE :DBNAME
+CREATE TABLE public.enabled_since (id integer PRIMARY KEY, place integer UNIQUE DEFERRABLE INITIALLY DEFERRED);
+INSERT INTO public.enabled_since VALUES (1, 1), (2, 2);
+SELECT rowbranch.create_branch('from_before');
+ create_branch 
+---------------
+ 
+(1 row)
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM pass;
+ count 
+-------
+     3
+(1 row)
+
+\! psql -X -q -At -c "SELECT rowbranch.enable('public.enabled_since')"
+
+SET LOCAL rowbranch.branch = 'from_before';
+UPDATE public.enabled_since SET place = 3 - place;
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT * FROM public.enabled_since ORDER BY id;
+ id | place 
+----+-------
+  1 |     2
+  2 |     1
+(2 rows)
+
+INSERT INTO public.enabled_since VALUES (3, 1);
+ERROR:  duplicate key value violates unique constraint "enabled_since_place_key"
+COMMIT;
+SELECT rowbranch.drop_branch('from_before');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE public.enabled_since;
 DROP SCHEMA held, plain CASCADE;
 NOTICE:  drop cascades to 15 other objects
 DROP DOMAIN public.coat, public.paint;
