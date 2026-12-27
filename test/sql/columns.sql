@@ -778,6 +778,22 @@ SELECT rowbranch.drop_branch('beside_cased');
 DROP TABLE cased;
 DROP FUNCTION folded(text);
 DROP ROLE regress_rb_folder;
+CREATE FUNCTION folded_by_a_query(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$ BEGIN RETURN (SELECT lower(v)); END $$;
+CREATE TABLE built (id integer PRIMARY KEY, v text, w varchar(10));
+CREATE UNIQUE INDEX built_folded ON built (folded_by_a_query(v), w);
+SELECT rowbranch.enable('built');
+SELECT rowbranch.create_branch('beside_built');
+SET rowbranch.branch = 'beside_built';
+INSERT INTO built SELECT n, 'V' || n FROM generate_series(1, 200) n;
+RESET rowbranch.branch;
+SET min_parallel_table_scan_size = 0;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE built ALTER COLUMN w TYPE varchar(20);
+COMMIT;
+RESET min_parallel_table_scan_size;
+SELECT rowbranch.drop_branch('beside_built');
+DROP TABLE built;
+DROP FUNCTION folded_by_a_query(text);
 \set VERBOSITY default
 CREATE UNIQUE INDEX CONCURRENTLY singled_upper ON singled (upper(note));
 \set VERBOSITY terse

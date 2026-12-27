@@ -4470,6 +4470,10 @@ BEGIN
   values_computed_for_a_record_kept_to_the_end_of_the_statement)
     OLD='	ResetPerTupleExprContext(recording->estate);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  index_built_in_parallel_asks_as_of_now)
+    OLD=' && IsolationUsesXactSnapshot() && !IsInParallelMode();' NEW=' && IsolationUsesXactSnapshot();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  unique_values_of_a_domain_over_a_domain_not_held)
+    OLD='is_known = is_known_type(held->typbasetype, of_an_extension_too);' NEW='is_known = get_typtype(held->typbasetype) != TYPTYPE_DOMAIN && is_known_type(held->typbasetype, of_an_extension_too);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

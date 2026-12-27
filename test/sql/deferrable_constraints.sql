@@ -197,7 +197,8 @@ RESET rowbranch.branch;
 
 CREATE TYPE public.shade AS ENUM ('red', 'green', 'blue');
 CREATE DOMAIN public.paint AS public.shade;
-CREATE TABLE door (id integer PRIMARY KEY, colour public.paint, inside public.paint DEFAULT 'red', CONSTRAINT door_colour UNIQUE (colour, inside) DEFERRABLE);
+CREATE DOMAIN public.coat AS public.paint;
+CREATE TABLE door (id integer PRIMARY KEY, colour public.coat, inside public.paint DEFAULT 'red', CONSTRAINT door_colour UNIQUE (colour, inside) DEFERRABLE);
 INSERT INTO door VALUES (1, 'red'), (2, 'green');
 SELECT rowbranch.enable('door');
 SET rowbranch.branch = 'owner';
@@ -340,7 +341,7 @@ INSERT INTO typed (id) VALUES (2);
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('widths');
 DROP SCHEMA held, plain CASCADE;
-DROP DOMAIN public.paint;
+DROP DOMAIN public.coat, public.paint;
 DROP TYPE public.shade, public.pair;
 DROP OWNED BY regress_rb_sitter;
 DROP ROLE regress_rb_sitter;
