@@ -2080,10 +2080,20 @@ SELECT evtname, evtevent, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'r
  rowbranch_keep_what_is_beside_a_table | sql_drop        | A
 (4 rows)
 
+\set VERBOSITY sqlstate
 DROP TABLE :shaped_layer;
-ERROR:  a relation that pg_rowbranch keeps beside a table cannot be dropped, renamed or moved on its own
+ERROR:  2BP01
+\set VERBOSITY terse
 DROP TABLE :shaped_history, :shaped_layer, :shaped_layer_history CASCADE;
 ERROR:  a relation that pg_rowbranch keeps beside a table cannot be dropped, renamed or moved on its own
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
+DROP TABLE :shaped_layer CASCADE;
+NOTICE:  drop cascades to 2 other objects
+ERROR:  a relation that pg_rowbranch keeps beside a table cannot be dropped, renamed or moved on its own
+DROP TABLE :shaped_layer_history CASCADE;
+NOTICE:  drop cascades to 2 other objects
+ERROR:  a relation that pg_rowbranch keeps beside a table cannot be dropped, renamed or moved on its own
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 ALTER TABLE :shaped_layer_history SET SCHEMA public;
 ERROR:  a relation that pg_rowbranch keeps beside a table cannot be dropped, renamed or moved on its own
 CREATE TABLE rowbranch_storage.hist_1 (id integer);

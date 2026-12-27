@@ -527,7 +527,7 @@ case "$mutation" in
     sed -i 's/NULL, true, false, fires_when);$/NULL, false, false, fires_when);/' src/storage.c
     grep -c 'NULL, false, false, fires_when);' src/storage.c ;;
   triggers_not_bound_to_the_history)
-    sed -i 's/^\trecordDependencyOn(&made, history, DEPENDENCY_INTERNAL);$/\t(void) made;/' src/storage.c
+    sed -i 's/^\t\trecordDependencyOn(&made, &relation, DEPENDENCY_INTERNAL);$/\t\t(void) made;/' src/storage.c
     grep -c '(void) made;' src/storage.c ;;
   enable_under_the_search_path_of_the_caller)
     sed -i '/^CREATE FUNCTION rowbranch.enable_body(/,/^DECLARE$/s/^LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp SET default_tablespace/LANGUAGE plpgsql  SET default_tablespace/' pg_rowbranch--0.2.sql
@@ -539,7 +539,7 @@ case "$mutation" in
     sed -i "s/ SET default_tablespace = '' SET default_table_access_method = heap AS / SET default_tablespace = '' AS /" pg_rowbranch--0.2.sql
     grep -c "SET default_tablespace = '' AS " pg_rowbranch--0.2.sql ;;
   truncate_let_through_in_replica)
-    sed -i 's/add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ALWAYS, &history);/add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ON_ORIGIN, \&history);/' src/storage.c
+    sed -i 's/add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ALWAYS, beside);/add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ON_ORIGIN, beside);/' src/storage.c
     grep -c 'truncating, TRIGGER_FIRES_ON_ORIGIN' src/storage.c ;;
   truncate_records_nothing)
     sed -i 's/^\t\trecord_superseded_version(recording, source, truncated, false);$/\t\t(void) recording;/' src/history.c
@@ -3096,6 +3096,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='DEPENDENCY_INTERNAL : DEPENDENCY_AUTO' NEW='DEPENDENCY_INTERNAL : DEPENDENCY_INTERNAL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   storage_dropped_on_its_own)
     OLD='dropped.object_type = '"'"'trigger'"'"'' NEW='dropped.object_type = '"'"'view'"'"'' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  layer_dropped_behind_the_gate)
+    OLD='[history_name, layer_name, layer_history_name]) AS beside_name));' NEW='[history_name, layer_history_name]) AS beside_name));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  history_of_the_layer_dropped_behind_the_gate)
+    OLD='[history_name, layer_name, layer_history_name]) AS beside_name));' NEW='[history_name, layer_name]) AS beside_name));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   storage_moved_on_its_own)
     OLD='WHERE e.relid = recorded.oid)' NEW='WHERE e.relid IS NOT NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   branch_refused_where_the_extension_never_was)

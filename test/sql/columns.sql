@@ -910,8 +910,14 @@ CALL rolls_back($1) \bind 2 \g
 SELECT count(*) AS rows_beside_the_point FROM beside_the_point;
 
 SELECT evtname, evtevent, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'rowbranch%' ORDER BY evtname;
+\set VERBOSITY sqlstate
 DROP TABLE :shaped_layer;
+\set VERBOSITY terse
 DROP TABLE :shaped_history, :shaped_layer, :shaped_layer_history CASCADE;
+ALTER EVENT TRIGGER rowbranch_keep_in_step DISABLE;
+DROP TABLE :shaped_layer CASCADE;
+DROP TABLE :shaped_layer_history CASCADE;
+ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;
 ALTER TABLE :shaped_layer_history SET SCHEMA public;
 CREATE TABLE rowbranch_storage.hist_1 (id integer);
 DROP TABLE rowbranch_storage.hist_1;

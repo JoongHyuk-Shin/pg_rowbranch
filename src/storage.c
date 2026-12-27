@@ -111,7 +111,7 @@ static void make_storage(Oid table_oid);
 static void call_body_for_the_owner_of(Oid table_oid, char *body_name);
 static void require_table_of_the_caller(Oid table_oid);
 static CreateTrigStmt *trigger_calling(char *trigger_name, char *function_name);
-static void add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ObjectAddress *history);
+static void add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ArrayType *beside);
 static void require_owner(Oid relation_oid);
 static void refuse_stored_expression_that_reads_tableoid(Oid table_oid, int attnum);
 static bool reads_system_column(char *stored_expression);
@@ -251,20 +251,20 @@ Datum
 rowbranch_add_system_triggers(PG_FUNCTION_ARGS)
 {
 	Oid			table_oid = PG_GETARG_OID(0);
-	ObjectAddress history = {RelationRelationId, PG_GETARG_OID(1), 0};
+	ArrayType  *beside = PG_GETARG_ARRAYTYPE_P(3);
 	CreateTrigStmt *recording = trigger_calling("rowbranch_history", "record_history");
 	CreateTrigStmt *truncating = trigger_calling("rowbranch_truncate", "record_truncate");
 
-	recording->args = list_make2(makeString(text_to_cstring(PG_GETARG_TEXT_PP(2))), makeString(text_to_cstring(PG_GETARG_TEXT_PP(3))));
+	recording->args = list_make2(makeString(text_to_cstring(PG_GETARG_TEXT_PP(1))), makeString(text_to_cstring(PG_GETARG_TEXT_PP(2))));
 	recording->row = true;
 	recording->timing = TRIGGER_TYPE_AFTER;
 	recording->events = TRIGGER_TYPE_INSERT | TRIGGER_TYPE_UPDATE | TRIGGER_TYPE_DELETE;
-	add_system_trigger(table_oid, recording, TRIGGER_FIRES_ALWAYS, &history);
+	add_system_trigger(table_oid, recording, TRIGGER_FIRES_ALWAYS, beside);
 	truncating->args = copyObject(recording->args);
 	truncating->row = false;
 	truncating->timing = TRIGGER_TYPE_BEFORE;
 	truncating->events = TRIGGER_TYPE_TRUNCATE;
-	add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ALWAYS, &history);
+	add_system_trigger(table_oid, truncating, TRIGGER_FIRES_ALWAYS, beside);
 	rowbranch_note_rewritten(table_oid, GetCurrentCommandId(false));
 	PG_RETURN_VOID();
 }
@@ -1259,12 +1259,17 @@ trigger_calling(char *trigger_name, char *function_name)
 }
 
 static void
-add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ObjectAddress *history)
+add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ArrayType *beside)
 {
 	ObjectAddress made = CreateTriggerFiringOn(trigger, NULL, table_oid, InvalidOid, InvalidOid, InvalidOid, InvalidOid, InvalidOid,
 											   NULL, true, false, fires_when);
 
-	recordDependencyOn(&made, history, DEPENDENCY_INTERNAL);
+	for (int nth = 0; nth < ArrayGetNItems(ARR_NDIM(beside), ARR_DIMS(beside)); nth++)
+	{
+		ObjectAddress relation = {RelationRelationId, ((Oid *) ARR_DATA_PTR(beside))[nth], 0};
+
+		recordDependencyOn(&made, &relation, DEPENDENCY_INTERNAL);
+	}
 }
 
 void
