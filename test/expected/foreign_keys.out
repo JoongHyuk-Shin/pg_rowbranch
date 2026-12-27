@@ -1472,6 +1472,58 @@ SELECT rowbranch.drop_branch('naming');
  
 (1 row)
 
+CREATE FUNCTION told(given text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE NOTICE 'given "%"', given; RETURN lower(given); END $$;
+CREATE TABLE emptied (given integer, id integer PRIMARY KEY GENERATED ALWAYS AS (given) STORED, name text, lowered text NOT NULL GENERATED ALWAYS AS (told(name)) STORED, follows integer GENERATED ALWAYS AS (given) STORED REFERENCES emptied, note text);
+CREATE UNIQUE INDEX emptied_name ON emptied (told(name));
+CREATE FUNCTION let_go() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$;
+CREATE TRIGGER let_go BEFORE DELETE ON emptied FOR EACH ROW EXECUTE FUNCTION let_go();
+SET client_min_messages = warning;
+INSERT INTO emptied (given, name, note) VALUES (1, 'One', 'first'), (2, 'Two', 'second');
+SELECT rowbranch.enable('emptied'), rowbranch.create_branch('emptying');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+SET rowbranch.branch = 'emptying';
+UPDATE emptied SET name = 'First' WHERE id = 1;
+RESET client_min_messages;
+TRUNCATE emptied;
+SELECT count(*) FROM emptied;
+ count 
+-------
+     0
+(1 row)
+
+SELECT pk, op, old_row FROM rowbranch.diff('emptying') ORDER BY pk->>'id';
+    pk     |   op   |                                        old_row                                         
+-----------+--------+----------------------------------------------------------------------------------------
+ {"id": 1} | delete | {"id": 1, "name": "One", "note": "first", "given": 1, "follows": 1, "lowered": "one"}
+ {"id": 2} | delete | {"id": 2, "name": "Two", "note": "second", "given": 2, "follows": 2, "lowered": "two"}
+(2 rows)
+
+SET client_min_messages = warning;
+INSERT INTO emptied (given, name, note) VALUES (3, 'Two', 'third');
+RESET rowbranch.branch;
+SELECT rowbranch.merge('emptying');
+ merge 
+-------
+     3
+(1 row)
+
+RESET client_min_messages;
+SELECT * FROM emptied;
+ given | id | name | lowered | follows | note  
+-------+----+------+---------+---------+-------
+     3 |  3 | Two  | two     |       3 | third
+(1 row)
+
+SELECT rowbranch.drop_branch('emptying');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 SELECT count(rowbranch.drop_branch(name)) FROM (VALUES ('under_reading'), ('reading'), ('owned')) AS made(name);
  count 
 -------
@@ -1495,7 +1547,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    56
+    57
 (1 row)
 
 RESET search_path;

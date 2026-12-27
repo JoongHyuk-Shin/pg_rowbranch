@@ -4489,6 +4489,20 @@ BEGIN
     OLD='*tables_enabled = tables_enabled_in_the_snapshot();' NEW='{PushActiveSnapshot(GetLatestSnapshot()); *tables_enabled = tables_enabled_in_the_snapshot(); PopActiveSnapshot();}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   question_of_a_value_looked_up_by_an_older_snapshot)
     OLD='PushActiveSnapshot(GetLatestSnapshot());' NEW='PushActiveSnapshot(GetActiveSnapshot());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/deferred.c ;;
+  truncate_copies_the_rows_it_deletes)
+    OLD='	if (rowbranch_rows_are_truncated)
+		mark_as_deleted(claim, table);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claim_computes_stored_columns)
+    OLD='	written->ri_NumGeneratedNeededI = 1;
+' NEW='	written->ri_GeneratedExprsI = NULL;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  stored_columns_left_out_of_a_claim)
+    OLD='	for (int attno = -1; (attno = bms_next_member(stored, attno)) >= 0;)' NEW='	for (int attno = -1; false && (attno = bms_next_member(stored, attno)) >= 0;)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  delete_computes_stored_columns)
+    OLD='		compute_no_generated_column_of_a_deleted_row(writer->resultRelInfo, estate);' NEW='		(void) compute_no_generated_column_of_a_deleted_row;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  stored_columns_put_last_in_a_claim)
+    OLD='		while (place < list_length(claim->targetList) && list_nth_node(TargetEntry, claim->targetList, place)->resno < carried->resno)' NEW='		while (place < list_length(claim->targetList))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

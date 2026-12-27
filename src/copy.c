@@ -56,6 +56,7 @@ typedef struct LockSearch
 
 static ProcessUtility_hook_type previous_process_utility_hook = NULL;
 static bool truncate_restarts_identity = false;
+bool		rowbranch_rows_are_truncated = false;
 
 static void route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree,
 					   ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *query_environment,
@@ -425,6 +426,7 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 	foreach(cell, enabled)
 		rowbranch_call_truncate_triggers(lfirst_oid(cell), false);
 	rowbranch_writes_are_copies = true;
+	rowbranch_rows_are_truncated = true;
 	PG_TRY();
 	{
 		foreach(cell, enabled)
@@ -432,6 +434,7 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 	}
 	PG_FINALLY();
 	{
+		rowbranch_rows_are_truncated = false;
 		rowbranch_writes_are_copies = false;
 	}
 	PG_END_TRY();

@@ -123,6 +123,7 @@ extern RowbranchRewrite rowbranch_rewrite;
 extern RowbranchStatement rowbranch_statement;
 extern bool rowbranch_writes_are_copies;
 extern bool rowbranch_follows_what_is_there_now;
+extern bool rowbranch_rows_are_truncated;
 extern DestReceiver *rowbranch_destination_of_a_merge;
 extern RowsGiven *rowbranch_rows_given;
 

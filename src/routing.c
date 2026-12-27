@@ -78,6 +78,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 
 #define MAIN_ARM_ALIAS "rb_main"
 #define CLAIM_ALIAS "rb_claim"
+#define INHERITED_ALIAS "rb_inherited"
 #define POLICED_ALIAS "rb_policed "
 #define SHOWN_ALIAS "rb_shown "
 #define LAYER_PAGES_PLANNED_AT_LEAST 10
@@ -93,6 +94,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define GIVER_ARM_MARK "rb_giver: the table itself in the rows the branch given by a merge reads, as named by pg_rowbranch"
 #define CLAIM_MARK "rb_claim: the copy of inherited rows ahead of a branch write, as named by pg_rowbranch"
 #define LOCK_CLAIM_MARK "rb_claim: the copy of inherited rows ahead of a row lock on a branch, as named by pg_rowbranch"
+#define CLAIM_OF_A_TRUNCATE_MARK "rb_claim: the inherited rows a TRUNCATE on a branch marks as deleted, as named by pg_rowbranch"
 #define PERMISSION_HOLDER_MARK "rb_checked: the entry that keeps the privileges of the table checked, as named by pg_rowbranch"
 #define GIVEN_MARK "rb_given: the rows an INSERT ... ON CONFLICT gives, computed once, as named by pg_rowbranch"
 #define MOVED_MARK "rb_moved: the rows an UPDATE of a key leaves at their old keys, as named by pg_rowbranch"
@@ -278,6 +280,9 @@ static int32 layer_of_the_branch_now(void);
 static Oid	lock_relation_of_the_branch_now(void);
 static RangeTblEntry *branch_lock_holder_of(Oid lock_oid, LOCKMODE mode);
 static CommonTableExpr *claim_of(Query *write, Relation table, bool reach_can_be_read, bool locks_own_rows, RouteContext *context);
+static void mark_as_deleted(Query *claim, Relation table);
+static void take_stored_columns_along(Query *claim, Relation table);
+static TargetEntry *add_to_the_claimed_rows(Query *claim, const char *source_name, const char *column_name);
 static bool reaches_one_row_at_most(Query *write, Relation table);
 static bool is_fixed_by(Node *condition, AttrNumber attno, Oid operator_family, Index target_index);
 static bool tells_the_rows_it_changes(Query *merge);
@@ -404,6 +409,7 @@ static void run_claims_of(QueryDesc *query_desc);
 static void prepare_to_write(PlanState *node, EState *estate);
 static void meet_the_copies_first(ModifyTableState *writer, EState *estate);
 static void compute_every_generated_column(ResultRelInfo *written, EState *estate);
+static void compute_no_generated_column_of_a_deleted_row(ResultRelInfo *written, EState *estate);
 static void tell_triggers_the_columns_changed(ResultRelInfo *written, EState *estate);
 static void take_keys_from_those_who_share_them(ModifyTableState *writer, EState *estate);
 static bool may_change_a_key(ModifyTableState *writer, EState *estate);
@@ -411,6 +417,7 @@ static bool takes_keys(ResultRelInfo *written);
 static bool takes_keys_of_the_rows_of(ModifyTableState *claim, EState *estate);
 static void take_the_key_of(TupleTableSlot *row, PlanState *rows);
 static TupleTableSlot *each_row_once_its_key_is_taken(PlanState *rows);
+static void copy_rows_as_they_are_stored(ModifyTableState *claim);
 static TupleTableSlot *each_row_to_claim(PlanState *rows);
 static TupleTableSlot *each_row_under_its_own_command(PlanState *rows);
 static TupleTableSlot *each_added_row_under_its_own_command(PlanState *rows);
@@ -817,7 +824,7 @@ add_arbiters(PlannedStmt *plan, Plan *node)
 	if (node == NULL || !IsA(node, ModifyTable) || writer->operation != CMD_INSERT || writer->onConflictAction != ONCONFLICT_UPDATE)
 		return;
 	target = rt_fetch(linitial_int(writer->resultRelations), plan->rtable);
-	if (is_marked(target, CLAIM_MARK) || is_marked(target, LOCK_CLAIM_MARK))
+	if (is_marked(target, CLAIM_MARK) || is_marked(target, LOCK_CLAIM_MARK) || is_marked(target, CLAIM_OF_A_TRUNCATE_MARK))
 		writer->arbiterIndexes = every_index_that_holds(target->relid);
 	copies = copies_met_by(target, NULL);
 	while (copies != NULL && *copies == ' ')
@@ -1349,6 +1356,8 @@ claim_of(Query *write, Relation table, bool reach_can_be_read, bool locks_own_ro
 	CommonTableExpr *with_query = makeNode(CommonTableExpr);
 
 	claim->canSetTag = false;
+	if (rowbranch_rows_are_truncated)
+		mark_as_deleted(claim, table);
 	context->routed_reads = lappend(context->routed_reads, inherited->subquery);
 	if (reach_is_read)
 		claim_what_the_statement_reaches(claimed_rows, inherited, write, table, leaves_own_rows, context);
@@ -1363,6 +1372,70 @@ claim_of(Query *write, Relation table, bool reach_can_be_read, bool locks_own_ro
 	with_query->ctequery = (Node *) claim;
 	with_query->location = -1;
 	return with_query;
+}
+
+static void
+mark_as_deleted(Query *claim, Relation table)
+{
+	RangeTblEntry *target = rt_fetch(claim->resultRelation, claim->rtable);
+
+	take_stored_columns_along(claim, table);
+	list_nth_node(TargetEntry, claim->targetList, LAYER_DEAD_ATTNO - 1)->expr = (Expr *) makeBoolConst(true, false);
+	target->eref = makeAlias(CLAIM_OF_A_TRUNCATE_MARK, target->eref->colnames);
+}
+
+static void
+take_stored_columns_along(Query *claim, Relation table)
+{
+	Bitmapset  *stored = generated_columns_of(table, NULL);
+
+	for (int attno = -1; (attno = bms_next_member(stored, attno)) >= 0;)
+	{
+		TargetEntry *carried = add_to_the_claimed_rows(claim, INHERITED_ALIAS, NameStr(TupleDescAttr(RelationGetDescr(table), attno - 1)->attname));
+		int			place = 0;
+
+		carried->resno = attno + LAYER_FIXED_COLUMNS;
+		while (place < list_length(claim->targetList) && list_nth_node(TargetEntry, claim->targetList, place)->resno < carried->resno)
+			place++;
+		claim->targetList = list_insert_nth(claim->targetList, place, carried);
+	}
+}
+
+static TargetEntry *
+add_to_the_claimed_rows(Query *claim, const char *source_name, const char *column_name)
+{
+	Query	   *claimed_rows = given_rows_of(claim);
+	TargetEntry *added = NULL;
+	AttrNumber	resno = 0;
+
+	foreach_node(RangeTblEntry, source, claimed_rows->rtable)
+	{
+		if (source->rtekind != RTE_SUBQUERY || strcmp(source->eref->aliasname, source_name) != 0)
+			continue;
+		foreach_node(TargetEntry, column, source->subquery->targetList)
+		{
+			if (!column->resjunk && strcmp(column->resname, column_name) == 0)
+				added = makeTargetEntry((Expr *) makeVarFromTargetEntry(foreach_current_index(source) + 1, column), 0, pstrdup(column_name), false);
+		}
+	}
+	if (added == NULL)
+		elog(ERROR, "the text of a claim has no column \"%s\"", column_name);
+	foreach_node(TargetEntry, column, claimed_rows->targetList)
+	{
+		if (!column->resjunk)
+			resno++;
+	}
+	claimed_rows->targetList = list_insert_nth(claimed_rows->targetList, resno, added);
+	foreach_node(TargetEntry, column, claimed_rows->targetList)
+		column->resno = foreach_current_index(column) + 1;
+	foreach_node(RangeTblEntry, source, claim->rtable)
+	{
+		if (source->rtekind != RTE_SUBQUERY)
+			continue;
+		source->eref->colnames = lappend(source->eref->colnames, makeString(pstrdup(column_name)));
+		return makeTargetEntry((Expr *) makeVarFromTargetEntry(foreach_current_index(source) + 1, added), 0, pstrdup(column_name), false);
+	}
+	return NULL;
 }
 
 static bool
@@ -3878,6 +3951,8 @@ prepare_to_write(PlanState *node, EState *estate)
 	if (node == NULL || !IsA(node, ModifyTableState))
 		return;
 	meet_the_copies_first(writer, estate);
+	if (rowbranch_commands_stated(writer) == 1 << CMD_DELETE)
+		compute_no_generated_column_of_a_deleted_row(writer->resultRelInfo, estate);
 	if (rowbranch_commands_stated(writer) & 1 << CMD_UPDATE)
 		tell_triggers_the_columns_changed(writer->resultRelInfo, estate);
 	take_keys_from_those_who_share_them(writer, estate);
@@ -4032,6 +4107,13 @@ compute_every_generated_column(ResultRelInfo *written, EState *estate)
 }
 
 static void
+compute_no_generated_column_of_a_deleted_row(ResultRelInfo *written, EState *estate)
+{
+	(void) ExecGetAllUpdatedCols(written, estate);
+	written->ri_NumGeneratedNeededU = 0;
+}
+
+static void
 tell_triggers_the_columns_changed(ResultRelInfo *written, EState *estate)
 {
 	Relation	layer = written->ri_RelationDesc;
@@ -4126,7 +4208,10 @@ run_claims_of(QueryDesc *query_desc)
 		ModifyTableState *claim = lfirst_node(ModifyTableState, cell);
 
 		rowbranch_ask_no_check(claim);
-		outerPlanState(claim)->ExecProcNode = each_row_to_claim;
+		if (is_marked(exec_rt_fetch(claim->resultRelInfo->ri_RangeTableIndex, estate), CLAIM_OF_A_TRUNCATE_MARK))
+			copy_rows_as_they_are_stored(claim);
+		else
+			outerPlanState(claim)->ExecProcNode = each_row_to_claim;
 		(void) ExecGetAllUpdatedCols(claim->resultRelInfo, estate);
 		if (takes_keys_of_the_rows_of(claim, estate))
 			claim->resultRelInfo->ri_extraUpdatedCols = bms_add_member(claim->resultRelInfo->ri_extraUpdatedCols, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber);
@@ -4682,6 +4767,20 @@ run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command)
 	MemoryContextSwitchTo(caller_context);
 }
 
+static void
+copy_rows_as_they_are_stored(ModifyTableState *claim)
+{
+	EState	   *estate = claim->ps.state;
+	ResultRelInfo *written = claim->resultRelInfo;
+	MemoryContext caller_context = MemoryContextSwitchTo(estate->es_query_cxt);
+
+	written->ri_GeneratedExprsI = palloc0_array(ExprState *, RelationGetDescr(written->ri_RelationDesc)->natts);
+	written->ri_NumGeneratedNeededI = 1;
+	written->ri_newTupleSlot = table_slot_create(written->ri_RelationDesc, &estate->es_tupleTable);
+	written->ri_projectNewInfoValid = true;
+	MemoryContextSwitchTo(caller_context);
+}
+
 static TupleTableSlot *
 each_row_to_claim(PlanState *rows)
 {
@@ -4727,7 +4826,7 @@ is_claim(ModifyTableState *writer, EState *estate)
 	if (plan->operation != CMD_INSERT || plan->canSetTag || list_length(plan->resultRelations) != 1)
 		return false;
 	target = exec_rt_fetch(linitial_int(plan->resultRelations), estate);
-	return is_marked(target, CLAIM_MARK) || is_marked(target, LOCK_CLAIM_MARK);
+	return is_marked(target, CLAIM_MARK) || is_marked(target, LOCK_CLAIM_MARK) || is_marked(target, CLAIM_OF_A_TRUNCATE_MARK);
 }
 
 static bool
