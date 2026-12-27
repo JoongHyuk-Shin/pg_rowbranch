@@ -847,8 +847,8 @@ $$;
 
 CREATE FUNCTION rowbranch.same_key_values_sql(held pg_constraint, referencing text, referenced text) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT string_agg(format('%s.%I%s OPERATOR(%I.%s) %s.%I%s%s', referenced, there.attname, CASE WHEN left_type.typtype = 'p' THEN '' ELSE '::' || left_type.oid::regtype END,
-                             n.nspname, o.oprname, referencing, here.attname, CASE WHEN right_type.typtype = 'p' THEN '' ELSE '::' || right_type.oid::regtype END,
+    SELECT string_agg(format('%s.%I%s OPERATOR(%I.%s) %s.%I%s%s', referenced, there.attname, CASE WHEN left_type.typtype = 'p' THEN '' ELSE format('::%s.%I', left_type.typnamespace::regnamespace, left_type.typname) END,
+                             n.nspname, o.oprname, referencing, here.attname, CASE WHEN right_type.typtype = 'p' THEN '' ELSE format('::%s.%I', right_type.typnamespace::regnamespace, right_type.typname) END,
                              CASE WHEN there.attcollation <> 0 AND here.attcollation <> 0 THEN ' COLLATE ' || there.attcollation::regcollation ELSE '' END), ' AND ' ORDER BY k.position)
       FROM unnest(held.conkey, held.confkey, held.conpfeqop) WITH ORDINALITY AS k(here, there, equality, position)
       JOIN pg_attribute here ON here.attrelid = held.conrelid AND here.attnum = k.here

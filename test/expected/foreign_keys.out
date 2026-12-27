@@ -341,6 +341,56 @@ ALTER TABLE added_pair ADD CONSTRAINT added_in_part FOREIGN KEY (a, b) REFERENCE
 ALTER TABLE added_pair ADD CONSTRAINT added_in_full FOREIGN KEY (a, b) REFERENCES pair MATCH FULL;
 ERROR:  insert or update on table "added_pair" violates foreign key constraint "added_in_full"
 DROP TABLE added_pair;
+CREATE DOMAIN three_bits AS bit(3);
+CREATE TABLE typed_parent (name char(3) PRIMARY KEY, bits three_bits UNIQUE);
+CREATE TABLE typed_child (id integer PRIMARY KEY, name text, bits bit(3));
+INSERT INTO typed_parent VALUES ('aa', '101');
+SELECT rowbranch.enable('typed_child');
+ enable 
+--------
+ 
+(1 row)
+
+SET rowbranch.branch = 'keys';
+INSERT INTO typed_child VALUES (1, 'ab ', '110');
+RESET rowbranch.branch;
+ALTER TABLE typed_child ADD CONSTRAINT added_by_name FOREIGN KEY (name) REFERENCES typed_parent;
+ERROR:  insert or update on table "typed_child" violates foreign key constraint "added_by_name"
+ALTER TABLE typed_child ADD CONSTRAINT added_by_bits FOREIGN KEY (bits) REFERENCES typed_parent (bits);
+ERROR:  insert or update on table "typed_child" violates foreign key constraint "added_by_bits"
+INSERT INTO typed_parent VALUES ('ab', '110');
+ALTER TABLE typed_child ADD CONSTRAINT added_by_name FOREIGN KEY (name) REFERENCES typed_parent, ADD CONSTRAINT added_by_bits FOREIGN KEY (bits) REFERENCES typed_parent (bits);
+DROP TABLE typed_child, typed_parent;
+CREATE TABLE typed (id integer, name text);
+CREATE TABLE typed_child (PRIMARY KEY (id)) INHERITS (typed);
+CREATE TABLE typed_parent (PRIMARY KEY (id), UNIQUE (name)) INHERITS (typed);
+INSERT INTO typed_parent VALUES (1, 'aa ');
+ALTER TABLE typed_child ADD CONSTRAINT held_by_name FOREIGN KEY (name) REFERENCES typed_parent (name);
+SELECT rowbranch.enable(name) FROM unnest('{typed_child,typed_parent}'::regclass[]) AS name;
+ enable 
+--------
+ 
+ 
+(2 rows)
+
+SELECT rowbranch.create_branch('typed');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'typed';
+INSERT INTO typed_child VALUES (1, 'aa ');
+RESET rowbranch.branch;
+DELETE FROM typed_parent;
+ALTER TABLE typed ALTER name TYPE bpchar;
+SELECT rowbranch.drop_branch('typed');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE typed, typed_child, typed_parent;
 CREATE FUNCTION keep_row() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
 CREATE TRIGGER kept BEFORE INSERT ON added_child FOR EACH ROW EXECUTE FUNCTION keep_row();
 SET rowbranch.branch = 'keys';

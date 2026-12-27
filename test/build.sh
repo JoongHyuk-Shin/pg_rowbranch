@@ -1684,6 +1684,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   copy_of_a_deferrable_constraint_asks_by_itself_after_a_change_of_two_types)
     OLD='	rowbranch_leave_rechecks_to_the_relay(beside_oid);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  keys_compared_by_their_first_character)
+    perl -0pi -e 's/(left|right)_type\.typtype = \x27p\x27 THEN \x27\x27 ELSE format\(\x27::%s\.%I\x27, \w+\.typnamespace::regnamespace, \w+\.typname\)/$places++; "$1_type.typtype = \x27p\x27 THEN \x27\x27 ELSE \x27::\x27 || $1_type.oid::regtype"/ge; print STDOUT $places == 2 ? 1 : 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  key_not_cast_where_the_types_agree)
+    perl -0pi -e 's/(left|right)_type\.typtype = \x27p\x27 THEN/$places++; "$1_type.typtype = \x27p\x27 OR $1_type.oid = " . ($1 eq "left" ? "there" : "here") . ".atttypid THEN"/ge; print STDOUT $places == 2 ? 1 : 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   storage_dropped_meanwhile_taken_for_rows)
     in_function refuse_rows_that_break_a_key 'coalesce(pg_relation_size(storage.layer) > 0 OR pg_relation_size(storage.history) > 0, false)' '(pg_relation_size(storage.layer) > 0 OR pg_relation_size(storage.history) > 0)' ;;
   copy_of_a_deferrable_constraint_takes_null_for_an_empty_array)
