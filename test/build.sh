@@ -4503,6 +4503,55 @@ BEGIN
     OLD='		compute_no_generated_column_of_a_deleted_row(writer->resultRelInfo, estate);' NEW='		(void) compute_no_generated_column_of_a_deleted_row;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   stored_columns_put_last_in_a_claim)
     OLD='		while (place < list_length(claim->targetList) && list_nth_node(TargetEntry, claim->targetList, place)->resno < carried->resno)' NEW='		while (place < list_length(claim->targetList))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  constraint_of_a_domain_validated_for_the_relation_beside)
+    OLD=" || alter->subtype == 'V'" NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  change_of_a_domain_not_kept)
+    OLD='	raised = run_apart(&rewrite, NIL, true);
+	if (raised == NULL)
+		return;
+	name_the_table(raised);' NEW='	raised = run_apart(&rewrite, NIL, false);
+	if (raised == NULL)
+		return;
+	name_the_table(raised);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  row_beside_a_table_refused_for_the_relation_beside_it)
+    OLD='	name_the_table(raised);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  relation_beside_a_table_looked_for_in_the_whole_message)
+    OLD='is_about_a_row ? raised->table_name : raised->message' NEW='raised->message' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  schema_of_a_refused_domain_is_that_of_the_relation_beside)
+    OLD='			raised->schema_name = get_namespace_name(get_rel_namespace(table_oid));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  table_of_a_refused_domain_is_the_relation_beside)
+    OLD='			raised->table_name = table_name;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  type_that_holds_a_domain_refused_for_a_row)
+    OLD='		if (is_about_a_row)
+' NEW='		if (true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  table_named_like_a_history_named_for_another)
+    OLD='rowbranch_is_enabled_table(table_oid) ? get_rel_name(table_oid) : NULL' NEW='get_rel_name(table_oid)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  name_of_a_relation_beside_found_inside_another_name)
+    OLD='			if (named > naming && (isalnum((unsigned char) named[-1]) || named[-1] == '\''_'\''))
+				continue;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  name_of_a_relation_beside_looked_for_at_the_first_place)
+    OLD='named != NULL; named = strstr(named + 1, beside->prefix))' NEW='named != NULL; named = NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  name_of_a_relation_beside_taken_from_any_text)
+    OLD='			if (!is_about_a_row && digits[strspn(digits, "0123456789")] != '\''.'\'')
+				continue;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  name_of_a_relation_beside_taken_from_an_error_of_another_kind)
+    OLD='	if (!is_about_a_row && raised->sqlerrcode != ERRCODE_FEATURE_NOT_SUPPORTED)
+		return;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  row_of_another_schema_told_as_one_beside_a_table)
+    OLD=' || strcmp(raised->schema_name, "rowbranch_storage") != 0))' NEW='))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  error_with_a_schema_taken_for_one_with_a_table)
+    OLD='is_about_a_row = raised->table_name != NULL;' NEW='is_about_a_row = raised->schema_name != NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  error_with_a_table_taken_for_one_with_a_schema)
+    OLD='raised->schema_name == NULL || strcmp(' NEW='strcmp(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  history_of_a_branch_told_as_that_of_main)
+    OLD='"A branch has or had such a row."' NEW='"The history kept since the table was enabled has such a row, whether or not a branch or a tag still reads it."' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

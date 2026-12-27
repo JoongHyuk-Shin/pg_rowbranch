@@ -154,12 +154,9 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	{
 		if (alters_a_table)
 			rowbranch_rewrite_what_is_beside(statement, query_string);
-		if (previous_process_utility_hook)
-			previous_process_utility_hook(statement, query_string, read_only_tree, context, params, query_environment,
-										  dest, completion);
-		else
-			standard_ProcessUtility(statement, query_string, read_only_tree, context, params, query_environment,
-									dest, completion);
+		rowbranch_run_utility(&(RowbranchUtilityCall) {.statement = statement,.query_string = query_string,.read_only_tree = read_only_tree,
+							  .context = context,.params = params,.query_environment = query_environment,.dest = dest,.completion = completion,
+							  .run = previous_process_utility_hook ? previous_process_utility_hook : standard_ProcessUtility});
 		if (alters_a_table)
 		{
 			rowbranch_follow_what_is_drawn();

@@ -12,6 +12,7 @@
 #include "catalog/index.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_attribute.h"
+#include "catalog/pg_collation_d.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_type.h"
 #include "commands/defrem.h"
@@ -34,6 +35,7 @@
 #include "tcop/utility.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
+#include "utils/fmgrprotos.h"
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
@@ -72,6 +74,7 @@ typedef struct Beside
 	AttrNumber	layer_attnum;
 	AttrNumber	dead_attnum;
 	bool		keeps_the_past;
+	const char *whose_row;
 } Beside;
 
 typedef struct Rewrite
@@ -92,13 +95,14 @@ typedef struct Rewrite
 	bool		has_stable_default;
 	bool		draws;
 	RowbranchDrawing *drawing;
+	const RowbranchUtilityCall *call;
 	void		(*step) (struct Rewrite *rewrite, List *readers);
 } Rewrite;
 
 static const Beside relations_beside[RELATIONS_BESIDE] = {
-	{"hist_", 5, InvalidAttrNumber, InvalidAttrNumber, true},
-	{"layer_", 2, 1, 2, false},
-	{"lhist_", 7, 6, 7, true}
+	{"hist_", 5, InvalidAttrNumber, InvalidAttrNumber, true, "The history kept since the table was enabled has such a row, whether or not a branch or a tag still reads it."},
+	{"layer_", 2, 1, 2, false, "A branch inserted, changed, deleted or locked such a row."},
+	{"lhist_", 7, 6, 7, true, "A branch has or had such a row."}
 };
 
 RowbranchRewrite rowbranch_rewrite = {0};
@@ -132,6 +136,9 @@ static bool names_a_reader(ErrorData *raised, List *readers);
 static bool is_of_the_server(ErrorData *raised);
 static void raise_for_the_reader(Rewrite *rewrite, ErrorData *raised, List *readers);
 static void tell_whose_row_it_is(ErrorData *raised, Reader *reader, Oid table_oid);
+static bool asks_the_rows_of_a_domain(Node *statement);
+static void run_the_call(Rewrite *rewrite, List *readers);
+static void name_the_table(ErrorData *raised);
 static void rewrite_for(Rewrite *rewrite, List *readers);
 static void make_way(Rewrite *rewrite);
 static Tuplestorestate *leave_what_is_read(Rewrite *rewrite, const Beside *beside, Relation relation, List *readers, TupleDesc *columns_aside);
@@ -915,6 +922,80 @@ tell_whose_row_it_is(ErrorData *raised, Reader *reader, Oid table_oid)
 		whose_row = psprintf(reader->is_tag ? "Tag \"%s\" shows such a row of table \"%s\"." : "Branch \"%s\" reads or changed such a row of table \"%s\".",
 							 reader->name, get_rel_name(table_oid));
 	raised->detail = raised->detail == NULL ? whose_row : psprintf("%s\n%s", raised->detail, whose_row);
+}
+
+void
+rowbranch_run_utility(const RowbranchUtilityCall *call)
+{
+	Rewrite		rewrite = {.call = call,.step = run_the_call};
+	ErrorData  *raised;
+
+	if (!asks_the_rows_of_a_domain(call->statement->utilityStmt))
+	{
+		run_the_call(&rewrite, NIL);
+		return;
+	}
+	raised = run_apart(&rewrite, NIL, true);
+	if (raised == NULL)
+		return;
+	name_the_table(raised);
+	ReThrowError(raised);
+}
+
+static bool
+asks_the_rows_of_a_domain(Node *statement)
+{
+	AlterDomainStmt *alter = (AlterDomainStmt *) statement;
+
+	return IsA(statement, AlterDomainStmt) && (alter->subtype == 'O' || alter->subtype == 'C' || alter->subtype == 'V');
+}
+
+static void
+run_the_call(Rewrite *rewrite, List *readers)
+{
+	const RowbranchUtilityCall *call = rewrite->call;
+
+	call->run(call->statement, call->query_string, call->read_only_tree, call->context, call->params, call->query_environment, call->dest, call->completion);
+}
+
+static void
+name_the_table(ErrorData *raised)
+{
+	bool		is_about_a_row = raised->table_name != NULL;
+	char	   *naming = is_about_a_row ? raised->table_name : raised->message;
+
+	if (is_about_a_row && (raised->schema_name == NULL || strcmp(raised->schema_name, "rowbranch_storage") != 0))
+		return;
+	if (!is_about_a_row && raised->sqlerrcode != ERRCODE_FEATURE_NOT_SUPPORTED)
+		return;
+	for (int nth = 0; nth < lengthof(relations_beside); nth++)
+	{
+		const Beside *beside = &relations_beside[nth];
+
+		for (char *named = strstr(naming, beside->prefix); named != NULL; named = strstr(named + 1, beside->prefix))
+		{
+			char	   *digits = named + strlen(beside->prefix);
+			Oid			table_oid = atooid(digits);
+			char	   *table_name;
+
+			if (named > naming && (isalnum((unsigned char) named[-1]) || named[-1] == '_'))
+				continue;
+			if (!is_about_a_row && digits[strspn(digits, "0123456789")] != '.')
+				continue;
+			table_name = rowbranch_is_enabled_table(table_oid) ? get_rel_name(table_oid) : NULL;
+			if (table_name == NULL)
+				continue;
+			raised->message = TextDatumGetCString(DirectFunctionCall3Coll(replace_text, C_COLLATION_OID, CStringGetTextDatum(raised->message),
+																		  CStringGetTextDatum(psprintf("%s%u", beside->prefix, table_oid)), CStringGetTextDatum(table_name)));
+			if (is_about_a_row)
+			{
+				raised->schema_name = get_namespace_name(get_rel_namespace(table_oid));
+				raised->table_name = table_name;
+				raised->detail = pstrdup(beside->whose_row);
+			}
+			return;
+		}
+	}
 }
 
 static void

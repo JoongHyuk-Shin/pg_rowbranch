@@ -8,6 +8,7 @@
 #include "nodes/execnodes.h"
 #include "nodes/plannodes.h"
 #include "tcop/dest.h"
+#include "tcop/utility.h"
 #include "utils/snapshot.h"
 
 #define LAYER_NUMBER_ATTNO 1
@@ -109,6 +110,19 @@ typedef struct RowbranchRewrite
 	RowbranchDrawing *drawing;
 } RowbranchRewrite;
 
+typedef struct RowbranchUtilityCall
+{
+	PlannedStmt *statement;
+	const char *query_string;
+	bool		read_only_tree;
+	ProcessUtilityContext context;
+	ParamListInfo params;
+	QueryEnvironment *query_environment;
+	DestReceiver *dest;
+	QueryCompletion *completion;
+	ProcessUtility_hook_type run;
+} RowbranchUtilityCall;
+
 typedef struct Recording Recording;
 
 typedef struct RowbranchRecordings
@@ -192,6 +206,7 @@ extern bool rowbranch_is_after_the_pin(HeapTuple record, TupleDesc columns, Attr
 extern bool rowbranch_pass_the_gate(bool passes);
 extern void rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_string);
 extern void rowbranch_note_the_rows_rewritten(void);
+extern void rowbranch_run_utility(const RowbranchUtilityCall *call);
 extern void rowbranch_renew_the_decisions(void);
 extern void rowbranch_note_a_write(Oid relation_oid);
 extern void rowbranch_bring_in_step_behind_a_rewrite(void);
