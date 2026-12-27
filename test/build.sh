@@ -879,6 +879,7 @@ case "$mutation" in
   null_a_branch_wrote_not_refused)
     in_function refuse_null_at_a_pin 'l.rb_layer = %L AND' 'false AND l.rb_layer = %L AND' ;;
   not_null_set_beside_a_write_of_a_branch)
+    in_function bring_in_step 'PERFORM rowbranch.hold_to_follow(e.layer) FROM unnest(out_of_step) e;' '' > /dev/null
     in_function refuse_null_at_a_pin "EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', layer);" '' ;;
   not_null_held_by_a_check_asked_again_after_every_statement)
     in_function not_null_out_of_step 'AND NOT EXISTS (SELECT 1 FROM pg_constraint c' 'AND NOT EXISTS (SELECT 1 FROM pg_constraint c JOIN pg_class ON false' ;;
@@ -1494,6 +1495,7 @@ case "$mutation" in
   view_of_a_moved_layer_not_bound)
     in_function merge_body 'PERFORM rowbranch.bind_to_table(format('"'"'rowbranch.branch_%s'"'"', new_layer)::regclass, '"'"'rowbranch.branch_list'"'"'::regclass);' 'PERFORM 1;' ;;
   relations_beside_kept_by_the_owner_of_the_schema_at_enable)
+    sed -i 's/^    PERFORM rowbranch.give_to_the_owner_of(enabled_table.oid, beside.oid)$/    PERFORM 2/' pg_rowbranch--0.2.sql
     sed -i "s/^    PERFORM rowbranch.give_to_the_owner_of(tbl, format('rowbranch_storage.%I', beside_name)::regclass)\$/    PERFORM 1/" pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1$' pg_rowbranch--0.2.sql ;;
   relations_beside_not_given_to_a_new_owner_of_the_table)
@@ -2314,6 +2316,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   check_asks_the_branches_of_a_table_just_enabled)
     in_function refuse_rows_that_break_a_check 'IF pg_relation_size(storage.layer) = 0 AND pg_relation_size(storage.history) = 0 THEN' 'IF false THEN' ;;
   check_asked_beside_a_write_of_a_branch)
+    in_function bring_in_step 'PERFORM rowbranch.hold_to_follow(e.layer) FROM unnest(out_of_step) e;' '' > /dev/null
     in_function refuse_rows_that_break_a_check 'EXECUTE format('"'"'LOCK TABLE %s IN ACCESS EXCLUSIVE MODE'"'"', storage.layer);' '' ;;
   check_asked_beside_a_branch_being_made)
     in_function refuse_rows_that_break_a_check 'LOCK TABLE rowbranch.branch_list IN SHARE MODE;' '' ;;

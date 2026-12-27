@@ -28,6 +28,7 @@ max_prepared_transactions = 4
 wal_level = logical
 wal_retrieve_retry_interval = 200ms
 autovacuum_naptime = 2147483
+lock_timeout = 60s
 fsync = off
 listen_addresses = ''
 unix_socket_directories = '$run'
