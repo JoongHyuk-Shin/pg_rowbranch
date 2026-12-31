@@ -4912,6 +4912,166 @@ BEGIN
     OLD=' && own->attlen == column->attlen' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
   rows_compared_whatever_the_alignment_of_a_dropped_column)
     OLD=' && own->attalign == column->attalign' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  trigger_function_called_by_no_trigger)
+    OLD='!CALLED_AS_TRIGGER(fcinfo) || !TRIGGER_FIRED_FOR_ROW' NEW='!TRIGGER_FIRED_FOR_ROW' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  trigger_function_fired_for_a_statement)
+    OLD='!TRIGGER_FIRED_FOR_ROW(fired->tg_event) ||
+		' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  trigger_function_fired_at_another_time)
+    OLD='!(is_before ? TRIGGER_FIRED_BEFORE(fired->tg_event) : TRIGGER_FIRED_AFTER(fired->tg_event))' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  step_kept_by_no_event_trigger)
+    OLD='!CALLED_AS_EVENT_TRIGGER(fcinfo) || strcmp' NEW='strcmp' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  step_kept_at_another_event)
+    OLD=' || strcmp(fired->event, "ddl_command_end") != 0' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  relayed_from_a_trigger_of_a_user)
+    OLD='!fired->tg_trigger->tgisinternal || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  relayed_from_a_delete)
+    OLD='TRIGGER_FIRED_BY_DELETE(fired->tg_event) || fired->tg_trigger->tgnargs' NEW='fired->tg_trigger->tgnargs' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  relayed_with_other_arguments)
+    OLD=' || fired->tg_trigger->tgnargs != 1' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  row_relayed_that_was_not_asked_for)
+    OLD=' || row_asked_for(&event, trigger) == NULL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  new_row_asked_for_by_a_key_of_the_other_side)
+    OLD='	if (key_side == RI_TRIGGER_PK || event->new_row == NULL)
+		return event->old_row;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  history_recorded_in_any_relation)
+    OLD='history->rd_rel->relkind == RELKIND_RELATION;' NEW='true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_recorded_in_columns_of_any_type)
+    OLD='TupleDescAttr(columns, column)->atttypid == types[column]' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_found_by_an_index_of_another_table)
+    OLD='	if (!list_member_oid(indexes_of_the_history, target->key_index_oid))
+		ereport(' NEW='	if (false)
+		ereport(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_found_by_an_expression)
+    OLD=' || source_attnum_of(recording, i) < 1' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  storage_table_that_is_not_there)
+    OLD='	bool		is_kept;
+
+	require_relation(beside_oid);
+' NEW='	bool		is_kept;
+
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_table_of_any_schema)
+    OLD='get_rel_namespace(beside_oid) == get_namespace_oid("rowbranch_storage", false) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_table_of_any_kind)
+    OLD=' && get_rel_relkind(beside_oid) == RELKIND_RELATION;' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_columns_of_any_type)
+    OLD=' && get_atttype(beside_oid, place) == columns[nth].type' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_columns_not_there)
+    OLD='is_kept = place != InvalidAttrNumber && get_atttype(' NEW='is_kept = place == InvalidAttrNumber || get_atttype(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_columns_in_any_place)
+    OLD='(columns[nth].place == InvalidAttrNumber || columns[nth].place == place)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  system_triggers_on_no_table)
+    OLD='	require_relation(table_oid);
+	if (array_contains_nulls(beside))' NEW='	if (array_contains_nulls(beside))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  system_triggers_beside_null)
+    OLD='if (array_contains_nulls(beside))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  system_triggers_beside_anything)
+    OLD='		rowbranch_require_storage_table(((Oid *) ARR_DATA_PTR(beside))[nth], NO_FIXED_COLUMN);' NEW='		(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  anything_altered_as_its_owner)
+    OLD='	rowbranch_require_storage_table(beside_oid, NO_FIXED_COLUMN);
+	alteration' NEW='	alteration' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  statements_after_the_first_left_out)
+    OLD='list_length(statements) == 1 ?' NEW='statements != NIL ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  no_statement_taken_for_one)
+    OLD='list_length(statements) == 1 ?' NEW='list_length(statements) <= 1 ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  statement_of_any_kind)
+    OLD=' || nodeTag(statement) != expected' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  check_copied_onto_any_relation)
+    OLD='rowbranch_require_own_storage_table(layer_oid, FIRST_COLUMNS_OF_A_LAYER);
+	layer' NEW='layer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  check_of_a_domain_copied)
+    OLD='if (!OidIsValid(table_oid))
+		ereport' NEW='if (false)
+		ereport' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  check_copied_onto_a_layer_in_use)
+    OLD='if (layer->rd_refcnt != 1)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  check_copied_over_other_columns)
+    OLD='	require_columns_beside(table, columns_read, layer, LAYER_FIXED_COLUMNS);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  index_copied_with_no_arguments)
+    OLD='if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(2) || PG_ARGISNULL(3))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  index_copied_onto_any_relation)
+    OLD='	rowbranch_require_own_storage_table(beside_oid, unique_among_live_rows || excludes_by != NULL ? FIRST_COLUMNS_OF_A_LAYER : NO_FIXED_COLUMN);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  unique_index_copied_beside_no_layer)
+    OLD='unique_among_live_rows || excludes_by != NULL ? FIRST' NEW='excludes_by != NULL ? FIRST' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  excluding_index_copied_beside_no_layer)
+    OLD='unique_among_live_rows || excludes_by != NULL ? FIRST' NEW='unique_among_live_rows ? FIRST' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  index_copied_over_other_columns)
+    OLD='	require_columns_beside(table, columns_read, beside, fixed_columns);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  index_copied_whatever_its_expressions_read)
+    OLD='	add_columns_read_by(index->rd_indextuple, Anum_pg_index_indexprs, &columns_read);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  index_copied_whatever_its_predicate_reads)
+    OLD='	add_columns_read_by(index->rd_indextuple, Anum_pg_index_indpred, &columns_read);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  index_columns_told_by_a_simplified_predicate)
+    OLD='add_columns_read_by(index->rd_indextuple, Anum_pg_index_indpred, &columns_read)' NEW='pull_varattnos((Node *) RelationGetIndexPredicate(index), 1, &columns_read)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  columns_beside_of_other_types)
+    OLD=' ||
+			TupleDescAttr(columns, place - 1)->atttypid != TupleDescAttr(columns_beside, place_beside - 1)->atttypid' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  index_that_excludes_nothing_copied_to_exclude)
+    OLD='if (excludes_by != NULL && list_length(copy->excludeOpNames) != list_length(copy->indexParams))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  deferrable_index_copied_without_a_method)
+    OLD='if (is_deferrable && excludes_by == NULL)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  method_asked_about_null)
+    OLD='array_contains_nulls(operators) || ArrayGet' NEW='ArrayGet' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  method_asked_with_too_few_classes)
+    OLD=' || ArrayGetNItems(ARR_NDIM(operators), ARR_DIMS(operators)) > classes->dim1' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  rows_deleted_of_any_relation)
+    OLD='	rowbranch_require_storage_table(RelationGetRelid(beside), COLUMN_OF_THE_LAYER | (leaves_some ? COLUMNS_OF_A_DEATH : NO_FIXED_COLUMN));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  rows_left_whatever_tells_their_death)
+    OLD='COLUMN_OF_THE_LAYER | (leaves_some ? COLUMNS_OF_A_DEATH : NO_FIXED_COLUMN)' NEW='COLUMN_OF_THE_LAYER' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  rows_looked_for_in_any_relation)
+    OLD='	rowbranch_require_storage_table(relation_oid, (layer_id != 0 ? COLUMN_OF_THE_LAYER : NO_FIXED_COLUMN) | (died_after != NULL ? COLUMNS_OF_A_DEATH : NO_FIXED_COLUMN));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  rows_of_a_layer_looked_for_without_one)
+    OLD='(layer_id != 0 ? COLUMN_OF_THE_LAYER : NO_FIXED_COLUMN) | ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  deaths_looked_for_without_their_columns)
+    OLD=' | (died_after != NULL ? COLUMNS_OF_A_DEATH : NO_FIXED_COLUMN)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  trigger_added_to_any_relation)
+    OLD='	rowbranch_require_own_storage_table(layer_oid, FIRST_COLUMNS_OF_A_LAYER);
+	if (stated' NEW='	if (stated' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  trigger_added_with_a_constraint_it_does_not_state)
+    OLD='if (stated->isconstraint != OidIsValid(constraint_oid))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  trigger_added_for_a_constraint_that_is_not_there)
+    OLD='if (OidIsValid(constraint_oid) && !SearchSysCacheExists1(CONSTROID, ObjectIdGetDatum(constraint_oid)))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  trigger_of_another_table_dropped)
+    OLD='	(void) arguments_of_the_trigger(layer_oid, trigger.objectId);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  trigger_changed_to_other_arguments)
+    OLD='if (!holds_arguments(PG_GETARG_BYTEA_PP(4), arguments_of_the_trigger(layer_oid, trigger_oid)))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  trigger_changed_to_any_number_of_arguments)
+    OLD='ends == argument_count && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  trigger_changed_to_an_argument_without_an_end)
+    OLD=' && (length == 0 || bytes[length - 1] == '\''\0'\'')' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  row_compared_with_an_image_of_no_named_type)
+    OLD='if (HeapTupleHeaderGetTypeId(row) == RECORDOID && HeapTupleHeaderGetNatts(image) != 0 && HeapTupleHeaderGetNatts(row) != 0)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  expression_copied_ahead_of_the_first_column)
+    OLD='		beside_attnum < 1 || beside_attnum > RelationGetDescr(beside)->natts ||
+		TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->attgenerated ==' NEW='		beside_attnum > RelationGetDescr(beside)->natts ||
+		TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->attgenerated ==' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  expression_copied_past_the_last_column)
+    OLD=' || beside_attnum > RelationGetDescr(beside)->natts ||
+		TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->attgenerated ==' NEW=' ||
+		TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->attgenerated ==' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  expression_copied_over_other_columns)
+    OLD='	require_columns_beside(table, bms_add_member(columns_read, table_attnum - FirstLowInvalidHeapAttributeNumber), beside, fixed);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  expression_copied_into_a_column_of_another_type)
+    OLD='bms_add_member(columns_read, table_attnum - FirstLowInvalidHeapAttributeNumber)' NEW='columns_read' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  rows_copied_in_any_relation)
+    OLD='	rowbranch_require_storage_table(RelationGetRelid(layer_table), FIRST_COLUMNS_OF_A_LAYER);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  rows_copied_for_a_role_that_is_not_there)
+    OLD='if (!SearchSysCacheExists1(AUTHOID, PG_GETARG_DATUM(3)))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  row_copied_from_no_place)
+    OLD='!ItemPointerIsValid(DatumGetItemPointer(places[nth])) ||
+			' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
