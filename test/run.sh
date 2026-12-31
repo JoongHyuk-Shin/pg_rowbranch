@@ -6,6 +6,9 @@ bin=$("$pg_config" --bindir)
 share=$("$pg_config" --sharedir)
 lib=$("$pg_config" --pkglibdir)
 pg_regress=$(dirname "$("$pg_config" --pgxs)")/../test/regress/pg_regress
+part=${PART:-1/1}
+[[ $part =~ ^([1-9])/([1-9])$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] || { echo "PART is <number>/<of how many>, 1/1 to 9/9" >&2; exit 2; }
+number=${part%/*} of=${part#*/}
 read -ra tests <<< "$(sed -n 's/^REGRESS = //p' "$tree/Makefile")"
 run=$(mktemp -d /tmp/rowbranch-test.XXXXXX)
 stop() {
@@ -44,34 +47,47 @@ if [ -n "${PROBE:-}" ]; then
   exit 0
 fi
 status=0
-PATH="$bin:$PATH" "$pg_regress" --host="$run" --dbname=rowbranch_local --inputdir="$run/src/test" \
-  --expecteddir="$run/src/test" --outputdir="$run/out" --bindir="$bin" --encoding=UTF8 --no-locale "${tests[@]}" \
-  | grep -E '^(ok|not ok|#)' || true
-if [ -e "$run/out/regression.diffs" ]; then
-  cat "$run/out/regression.diffs"
-  status=1
-fi
+export PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) ROUNDS="${ROUNDS:-10}" WRITER_SECS="${WRITER_SECS:-3}"
+nth=0
+is_of_this_part() {
+  nth=$((nth + 1))
+  [ "$number" = $((1 + (nth - 1) % of)) ]
+}
+scenes=()
+is_picked=false
 for name in "${tests[@]}"; do
-  test -e "$run/out/results/$name.out" || status=1
+  case $name in history | branch | merge_rules | columns | rewrite)
+    if is_of_this_part; then is_picked=true; else is_picked=false; fi ;;
+  esac
+  if $is_picked; then scenes+=("$name"); fi
 done
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) ROUNDS="${ROUNDS:-10}" WRITER_SECS="${WRITER_SECS:-3}" bash "$run/src/test/checks/branch_writers.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) WRITER_SECS="${WRITER_SECS:-3}" bash "$run/src/test/checks/branches_of_branches.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/foreign_keys.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/conflict_targets.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/ddl_beside_enable.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/calls_beside_drop.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/following_beside_ddl.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/rows_in_key_order.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/vacuum_beside_a_write.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/merge_sources.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/many_databases.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/subscriptions.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/walkthrough.sh" "$run/src/README.md" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/pg_upgrade.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/single_user.sh" || status=1
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/not_preloaded.sh" make_the_tables || status=1
-"$bin/pg_ctl" -D "$run/data" -l "$run/server.log" -w -m fast -o "-c shared_preload_libraries=" restart > /dev/null
-PATH="$bin:$PATH" PGHOST="$run" PGUSER=$(id -un) bash "$run/src/test/checks/not_preloaded.sh" || status=1
+if [ ${#scenes[@]} -gt 0 ]; then
+  "$pg_regress" --host="$run" --dbname=rowbranch_local --inputdir="$run/src/test" \
+    --expecteddir="$run/src/test" --outputdir="$run/out" --bindir="$bin" --encoding=UTF8 --no-locale "${scenes[@]}" \
+    | grep -E '^(ok|not ok|#)' || true
+  if [ -e "$run/out/regression.diffs" ]; then
+    cat "$run/out/regression.diffs"
+    status=1
+  fi
+  for name in "${scenes[@]}"; do
+    test -e "$run/out/results/$name.out" || status=1
+  done
+fi
+check() {
+  local started=$SECONDS
+  bash "$run/src/test/checks/$1.sh" "${@:2}" || status=1
+  echo "$1: took $((SECONDS - started)) s"
+}
+for name in branch_writers branches_of_branches foreign_keys conflict_targets ddl_beside_enable calls_beside_drop following_beside_ddl rows_in_key_order \
+  vacuum_beside_a_write merge_sources many_databases subscriptions pg_upgrade single_user; do
+  if is_of_this_part; then check "$name"; fi
+done
+if is_of_this_part; then check walkthrough "$run/src/README.md"; fi
+if is_of_this_part; then
+  check not_preloaded make_the_tables
+  "$bin/pg_ctl" -D "$run/data" -l "$run/server.log" -w -m fast -o "-c shared_preload_libraries=" restart > /dev/null
+  check not_preloaded
+fi
 grep -E 'TRAP|PANIC' "$run/server.log" | sort | uniq -c | head -5 || true
 grep -cE 'terminated by signal' "$run/server.log" | sed 's/^/backends terminated by a signal: /' || true
 if grep -E 'resource was not closed' "$run/server.log" | sed 's/.*WARNING/WARNING/' | sort | uniq -c | head -5 | grep .; then status=1; fi

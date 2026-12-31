@@ -1,4 +1,7 @@
 \set VERBOSITY terse
+SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS pg_rowbranch;
+RESET client_min_messages;
 \set stored_otherwise '(''{1,2,NULL}''::integer[])[1:2]'
 CREATE TABLE ledge (id integer PRIMARY KEY, spots integer[] DEFAULT '{1,2}', note text, qty integer);
 INSERT INTO ledge (id) SELECT generate_series(1, 8);
