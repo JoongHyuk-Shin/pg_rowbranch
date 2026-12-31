@@ -286,7 +286,7 @@ rowbranch_delete_rows_of(PG_FUNCTION_ARGS)
 	beside = table_open(PG_GETARG_OID(0), RowExclusiveLock);
 	died_xid = get_attnum(RelationGetRelid(beside), "rb_died_xid");
 	index_by_layer = index_by_layer_of(beside);
-	rowbranch_require_storage_table(RelationGetRelid(beside), COLUMN_OF_THE_LAYER | (leaves_some ? COLUMNS_OF_A_DEATH : NO_FIXED_COLUMN));
+	rowbranch_require_storage_table(RelationGetRelid(beside), ANY_TABLE, COLUMN_OF_THE_LAYER | (leaves_some ? COLUMNS_OF_A_DEATH : NO_FIXED_COLUMN));
 	ScanKeyInit(&in_the_layer, get_attnum(RelationGetRelid(beside), "rb_layer"), BTEqualStrategyNumber, F_INT4EQ, PG_GETARG_DATUM(1));
 	scan = systable_beginscan(beside, index_by_layer, OidIsValid(index_by_layer), GetActiveSnapshot(), 1, &in_the_layer);
 	while (HeapTupleIsValid(row = systable_getnext(scan)))
@@ -438,7 +438,7 @@ has_rows(Oid relation_oid, int32 layer_id, const RowbranchPin *died_after)
 		snapshot_is_outdated = true;
 	if (relation == NULL)
 		return false;
-	rowbranch_require_storage_table(relation_oid, (layer_id != 0 ? COLUMN_OF_THE_LAYER : NO_FIXED_COLUMN) | (died_after != NULL ? COLUMNS_OF_A_DEATH : NO_FIXED_COLUMN));
+	rowbranch_require_storage_table(relation_oid, ANY_TABLE, (layer_id != 0 ? COLUMN_OF_THE_LAYER : NO_FIXED_COLUMN) | (died_after != NULL ? COLUMNS_OF_A_DEATH : NO_FIXED_COLUMN));
 	if (layer_id != 0)
 	{
 		index_by_layer = index_by_layer_of(relation);

@@ -295,7 +295,7 @@ SELECT rowbranch.enable('bare');
 (1 row)
 
 SELECT rowbranch.copy_missing_value('stock', 2, 'bare', 1);
-ERROR:  "bare" is not a relation pg_rowbranch keeps beside a table
+ERROR:  "bare" is not a relation pg_rowbranch keeps beside "stock"
 \set VERBOSITY sqlstate
 SELECT rowbranch.copy_missing_value('stock', 3, layer, 4) FROM rowbranch.enabled WHERE relid = 'stock'::regclass;
 ERROR:  42804
@@ -1927,11 +1927,11 @@ SELECT made_as FROM copies_of_shaped WHERE made_as LIKE 'CREATE INDEX hist%' OR 
 (9 rows)
 
 SELECT rowbranch.copy_index('shaped_a', 'shaped', 'made_by_hand', false, NULL);
-ERROR:  "shaped" is not a relation pg_rowbranch keeps beside a table
+ERROR:  "shaped" is not a relation pg_rowbranch keeps beside "shaped"
 BEGIN;
 LOCK TABLE shaped IN ACCESS EXCLUSIVE MODE;
 SELECT rowbranch.drop_copy('shaped', 'shaped_a');
-ERROR:  "shaped" is not a relation pg_rowbranch keeps beside a table
+ERROR:  "shaped" is not a relation pg_rowbranch keeps beside "shaped"
 ROLLBACK;
 SELECT history AS shaped_history, layer AS shaped_layer, layer_history AS shaped_layer_history FROM rowbranch.enabled WHERE relid = 'shaped'::regclass \gset
 CREATE INDEX made_by_hand ON :shaped_history (id, b);

@@ -335,7 +335,7 @@ rowbranch_add_layer_trigger(PG_FUNCTION_ARGS)
 	definition = text_to_cstring(PG_GETARG_TEXT_PP(1));
 	stated = (CreateTrigStmt *) rowbranch_only_statement_of(definition, T_CreateTrigStmt, "CREATE TRIGGER");
 	name = DirectFunctionCall1(namein, CStringGetDatum(stated->trigname));
-	rowbranch_require_own_storage_table(layer_oid, FIRST_COLUMNS_OF_A_LAYER);
+	rowbranch_require_own_storage_table(layer_oid, ANY_TABLE, FIRST_COLUMNS_OF_A_LAYER);
 	if (stated->isconstraint != OidIsValid(constraint_oid))
 		ereport(ERROR,
 				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -368,7 +368,7 @@ rowbranch_drop_layer_trigger(PG_FUNCTION_ARGS)
 	ObjectAddress trigger = {TriggerRelationId, PG_GETARG_OID(1), 0};
 
 	rowbranch_only_the_extension_body("drop_layer_trigger");
-	rowbranch_require_own_storage_table(layer_oid, FIRST_COLUMNS_OF_A_LAYER);
+	rowbranch_require_own_storage_table(layer_oid, ANY_TABLE, FIRST_COLUMNS_OF_A_LAYER);
 	(void) arguments_of_the_trigger(layer_oid, trigger.objectId);
 	performDeletion(&trigger, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
 	PG_RETURN_VOID();
@@ -397,7 +397,7 @@ rowbranch_change_layer_trigger(PG_FUNCTION_ARGS)
 	Oid			trigger_oid = PG_GETARG_OID(1);
 
 	rowbranch_only_the_extension_body("change_layer_trigger");
-	rowbranch_require_own_storage_table(layer_oid, FIRST_COLUMNS_OF_A_LAYER);
+	rowbranch_require_own_storage_table(layer_oid, ANY_TABLE, FIRST_COLUMNS_OF_A_LAYER);
 	if (!holds_arguments(PG_GETARG_BYTEA_PP(4), arguments_of_the_trigger(layer_oid, trigger_oid)))
 		ereport(ERROR,
 				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),

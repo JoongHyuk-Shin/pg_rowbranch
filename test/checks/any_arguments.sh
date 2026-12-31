@@ -284,11 +284,12 @@ SQL
 )
 answers=$(psql -X -q -At -v ON_ERROR_STOP=1 2>&1 <<'SQL' || true
 set client_min_messages = error;
+create table twin (id integer primary key, v text, n integer, twice bigint generated always as (n * 2) stored);
+select from rowbranch.enable('twin');
 set event_triggers = off;
-create table computed (a integer, b text, c text, d bigint generated always as (length(c)) stored);
-create table spelled (a integer, b text, c integer, d text generated always as (b || 'x') stored);
-create index apart_expression on apart ((v + 1));
-create index apart_predicate on apart (id) where v > 0;
+create index t_text on t (v);
+create index t_text_expression on t ((v || 'x'));
+create index t_text_predicate on t (id) where v > 'a';
 create table filled as select i as a, repeat('j', 40) as b from generate_series(1, 200000) i;
 drop table filled;
 create function calls.answer(statement text) returns text language plpgsql as $$
@@ -306,15 +307,25 @@ insert into calls.refused values
     ('42601', $$select rowbranch.alter_as_the_owner(:layer, 'rename to moved')$$),
     ('answered', $$select rowbranch.alter_as_the_owner(:layer, 'add column w integer')$$),
     ('42809', $$select rowbranch.bind_to_table('shown', 't')$$),
+    ('42P01', $$select rowbranch.bind_to_table(:layer, 0)$$),
+    ('42809', $$select rowbranch.bind_to_table(:layer, 'twin')$$),
+    ('answered', $$select rowbranch.bind_to_table(:layer, 't')$$),
+    ('42809', $$select rowbranch.bind_to_table(format('rowbranch.branch_%s', b.layer)::regclass, 't') from rowbranch.branch_list b where b.name = current_user || '_b'$$),
+    ('answered', $$select rowbranch.bind_to_table(format('rowbranch.branch_%s', b.layer)::regclass, 'rowbranch.branch_list') from rowbranch.branch_list b where b.name = current_user || '_b'$$),
+    ('42809', $$select rowbranch.bind_to_table('rowbranch.enabled', 'rowbranch.branch_list')$$),
+    ('42809', $$create view shown_1 as select 1 as id; select rowbranch.bind_to_table('shown_1', 'rowbranch.branch_list')$$),
     ('42809', $$select rowbranch.unbind_from_table('t')$$),
+    ('42809', $$select rowbranch.unbind_from_table('rowbranch.enabled')$$),
     ('42809', $$select rowbranch.drop_beside(:layer, :history, 'apart')$$),
     ('42P01', $$select rowbranch.add_system_triggers(0, 'h', 'k', '{}')$$),
     ('22004', $$select rowbranch.add_system_triggers('t', 'h', 'k', '{null}')$$),
     ('42809', $$select rowbranch.add_system_triggers('t', 'h', 'k', '{apart}')$$),
+    ('42809', $$select rowbranch.add_system_triggers('t', 'h', 'k', array[:layer, calls.beside('twin', 'layer')])$$),
     ('42P01', $$select rowbranch.copy_check(c.oid, 0) from pg_constraint c where conname = 't_n_check'$$),
     ('42809', $$select rowbranch.copy_check(c.oid, 'apart') from pg_constraint c where conname = 't_n_check'$$),
     ('42809', $$select rowbranch.copy_check(c.oid, :layer) from pg_constraint c where contypid = 'above_zero'::regtype$$),
-    ('42804', $$select rowbranch.copy_check(c.oid, :layer) from pg_constraint c where conname = 'apart_check'$$),
+    ('42809', $$select rowbranch.copy_check(c.oid, calls.beside('twin', 'layer')) from pg_constraint c where conname = 't_n_check' and conrelid = 't'::regclass$$),
+    ('42804', $$select rowbranch.alter_as_the_owner(:layer, 'alter column v type varchar'); select rowbranch.copy_check(c.oid, :layer) from pg_constraint c where conname = 't_v_check' and conrelid = 't'::regclass$$),
     ('42809', $$select rowbranch.alter_as_the_owner(:layer, 'drop column rb_dead cascade, add column rb_dead boolean'); select rowbranch.copy_check(c.oid, :layer) from pg_constraint c where conname = 't_n_check'$$),
     ('22004', $$select rowbranch.copy_index(null, :layer, 'x', false, null)$$),
     ('42809', $$select rowbranch.copy_index('t_expression', 'apart', 'x', false, null)$$),
@@ -322,9 +333,14 @@ insert into calls.refused values
     ('42809', $$select rowbranch.copy_index('t_span_excl', :history, 'x', false, 'gist')$$),
     ('42809', $$select rowbranch.copy_index('t_expression', :layer, 'x', false, 'btree')$$),
     ('42809', $$select rowbranch.copy_index('t_n_key', :layer, 'x', true, null)$$),
-    ('42804', $$select rowbranch.copy_index('apart_v_key', :layer, 'x', true, null)$$),
-    ('42804', $$truncate rowbranch_storage.:layer_name; select rowbranch.copy_index('apart_expression', :layer, 'x', false, null)$$),
-    ('42804', $$truncate rowbranch_storage.:layer_name; select rowbranch.copy_index('apart_predicate', :layer, 'x', true, null)$$),
+    ('42809', $$select rowbranch.copy_index('t_text', calls.beside('twin', 'layer'), 'x', false, null)$$),
+    ('42804', $$select rowbranch.alter_as_the_owner(:layer, 'alter column v type varchar'); select rowbranch.copy_index('t_text', :layer, 'x', false, null)$$),
+    ('42804', $$truncate rowbranch_storage.:layer_name; select rowbranch.alter_as_the_owner(:layer, 'alter column v type varchar'); select rowbranch.copy_index('t_text_expression', :layer, 'x', false, null)$$),
+    ('42804', $$select rowbranch.alter_as_the_owner(:layer, 'alter column v type varchar'); select rowbranch.copy_index('t_text_predicate', :layer, 'x', false, null)$$),
+    ('42809', $$lock table t, twin in access exclusive mode; select rowbranch.drop_copy('t', i.indexrelid) from pg_index i where i.indrelid = calls.beside('twin', 'layer')$$),
+    ('42P01', $$select rowbranch.copy_missing_value(0, 3, :history, 8)$$),
+    ('42809', $$select rowbranch.copy_missing_value('t', 3, calls.beside('twin', 'hist'), 8)$$),
+    ('answered', $$select rowbranch.copy_missing_value('t', 3, :history, 8)$$),
     ('22023', $$select rowbranch.method_that_excludes('{null,96}', '1978 1978', 783)$$),
     ('22023', $$select rowbranch.method_that_excludes('{96,96}', '1978', 783)$$),
     ('42809', $$select rowbranch.delete_rows_of('t', 1)$$),
@@ -347,8 +363,10 @@ insert into calls.refused values
     ('22023', $$select rowbranch.change_layer_trigger(:layer, g.oid, 'x', false, '\x310032') from pg_trigger g where tgrelid = :layer and tgnargs = 1$$),
     ('42804', $$select rowbranch.copy_generation_expression('t', 4, :layer, -4)$$),
     ('42804', $$select rowbranch.copy_generation_expression('t', 4, :layer, 2147483647)$$),
-    ('42804', $$select rowbranch.copy_generation_expression('computed', 4, :layer, 2)$$),
-    ('42804', $$select rowbranch.copy_generation_expression('spelled', 4, :layer, 2)$$),
+    ('42P01', $$select rowbranch.copy_generation_expression(0, 4, :layer, 2)$$),
+    ('42809', $$select rowbranch.copy_generation_expression('t', 4, calls.beside('twin', 'layer'), 2)$$),
+    ('42804', $$select rowbranch.alter_as_the_owner(:layer, 'alter column twice set expression as (id::bigint)'); select rowbranch.alter_as_the_owner(:layer, 'alter column n type bigint'); select rowbranch.copy_generation_expression('t', 4, :layer, 2)$$),
+    ('42804', $$select rowbranch.alter_as_the_owner(:layer, 'alter column twice type numeric'); select rowbranch.copy_generation_expression('t', 4, :layer, 2)$$),
     ('42809', $$select rowbranch.copy_rows('t', '{}', 2, 10, '')$$),
     ('42704', $$select rowbranch.copy_rows(:layer, '{}', 2, 4294967295, '')$$),
     ('P0002', $$select rowbranch.copy_rows(:layer, '{"(0,0)"}', 2, 10, '')$$),

@@ -709,7 +709,7 @@ rowbranch_copy_rows(PG_FUNCTION_ARGS)
 	layer_table = table_open(PG_GETARG_OID(0), RowExclusiveLock);
 	kept = table_slot_create(layer_table, NULL);
 	copied = MakeSingleTupleTableSlot(RelationGetDescr(layer_table), &TTSOpsVirtual);
-	rowbranch_require_storage_table(RelationGetRelid(layer_table), FIRST_COLUMNS_OF_A_LAYER);
+	rowbranch_require_storage_table(RelationGetRelid(layer_table), ANY_TABLE, FIRST_COLUMNS_OF_A_LAYER);
 	if (!SearchSysCacheExists1(AUTHOID, PG_GETARG_DATUM(3)))
 		ereport(ERROR,
 				(errcode(ERRCODE_UNDEFINED_OBJECT),

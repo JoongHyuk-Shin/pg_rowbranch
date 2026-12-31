@@ -15,6 +15,7 @@
 #define LAYER_NUMBER_ATTNO 1
 #define LAYER_DEAD_ATTNO 2
 #define LAYER_FIXED_COLUMNS 2
+#define ANY_TABLE InvalidOid
 #define NOT_NULL_CHECK_PREFIX "!rb_not_null_"
 
 typedef enum RowbranchStorageColumns
@@ -170,8 +171,8 @@ extern void rowbranch_refuse_write_of_main(char *table_name);
 extern void rowbranch_require_the_preload(void);
 extern char *rowbranch_name_of_the_branch_at(int32 layer);
 extern Oid	rowbranch_owner_of_relation(Oid relation_oid);
-extern void rowbranch_require_storage_table(Oid beside_oid, int columns_read);
-extern void rowbranch_require_own_storage_table(Oid beside_oid, int columns_read);
+extern void rowbranch_require_storage_table(Oid beside_oid, Oid table_oid, int columns_read);
+extern void rowbranch_require_own_storage_table(Oid beside_oid, Oid table_oid, int columns_read);
 extern Node *rowbranch_only_statement_of(const char *text, NodeTag expected, const char *shown_as);
 extern bool rowbranch_is_bound_to_table(Oid beside_oid, Oid table_oid);
 extern void rowbranch_note_a_command_that_copies(CommandId command);
