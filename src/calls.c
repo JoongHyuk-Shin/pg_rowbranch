@@ -72,6 +72,7 @@ DestReceiver *rowbranch_destination_of_a_merge = NULL;
 
 static char *body_name_of(FunctionCallInfo fcinfo);
 static bool merges(const char *body_name);
+static int	run_without_compiling(void);
 static bool shows_the_columns(Snapshot snapshot, Relation table);
 static bool wait_for_the_lock(Oid relation_oid, LOCKMODE mode);
 static bool is_altered_since(Snapshot snapshot, Oid relation_oid);
@@ -106,6 +107,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	RowsGiven  *given_in_the_caller = rowbranch_rows_given;
 	Oid			caller;
 	int			caller_security_context;
+	int			settings_level;
 	FmgrInfo	body;
 
 	if (merges(body_name_of(fcinfo)) && IsolationUsesXactSnapshot())
@@ -116,6 +118,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	memcpy(argument_types, given_types, sizeof(Oid) * given);
 	argument_types[given] = OIDOID;
 	argument_types[given + 1] = TEXTOID;
+	settings_level = run_without_compiling();
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
 	merge_is_under_way = merges(body_name_of(fcinfo));
@@ -142,6 +145,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
 	PG_END_TRY();
+	AtEOXact_GUC(true, settings_level);
 	return returned;
 }
 
@@ -160,6 +164,7 @@ rowbranch_rows_of_body(PG_FUNCTION_ARGS)
 	int			caller_security_context;
 	bool		reads_a_newer_snapshot = false;
 	bool		reads_in_the_caller = reads_for_a_statement;
+	int			settings_level;
 
 	InitMaterializedSRF(fcinfo, 0);
 	GetUserIdAndSecContext(&caller, &caller_security_context);
@@ -180,6 +185,7 @@ rowbranch_rows_of_body(PG_FUNCTION_ARGS)
 	arguments[given + 1] = CStringGetTextDatum(namespace_search_path);
 	nulls[given + 1] = ' ';
 	appendStringInfo(&call_of_body, "$%d, $%d)", given + 1, given + 2);
+	settings_level = run_without_compiling();
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
 	reads_for_a_statement = true;
 	PG_TRY();
@@ -208,7 +214,17 @@ rowbranch_rows_of_body(PG_FUNCTION_ARGS)
 		SetUserIdAndSecContext(caller, caller_security_context);
 	}
 	PG_END_TRY();
+	AtEOXact_GUC(true, settings_level);
 	return (Datum) 0;
+}
+
+static int
+run_without_compiling(void)
+{
+	int			settings_level = NewGUCNestLevel();
+
+	(void) set_config_option("jit", "off", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	return settings_level;
 }
 
 Datum

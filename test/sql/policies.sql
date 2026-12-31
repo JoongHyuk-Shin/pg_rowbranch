@@ -820,6 +820,30 @@ DROP FUNCTION order_by_name CASCADE;
 RESET client_min_messages;
 DROP FUNCTION is_agreed, make_a_number, reached;
 
+\echo == the statements of a call are not compiled, and the session keeps its setting
+CREATE TABLE not_compiled (id integer PRIMARY KEY, v text);
+INSERT INTO not_compiled VALUES (1, 'of main');
+SELECT rowbranch.enable('not_compiled');
+SELECT rowbranch.create_branch('t');
+SET rowbranch.branch = 't';
+UPDATE not_compiled SET v = 'of the branch';
+RESET rowbranch.branch;
+CREATE POLICY where_nothing_is_compiled ON not_compiled USING (current_setting('jit') = 'off');
+ALTER TABLE not_compiled ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, UPDATE ON not_compiled TO regress_rb_ann;
+SET jit = on;
+BEGIN;
+SET LOCAL ROLE regress_rb_ann;
+SELECT op FROM rowbranch.diff('t');
+SHOW jit;
+SELECT rowbranch.merge('t');
+SHOW jit;
+COMMIT;
+SELECT v FROM not_compiled;
+RESET jit;
+SELECT rowbranch.drop_branch('t');
+DROP TABLE not_compiled;
+
 DROP TABLE strayed_local, strayed_session, combined_unique, combined_stored;
 DROP FUNCTION goes_to_main, by_name, named;
 DROP TABLE par, kid, pay, pay_of_others, pay_under_a_policy, marked, stock, staff, box, pass, crate, opening, opening_by_column, slot, slip_plain, slip_stored, slip_checked, slip_unique, slip_partial, gauge, owner_of, owned, launch, report, added, copied_stored, copied_unique, copied_full, copied_lowered, looked_up CASCADE;

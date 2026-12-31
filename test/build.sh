@@ -4642,6 +4642,22 @@ BEGIN
   new_values_taken_for_a_rewrite_without_event_triggers)
     OLD='	rowbranch_standing_in = NULL;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/draw.c ;;
+  statements_of_a_merge_compiled)
+    OLD='run_without_compiling();
+	GetUserIdAndSecContext' NEW='NewGUCNestLevel();
+	GetUserIdAndSecContext' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  session_left_without_jit_after_a_merge)
+    OLD='	AtEOXact_GUC(true, settings_level);
+	return returned;' NEW='	(void) settings_level;
+	return returned;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  session_left_without_jit_after_a_diff)
+    OLD='	AtEOXact_GUC(true, settings_level);
+	return (Datum) 0;' NEW='	(void) settings_level;
+	return (Datum) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  statements_of_a_diff_compiled)
+    OLD='run_without_compiling();
+	SetUserIdAndSecContext' NEW='NewGUCNestLevel();
+	SetUserIdAndSecContext' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   row_copied_into_a_partition_let_through)
     OLD='source->rd_rel->relispartition && TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_branch_of_the_session() != NULL' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   row_of_main_kept_from_a_partition)
