@@ -308,7 +308,7 @@ SELECT count(rowbranch.resolve('main', tbl, pk, 'mine')) AS decided FROM rowbran
 SELECT rowbranch.merge_from('main') AS rows_b_took;
  rows_b_took 
 -------------
-           2
+           1
 (1 row)
 
 SELECT * FROM rows_of(4);

@@ -2375,6 +2375,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function combine_rows_of_the_branch 'a.attidentity = '"'"'a'"'"'' false ;;
   combined_rows_not_counted)
     in_function take_from_source 'beside.combined + beside.equal_to_the_source' beside.equal_to_the_source ;;
+  row_that_keeps_its_reference_counted_twice)
+    in_function take_from_source ' - beside.counted_with_the_source' '' ;;
+  row_combined_on_both_sides_not_counted)
+    in_function take_from_source 'FILTER (WHERE %2$s AND %4$s)' 'FILTER (WHERE %2$s)' ;;
   rows_the_source_has_whole_not_counted)
     in_function take_from_source 'beside.combined + beside.equal_to_the_source' beside.combined ;;
   rows_the_source_has_whole_kept_in_the_layer)

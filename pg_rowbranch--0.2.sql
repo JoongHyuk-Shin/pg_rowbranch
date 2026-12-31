@@ -4043,11 +4043,11 @@ BEGIN
         kept := rowbranch.keep_rows(caller, format('SELECT x.* FROM (%s) x WHERE NOT x.rb_parent_is_branch' || rowbranch.rows_kept_from_the_source_sql(storage.relid, left_out),
                                                    rowbranch.changes_sql(storage.relid, taker, true,
                                                                          rowbranch.read_sql(storage.relid, new_pin, NULL, true, new_layers, new_pins_under))), caller_path, past_policies => true);
-        SELECT found.c1 AS combined, found.c2 AS equal_to_the_source, found.c3 AS combined_columns INTO beside
+        SELECT found.c1 AS combined, found.c2 AS equal_to_the_source, found.c3 AS combined_columns, found.c4 AS counted_with_the_source INTO beside
           FROM rowbranch.rows_as(caller, format(
-                   'SELECT count(*) FILTER (WHERE %2$s), count(*) FILTER (WHERE %3$s), coalesce(rowbranch.changed_columns(x.rb_parent, x.rb_was) FILTER (WHERE %2$s), ''{}'') FROM %1$I x',
-                   kept, is_combined, holds_no_change), caller_path, true) AS found(c1 bigint, c2 bigint, c3 text[]);
-        taken := taken + beside.combined + beside.equal_to_the_source;
+                   'SELECT count(*) FILTER (WHERE %2$s), count(*) FILTER (WHERE %3$s), coalesce(rowbranch.changed_columns(x.rb_parent, x.rb_was) FILTER (WHERE %2$s), ''{}''), count(*) FILTER (WHERE %2$s AND %4$s) FROM %1$I x',
+                   kept, is_combined, holds_no_change, rowbranch.has_values_of_sql(storage.relid, 'x.rb_now', 'x.rb_was')), caller_path, true) AS found(c1 bigint, c2 bigint, c3 text[], c4 bigint);
+        taken := taken - beside.counted_with_the_source + beside.combined + beside.equal_to_the_source;
         kept_of := kept_of || kept;
         combined_of := combined_of || beside.combined;
         combined_columns_of := combined_columns_of || beside.combined_columns::text;
