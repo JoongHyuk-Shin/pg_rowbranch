@@ -2826,6 +2826,18 @@ CREATE FUNCTION atomic_policy_of_a_role(value text) RETURNS text LANGUAGE sql IM
 CREATE FUNCTION atomic_policy_of_the_owner(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || count(*) FROM policed.from_others; END;
 CREATE FUNCTION atomic_policy_under_a_view(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || count(*) FROM policed.seen_by_its_owner; END;
 CREATE FUNCTION atomic_policy_of_the_reader(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || count(*) FROM policed.seen_by_the_reader; END;
+CREATE VIEW policed.asked_of_the_reader WITH (security_invoker) AS SELECT * FROM policed.from_all;
+CREATE VIEW policed.over_a_view AS SELECT * FROM policed.asked_of_the_reader;
+CREATE FUNCTION atomic_policy_under_two_views(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || count(*) FROM policed.over_a_view; END;
+CREATE FUNCTION number_after(before text, value integer) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT concat(before, value); END;
+CREATE AGGREGATE numbers_before(tint ORDER BY integer) (SFUNC = number_after, STYPE = text, FINALFUNC = textanycat);
+CREATE FUNCTION atomic_tint_beside_an_aggregate(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT numbers_before(ROW(value)::tint) WITHIN GROUP (ORDER BY 1); END;
+CREATE TYPE shade AS ENUM ('light', 'dark');
+CREATE FUNCTION shade_as_json(value shade) RETURNS json LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT json_build_array(value::text, count(*)) FROM policed.from_a_role; END;
+CREATE CAST (shade AS json) WITH FUNCTION shade_as_json(shade);
+CREATE FUNCTION atomic_shade_in_a_record_of_a_definer(value text) RETURNS text LANGUAGE sql IMMUTABLE SECURITY DEFINER BEGIN ATOMIC SELECT to_json(made) FROM (SELECT 1 AS one, value::shade AS other) made; END;
+CREATE FUNCTION unnamed_row(value text) RETURNS record LANGUAGE plpgsql IMMUTABLE SET search_path = kinds, pg_temp AS $$ BEGIN RETURN ROW(value::hue, 1); END $$;
+CREATE FUNCTION atomic_hue_nobody_names(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(unnamed_row(value)); END;
 CREATE TABLE of_builtins (id integer PRIMARY KEY, name text CHECK (length(name || id) < 99) CHECK (is_fit(name)) NOT ENFORCED DEFAULT same('x'), low text GENERATED ALWAYS AS (lower(name)) STORED);
 CREATE UNIQUE INDEX ON of_builtins (lower(name));
 CREATE INDEX ON of_builtins (same(name));
@@ -2911,6 +2923,8 @@ CREATE TABLE of_atomic_hue_in_two_arrays (id integer PRIMARY KEY, name text)
 CREATE UNIQUE INDEX ON of_atomic_hue_in_two_arrays (atomic_hue_in_two_arrays(name))
 CREATE TABLE of_atomic_hue_in_values (id integer PRIMARY KEY, name text)
 CREATE UNIQUE INDEX ON of_atomic_hue_in_values (atomic_hue_in_values(name))
+CREATE TABLE of_atomic_hue_nobody_names (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_nobody_names (atomic_hue_nobody_names(name))
 CREATE TABLE of_atomic_hue_read_from_json (id integer PRIMARY KEY, name text)
 CREATE UNIQUE INDEX ON of_atomic_hue_read_from_json (atomic_hue_read_from_json(name))
 CREATE TABLE of_atomic_json (id integer PRIMARY KEY, name text)
@@ -2935,8 +2949,14 @@ CREATE TABLE of_atomic_policy_under_a_function_of_a_view (id integer PRIMARY KEY
 CREATE UNIQUE INDEX ON of_atomic_policy_under_a_function_of_a_view (atomic_policy_under_a_function_of_a_view(name))
 CREATE TABLE of_atomic_policy_under_a_view (id integer PRIMARY KEY, name text)
 CREATE UNIQUE INDEX ON of_atomic_policy_under_a_view (atomic_policy_under_a_view(name))
+CREATE TABLE of_atomic_policy_under_two_views (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_policy_under_two_views (atomic_policy_under_two_views(name))
+CREATE TABLE of_atomic_shade_in_a_record_of_a_definer (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_shade_in_a_record_of_a_definer (atomic_shade_in_a_record_of_a_definer(name))
 CREATE TABLE of_atomic_tint_as_json (id integer PRIMARY KEY, name text)
 CREATE UNIQUE INDEX ON of_atomic_tint_as_json (atomic_tint_as_json(name))
+CREATE TABLE of_atomic_tint_beside_an_aggregate (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_tint_beside_an_aggregate (atomic_tint_beside_an_aggregate(name))
 CREATE TABLE of_atomic_tint_beside_text (id integer PRIMARY KEY, name text)
 CREATE UNIQUE INDEX ON of_atomic_tint_beside_text (atomic_tint_beside_text(name))
 CREATE TABLE of_atomic_tint_in_a_frame (id integer PRIMARY KEY, name text)
@@ -2977,6 +2997,7 @@ INSERT INTO of_atomic_hue_in_an_aggregate (id) VALUES (1)
 INSERT INTO of_atomic_hue_in_no_json (id) VALUES (1)
 INSERT INTO of_atomic_hue_in_two_arrays (id) VALUES (1)
 INSERT INTO of_atomic_hue_in_values (id) VALUES (1)
+INSERT INTO of_atomic_hue_nobody_names (id) VALUES (1)
 INSERT INTO of_atomic_hue_read_from_json (id) VALUES (1)
 INSERT INTO of_atomic_json (id) VALUES (1)
 INSERT INTO of_atomic_json_in_a_view (id) VALUES (1)
@@ -2989,7 +3010,10 @@ INSERT INTO of_atomic_policy_of_the_owner (id) VALUES (1)
 INSERT INTO of_atomic_policy_of_the_reader (id) VALUES (1)
 INSERT INTO of_atomic_policy_under_a_function_of_a_view (id) VALUES (1)
 INSERT INTO of_atomic_policy_under_a_view (id) VALUES (1)
+INSERT INTO of_atomic_policy_under_two_views (id) VALUES (1)
+INSERT INTO of_atomic_shade_in_a_record_of_a_definer (id) VALUES (1)
 INSERT INTO of_atomic_tint_as_json (id) VALUES (1)
+INSERT INTO of_atomic_tint_beside_an_aggregate (id) VALUES (1)
 INSERT INTO of_atomic_tint_beside_text (id) VALUES (1)
 INSERT INTO of_atomic_tint_in_a_frame (id) VALUES (1)
 INSERT INTO of_atomic_tint_in_a_step (id) VALUES (1)
@@ -3042,11 +3066,14 @@ RESET ROLE;
 ALTER VIEW policed.seen_by_its_owner OWNER TO CURRENT_USER;
 ALTER VIEW policed.seen_by_the_reader OWNER TO CURRENT_USER;
 ALTER VIEW policed.counted_by_the_reader OWNER TO CURRENT_USER;
-GRANT SELECT ON policed.seen_by_its_owner, policed.seen_by_the_reader, policed.counted_by_the_reader TO regress_key_child_owner;
+ALTER VIEW policed.over_a_view OWNER TO CURRENT_USER;
+ALTER FUNCTION atomic_shade_in_a_record_of_a_definer(text) OWNER TO regress_key_parent_owner;
+GRANT SELECT ON policed.seen_by_its_owner, policed.seen_by_the_reader, policed.counted_by_the_reader, policed.over_a_view TO regress_key_child_owner;
+GRANT SELECT ON policed.from_a_role TO regress_key_parent_owner;
 SELECT count(rowbranch.enable(oid)) FROM pg_class WHERE relnamespace = 'kinds'::regnamespace AND relkind = 'r';
  count 
 -------
-    64
+    68
 (1 row)
 
 SELECT rowbranch.create_branch('kinds');
@@ -3082,6 +3109,7 @@ SELECT relname, refused_for(format('DELETE FROM kinds.%I', relname)) FROM pg_cla
  of_atomic_hue_in_no_json                    | 
  of_atomic_hue_in_two_arrays                 | kinds.hue_as_json(kinds.hue)
  of_atomic_hue_in_values                     | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_nobody_names                  | kinds.hue_as_json(kinds.hue)
  of_atomic_hue_read_from_json                | kinds.hue_as_json(kinds.hue)
  of_atomic_json                              | kinds.is_fit(pg_catalog.text)
  of_atomic_json_in_a_view                    | kinds.is_fit(pg_catalog.text)
@@ -3094,7 +3122,10 @@ SELECT relname, refused_for(format('DELETE FROM kinds.%I', relname)) FROM pg_cla
  of_atomic_policy_of_the_reader              | 
  of_atomic_policy_under_a_function_of_a_view | kinds.is_fit(pg_catalog.text)
  of_atomic_policy_under_a_view               | 
+ of_atomic_policy_under_two_views            | kinds.is_fit(pg_catalog.text)
+ of_atomic_shade_in_a_record_of_a_definer    | kinds.is_fit(pg_catalog.text)
  of_atomic_tint_as_json                      | 
+ of_atomic_tint_beside_an_aggregate          | kinds.tint_as_text(kinds.tint)
  of_atomic_tint_beside_text                  | kinds.tint_as_text(kinds.tint)
  of_atomic_tint_in_a_frame                   | kinds.tint_as_text(kinds.tint)
  of_atomic_tint_in_a_step                    | kinds.tint_as_text(kinds.tint)
@@ -3123,7 +3154,7 @@ SELECT relname, refused_for(format('DELETE FROM kinds.%I', relname)) FROM pg_cla
  of_row_of_an_operator                       | kinds.is_fit(pg_catalog.text)
  of_temporary_objects_ahead                  | kinds.with_temporary_objects_ahead(pg_catalog.text)
  of_text_as_a_row                            | kinds.is_fit(pg_catalog.text)
-(64 rows)
+(68 rows)
 
 CREATE UNIQUE INDEX ON of_builtins (same(name));
 SELECT refused_for('DELETE FROM kinds.of_builtins') AS an_index_on_it, refused_for('DELETE FROM kinds.of_loose') AS nothing_on_its_domain;

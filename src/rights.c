@@ -7,6 +7,7 @@
 #include "catalog/index.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_aggregate.h"
+#include "catalog/pg_cast.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_constraint.h"
 #include "catalog/pg_depend.h"
@@ -90,9 +91,10 @@ typedef struct FoundFunction
 {
 	bool		may_do_without_a_path;
 	bool		can_look_up_names;
-	bool		turns_records_into_json;
+	bool		makes_columns_nobody_names;
 	Oid			oid;
 	RolesOfCode roles;
+	List	   *roles_turning_records_into_json;
 	List	   *types_of_columns;
 	List	   *read;
 } FoundFunction;
@@ -137,6 +139,8 @@ static List *types_given_to(Node *node);
 static bool note_the_casts_looked_up_in(Oid function_oid, void *casts_looked_up);
 static void note_the_casts_in_the_steps_of(Oid aggregate_oid, CastsLookedUp *casts);
 static bool find_in_the_cast(Oid type_oid, Oid target, FoundFunction *found);
+static bool find_in_the_casts_of_unnamed_rows(FoundFunction *found);
+static bool find_in_every_cast_to_json(FoundFunction *found);
 static bool find_in_the_casts_of_the_columns(Oid relation_oid, FoundFunction *found);
 static bool find_in_the_defaults(FuncExpr *call, FoundFunction *found);
 static bool lacks_a_path(Oid function_oid, void *found_function);
@@ -398,11 +402,8 @@ find_function_without_a_path(Oid table_oid, bool may_do_without_a_path)
 	for (int nth = 0; computed != NULL && nth < computed->num_check && !is_found; nth++)
 		is_found = computed->check[nth].ccenforced && find_walker(stringToNode(computed->check[nth].ccbin), &found);
 	is_found = is_found || find_in_the_columns(table_oid, &found);
-	foreach_oid(type_oid, found.turns_records_into_json && !is_found ? found.types_of_columns : NIL)
-	{
-		if (find_in_the_cast(type_oid, JSONOID, &found))
-			break;
-	}
+	if (!is_found)
+		(void) find_in_the_casts_of_unnamed_rows(&found);
 	table_close(table, NoLock);
 	return found;
 }
@@ -598,7 +599,7 @@ types_given_to(Node *node)
 	else if (IsA(node, OpExpr))
 		arguments = ((OpExpr *) node)->args;
 	else if (IsA(node, Aggref))
-		arguments = ((Aggref *) node)->args;
+		arguments = list_concat_copy(((Aggref *) node)->aggdirectargs, ((Aggref *) node)->args);
 	else if (IsA(node, WindowFunc))
 		arguments = ((WindowFunc *) node)->args;
 	else if (IsA(node, JsonConstructorExpr))
@@ -664,7 +665,7 @@ find_in_the_cast(Oid type_oid, Oid target, FoundFunction *found)
 
 	check_stack_depth();
 	if (target == JSONOID && (cast_from == RECORDOID || cast_from == RECORDARRAYOID))
-		found->turns_records_into_json = true;
+		found->roles_turning_records_into_json = list_append_unique_oid(found->roles_turning_records_into_json, found->roles.runs_as);
 	if (cast_from < FirstNormalObjectId)
 		return false;
 	if (target == JSONOID && OidIsValid(element))
@@ -672,6 +673,42 @@ find_in_the_cast(Oid type_oid, Oid target, FoundFunction *found)
 	if (target == JSONOID && type_is_rowtype(cast_from))
 		return find_in_the_casts_of_the_columns(get_typ_typrelid(cast_from), found);
 	return find_coercion_pathway(target, cast_from, COERCION_EXPLICIT, &cast_by) == COERCION_PATH_FUNC && lacks_a_path(cast_by, found);
+}
+
+static bool
+find_in_the_casts_of_unnamed_rows(FoundFunction *found)
+{
+	foreach_oid(role_oid, found->roles_turning_records_into_json)
+	{
+		found->roles = (RolesOfCode) {.runs_as = role_oid,.reads_as = role_oid};
+		foreach_oid(type_oid, found->types_of_columns)
+		{
+			if (find_in_the_cast(type_oid, JSONOID, found))
+				return true;
+		}
+		if (found->makes_columns_nobody_names && find_in_every_cast_to_json(found))
+			return true;
+	}
+	return false;
+}
+
+static bool
+find_in_every_cast_to_json(FoundFunction *found)
+{
+	Relation	casts = table_open(CastRelationId, AccessShareLock);
+	SysScanDesc scan = systable_beginscan(casts, InvalidOid, false, NULL, 0, NULL);
+	bool		is_found = false;
+	HeapTuple	cast_tuple;
+
+	while (!is_found && HeapTupleIsValid(cast_tuple = systable_getnext(scan)))
+	{
+		Form_pg_cast cast = (Form_pg_cast) GETSTRUCT(cast_tuple);
+
+		is_found = cast->casttarget == JSONOID && OidIsValid(cast->castfunc) && lacks_a_path(cast->castfunc, found);
+	}
+	systable_endscan(scan);
+	table_close(casts, AccessShareLock);
+	return is_found;
 }
 
 static bool
@@ -727,6 +764,8 @@ lacks_a_path(Oid function_oid, void *found_function)
 	body_as_text = SysCacheGetAttr(PROCOID, function_tuple, Anum_pg_proc_prosqlbody, &has_no_body);
 	body = has_no_body ? NULL : stringToNode(TextDatumGetCString(body_as_text));
 	is_made_of_others = body != NULL || ((Form_pg_proc) GETSTRUCT(function_tuple))->prokind == PROKIND_AGGREGATE;
+	if (!is_made_of_others && ((Form_pg_proc) GETSTRUCT(function_tuple))->prorettype == RECORDOID && heap_attisnull(function_tuple, Anum_pg_proc_proallargtypes, NULL))
+		found->makes_columns_nobody_names = true;
 	path = path_set_by(function_tuple);
 	runs_as = ((Form_pg_proc) GETSTRUCT(function_tuple))->prosecdef ? ((Form_pg_proc) GETSTRUCT(function_tuple))->proowner : found->roles.runs_as;
 	ReleaseSysCache(function_tuple);
@@ -794,8 +833,7 @@ find_in_the_view(Relation view, FoundFunction *found)
 	Oid			reads_outside_as = found->roles.reads_as;
 	bool		is_found;
 
-	if (!RelationHasSecurityInvoker(view))
-		found->roles.reads_as = view->rd_rel->relowner;
+	found->roles.reads_as = RelationHasSecurityInvoker(view) ? found->roles.runs_as : view->rd_rel->relowner;
 	is_found = find_in_what_it_names(RewriteRelationId, view->rd_rules->rules[0]->ruleId, found) || find_walker((Node *) get_view_query(view), found);
 	found->roles.reads_as = reads_outside_as;
 	return is_found;

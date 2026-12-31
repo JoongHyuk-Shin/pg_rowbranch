@@ -6726,7 +6726,7 @@ BEGIN
   cast_a_function_of_the_server_looks_up_missed)
     OLD='find_in_the_casts_made_by(node, found)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   cast_to_json_in_an_aggregate_missed)
-    OLD='arguments = ((Aggref *) node)->args;' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+    OLD='arguments = list_concat_copy(((Aggref *) node)->aggdirectargs, ((Aggref *) node)->args);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   cast_to_json_in_a_window_missed)
     OLD='arguments = ((WindowFunc *) node)->args;' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   cast_to_json_in_a_constructor_missed)
@@ -6742,9 +6742,17 @@ BEGIN
   cast_of_a_column_of_a_row_missed)
     OLD='if (target == JSONOID && type_is_rowtype(cast_from))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   cast_of_a_column_of_a_record_missed)
-    OLD='found.turns_records_into_json && ' NEW='false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+    OLD='foreach_oid(type_oid, found->types_of_columns)' NEW='foreach_oid(type_oid, NIL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   cast_of_any_column_asked_where_no_record_is_turned)
-    OLD='found.turns_records_into_json && !is_found' NEW='!is_found' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+    OLD='foreach_oid(role_oid, found->roles_turning_records_into_json)' NEW='foreach_oid(role_oid, list_make1_oid(GetUserId()))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_of_a_column_asked_of_the_writer_alone)
+    OLD='{.runs_as = role_oid,.reads_as = role_oid}' NEW='{.runs_as = GetUserId(),.reads_as = GetUserId()}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_of_a_column_nobody_names_missed)
+    OLD='found->makes_columns_nobody_names && ' NEW='false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  every_cast_asked_where_the_columns_are_known)
+    OLD='found->makes_columns_nobody_names && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_of_a_direct_argument_missed)
+    OLD='list_concat_copy(((Aggref *) node)->aggdirectargs, ((Aggref *) node)->args)' NEW='((Aggref *) node)->args' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   column_of_an_unnamed_row_missed)
     OLD='IsA(node, RowExpr) || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   column_read_from_json_missed)
@@ -6791,17 +6799,15 @@ BEGIN
   policy_of_another_role_asked)
     OLD='is_asked_of(policy, reader) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   policy_under_a_view_asked_of_the_reader)
-    OLD='	if (!RelationHasSecurityInvoker(view))
-' NEW='	if (false)
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+    OLD='RelationHasSecurityInvoker(view) ? found->roles.runs_as : view->rd_rel->relowner' NEW='found->roles.runs_as' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   policy_under_a_function_of_a_view_asked_of_the_owner_of_the_view)
     OLD='->proowner : found->roles.runs_as;' NEW='->proowner : found->roles.reads_as;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   policy_asked_of_the_first_role_that_reads_alone)
     OLD='memcmp(read_before, object, sizeof(ObjectRead))' NEW='memcmp(read_before, object, offsetof(ObjectRead, roles))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   policy_under_a_view_asked_of_its_owner_always)
-    OLD='	if (!RelationHasSecurityInvoker(view))
-' NEW='	if (true)
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+    OLD='RelationHasSecurityInvoker(view) ? found->roles.runs_as : view->rd_rel->relowner' NEW='view->rd_rel->relowner' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  policy_under_two_views_asked_of_the_owner_of_the_outer_one)
+    OLD='RelationHasSecurityInvoker(view) ? found->roles.runs_as : ' NEW='RelationHasSecurityInvoker(view) ? found->roles.reads_as : ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
