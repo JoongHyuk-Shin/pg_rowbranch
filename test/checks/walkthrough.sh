@@ -6,7 +6,7 @@ w=$(mktemp -d /tmp/rowbranch-walkthrough.XXXXXX)
 trap 'rm -rf "$w"' EXIT
 
 awk -v w="$w" '
-  /^## / { inside = ($0 == "## Walkthrough" || $0 == "## A role that writes on one branch"); next }
+  /^## / { inside = ($0 == "## Walkthrough" || $0 == "## Migrations" || $0 == "## A role that writes on one branch"); next }
   !inside { next }
   /^```sql$/ { file = sprintf("%s/%02d.sql", w, ++blocks); next }
   /^```text$/ { file = sprintf("%s/%02d.stated", w, blocks); next }
@@ -26,7 +26,7 @@ for block in "$w"/*.sql; do
 done
 dropdb "$db"
 dropuser agent
-if [ "$wrong" = 0 ] && [ "$blocks" -ge 11 ]; then
+if [ "$wrong" = 0 ] && [ "$blocks" -ge 13 ]; then
   echo "walkthrough: PASS, $blocks blocks print what the README says"
 else
   echo "walkthrough: FAIL, of $blocks blocks"

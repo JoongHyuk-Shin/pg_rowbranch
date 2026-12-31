@@ -249,6 +249,51 @@ The rule needs the rights of `ALTER TABLE`: the owner of the table, a member of 
 
 `'mine'` is the only rule. There is none for sums: two sides that each add 10 to one balance still end with one 10, with the rule and without it.
 
+## Migrations
+
+An `ALTER TABLE` reaches every branch and tag. An `UPDATE`, an `INSERT` or a `DELETE` of an enabled table writes on the branch the session is on, in a migration too. So a migration that adds a column, fills it from another and drops that one leaves the new column empty on every branch, and the values that branches had in the old one are gone. Run the statements that write rows for each branch that `branches()` lists, in the same transaction, a branch before those made from it. The blocks go on from the [walkthrough](#walkthrough), in the same way.
+
+```sql
+CREATE TABLE people (id int PRIMARY KEY, full_name text);
+INSERT INTO people VALUES (1, 'Ana Silva'), (2, 'Ben Cho');
+SELECT rowbranch.enable('people');
+SELECT rowbranch.create_branch('names');
+SET rowbranch.branch = 'names';
+UPDATE people SET full_name = 'Ben Chow' WHERE id = 2;
+INSERT INTO people VALUES (3, 'Cy Young');
+```
+
+```sql
+BEGIN;
+SET LOCAL rowbranch.branch = 'main';
+ALTER TABLE people ADD COLUMN first_name text, ADD COLUMN last_name text;
+UPDATE people SET first_name = split_part(full_name, ' ', 1), last_name = split_part(full_name, ' ', 2);
+SET LOCAL rowbranch.branch = 'names';
+SELECT rowbranch.merge_from('main');
+UPDATE people SET first_name = split_part(full_name, ' ', 1), last_name = split_part(full_name, ' ', 2);
+ALTER TABLE people DROP COLUMN full_name, ALTER COLUMN first_name SET NOT NULL;
+COMMIT;
+SELECT pk, op, new_row FROM rowbranch.diff('names') ORDER BY pk;
+SET rowbranch.branch = 'names';
+SELECT * FROM people ORDER BY id;
+```
+
+```text
+2
+{"id": 2}|update|{"id": 2, "last_name": "Chow", "first_name": "Ben"}
+{"id": 3}|insert|{"id": 3, "last_name": "Young", "first_name": "Cy"}
+1|Ana|Silva
+2|Ben|Chow
+3|Cy|Young
+```
+
+- `merge_from` also takes whatever else changed on the parent, and raises `RB409` where that has to be decided first. Without it the branches keep their values too, but the row that `names` had edited is then in conflict at the next merge, and `SET NOT NULL` is refused (`23502`), because the row that the branch started from still has a NULL
+- A tag cannot be written: what a new column has there comes from its default or its expression. Drop the tags that show a NULL before `SET NOT NULL`. `ADD COLUMN ... NOT NULL DEFAULT` with a constant needs neither that nor a `merge_from`
+- Make a new table, enable it and then fill it, which can be one transaction. Until `enable`, a session on a branch writes the table for everyone, and once it has rows `enable` is refused (`23503`) where a branch deleted a row that they reference, or was made before it was inserted. The branches made earlier take the rows with `merge_from`
+- Change a primary key with one statement, `ALTER TABLE ... DROP CONSTRAINT ..., ADD PRIMARY KEY (...)`, while there is no branch and no tag. Alembic's `drop_constraint` and `create_primary_key` are two, and the first is refused (`RB400`): give the one statement to `op.execute`
+- A migration that ends with a [deadlock](#what-does-not-work-yet) (`40P01`) beside other sessions is to be run again
+- With `include_schemas=True`, Alembic's autogenerate wants to drop the tables of the extension. Give `context.configure` a filter too: `include_name=lambda name, type_, parent_names: type_ != "schema" or name not in ("rowbranch", "rowbranch_storage")`
+
 ## A role that writes on one branch
 
 `rowbranch.branch` is a setting any role may change. `bind_role` holds a role to one branch whatever it is set to, so that a program writes there and another role decides what is merged. The blocks go on from the [walkthrough](#walkthrough), in the same way.
