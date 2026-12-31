@@ -425,6 +425,54 @@ SELECT rowbranch.resolve('clock', 'hand', '{"id": 1}', 'mine'), rowbranch.resolv
 SELECT rowbranch.resolve('clock', 'dial', '{"id": 4}', 'mine'), rowbranch.resolve('clock', 'dial', '{"id": 5}', 'mine');
 SELECT rowbranch.merge('clock');
 
+\echo == a merge takes away no row that its owner decided to keep
+ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) ON UPDATE CASCADE ON DELETE CASCADE;
+CREATE TABLE bag (id integer PRIMARY KEY, sailor integer REFERENCES sailor ON DELETE CASCADE);
+CREATE TABLE pass (id integer PRIMARY KEY, berth integer REFERENCES berth (number) ON UPDATE CASCADE ON DELETE SET NULL);
+SELECT rowbranch.enable('bag'), rowbranch.enable('pass'), rowbranch.drop_branch('port');
+INSERT INTO sailor VALUES (3, 10, 'made');
+INSERT INTO bag VALUES (1, 1), (3, 3);
+INSERT INTO pass VALUES (1, 10);
+SELECT rowbranch.create_branch('port');
+CREATE OR REPLACE FUNCTION crew() RETURNS text LANGUAGE sql AS $$
+    SELECT concat_ws('; ', (SELECT string_agg(concat_ws(' ', sailor.id, 'of', boat), ', ' ORDER BY sailor.id) FROM sailor LEFT JOIN berth ON number = berth),
+                     (SELECT 'bags ' || string_agg(id::text, ' ' ORDER BY id) FROM bag), (SELECT 'pass of ' || coalesce(boat, 'none') FROM pass LEFT JOIN berth ON number = berth),
+                     (SELECT 'asked about ' || string_agg(tbl::text || ' ' || (pk ->> 'id'), ', ' ORDER BY tbl::oid, pk) FROM rowbranch.conflicts_from(CASE current_setting('rowbranch.branch') WHEN 'port' THEN 'main' ELSE 'port' END)))
+$$;
+\pset format unaligned
+\pset tuples_only on
+\set ann_leaves 'DELETE FROM berth WHERE id = 1'
+\set ann_is_renamed 'UPDATE berth SET boat = ''anna'' WHERE id = 1'
+\set cy_takes_10 'UPDATE berth SET number = 11 WHERE id = 1; UPDATE berth SET number = 10 WHERE id = 3; UPDATE sailor SET berth = 10 WHERE berth = 11; UPDATE pass SET berth = 10'
+\set keep_sailor 'resolve(''port'', ''sailor'', ''{"id": 1}'', ''mine'')'
+\set keep_bag 'resolve(''port'', ''bag'', ''{"id": 1}'', ''mine'')'
+\set keep_pass 'resolve(''port'', ''pass'', ''{"id": 1}'', ''mine'')'
+\set keep_all 'SELECT count(rowbranch.resolve(''port'', tbl, pk, ''mine'')) FROM rowbranch.conflicts_from(''port'')'
+\set port_brings_ann_back 'SET LOCAL rowbranch.branch = port; INSERT INTO berth VALUES (1, 77, ''ann''); SET LOCAL rowbranch.branch = main'
+SELECT * FROM tried(:'cy_takes_10', :'ann_leaves', 'main', :'keep_sailor', :'keep_bag', :'keep_pass', 'resolve(''port'', ''sailor'', ''{"id": 3}'', ''theirs'')', :'take_ann', 'merge(''port'')');
+\echo the referenced row is decided first
+SELECT * FROM tried(:'cy_takes_10', :'ann_leaves', 'main', :'take_ann', 'merge(''port'')', :'keep_all', 'merge(''port'')');
+SELECT * FROM tried(:'ann_leaves', :'cy_takes_10', 'port', replace(:'take_ann', 'port', 'main'), 'merge_from(''main'')', replace(:'keep_all', 'port', 'main'), 'merge_from(''main'')');
+\echo the other side writes it again
+SELECT * FROM tried(:'cy_takes_10', :'ann_leaves', 'main', :'take_ann', :'port_brings_ann_back', :'keep_ann', 'merge(''port'')');
+\echo the session deletes it without a decision
+SELECT * FROM tried(:'cy_takes_10', :'ann_leaves', 'main', :'keep_sailor', :'keep_bag', :'keep_pass', :'ann_leaves', 'merge(''port'')');
+SELECT * FROM tried(:'cy_takes_10', :'ann_leaves', 'main', :'keep_pass', :'ann_leaves', 'merge(''port'')');
+SELECT * FROM tried(:'cy_takes_10', :'ann_leaves', 'main', :'keep_sailor', :'keep_bag', :'ann_leaves', :'port_brings_ann_back', :'keep_ann', 'merge(''port'')');
+\echo the row kept would have no parent
+\set ann_has_10_again 'UPDATE berth SET number = 12 WHERE id = 3; UPDATE berth SET number = 10 WHERE id = 1; UPDATE sailor SET berth = 10 WHERE berth = 12; UPDATE pass SET berth = 10'
+\set give_both_up 'SELECT rowbranch.resolve(''port'', ''sailor'', ''{"id": 1}'', ''undecided''), rowbranch.resolve(''port'', ''bag'', ''{"id": 1}'', ''undecided'')'
+SET shown.hints = 'on';
+SELECT * FROM tried(:'cy_takes_10', :'ann_leaves', 'main', :'keep_sailor', :'keep_bag', :'ann_has_10_again', 'merge(''port'')', :'give_both_up', 'merge(''port'')');
+SELECT * FROM tried(:'ann_leaves', :'cy_takes_10', 'port', replace(:'keep_sailor', 'port', 'main'), replace(:'keep_bag', 'port', 'main'), :'ann_has_10_again', 'merge_from(''main'')', replace(:'give_both_up', 'port', 'main'), 'merge_from(''main'')');
+RESET shown.hints;
+\echo the other side decided to keep it
+SELECT * FROM tried(:'ann_leaves', :'ann_is_renamed', 'main', 'SET LOCAL rowbranch.branch = port; SELECT rowbranch.resolve(''main'', ''sailor'', ''{"id": 1}'', ''mine''); SET LOCAL rowbranch.branch = main', :'keep_ann', 'merge(''port'')', :'keep_sailor', 'merge(''port'')');
+\echo a reference that is set back follows the side that changed it
+SELECT * FROM tried('UPDATE pass SET berth = 30', 'UPDATE pass SET berth = NULL', 'main', :'keep_pass', 'UPDATE pass SET berth = 10', 'merge(''port'')');
+\pset tuples_only off
+\pset format aligned
+
 SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('port', 'inn', 'bay', 'tree', 'sea', 'creek', 'clock', 'yard', 'strait', 'sound', 'gulf');
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'quay'::regnamespace);
 RESET search_path;

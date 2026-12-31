@@ -509,7 +509,7 @@ SET rowbranch.branch = 'taking_1';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
 DETAIL:  Key (a, b)=(4, 1) is not present in table "taken_parent" on branch "taking_1".
-HINT:  In a session on "taking_1", delete those rows of "taken_child" or let them reference another row.
+HINT:  In a session on "taking_1", delete those rows of "taken_child" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
 SET rowbranch.branch = 'taking_2';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
@@ -1777,7 +1777,7 @@ INSERT INTO concerts VALUES (20, 2);
 SELECT rowbranch.merge_from('week');
 ERROR:  update or delete on table "halls" violates foreign key constraint "concerts_hall_fkey" on table "concerts"
 DETAIL:  Key (id)=(2) is still referenced from table "concerts" on branch "season".
-HINT:  Branch "week" deleted that row of "halls" or changed its key. In a session on "season", delete the rows of "concerts" that reference it, or let them reference another row, and merge again.
+HINT:  Branch "week" deleted that row of "halls" or changed its key. In a session on "season", delete the rows of "concerts" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
 \set VERBOSITY terse
 SELECT * FROM concerts ORDER BY id;
  id | hall | name 
@@ -1822,7 +1822,7 @@ SET ROLE regress_key_writer;
 SELECT rowbranch.merge('season');
 ERROR:  update or delete on table "halls" violates foreign key constraint "tickets_door_fkey" on table "tickets"
 DETAIL:  Key is still referenced from table "tickets" on branch "main".
-HINT:  Branch "season" deleted that row of "halls" or changed its key. In a session on "main", delete the rows of "tickets" that reference it, or let them reference another row, and merge again.
+HINT:  Branch "season" deleted that row of "halls" or changed its key. In a session on "main", delete the rows of "tickets" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
 \set SHOW_CONTEXT errors
 \set VERBOSITY terse
 RESET ROLE;
@@ -3689,7 +3689,7 @@ SET rowbranch.branch = 'unsold';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "sent" violates foreign key constraint "sent_sold_id_fkey"
 DETAIL:  Key (sold_id)=(1) is not present in table "sold" on branch "unsold".
-HINT:  In a session on "unsold", delete those rows of "sent" or let them reference another row.
+HINT:  In a session on "unsold", delete those rows of "sent" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
 DELETE FROM sent WHERE id = 3;
 SELECT rowbranch.merge_from('main');
  merge_from 

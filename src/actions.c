@@ -208,7 +208,7 @@ rowbranch_refuse_children_left_behind(PG_FUNCTION_ARGS)
 			 errmsg("update or delete on table \"%s\" violates foreign key constraint \"%s\" on table \"%s\"",
 					get_rel_name(key.form->confrelid), NameStr(key.form->conname), referencing_name),
 			 errdetail("Key%s is still referenced from table \"%s\" on branch \"%s\".", given->value_left_behind, referencing_name, taker),
-			 errhint("Branch \"%s\" deleted that row of \"%s\" or changed its key. In a session on \"%s\", delete the rows of \"%s\" that reference it, or let them reference another row, and merge again.",
+			 errhint("Branch \"%s\" deleted that row of \"%s\" or changed its key. In a session on \"%s\", delete the rows of \"%s\" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.",
 					 given->branch, get_rel_name(key.form->confrelid), taker, referencing_name),
 			 errtableconstraint(referencing, NameStr(key.form->conname))));
 }

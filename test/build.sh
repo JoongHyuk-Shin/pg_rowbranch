@@ -6014,6 +6014,30 @@ BEGIN
     in_function decide_between 'IF met.inserts THEN
             DELETE' 'IF false THEN
             DELETE' ;;
+  row_deleted_by_a_decision_not_remembered)
+    in_function decide_between ' OR met.deletes THEN' ' THEN' ;;
+  row_deleted_by_a_decision_forgotten_once_decided_again)
+    in_function decide_between ' AND d.is_written_back AND d.was_changed_by_the_giver IS NOT NULL;' ' AND d.is_written_back;' ;;
+  row_deleted_by_a_decision_looked_for_on_the_wrong_side)
+    in_function rows_deleted_beside_a_conflict "WHEN compared.name THEN 'rb_mine' ELSE 'rb_source' END" "WHEN compared.name THEN 'rb_mine' ELSE 'rb_mine' END" ;;
+  row_written_back_taken_for_one_deleted_by_a_decision)
+    in_function rows_deleted_beside_a_conflict 'AND %s.rb_there IS NULL' 'AND (true OR %s.rb_there IS NULL)' ;;
+  children_kept_by_a_decision_lost_with_the_conflict)
+    in_function rows_deleted_beside_a_conflict 'WHERE NOT d.is_written_back AND held.conrelid' 'WHERE false AND held.conrelid' ;;
+  reference_kept_by_a_decision_lost_with_the_conflict)
+    in_function rows_deleted_beside_a_conflict "WHERE NOT EXISTS (SELECT 1 FROM (%s) g WHERE %s OFFSET 0) OR" "WHERE false AND NOT EXISTS (SELECT 1 FROM (%s) g WHERE %s OFFSET 0) OR" ;;
+  child_kept_by_a_decision_lost_once_the_other_side_has_the_row_again)
+    in_function rows_deleted_beside_a_conflict "OR NOT EXISTS (SELECT 1" "OR false AND NOT EXISTS (SELECT 1" ;;
+  reference_set_back_kept_by_an_old_decision)
+    in_function rows_deleted_beside_a_conflict "OR NOT EXISTS (SELECT 1" "OR true OR NOT EXISTS (SELECT 1" ;;
+  way_back_from_a_child_kept_not_told_by_merge)
+    OLD=" Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back." NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  way_back_from_a_child_kept_not_told_by_merge_from_the_source)
+    in_function refuse_keys_broken_by_taking " Where such a row was decided ''mine'', rowbranch.resolve() with ''undecided'' takes that back." '' ;;
+  child_that_the_other_side_keeps_not_asked_about)
+    in_function rows_taken_along 'asked, only_of, only_row) LOOP' 'asked, only_of, only_row) AS beside WHERE beside.kept_by IS NULL OR beside.kept_by = taker LOOP' ;;
+  children_undecided_asked_about_beside_one_that_is_kept)
+    in_function rows_taken_along 'WHEN kept_by[nth] IS NOT NULL THEN' 'WHEN false THEN' ;;
   undecided_forgets_a_row_written_back)
     in_function decide_between ' AND NOT d.is_written_back;
             IF FOUND THEN' ';
