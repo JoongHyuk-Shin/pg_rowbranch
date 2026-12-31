@@ -1740,6 +1740,9 @@ LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_key_under_fixed_settin
 CREATE FUNCTION rowbranch.row_as_listed(record) RETURNS jsonb
 LANGUAGE c STABLE STRICT PARALLEL SAFE AS 'MODULE_PATHNAME', 'rowbranch_row_as_listed';
 
+CREATE FUNCTION rowbranch.row_as_seen(record) RETURNS jsonb
+LANGUAGE c STABLE STRICT PARALLEL SAFE AS 'MODULE_PATHNAME', 'rowbranch_row_as_seen';
+
 CREATE FUNCTION rowbranch.recorded_key_sql(tbl regclass, read_as text) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT format('rowbranch.key_under_fixed_settings((SELECT rb_key FROM (SELECT %s) AS rb_key))', rowbranch.key_list(tbl, read_as || '.%1$I', ', '))
@@ -2189,15 +2192,6 @@ LANGUAGE sql STABLE AS $$
                 ELSE 'true' END
 $$;
 
-CREATE FUNCTION rowbranch.shown_sql(tbl regclass, version text) RETURNS text
-LANGUAGE sql STABLE AS $$
-    SELECT CASE WHEN bool_or(a.attgenerated = 'v')
-                THEN format('CASE WHEN %1$s IS DISTINCT FROM NULL THEN (SELECT rowbranch.row_as_listed("rb_shown %3$s") FROM (SELECT %2$s) AS "rb_shown %3$s") END', version,
-                            string_agg(CASE WHEN a.attgenerated = 'v' THEN format('NULL AS %I', a.attname) ELSE format('(%s).%I', version, a.attname) END, ', ' ORDER BY a.attnum), tbl::oid)
-                ELSE format('rowbranch.row_as_listed(%s)', version) END
-      FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped
-$$;
-
 CREATE FUNCTION rowbranch.are_seen_sql(tbl regclass, caller oid, versions text[]) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT string_agg(format('(%s IS NOT DISTINCT FROM NULL OR %s)', shown.version, rowbranch.passes_sql(tbl, caller, 'seen', '(' || shown.version || ').%I')), ' AND ') FROM unnest(versions) AS shown(version)
@@ -2352,23 +2346,23 @@ BEGIN
         'EXISTS (SELECT 1 FROM %s h WHERE %s AND (h.rb_died_seq > p.seq OR (h.rb_died_xid <> p.xid AND NOT pg_visible_in_snapshot(h.rb_died_xid, p.snapshot))))',
         storage.history, rowbranch.key_list(tbl, 'rowbranch.same_key(h.%1$I, rb_key.%1$I)', ' AND '));
     row_in_the_history := format(
-        'SELECT to_jsonb(ROW(%s)::%s) FROM %s h WHERE %s'
+        'SELECT rowbranch.row_as_seen(ROW(%s)::%s) FROM %s h WHERE %s'
         ' AND (h.rb_died_seq > p.seq OR (h.rb_died_xid <> p.xid AND NOT pg_visible_in_snapshot(h.rb_died_xid, p.snapshot)))'
         ' AND NOT (h.rb_born_seq > p.seq OR (h.rb_born_xid <> p.xid AND NOT pg_visible_in_snapshot(h.rb_born_xid, p.snapshot)))'
         ' AND NOT h.rb_absent AND %s',
-        rowbranch.column_list(tbl, 'h.%I', 'all'), tbl, storage.history, rowbranch.key_list(tbl, 'rowbranch.same_key(h.%1$I, rb_key.%1$I)', ' AND '),
+        rowbranch.column_list(tbl, 'h.%I', 'carried'), tbl, storage.history, rowbranch.key_list(tbl, 'rowbranch.same_key(h.%1$I, rb_key.%1$I)', ' AND '),
         rowbranch.passes_sql(tbl, caller, 'seen', 'h.%I'));
     RETURN QUERY SELECT listed.c1, listed.c2, listed.c3, listed.c4 FROM rowbranch.rows_as(caller, format(
         'SELECT seen.name, seen.taken_at, seen.taken_by, seen.row_seen FROM ('
-        'SELECT b.name, p.taken_at, p.taken_by, p.seq, CASE WHEN %1$s THEN (%2$s) ELSE (SELECT to_jsonb(rb_main) FROM %3$s rb_main WHERE %4$s AND %8$s) END AS row_seen'
+        'SELECT b.name, p.taken_at, p.taken_by, p.seq, CASE WHEN %1$s THEN (%2$s) ELSE (SELECT rowbranch.row_as_seen(ROW(%9$s)::%3$s) FROM (SELECT * FROM %3$s rb_main) rb_main WHERE %4$s AND %8$s) END AS row_seen'
         ' FROM rowbranch.branch_list b JOIN rowbranch.pins p ON p.seq = b.pin'
         ' CROSS JOIN jsonb_to_record(%5$L::jsonb) AS rb_key(%6$s) WHERE %7$s = ANY (b.tables_at_the_tag)'
         ' UNION ALL'
-        ' SELECT NULL, NULL, NULL, NULL, (SELECT to_jsonb(rb_main) FROM %3$s rb_main WHERE %4$s AND %8$s)'
+        ' SELECT NULL, NULL, NULL, NULL, (SELECT rowbranch.row_as_seen(ROW(%9$s)::%3$s) FROM (SELECT * FROM %3$s rb_main) rb_main WHERE %4$s AND %8$s)'
         ' FROM jsonb_to_record(%5$L::jsonb) AS rb_key(%6$s)'
         ') seen ORDER BY seen.seq NULLS LAST',
         superseded_after_the_pin, row_in_the_history, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(rb_main.%1$I, rb_key.%1$I)', ' AND '), pk, key_definitions, tbl::oid,
-        rowbranch.passes_sql(tbl, caller, 'seen', 'rb_main.%I')),
+        rowbranch.passes_sql(tbl, caller, 'seen', 'rb_main.%I'), rowbranch.column_list(tbl, 'rb_main.%I', 'carried')),
         caller_path, true, past_policies => true) AS listed(c1 text, c2 timestamptz, c3 name, c4 jsonb);
 END
 $$;
@@ -2745,9 +2739,9 @@ BEGIN
         RETURN QUERY SELECT * FROM rowbranch.rows_as(caller, format(
             'SELECT %L::regclass, jsonb_build_object(%s),'
             ' CASE WHEN x.rb_new THEN ''insert'' WHEN x.rb_gone THEN ''delete'' ELSE ''update'' END,'
-            ' %s, %s FROM (%s) x WHERE %s',
+            ' rowbranch.row_as_listed(x.rb_was), rowbranch.row_as_listed(x.rb_now) FROM (%s) x WHERE %s',
             storage.relid::oid, rowbranch.key_list(storage.relid, '%1$L, x.%1$I', ', '),
-            rowbranch.shown_sql(storage.relid, 'x.rb_was'), rowbranch.shown_sql(storage.relid, 'x.rb_now'), rowbranch.changes_sql(storage.relid, compared, false), rowbranch.are_seen_sql(storage.relid, caller, ARRAY['x.rb_was', 'x.rb_now'])), caller_path, true, past_policies => true)
+            rowbranch.changes_sql(storage.relid, compared, false), rowbranch.are_seen_sql(storage.relid, caller, ARRAY['x.rb_was', 'x.rb_now'])), caller_path, true, past_policies => true)
             AS listed(c1 regclass, c2 jsonb, c3 text, c4 jsonb, c5 jsonb);
     END LOOP;
 END
@@ -2765,9 +2759,8 @@ DECLARE
 BEGIN
     FOR conflicting IN SELECT * FROM rowbranch.rows_in_conflict(compared, NULL, NULL, caller, caller_path, 'conflicts') LOOP
         RETURN QUERY SELECT * FROM rowbranch.rows_as(caller, format(
-            'SELECT %L::regclass, jsonb_build_object(%s), %s, %s, %s, x.rb_clash FROM %I x WHERE %s',
+            'SELECT %L::regclass, jsonb_build_object(%s), rowbranch.row_as_listed(x.rb_was), rowbranch.row_as_listed(x.rb_now), rowbranch.row_as_listed(x.rb_parent), x.rb_clash FROM %I x WHERE %s',
             conflicting.relid::oid, rowbranch.key_list(conflicting.relid, '%1$L, x.%1$I', ', '),
-            rowbranch.shown_sql(conflicting.relid, 'x.rb_was'), rowbranch.shown_sql(conflicting.relid, 'x.rb_now'), rowbranch.shown_sql(conflicting.relid, 'x.rb_parent'),
             conflicting.kept, rowbranch.are_seen_sql(conflicting.relid, caller, ARRAY['x.rb_was', 'x.rb_now', 'x.rb_parent'])),
             caller_path, true, past_policies => true)
             AS listed(c1 regclass, c2 jsonb, c3 jsonb, c4 jsonb, c5 jsonb, c6 text[]);
@@ -3957,11 +3950,10 @@ DECLARE
 BEGIN
     FOR conflicting IN SELECT * FROM rowbranch.rows_in_conflict(compared, taker, giver, caller, caller_path, 'conflicts_from') LOOP
         RETURN QUERY SELECT * FROM rowbranch.rows_as(caller, format(
-            'SELECT %L::regclass, jsonb_build_object(%s), %s, %s, %s, x.rb_clash FROM (SELECT y.*, %s AS rb_seen FROM %I y OFFSET 0) x'
-            ' WHERE CASE WHEN x.rb_seen THEN NOT %s ELSE false END',
+            'SELECT %L::regclass, jsonb_build_object(%s), rowbranch.row_as_listed(x.rb_was), rowbranch.row_as_listed(x.%I), rowbranch.row_as_listed(x.%I), x.rb_clash'
+            ' FROM (SELECT y.*, %s AS rb_seen FROM %I y OFFSET 0) x WHERE CASE WHEN x.rb_seen THEN NOT %s ELSE false END',
             conflicting.relid::oid, rowbranch.key_list(conflicting.relid, '%1$L, x.%1$I', ', '),
-            rowbranch.shown_sql(conflicting.relid, 'x.rb_was'), rowbranch.shown_sql(conflicting.relid, CASE WHEN from_the_source THEN 'x.rb_now' ELSE 'x.rb_parent' END),
-            rowbranch.shown_sql(conflicting.relid, CASE WHEN from_the_source THEN 'x.rb_parent' ELSE 'x.rb_now' END),
+            CASE WHEN from_the_source THEN 'rb_now' ELSE 'rb_parent' END, CASE WHEN from_the_source THEN 'rb_parent' ELSE 'rb_now' END,
             rowbranch.are_seen_sql(conflicting.relid, caller, ARRAY['y.rb_was', 'y.rb_now', 'y.rb_parent']), conflicting.kept,
             rowbranch.is_decided_sql(taker, giver, conflicting.relid, 'x', CASE WHEN from_the_source THEN 'rb_parent' ELSE 'rb_now' END)), caller_path, true, past_policies => true)
             AS listed(c1 regclass, c2 jsonb, c3 jsonb, c4 jsonb, c5 jsonb, c6 text[]);

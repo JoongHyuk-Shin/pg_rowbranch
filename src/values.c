@@ -3,11 +3,17 @@
 #include "access/htup_details.h"
 #include "access/relation.h"
 #include "access/tupdesc.h"
+#include "access/xact.h"
+#include "catalog/pg_attribute.h"
 #include "catalog/pg_type.h"
+#include "executor/executor.h"
 #include "fmgr.h"
+#include "funcapi.h"
 #include "miscadmin.h"
 #include "nodes/miscnodes.h"
+#include "optimizer/optimizer.h"
 #include "parser/parse_type.h"
+#include "rewrite/rewriteHandler.h"
 #include "storage/itemptr.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
@@ -19,9 +25,19 @@
 #include "utils/jsonb.h"
 #include "utils/jsonfuncs.h"
 #include "utils/lsyscache.h"
+#include "utils/rel.h"
+#include "utils/resowner.h"
 #include "utils/typcache.h"
 
 #include "rowbranch.h"
+
+typedef struct VirtualColumns
+{
+	uint64		row_type_as_read;
+	TupleTableSlot *row;
+	ExprState **expressions;
+	ExprContext *context;
+} VirtualColumns;
 
 PG_FUNCTION_INFO_V1(rowbranch_same_values);
 PG_FUNCTION_INFO_V1(rowbranch_is_row_of_image);
@@ -30,6 +46,7 @@ PG_FUNCTION_INFO_V1(rowbranch_image_of);
 PG_FUNCTION_INFO_V1(rowbranch_refuse_a_written_image);
 PG_FUNCTION_INFO_V1(rowbranch_key_under_fixed_settings);
 PG_FUNCTION_INFO_V1(rowbranch_row_as_listed);
+PG_FUNCTION_INFO_V1(rowbranch_row_as_seen);
 
 static bool are_of_one_row_type(HeapTupleHeader one, HeapTupleHeader other);
 static bool is_laid_out_as(HeapTupleHeader row, TupleDesc columns);
@@ -42,6 +59,10 @@ static bool read_as_shown(Jsonb *shown, Form_pg_attribute column, Datum *value);
 static void tell_values_apart(void);
 static void write_dates_in_iso(void);
 static Datum row_to_jsonb(Datum row);
+static Datum row_with_virtual_values(FunctionCallInfo fcinfo, ArrayType **failed);
+static VirtualColumns *virtual_columns_of(HeapTupleHeader row, FmgrInfo *caller);
+static int	compute_until_one_fails(VirtualColumns *virtual, int first);
+static Datum without_columns(Datum listed, ArrayType *names);
 static bool have_one_text(Datum one, Datum other, Oid type_oid);
 static bool is_told_apart_by_its_text(Oid type_oid);
 static void take_apart(HeapTupleHeader row, TupleDesc columns, Datum *values, bool *nulls);
@@ -329,13 +350,125 @@ rowbranch_key_under_fixed_settings(PG_FUNCTION_ARGS)
 Datum
 rowbranch_row_as_listed(PG_FUNCTION_ARGS)
 {
+	ArrayType  *failed = NULL;
+	Datum		row = row_with_virtual_values(fcinfo, &failed);
 	int			settings_of_the_session = NewGUCNestLevel();
 	Datum		listed;
 
 	write_dates_in_iso();
-	listed = row_to_jsonb(PG_GETARG_DATUM(0));
+	listed = row_to_jsonb(row);
 	AtEOXact_GUC(true, settings_of_the_session);
-	PG_RETURN_DATUM(listed);
+	PG_RETURN_DATUM(without_columns(listed, failed));
+}
+
+Datum
+rowbranch_row_as_seen(PG_FUNCTION_ARGS)
+{
+	ArrayType  *failed = NULL;
+	Datum		row = row_with_virtual_values(fcinfo, &failed);
+
+	PG_RETURN_DATUM(without_columns(row_to_jsonb(row), failed));
+}
+
+static Datum
+row_with_virtual_values(FunctionCallInfo fcinfo, ArrayType **failed)
+{
+	HeapTupleHeader given = PG_GETARG_HEAPTUPLEHEADER(0);
+	VirtualColumns *virtual = virtual_columns_of(given, fcinfo->flinfo);
+	TupleDesc	columns;
+	Datum	   *names;
+	int			count = 0;
+
+	if (virtual == NULL)
+		return PointerGetDatum(given);
+	columns = virtual->row->tts_tupleDescriptor;
+	names = palloc(columns->natts * sizeof(Datum));
+	ExecClearTuple(virtual->row);
+	take_apart(given, columns, virtual->row->tts_values, virtual->row->tts_isnull);
+	ExecStoreVirtualTuple(virtual->row);
+	ResetExprContext(virtual->context);
+	virtual->context->ecxt_scantuple = virtual->row;
+	for (int nth = 0; (nth = compute_until_one_fails(virtual, nth)) < columns->natts; nth++)
+		names[count++] = CStringGetTextDatum(NameStr(TupleDescAttr(columns, nth)->attname));
+	if (count > 0)
+		*failed = construct_array_builtin(names, count, TEXTOID);
+	return HeapTupleGetDatum(heap_form_tuple(columns, virtual->row->tts_values, virtual->row->tts_isnull));
+}
+
+static VirtualColumns *
+virtual_columns_of(HeapTupleHeader row, FmgrInfo *caller)
+{
+	Oid			row_type = HeapTupleHeaderGetTypeId(row);
+	VirtualColumns *virtual = caller->fn_extra;
+	TupleDesc	columns;
+	bool		has_a_virtual_one;
+	MemoryContext context_of_the_call;
+	Relation	table;
+
+	if (virtual != NULL && virtual->row_type_as_read == assign_record_type_identifier(row_type, HeapTupleHeaderGetTypMod(row)))
+		return virtual;
+	columns = lookup_rowtype_tupdesc(row_type, HeapTupleHeaderGetTypMod(row));
+	has_a_virtual_one = columns->constr != NULL && columns->constr->has_generated_virtual;
+	ReleaseTupleDesc(columns);
+	if (!has_a_virtual_one)
+		return NULL;
+	table = relation_open(get_typ_typrelid(row_type), AccessShareLock);
+	context_of_the_call = MemoryContextSwitchTo(caller->fn_mcxt);
+	virtual = palloc(sizeof(VirtualColumns));
+	virtual->row_type_as_read = assign_record_type_identifier(row_type, HeapTupleHeaderGetTypMod(row));
+	virtual->row = MakeSingleTupleTableSlot(CreateTupleDescCopy(RelationGetDescr(table)), &TTSOpsVirtual);
+	virtual->expressions = palloc0(RelationGetNumberOfAttributes(table) * sizeof(ExprState *));
+	virtual->context = CreateStandaloneExprContext();
+	for (int nth = 0; nth < RelationGetNumberOfAttributes(table); nth++)
+	{
+		if (TupleDescAttr(RelationGetDescr(table), nth)->attgenerated == ATTRIBUTE_GENERATED_VIRTUAL)
+			virtual->expressions[nth] = ExecInitExpr(expression_planner((Expr *) build_generation_expression(table, nth + 1)), NULL);
+	}
+	MemoryContextSwitchTo(context_of_the_call);
+	relation_close(table, NoLock);
+	caller->fn_extra = virtual;
+	return virtual;
+}
+
+static int
+compute_until_one_fails(VirtualColumns *virtual, int first)
+{
+	MemoryContext caller_context = CurrentMemoryContext;
+	ResourceOwner caller_owner = CurrentResourceOwner;
+	volatile int nth = first;
+
+	BeginInternalSubTransaction(NULL);
+	MemoryContextSwitchTo(caller_context);
+	PG_TRY();
+	{
+		for (; nth < virtual->row->tts_tupleDescriptor->natts; nth++)
+		{
+			if (virtual->expressions[nth] != NULL)
+				virtual->row->tts_values[nth] = ExecEvalExprSwitchContext(virtual->expressions[nth], virtual->context, &virtual->row->tts_isnull[nth]);
+		}
+		ReleaseCurrentSubTransaction();
+	}
+	PG_CATCH();
+	{
+		ErrorData  *raised;
+
+		MemoryContextSwitchTo(caller_context);
+		raised = CopyErrorData();
+		FlushErrorState();
+		RollbackAndReleaseCurrentSubTransaction();
+		if (rowbranch_is_of_the_server(raised))
+			ReThrowError(raised);
+	}
+	PG_END_TRY();
+	MemoryContextSwitchTo(caller_context);
+	CurrentResourceOwner = caller_owner;
+	return nth;
+}
+
+static Datum
+without_columns(Datum listed, ArrayType *names)
+{
+	return names == NULL ? listed : DirectFunctionCall2(jsonb_delete_array, listed, PointerGetDatum(names));
 }
 
 static Datum

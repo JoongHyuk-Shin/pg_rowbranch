@@ -162,7 +162,6 @@ static List *readers_of_the_branches(Oid table_oid);
 static ErrorData *run_apart(Rewrite *rewrite, List *readers, bool is_kept);
 static void bring_in_step_for(Rewrite *rewrite, List *readers);
 static bool names_a_reader(ErrorData *raised, List *readers);
-static bool is_of_the_server(ErrorData *raised);
 static bool is_of_a_write_while_values_are_given(ErrorData *raised);
 static void raise_for_the_reader(Rewrite *rewrite, ErrorData *raised, List *readers);
 static void tell_whose_row_it_is(ErrorData *raised, Reader *reader, Oid table_oid);
@@ -242,7 +241,7 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 	PG_TRY();
 	{
 		raised = run_apart(&rewrite, readers, true);
-		if (raised != NULL && is_of_the_server(raised))
+		if (raised != NULL && rowbranch_is_of_the_server(raised))
 			ReThrowError(raised);
 		if (raised == NULL)
 			follow(rewrite.table_oid);
@@ -536,7 +535,7 @@ draw_for(RowbranchDrawing *drawing)
 	readers = readers_of_the_branches(drawing->table_oid);
 	raised = run_apart(&rewrite, readers, true);
 	drawing->is_under_way = false;
-	if (raised != NULL && ItemPointerIsValid(&drawing->drawn_at) && !is_of_the_server(raised) && !rowbranch_is_of_a_write_on_main_for_a_statement(raised) && !is_of_a_write_while_values_are_given(raised))
+	if (raised != NULL && ItemPointerIsValid(&drawing->drawn_at) && !rowbranch_is_of_the_server(raised) && !rowbranch_is_of_a_write_on_main_for_a_statement(raised) && !is_of_a_write_while_values_are_given(raised))
 		name_whoever_reads_the_key(drawing, raised, readers);
 	if (raised != NULL)
 		ReThrowError(raised);
@@ -1027,7 +1026,7 @@ rowbranch_bring_in_step_behind_a_rewrite(void)
 	raised = run_apart(&rewrite, NIL, true);
 	if (raised == NULL)
 		return;
-	if (is_of_the_server(raised))
+	if (rowbranch_is_of_the_server(raised))
 		ReThrowError(raised);
 	readers = readers_of_the_branches(rewrite.table_oid);
 	if (!names_a_reader(raised, readers) && run_apart(&rewrite, NIL, false) == NULL)
@@ -1069,8 +1068,8 @@ names_a_reader(ErrorData *raised, List *readers)
 	return false;
 }
 
-static bool
-is_of_the_server(ErrorData *raised)
+bool
+rowbranch_is_of_the_server(ErrorData *raised)
 {
 	int			category = ERRCODE_TO_CATEGORY(raised->sqlerrcode);
 

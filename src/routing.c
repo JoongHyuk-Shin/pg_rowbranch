@@ -80,7 +80,6 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define CLAIM_ALIAS "rb_claim"
 #define INHERITED_ALIAS "rb_inherited"
 #define POLICED_ALIAS "rb_policed "
-#define SHOWN_ALIAS "rb_shown "
 #define LAYER_PAGES_PLANNED_AT_LEAST 10
 #define GIVEN_ALIAS "rb_given"
 #define MOVED_ALIAS "rb_moved"
@@ -382,7 +381,7 @@ static bool own_statement_walker(Node *node, void *context);
 static void go_past_the_policies(Query *statement, OwnStatement *own);
 static void put_rows_to_the_policies(Query *statement, Index range_table_index, Oid asking_role);
 static Query *question_to_the_policies(const char *asked, Oid table_oid, Oid asking_role);
-static void compute_generated_columns(RangeTblEntry *row, Oid table_oid, char kind, bool has_every_column);
+static void compute_stored_columns(RangeTblEntry *row, Oid table_oid);
 static bool refuse_unpermitted_write_walker(Node *node, void *context);
 static bool is_closed_to_the_user(Query *query, RangeTblEntry *reference);
 static Snapshot snapshot_of_the_branch_list(void);
@@ -662,11 +661,6 @@ own_statement_walker(Node *node, void *context)
 		for (int index = 1; index <= list_length(statement->rtable); index++)
 			if (rt_fetch(index, statement->rtable)->rtekind == RTE_SUBQUERY && is_marked(rt_fetch(index, statement->rtable), POLICED_ALIAS))
 				put_rows_to_the_policies(statement, index, own->role_to_run_as);
-		foreach_node(RangeTblEntry, shown_row, statement->rtable)
-		{
-			if (shown_row->rtekind == RTE_SUBQUERY && is_marked(shown_row, SHOWN_ALIAS))
-				compute_generated_columns(shown_row, (Oid) strtoul(shown_row->eref->aliasname + strlen(SHOWN_ALIAS), NULL, 10), ATTRIBUTE_GENERATED_VIRTUAL, false);
-		}
 		return false;
 	}
 	return expression_tree_walker(node, own_statement_walker, context);
@@ -698,7 +692,7 @@ put_rows_to_the_policies(Query *statement, Index range_table_index, Oid asking_r
 	*table_behind = '\0';
 	if (strcmp(asked, "combined to") == 0)
 	{
-		compute_generated_columns(rows, table_oid, ATTRIBUTE_GENERATED_STORED, true);
+		compute_stored_columns(rows, table_oid);
 		asked = "updated to";
 	}
 	question = question_to_the_policies(asked, table_oid, asking_role);
@@ -755,25 +749,15 @@ question_to_the_policies(const char *asked, Oid table_oid, Oid asking_role)
 }
 
 static void
-compute_generated_columns(RangeTblEntry *row, Oid table_oid, char kind, bool has_every_column)
+compute_stored_columns(RangeTblEntry *row, Oid table_oid)
 {
 	Relation	table = table_open(table_oid, AccessShareLock);
-	List	   *stored_columns = NIL;
+	List	   *columns_given = copyObject(row->subquery->targetList);
 
 	foreach_node(TargetEntry, column, row->subquery->targetList)
 	{
-		TargetEntry *numbered_as_in_the_table = copyObject(column);
-
-		if (!has_every_column)
-			numbered_as_in_the_table->resno = get_attnum(table_oid, column->resname);
-		stored_columns = lappend(stored_columns, numbered_as_in_the_table);
-	}
-	foreach_node(TargetEntry, column, row->subquery->targetList)
-	{
-		AttrNumber	attnum = has_every_column ? column->resno : get_attnum(table_oid, column->resname);
-
-		if (TupleDescAttr(RelationGetDescr(table), attnum - 1)->attgenerated == kind)
-			column->expr = (Expr *) ReplaceVarsFromTargetList(build_generation_expression(table, attnum), 1, 0, row, stored_columns,
+		if (TupleDescAttr(RelationGetDescr(table), column->resno - 1)->attgenerated == ATTRIBUTE_GENERATED_STORED)
+			column->expr = (Expr *) ReplaceVarsFromTargetList(build_generation_expression(table, column->resno), 1, 0, row, columns_given,
 															  0, REPLACEVARS_REPORT_ERROR, 0, NULL);
 	}
 	table_close(table, NoLock);

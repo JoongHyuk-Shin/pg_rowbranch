@@ -1303,9 +1303,6 @@ case "$mutation" in
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
   dropped_tag_kept_in_the_plans_of_other_sessions)
     in_function drop_tag 'PERFORM rowbranch.forget_plans(e.history)' 'PERFORM rowbranch.forget_plans(e.layer)' ;;
-  row_now_named_as_a_column_can_be)
-    sed -i 's/(SELECT to_jsonb(rb_main) FROM %3\$s rb_main WHERE %4\$s/(SELECT to_jsonb(t) FROM %3$s t WHERE %4$s/g; s/rowbranch.key_list(tbl, '"'"'rowbranch.same_key(rb_main\.%1\$I, rb_key\.%1\$I)'"'"', /rowbranch.key_list(tbl, '"'"'rowbranch.same_key(t.%1$I, rb_key.%1$I)'"'"', /' pg_rowbranch--0.2.sql
-    echo $(($(grep -c '(SELECT to_jsonb(t) FROM %3\$s t WHERE %4\$s' pg_rowbranch--0.2.sql) + $(grep -c "rowbranch.key_list(tbl, 'rowbranch.same_key(t\.%1\$I, rb_key\.%1\$I)', " pg_rowbranch--0.2.sql) - 2)) ;;
   rows_written_ahead_of_enable_left_without_a_record)
     sed -i 's/^\t\t!rowbranch_this_transaction_enabled_after(RelationGetRelid(source), HeapTupleHeaderGetCmin(superseded->t_data));$/\t\ttrue;/' src/history.c
     grep -c '^		true;$' src/history.c ;;
@@ -1354,7 +1351,9 @@ case "$mutation" in
     sed -i "s/^    IF pk IS NULL OR jsonb_typeof(pk) <> 'object' OR ARRAY(.*) <> key_names THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
   history_read_on_the_branch_of_the_session)
-    in_function history_body 'FROM %3$s rb_main WHERE' 'FROM (SELECT * FROM %3$s) rb_main WHERE' | sed 's/^2$/1/' ;;
+    in_function history_body '(SELECT * FROM %3$s rb_main) rb_main' '(SELECT * FROM %3$s) rb_main' | sed 's/^2$/1/' ;;
+  history_shows_a_virtual_column_without_the_right_to_read_it)
+    in_function history_body '(SELECT * FROM %3$s rb_main) rb_main' '%3$s rb_main' | sed 's/^2$/1/' ;;
   history_in_another_order)
     sed -i "s/^        ') seen ORDER BY seen.seq NULLS LAST',\$/        ') seen ORDER BY seen.seq DESC NULLS LAST',/" pg_rowbranch--0.2.sql
     grep -c "^        ') seen ORDER BY seen.seq DESC NULLS LAST',\$" pg_rowbranch--0.2.sql ;;
@@ -1392,8 +1391,8 @@ case "$mutation" in
     sed -i "s/^        storage.history, rowbranch.key_list(tbl, 'rowbranch.same_key(h.%1.I, rb_key.%1.I)', ' AND '));\$/        storage.history, rowbranch.key_list(tbl, 'h.%1\$I = rb_key.%1\$I', ' AND '));/" pg_rowbranch--0.2.sql
     grep -c "^        storage.history, rowbranch.key_list(tbl, 'h.%1.I = rb_key.%1.I', ' AND '));\$" pg_rowbranch--0.2.sql ;;
   history_rows_of_a_key_compared_by_a_bare_operator)
-    sed -i "s/'all'), tbl, storage.history, rowbranch.key_list(tbl, 'rowbranch.same_key(h.%1.I, rb_key.%1.I)', ' AND '),\$/'all'), tbl, storage.history, rowbranch.key_list(tbl, 'h.%1\$I = rb_key.%1\$I', ' AND '),/" pg_rowbranch--0.2.sql
-    grep -c "'all'), tbl, storage.history, rowbranch.key_list(tbl, 'h.%1.I = rb_key.%1.I', ' AND '),\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/'carried'), tbl, storage.history, rowbranch.key_list(tbl, 'rowbranch.same_key(h.%1.I, rb_key.%1.I)', ' AND '),\$/'carried'), tbl, storage.history, rowbranch.key_list(tbl, 'h.%1\$I = rb_key.%1\$I', ' AND '),/" pg_rowbranch--0.2.sql
+    grep -c "'carried'), tbl, storage.history, rowbranch.key_list(tbl, 'h.%1.I = rb_key.%1.I', ' AND '),\$" pg_rowbranch--0.2.sql ;;
   row_now_of_a_key_compared_by_a_bare_operator)
     sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(rb_main.%1.I, rb_key.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'rb_main.%1\$I = rb_key.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
     grep -c "rowbranch.key_list(tbl, 'rb_main.%1.I = rb_key.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
@@ -2120,9 +2119,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   updates_taken_without_the_privilege)
     in_function require_the_rights_to_write 'a.attname = ANY (updated)' false ;;
   rows_of_the_two_sides_exchanged_in_conflicts_from)
-    in_function conflicts_between 'CASE WHEN from_the_source THEN '"'"'x.rb_now'"'"' ELSE '"'"'x.rb_parent'"'"' END),
-            rowbranch.shown_sql(conflicting.relid, CASE WHEN from_the_source THEN '"'"'x.rb_parent'"'"' ELSE '"'"'x.rb_now'"'"' END)' 'CASE WHEN from_the_source THEN '"'"'x.rb_parent'"'"' ELSE '"'"'x.rb_now'"'"' END),
-            rowbranch.shown_sql(conflicting.relid, CASE WHEN from_the_source THEN '"'"'x.rb_now'"'"' ELSE '"'"'x.rb_parent'"'"' END)' ;;
+    in_function conflicts_between 'CASE WHEN from_the_source THEN '"'"'rb_now'"'"' ELSE '"'"'rb_parent'"'"' END, CASE WHEN from_the_source THEN '"'"'rb_parent'"'"' ELSE '"'"'rb_now'"'"' END,
+' 'CASE WHEN from_the_source THEN '"'"'rb_parent'"'"' ELSE '"'"'rb_now'"'"' END, CASE WHEN from_the_source THEN '"'"'rb_now'"'"' ELSE '"'"'rb_parent'"'"' END,
+' ;;
   newest_pin_not_loaded_by_a_write_after_a_restart)
     sed -i 's/^\tint64\t\tafter_the_newest_pin = newest_pin_seq(pins_of_this_database()) + 1;$/\tint64\t\tafter_the_newest_pin = (int64) pg_atomic_read_u64(\&pins_of_this_database()->newest_pin_seq) + 1;/' src/pins.c
     grep -c 'after_the_newest_pin = (int64) pg_atomic_read_u64' src/pins.c ;;
@@ -4222,13 +4221,33 @@ BEGIN
   virtual_column_of_a_row_kept_computed)
     in_function refuse_values_inherited_too ''"'"'l.%I'"'"', '"'"'carried'"'"'' ''"'"'l.%I'"'"', '"'"'all'"'"'' ;;
   virtual_column_shown_as_null)
-    OLD='->attgenerated == kind)' NEW='->attgenerated == kind && has_every_column)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  virtual_column_computed_from_the_columns_counted_without_the_dropped)
-    OLD='		if (!has_every_column)
-			numbered_as_in_the_table->resno' NEW='		if (false)
-			numbered_as_in_the_table->resno' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  row_that_is_not_there_shown_as_a_row_of_nulls)
-    in_function shown_sql 'CASE WHEN %1$s IS DISTINCT FROM NULL THEN' 'CASE WHEN true OR %1$s IS NULL THEN' ;;
+    OLD='columns->constr->has_generated_virtual;' NEW='false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  virtual_column_that_fails_ends_the_list)
+    OLD='if (rowbranch_is_of_the_server(raised))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  timeout_taken_as_a_virtual_column_that_fails)
+    OLD='if (rowbranch_is_of_the_server(raised))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  virtual_column_that_fails_shown_as_null)
+    OLD='return names == NULL ? listed : ' NEW='return names == NULL || listed != 0 ? listed : ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  virtual_columns_after_one_that_fails_not_computed)
+    OLD='< columns->natts; nth++)
+		names[count++]' NEW='< columns->natts; nth = columns->natts)
+		names[count++]' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  virtual_column_computed_without_a_subtransaction)
+    perl -0pi -e 's/^\t+(BeginInternalSubTransaction\(NULL\)|ReleaseCurrentSubTransaction\(\)|RollbackAndReleaseCurrentSubTransaction\(\));\n/$places++; ""/gme; print STDOUT $places == 3 ? 1 : 0, "\n" if eof' src/values.c ;;
+  virtual_columns_of_the_first_row_type_kept_for_the_next)
+    OLD=' && virtual->row_type_as_read == assign_record_type_identifier(row_type, HeapTupleHeaderGetTypMod(row)))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  virtual_column_computed_as_it_was_before_an_alter_table)
+    OLD='virtual->row_type_as_read == assign_record_type_identifier(row_type, HeapTupleHeaderGetTypMod(row))' NEW='virtual->row->tts_tupleDescriptor->tdtypeid == row_type' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  virtual_column_with_a_collation_computed_unplanned)
+    OLD='expression_planner((Expr *) build_generation_expression(table, nth + 1))' NEW='(Expr *) build_generation_expression(table, nth + 1)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  virtual_column_computed_for_a_version_of_a_tag)
+    in_function history_body ''"'"'h.%I'"'"', '"'"'carried'"'"'' ''"'"'h.%I'"'"', '"'"'all'"'"'' ;;
+  virtual_column_computed_for_the_row_of_main_in_the_history)
+    in_function history_body ''"'"'rb_main.%I'"'"', '"'"'carried'"'"'' ''"'"'rb_main.%I'"'"', '"'"'all'"'"'' ;;
+  virtual_column_of_a_version_of_a_tag_shown_as_null)
+    in_function history_body 'SELECT rowbranch.row_as_seen(ROW(%s)' 'SELECT to_jsonb(ROW(%s)' ;;
+  virtual_column_of_the_row_of_main_in_the_history_shown_as_null)
+    in_function history_body '(SELECT rowbranch.row_as_seen(ROW(%9$s)' '(SELECT to_jsonb(ROW(%9$s)' | sed 's/^2$/1/' ;;
   policy_on_a_virtual_column_reads_null)
     OLD='expand_generated_columns_in_expr((Node *) conditions, table, 1)' NEW='(Node *) conditions' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   resolve_asks_the_policies_of_main)

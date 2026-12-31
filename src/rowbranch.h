@@ -311,6 +311,7 @@ extern RowbranchKeyFinder *rowbranch_finder_of_keys(Relation table, Snapshot now
 extern TupleTableSlot *rowbranch_row_of_the_key(RowbranchKeyFinder *finder, TupleTableSlot *row, int fixed_columns);
 extern bool rowbranch_is_of_the_key_sought(RowbranchKeyFinder *finder, TupleTableSlot *row, int fixed_columns);
 extern void rowbranch_end_finding(RowbranchKeyFinder *finder);
+extern bool rowbranch_is_of_the_server(ErrorData *raised);
 extern void rowbranch_give_what_was_drawn(RowbranchDrawing *noted, const RowbranchBesides *beside);
 extern void rowbranch_follow_what_is_drawn(void);
 extern void rowbranch_leave_the_branch_ahead_of_the_library(AlterTableStmt *alter);

@@ -296,6 +296,204 @@ DROP FUNCTION decided(integer, text), decisions_kept(), guessed(integer, integer
 DROP TABLE listed, offer;
 DROP OWNED BY regress_rb_guesser;
 DROP ROLE regress_rb_guesser;
+\echo == a virtual column that cannot be computed for a row is left out of that row, and the others are shown
+== a virtual column that cannot be computed for a row is left out of that row, and the others are shown
+CREATE TABLE bill (gone text, id integer PRIMARY KEY, amount integer, each integer GENERATED ALWAYS AS (amount / share) VIRTUAL, share integer, twice integer GENERATED ALWAYS AS (amount * 2) VIRTUAL);
+ALTER TABLE bill DROP COLUMN gone;
+INSERT INTO bill (id, amount, share) VALUES (1, 10, 0), (2, 20, 2), (3, 30, 3), (4, 40, 0);
+SELECT rowbranch.enable('bill');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_tag('billed');
+ create_tag 
+------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'b';
+UPDATE bill SET share = 5 WHERE id = 1;
+UPDATE bill SET share = 0 WHERE id = 2;
+DELETE FROM bill WHERE id = 3;
+INSERT INTO bill (id, amount, share) VALUES (5, 50, 0);
+RESET rowbranch.branch;
+SELECT each FROM bill;
+ERROR:  division by zero
+SELECT pk, op, old_row, new_row FROM rowbranch.diff('b') ORDER BY pk ->> 'id';
+    pk     |   op   |                           old_row                            |                           new_row                           
+-----------+--------+--------------------------------------------------------------+-------------------------------------------------------------
+ {"id": 1} | update | {"id": 1, "share": 0, "twice": 20, "amount": 10}             | {"id": 1, "each": 2, "share": 5, "twice": 20, "amount": 10}
+ {"id": 2} | update | {"id": 2, "each": 10, "share": 2, "twice": 40, "amount": 20} | {"id": 2, "share": 0, "twice": 40, "amount": 20}
+ {"id": 3} | delete | {"id": 3, "each": 10, "share": 3, "twice": 60, "amount": 30} | 
+ {"id": 5} | insert |                                                              | {"id": 5, "share": 0, "twice": 100, "amount": 50}
+(4 rows)
+
+SELECT pk FROM rowbranch.diff('b') WHERE new_row ->> 'each' = '2';
+    pk     
+-----------
+ {"id": 1}
+(1 row)
+
+UPDATE bill SET share = 4 WHERE id IN (1, 2);
+SELECT pk, base_row, branch_row, parent_row FROM rowbranch.conflicts('b') ORDER BY pk ->> 'id';
+    pk     |                           base_row                           |                         branch_row                          |                         parent_row                          
+-----------+--------------------------------------------------------------+-------------------------------------------------------------+-------------------------------------------------------------
+ {"id": 1} | {"id": 1, "share": 0, "twice": 20, "amount": 10}             | {"id": 1, "each": 2, "share": 5, "twice": 20, "amount": 10} | {"id": 1, "each": 2, "share": 4, "twice": 20, "amount": 10}
+ {"id": 2} | {"id": 2, "each": 10, "share": 2, "twice": 40, "amount": 20} | {"id": 2, "share": 0, "twice": 40, "amount": 20}            | {"id": 2, "each": 5, "share": 4, "twice": 40, "amount": 20}
+(2 rows)
+
+SELECT pk, base_row, session_row, branch_row FROM rowbranch.conflicts_from('b') ORDER BY pk ->> 'id';
+    pk     |                           base_row                           |                         session_row                         |                         branch_row                          
+-----------+--------------------------------------------------------------+-------------------------------------------------------------+-------------------------------------------------------------
+ {"id": 1} | {"id": 1, "share": 0, "twice": 20, "amount": 10}             | {"id": 1, "each": 2, "share": 4, "twice": 20, "amount": 10} | {"id": 1, "each": 2, "share": 5, "twice": 20, "amount": 10}
+ {"id": 2} | {"id": 2, "each": 10, "share": 2, "twice": 40, "amount": 20} | {"id": 2, "each": 5, "share": 4, "twice": 40, "amount": 20} | {"id": 2, "share": 0, "twice": 40, "amount": 20}
+(2 rows)
+
+SELECT id, h.tag, h.row_seen FROM unnest(ARRAY[1, 3, 4]) AS id, rowbranch.history('bill', jsonb_build_object('id', id)) AS h;
+ id |  tag   |                           row_seen                           
+----+--------+--------------------------------------------------------------
+  1 | billed | {"id": 1, "share": 0, "twice": 20, "amount": 10}
+  1 |        | {"id": 1, "each": 2, "share": 4, "twice": 20, "amount": 10}
+  3 | billed | {"id": 3, "each": 10, "share": 3, "twice": 60, "amount": 30}
+  3 |        | {"id": 3, "each": 10, "share": 3, "twice": 60, "amount": 30}
+  4 | billed | {"id": 4, "share": 0, "twice": 80, "amount": 40}
+  4 |        | {"id": 4, "share": 0, "twice": 80, "amount": 40}
+(6 rows)
+
+CREATE ROLE regress_rb_reader;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_reader;
+GRANT EXECUTE ON FUNCTION rowbranch.history(regclass, jsonb) TO regress_rb_reader;
+GRANT SELECT (id, amount, share, each) ON bill TO regress_rb_reader;
+SET ROLE regress_rb_reader;
+SELECT row_seen FROM rowbranch.history('bill', '{"id": 1}');
+ERROR:  permission denied for table bill
+RESET ROLE;
+GRANT SELECT (twice) ON bill TO regress_rb_reader;
+SET ROLE regress_rb_reader;
+SELECT row_seen FROM rowbranch.history('bill', '{"id": 1}');
+                          row_seen                           
+-------------------------------------------------------------
+ {"id": 1, "share": 0, "twice": 20, "amount": 10}
+ {"id": 1, "each": 2, "share": 4, "twice": 20, "amount": 10}
+(2 rows)
+
+RESET ROLE;
+DROP OWNED BY regress_rb_reader;
+DROP ROLE regress_rb_reader;
+SELECT rowbranch.resolve('b', tbl, pk, 'theirs', session_row, branch_row) FROM rowbranch.conflicts_from('b');
+ resolve 
+---------
+ 
+ 
+(2 rows)
+
+SELECT rowbranch.merge('b');
+ merge 
+-------
+     4
+(1 row)
+
+SELECT id, amount, share FROM bill ORDER BY id;
+ id | amount | share 
+----+--------+-------
+  1 |     10 |     5
+  2 |     20 |     0
+  4 |     40 |     0
+  5 |     50 |     0
+(4 rows)
+
+SELECT rowbranch.drop_tag('billed'), rowbranch.drop_branch('b');
+ drop_tag | drop_branch 
+----------+-------------
+          | 
+(1 row)
+
+\echo == so is one that a function written in SQL computes, and a timeout inside one ends the statement
+== so is one that a function written in SQL computes, and a timeout inside one ends the statement
+CREATE TABLE stay (id integer PRIMARY KEY, begins timestamp, lasts interval, weight bigint, note text,
+    in_2026 boolean GENERATED ALWAYS AS (((begins + interval '0' + interval '0' + interval '0' + interval '0' + interval '0' + interval '0'
+        + interval '0' + interval '0' + interval '0' + interval '0' + interval '0'), lasts) OVERLAPS (timestamp '2026-01-01', interval '1 year')) VIRTUAL,
+    is_heavy boolean GENERATED ALWAYS AS (factorial(weight) > 100) VIRTUAL);
+INSERT INTO stay (id, begins, lasts, weight) VALUES (1, '2026-03-01', '1 day', 1), (2, '2026-03-01', '300000 years', 9), (3, '2026-03-01', '1 day', 32000);
+SELECT rowbranch.enable('stay');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'b';
+UPDATE stay SET note = 'b' WHERE id < 3;
+SELECT rowbranch.create_branch('over_b', 'b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'over_b';
+UPDATE stay SET note = 'over b' WHERE id = 3;
+RESET rowbranch.branch;
+SELECT new_row FROM rowbranch.diff('b') ORDER BY pk ->> 'id';
+                                                           new_row                                                            
+------------------------------------------------------------------------------------------------------------------------------
+ {"id": 1, "note": "b", "lasts": "@ 1 day", "begins": "2026-03-01T00:00:00", "weight": 1, "in_2026": true, "is_heavy": false}
+ {"id": 2, "note": "b", "lasts": "@ 300000 years", "begins": "2026-03-01T00:00:00", "weight": 9, "is_heavy": true}
+(2 rows)
+
+SET statement_timeout = '100ms';
+SELECT pk FROM rowbranch.diff('over_b');
+ERROR:  canceling statement due to statement timeout
+RESET statement_timeout;
+\echo == a call that is given rows of two tables computes the columns of each
+== a call that is given rows of two tables computes the columns of each
+SELECT rowbranch.row_as_listed(rows[nth]) FROM generate_series(1, 3) AS nth,
+       (SELECT ARRAY[ROW(1, 10, NULL, 5, NULL)::bill, ROW(2, NULL, NULL, 3, NULL, NULL, NULL)::stay, ROW(3, 10, NULL, 0, NULL)::bill]::record[] AS rows OFFSET 0) AS given;
+                                              row_as_listed                                              
+---------------------------------------------------------------------------------------------------------
+ {"id": 1, "each": 2, "share": 5, "twice": 20, "amount": 10}
+ {"id": 2, "note": null, "lasts": null, "begins": null, "weight": 3, "in_2026": null, "is_heavy": false}
+ {"id": 3, "share": 0, "twice": 20, "amount": 10}
+(3 rows)
+
+SELECT rowbranch.drop_branch('over_b'), rowbranch.drop_branch('b');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+\echo == a call that is given a row again after an ALTER TABLE computes the column as it is now, and a collation in one is followed
+== a call that is given a row again after an ALTER TABLE computes the column as it is now, and a collation in one is followed
+CREATE TABLE fare (id integer, code text, label text GENERATED ALWAYS AS (upper(code COLLATE "C")) VIRTUAL, price integer GENERATED ALWAYS AS (id * 2) VIRTUAL);
+INSERT INTO fare VALUES (1, 'child');
+DO $$
+DECLARE
+    given record;
+    listed jsonb;
+BEGIN
+    FOR nth IN 1..2 LOOP
+        SELECT * INTO given FROM (SELECT f AS fare FROM fare f) read;
+        listed := rowbranch.row_as_listed(given.fare);
+        RAISE NOTICE '%', listed;
+        EXECUTE 'ALTER TABLE fare ALTER COLUMN price SET EXPRESSION AS (id * 100)';
+    END LOOP;
+END
+$$;
+NOTICE:  {"id": 1, "code": "child", "label": "CHILD", "price": 2}
+NOTICE:  {"id": 1, "code": "child", "label": "CHILD", "price": 100}
+DROP TABLE bill, stay, fare;
 RESET TimeZone;
 RESET extra_float_digits;
 \set VERBOSITY default

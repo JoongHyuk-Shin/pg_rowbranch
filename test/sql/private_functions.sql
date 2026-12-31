@@ -177,6 +177,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('relay_to_transition_tables',  'trigger'),
   ('resolve',                     'documented call'),
   ('row_as_listed',               'open to every role'),
+  ('row_as_seen',                 'open to every role'),
   ('rows_as',                     'extension body only'),
   ('same_key',                    'open to every role'),
   ('same_key_support',            'open to every role'),
