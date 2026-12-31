@@ -100,6 +100,12 @@ rowbranch_is_row_of_image(PG_FUNCTION_ARGS)
 
 	if (HeapTupleHeaderGetTypeId(image) != HeapTupleHeaderGetTypeId(row))
 		PG_RETURN_BOOL(false);
+	if (HeapTupleHeaderGetTypeId(row) == RECORDOID && HeapTupleHeaderGetNatts(image) != 0 && HeapTupleHeaderGetNatts(row) != 0)
+		ereport(ERROR,
+				(errcode(ERRCODE_DATATYPE_MISMATCH),
+				 errmsg("cannot compare a row with the image of a row that is of no named type")));
+	if (HeapTupleHeaderGetTypeId(row) == RECORDOID)
+		PG_RETURN_BOOL(HeapTupleHeaderGetNatts(image) == HeapTupleHeaderGetNatts(row));
 	columns = lookup_rowtype_tupdesc(HeapTupleHeaderGetTypeId(row), HeapTupleHeaderGetTypMod(row));
 	are_same = are_same_rows(image, row, columns, PG_GETARG_ARRAYTYPE_P(2));
 	ReleaseTupleDesc(columns);

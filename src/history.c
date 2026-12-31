@@ -32,6 +32,7 @@
 #include "utils/rel.h"
 #include "utils/resowner.h"
 #include "utils/snapmgr.h"
+#include "utils/syscache.h"
 #include "utils/xid8.h"
 
 #include "rowbranch.h"
@@ -706,6 +707,11 @@ rowbranch_copy_rows(PG_FUNCTION_ARGS)
 	layer_table = table_open(PG_GETARG_OID(0), RowExclusiveLock);
 	kept = table_slot_create(layer_table, NULL);
 	copied = MakeSingleTupleTableSlot(RelationGetDescr(layer_table), &TTSOpsVirtual);
+	rowbranch_require_storage_table(RelationGetRelid(layer_table), FIRST_COLUMNS_OF_A_LAYER);
+	if (!SearchSysCacheExists1(AUTHOID, PG_GETARG_DATUM(3)))
+		ereport(ERROR,
+				(errcode(ERRCODE_UNDEFINED_OBJECT),
+				 errmsg("role with OID %u does not exist", PG_GETARG_OID(3))));
 	deconstruct_array_builtin(PG_GETARG_ARRAYTYPE_P(1), TIDOID, &places, NULL, &place_count);
 	InitResultRelInfo(layer_info, layer_table, 0, NULL, 0);
 	GetUserIdAndSecContext(&owner, &security_context);
@@ -715,7 +721,8 @@ rowbranch_copy_rows(PG_FUNCTION_ARGS)
 	recording = open_recording(history_trigger_of(layer_table), layer_table);
 	for (int nth = 0; nth < place_count; nth++)
 	{
-		if (!table_tuple_fetch_row_version(layer_table, DatumGetItemPointer(places[nth]), SnapshotAny, kept))
+		if (!ItemPointerIsValid(DatumGetItemPointer(places[nth])) ||
+			!table_tuple_fetch_row_version(layer_table, DatumGetItemPointer(places[nth]), SnapshotAny, kept))
 			elog(ERROR, "a row to copy is gone from \"%s\"", RelationGetRelationName(layer_table));
 		copy_row(recording, layer_info, estate, kept, copied, PG_GETARG_DATUM(2));
 	}

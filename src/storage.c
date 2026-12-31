@@ -832,8 +832,10 @@ rowbranch_copy_generation_expression(PG_FUNCTION_ARGS)
 	int			fixed = PG_GETARG_INT32(3);
 	Relation	table;
 	Relation	beside;
+	int64		beside_attnum = (int64) table_attnum + fixed;
 	AttrMap    *places;
 	Node	   *expression;
+	Bitmapset  *columns_read = NULL;
 	Oid			placeholder_oid;
 	bool		found_whole_row;
 
@@ -842,14 +844,16 @@ rowbranch_copy_generation_expression(PG_FUNCTION_ARGS)
 	table = table_open(table_oid, AccessShareLock);
 	beside = table_open(beside_oid, AccessExclusiveLock);
 	if (table_attnum < 1 || table_attnum > RelationGetDescr(table)->natts ||
-		table_attnum + fixed > RelationGetDescr(beside)->natts ||
+		beside_attnum < 1 || beside_attnum > RelationGetDescr(beside)->natts ||
 		TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->attgenerated == '\0' ||
 		TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->attgenerated !=
-		TupleDescAttr(RelationGetDescr(beside), table_attnum + fixed - 1)->attgenerated)
+		TupleDescAttr(RelationGetDescr(beside), beside_attnum - 1)->attgenerated)
 		ereport(ERROR,
 				(errcode(ERRCODE_DATATYPE_MISMATCH),
-				 errmsg("column %d of \"%s\" is not generated as the column %d of \"%s\"", table_attnum + fixed,
+				 errmsg("column " INT64_FORMAT " of \"%s\" is not generated as the column %d of \"%s\"", beside_attnum,
 						RelationGetRelationName(beside), table_attnum, RelationGetRelationName(table))));
+	pull_varattnos(TupleDescGetDefault(RelationGetDescr(table), table_attnum), 1, &columns_read);
+	require_columns_beside(table, bms_add_member(columns_read, table_attnum - FirstLowInvalidHeapAttributeNumber), beside, fixed);
 	places = make_attrmap(RelationGetDescr(table)->natts);
 	for (int place = 0; place < places->maplen; place++)
 		places->attnums[place] = place + 1 + fixed;
