@@ -5768,6 +5768,14 @@ BEGIN
     in_function refuse_the_row_for_another_parent 'PERFORM rowbranch.hold(held.confrelid, false);' '' ;;
   child_not_written_back_with_the_hint_of_a_merge)
     in_function refuse_children_of_another_parent 'HINT = coalesce(way_on, ' 'HINT = coalesce(NULL, ' ;;
+  foreign_keys_looked_for_where_there_are_none)
+    in_function take_from_branch 'with_keys := EXISTS (' 'with_keys := true OR EXISTS (' ;;
+  keys_that_reference_a_merged_table_not_looked_for)
+    in_function take_from_branch '(c.conrelid = ANY (changed) OR c.confrelid = ANY (changed))' '(c.conrelid = ANY (changed))' ;;
+  keys_of_a_merged_table_not_looked_for)
+    in_function take_from_branch '(c.conrelid = ANY (changed) OR c.confrelid = ANY (changed))' '(c.confrelid = ANY (changed))' ;;
+  checks_waiting_before_a_merge_looked_for_in_no_table)
+    in_function merge_body "WHERE c.contype = 'f' AND c.condeferrable" 'WHERE false' ;;
   branch_given_written_by_a_statement)
     OLD='refuse_writes_of_a_branch_given(query_desc->plannedstmt);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   main_written_while_its_rows_are_taken)

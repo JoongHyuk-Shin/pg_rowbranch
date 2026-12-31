@@ -3042,7 +3042,7 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.take_from_branch(branch text, call text, caller oid, caller_path text, OUT listed bigint, OUT applied bigint, OUT changed regclass[], OUT kept_of text[]) RETURNS record
+CREATE FUNCTION rowbranch.take_from_branch(branch text, call text, caller oid, caller_path text, OUT listed bigint, OUT applied bigint, OUT changed regclass[], OUT kept_of text[], OUT with_keys boolean) RETURNS record
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     merged rowbranch.branch_list := rowbranch.branch_under_a_parent(take_from_branch.branch);
@@ -3105,7 +3105,10 @@ BEGIN
                                      ELSE rowbranch.answered_changes_sql(e.relid, rowbranch.kept_changes_sql(e.relid, kept.changes, merged.source = 'main'), merged.source, merged.name, caller, false)
                                      END) answered(changes)
      WHERE asks_policies OR needed.deletes OR needed.inserts OR cardinality(needed.updated) > 0;
-    SELECT * INTO parents_of FROM rowbranch.parents_before_merging(merged, changed, kept_of);
+    with_keys := EXISTS (SELECT 1 FROM pg_constraint c WHERE c.contype = 'f' AND (c.conrelid = ANY (changed) OR c.confrelid = ANY (changed)));
+    IF with_keys THEN
+        SELECT * INTO parents_of FROM rowbranch.parents_before_merging(merged, changed, kept_of);
+    END IF;
     PERFORM rowbranch.give_from(merged.name, EXISTS (SELECT 1 FROM rowbranch.decisions d WHERE d.taker = merged.source AND d.giver = merged.name));
     IF writes IS NOT NULL THEN
         LOOP
@@ -3150,11 +3153,13 @@ BEGIN
         PERFORM set_config('rowbranch.branch', merged.source, true);
     END IF;
     PERFORM rowbranch.refuse_children_left_behind(merged.source);
-    PERFORM rowbranch.refuse_children_of_another_parent(c, parents_of.children_of[nth], rowbranch.rows_of_sql(c.conrelid, merged.source), rowbranch.rows_of_sql(c.confrelid, merged.source), merged.name, caller, waits_for_others => true),
-            rowbranch.refuse_children_of_another_parent(c, parents_of.giving_way_of[nth], rowbranch.rows_of_sql(c.conrelid, merged.source), rowbranch.rows_of_sql(c.confrelid, merged.source), merged.source, caller, waits_for_others => true)
-       FROM generate_subscripts(parents_of.keys, 1) AS nth JOIN pg_constraint c ON c.oid = parents_of.keys[nth];
-    IF call = 'merge' THEN
-        PERFORM rowbranch.wait_for_rows_of_the_values_gone(c, kept_of[array_position(changed, c.confrelid)]) FROM rowbranch.keys_left_to_the_commit() c WHERE c.confrelid = ANY (changed);
+    IF with_keys THEN
+        PERFORM rowbranch.refuse_children_of_another_parent(c, parents_of.children_of[nth], rowbranch.rows_of_sql(c.conrelid, merged.source), rowbranch.rows_of_sql(c.confrelid, merged.source), merged.name, caller, waits_for_others => true),
+                rowbranch.refuse_children_of_another_parent(c, parents_of.giving_way_of[nth], rowbranch.rows_of_sql(c.conrelid, merged.source), rowbranch.rows_of_sql(c.confrelid, merged.source), merged.source, caller, waits_for_others => true)
+           FROM generate_subscripts(parents_of.keys, 1) AS nth JOIN pg_constraint c ON c.oid = parents_of.keys[nth];
+        IF call = 'merge' THEN
+            PERFORM rowbranch.wait_for_rows_of_the_values_gone(c, kept_of[array_position(changed, c.confrelid)]) FROM rowbranch.keys_left_to_the_commit() c WHERE c.confrelid = ANY (changed);
+        END IF;
     END IF;
 END
 $$;
@@ -3321,14 +3326,16 @@ LANGUAGE plpgsql SET rowbranch.branch = 'main' SET search_path = pg_catalog, pg_
 DECLARE
     taken record;
     merged rowbranch.branch_list;
-    leaves_checks_to_the_commit boolean;
+    leaves_checks_to_the_commit boolean := false;
     new_pin bigint;
     new_layer integer;
     parent rowbranch.branch_list;
 BEGIN
     LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;
     PERFORM rowbranch.hold_changed_tables(merge_body.branch, false, true);
-    leaves_checks_to_the_commit := EXISTS (SELECT 1 FROM rowbranch.keys_left_to_the_commit());
+    IF EXISTS (SELECT 1 FROM pg_constraint c WHERE c.contype = 'f' AND c.condeferrable) THEN
+        leaves_checks_to_the_commit := EXISTS (SELECT 1 FROM rowbranch.keys_left_to_the_commit());
+    END IF;
     taken := rowbranch.take_from_branch(merge_body.branch, 'merge', caller, caller_path);
     leaves_checks_to_the_commit := leaves_checks_to_the_commit OR rowbranch.has_run_an_action();
     merged := rowbranch.branch_under_a_parent(merge_body.branch);
@@ -3355,7 +3362,9 @@ BEGIN
            common_pin = NULL
      WHERE b.name = merge_body.branch;
     PERFORM rowbranch.refuse_values_left_to_the_commit(merged.name);
-    PERFORM rowbranch.refuse_keys_broken_by_merging(merged, taken.changed, taken.kept_of, caller);
+    IF taken.with_keys THEN
+        PERFORM rowbranch.refuse_keys_broken_by_merging(merged, taken.changed, taken.kept_of, caller);
+    END IF;
     IF leaves_checks_to_the_commit THEN
         PERFORM rowbranch.refuse_keys_left_to_the_commit(merged.name);
     END IF;

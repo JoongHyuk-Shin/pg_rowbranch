@@ -253,7 +253,11 @@ SELECT rowbranch.merge('shapes');
 \set VERBOSITY default
 SELECT count(*) AS changes_left FROM rowbranch.diff('shapes');
 DROP RULE keeps_out ON line;
+BEGIN;
+SET LOCAL track_functions = 'all';
 SELECT rowbranch.merge('shapes');
+SELECT count(*) AS functions_that_look_for_foreign_keys FROM pg_stat_xact_user_functions WHERE funcname IN ('keys_left_to_the_commit', 'parents_before_merging', 'refuse_keys_broken_by_merging');
+COMMIT;
 SELECT qty FROM line;
 SET rowbranch.branch = 'shapes';
 INSERT INTO room VALUES ('[5,6)', '[2026-01-01,2026-02-01)', 'branch'), ('[6,7)', '[2026-01-01,2026-02-01)', 'new');
