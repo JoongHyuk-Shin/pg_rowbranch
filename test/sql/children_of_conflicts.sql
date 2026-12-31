@@ -410,6 +410,98 @@ SELECT * FROM listed('game');
 SELECT rowbranch.merge('game') AS rows_game_changed;
 SELECT * FROM ball LEFT JOIN throw ON ball = ball.id;
 
+\echo == a child is not written back for another row than the one it referenced
+CREATE TABLE berth (id integer PRIMARY KEY, number integer UNIQUE, boat text);
+CREATE TABLE sailor (id integer PRIMARY KEY, berth integer REFERENCES berth (number) ON UPDATE CASCADE ON DELETE CASCADE, note text);
+INSERT INTO berth VALUES (1, 10, 'ann'), (2, 20, 'bob'), (3, 30, 'cy');
+INSERT INTO sailor VALUES (1, 10, 'made');
+SELECT rowbranch.enable('berth'), rowbranch.enable('sailor'), rowbranch.create_branch('port');
+CREATE FUNCTION tried(on_main text, on_port text, called_on text, VARIADIC calls text[]) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    call text;
+    boats text;
+    answers text[] := '{}';
+BEGIN
+    PERFORM set_config('rowbranch.branch', 'main', true);
+    EXECUTE on_main;
+    PERFORM set_config('rowbranch.branch', 'port', true);
+    EXECUTE on_port;
+    PERFORM set_config('rowbranch.branch', called_on, true);
+    FOREACH call IN ARRAY calls LOOP
+        BEGIN
+            EXECUTE 'SELECT rowbranch.' || call;
+            SELECT coalesce(string_agg(boat, ' '), 'none') INTO boats FROM sailor JOIN berth ON number = berth;
+            answers := answers || boats;
+        EXCEPTION WHEN OTHERS THEN
+            answers := answers || (SQLSTATE || CASE SQLERRM WHEN 'update or delete on table "berth" violates foreign key constraint "sailor_berth_fkey" on table "sailor"' THEN '' ELSE ' ' || SQLERRM END);
+        END;
+    END LOOP;
+    RAISE EXCEPTION USING ERRCODE = 'RB000', MESSAGE = array_to_string(answers, ', ');
+EXCEPTION WHEN SQLSTATE 'RB000' THEN
+    RETURN SQLERRM;
+END
+$$;
+\set hands_over 'UPDATE berth SET number = 11 WHERE id = 1; UPDATE berth SET number = 10 WHERE id = 3;'
+\set replaces 'DELETE FROM berth WHERE id = 1; INSERT INTO berth VALUES (5, 10, ''eve'');'
+\set points_at_the_new_one 'UPDATE sailor SET berth = 20; UPDATE berth SET number = 11 WHERE id = 1; UPDATE berth SET number = 10 WHERE id = 3; UPDATE sailor SET berth = 10, note = ''of cy'';'
+\set points_at_a_row_added 'DELETE FROM sailor; UPDATE berth SET number = 11 WHERE id = 1; INSERT INTO berth VALUES (8, 10, ''new''); INSERT INTO sailor VALUES (1, 10, ''of new'');'
+\set of_port 'resolve(''port'', ''sailor'', ''{"id": 1}'', ''theirs'')'
+\set of_main 'resolve(''main'', ''sailor'', ''{"id": 1}'', ''theirs'')'
+SELECT tried(:'replaces', 'UPDATE berth SET boat = ''ann of port'' WHERE id = 1; UPDATE sailor SET note = ''port''', 'main',
+             'resolve(''port'', ''berth'', ''{"id": 1}'', ''mine'')', :'of_port') AS row_replaced_on_main,
+       tried('UPDATE berth SET boat = ''ann of main'' WHERE id = 1; UPDATE sailor SET note = ''main''', :'replaces', 'port',
+             'resolve(''main'', ''berth'', ''{"id": 1}'', ''mine'')', :'of_main') AS row_replaced_on_port;
+SELECT tried('DELETE FROM sailor; ' || :'hands_over', 'UPDATE sailor SET note = ''port''', 'main', :'of_port', 'merge(''port'')') AS value_handed_over_on_main,
+       tried('UPDATE sailor SET note = ''main''', 'DELETE FROM sailor; ' || :'hands_over', 'port', :'of_main', 'merge_from(''main'')') AS value_handed_over_on_port;
+SELECT tried('UPDATE sailor SET berth = 30; UPDATE berth SET number = 21 WHERE id = 2; UPDATE berth SET number = 20 WHERE id = 1', 'UPDATE sailor SET berth = 20', 'main', :'of_port') AS reference_alone_on_main,
+       tried('UPDATE sailor SET berth = 20', 'UPDATE sailor SET berth = 30; UPDATE berth SET number = 21 WHERE id = 2; UPDATE berth SET number = 20 WHERE id = 1', 'port', :'of_main') AS reference_alone_on_port;
+SELECT tried('DELETE FROM sailor', :'points_at_the_new_one', 'main', :'of_port', 'merge(''port'')') AS handed_over_by_port,
+       tried(:'points_at_the_new_one', 'DELETE FROM sailor', 'port', :'of_main', 'merge_from(''main'')') AS handed_over_by_main,
+       tried('DELETE FROM sailor', :'points_at_a_row_added', 'main', :'of_port', 'merge(''port'')') AS given_to_a_row_added_by_port;
+SELECT tried('UPDATE sailor SET berth = 20; ' || :'hands_over' || 'UPDATE sailor SET berth = 10, note = ''main''', 'UPDATE sailor SET note = ''port''', 'main', :'of_port', 'merge(''port'')') AS both_read_the_value,
+       tried('DELETE FROM sailor; UPDATE berth SET number = 31 WHERE id = 3', :'points_at_the_new_one', 'main', 'resolve(''port'', ''berth'', ''{"id": 3}'', ''mine'')', :'of_port', 'merge(''port'')') AS value_not_taken_by_main;
+\set gives_it_to_bob 'DELETE FROM sailor; UPDATE berth SET number = 11 WHERE id = 1; UPDATE berth SET number = 10 WHERE id = 2;'
+\set bob_of_port 'resolve(''port'', ''berth'', ''{"id": 2}'', ''theirs'')'
+SELECT tried(:'gives_it_to_bob', :'points_at_the_new_one', 'main', :'of_port', 'merge(''port'')') AS handed_to_two_rows,
+       tried(:'gives_it_to_bob' || 'UPDATE berth SET number = 31 WHERE id = 3', :'points_at_the_new_one', 'main', 'resolve(''port'', ''berth'', ''{"id": 3}'', ''mine'')', :'of_port') AS handed_to_two_rows_and_kept,
+       tried('DELETE FROM sailor; ' || :'hands_over', :'points_at_the_new_one', 'main', :'of_port', 'merge(''port'')') AS handed_to_one_row;
+SELECT tried(:'gives_it_to_bob', :'points_at_the_new_one' || 'UPDATE berth SET number = 21 WHERE id = 2', 'main', :'of_port', :'bob_of_port') AS holder_moved_with_its_children;
+ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) ON DELETE SET NULL;
+SELECT tried(:'gives_it_to_bob', :'points_at_the_new_one' || 'DELETE FROM berth WHERE id = 2', 'main', :'of_port', :'bob_of_port') AS holder_deleted_with_set_null;
+ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) DEFERRABLE INITIALLY DEFERRED;
+SELECT tried(:'gives_it_to_bob', :'points_at_the_new_one' || 'UPDATE berth SET number = 21 WHERE id = 2', 'main', :'of_port', :'bob_of_port', :'of_port', 'merge(''port'')') AS holder_decided_first;
+ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) ON UPDATE CASCADE ON DELETE CASCADE;
+SET session_replication_role = replica;
+SELECT tried('DELETE FROM sailor; ' || :'hands_over', 'UPDATE sailor SET note = ''port''', 'main', :'of_port', 'merge(''port'')') AS no_key_asked;
+RESET session_replication_role;
+SET rowbranch.branch = 'port';
+UPDATE sailor SET note = 'port';
+RESET rowbranch.branch;
+DELETE FROM sailor;
+UPDATE berth SET number = 11 WHERE id = 1;
+UPDATE berth SET number = 10 WHERE id = 3;
+\set VERBOSITY default
+SELECT rowbranch.resolve('port', 'sailor', '{"id": 1}', 'theirs');
+\set VERBOSITY terse
+SELECT rowbranch.resolve('port', 'sailor', '{"id": 1}', 'mine');
+SELECT rowbranch.merge('port') AS rows_port_changed;
+
+CREATE TABLE quay (id integer PRIMARY KEY, number integer UNIQUE);
+CREATE TABLE cargo (id integer PRIMARY KEY, quay integer REFERENCES quay (number) ON DELETE CASCADE, note text);
+INSERT INTO quay SELECT n, n FROM generate_series(1, 5000) AS n;
+INSERT INTO cargo VALUES (1, 7, 'made');
+SELECT rowbranch.enable('quay'), rowbranch.enable('cargo'), rowbranch.create_branch('harbour');
+VACUUM ANALYZE quay;
+SET rowbranch.branch = 'harbour';
+UPDATE cargo SET note = 'harbour';
+RESET rowbranch.branch;
+DELETE FROM cargo;
+BEGIN;
+SELECT seq_scan AS scans_before FROM pg_stat_xact_user_tables WHERE relid = 'quay'::regclass \gset
+SELECT rowbranch.resolve('harbour', 'cargo', '{"id": 1}', 'theirs');
+SELECT seq_scan - :scans_before AS whole_reads_of_quay FROM pg_stat_xact_user_tables WHERE relid = 'quay'::regclass;
+COMMIT;
+
 \echo == a key is not given back without the rows that ON UPDATE SET NULL changed
 CREATE TABLE dial (id integer PRIMARY KEY, turns integer, points_at integer GENERATED ALWAYS AS (turns % 10) STORED UNIQUE);
 CREATE TABLE hand (id integer PRIMARY KEY, dial integer REFERENCES dial (points_at) ON UPDATE SET NULL);
@@ -459,7 +551,7 @@ SELECT rowbranch.merge('kiln');
 RESET ROLE;
 SELECT 2::glaze AS made_by_a_superuser;
 
-SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('b', 'c', 'd', 'board', 'film', 'game', 'clock', 'kiln');
+SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('b', 'c', 'd', 'board', 'film', 'game', 'port', 'harbour', 'clock', 'kiln');
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'shop'::regnamespace);
 
 \echo == a row set aside is listed while the server forgets each table it looked up

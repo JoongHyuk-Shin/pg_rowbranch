@@ -3253,7 +3253,8 @@ LANGUAGE sql STABLE AS $$
                   rowbranch.key_list(held.confrelid, 'rowbranch.same_key(pk.%1$I, (x.rb_now).%1$I)', ' AND '))
 $$;
 
-CREATE FUNCTION rowbranch.refuse_children_of_another_parent(held pg_constraint, children_and_parents text, children text, parents text, side text, caller oid, waits_for_others boolean DEFAULT false) RETURNS void
+CREATE FUNCTION rowbranch.refuse_children_of_another_parent(held pg_constraint, children_and_parents text, children text, parents text, side text, caller oid, waits_for_others boolean DEFAULT false,
+                                                            way_on text DEFAULT NULL) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
     names text := (SELECT string_agg(a.attname, ', ' ORDER BY k.position) FROM unnest(held.confkey) WITH ORDINALITY AS k(attnum, position)
@@ -3287,7 +3288,7 @@ BEGIN
         RAISE EXCEPTION 'update or delete on table "%" violates foreign key constraint "%" on table "%"', parent, held.conname, child
             USING ERRCODE = '23503', SCHEMA = (SELECT c.relnamespace::regnamespace::text FROM pg_class c WHERE c.oid = held.conrelid), TABLE = child, CONSTRAINT = held.conname,
                   DETAIL = format('Key%s is referenced from table "%s" on branch "%s", and on the other side another row of "%s" took that key.', shown, child, side, parent),
-                  HINT = format('In a session on "%s", delete the rows of "%s" that reference it, or let them reference another row, and merge again.', side, child);
+                  HINT = coalesce(way_on, format('In a session on "%s", delete the rows of "%s" that reference it, or let them reference another row, and merge again.', side, child));
     END IF;
 END
 $$;
@@ -4028,10 +4029,40 @@ BEGIN
     IF keep = 'theirs' THEN
         PERFORM rowbranch.refuse_keys_compared_by_names_beside(tbl, caller, taker, 'resolve', met.deletes, met.inserts, met.updated);
         PERFORM rowbranch.write_the_row_of_the_other(tbl, kept, mine, theirs, met.deletes, met.inserts, met.updated, caller, caller_path);
+        PERFORM rowbranch.refuse_the_row_for_another_parent(tbl, compared, format('SELECT (x.%I).* FROM %I x', theirs, kept), taker, giver, met.inserts, met.updated, caller);
         INSERT INTO rowbranch.decisions (taker, giver, tbl, pk, is_written_back, was_changed_by_the_giver) SELECT taker, giver, tbl::oid, key_written_back, true, was_changed_by_the_giver
          WHERE met.inserts AND EXISTS (SELECT 1 FROM rowbranch.keys_that_take_rows_along() c WHERE c.confrelid = tbl)
             ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET was_changed_by_the_giver = EXCLUDED.was_changed_by_the_giver;
     END IF;
+END
+$$;
+
+CREATE FUNCTION rowbranch.refuse_the_row_for_another_parent(tbl regclass, compared rowbranch.branch_list, row_of_the_giver text, taker text, giver text, inserts boolean, updated text[],
+                                                           caller oid) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    held pg_constraint;
+    parent_beside_a_new_holder text;
+BEGIN
+    IF current_setting('session_replication_role') = 'replica' THEN
+        RETURN;
+    END IF;
+    PERFORM set_config('rowbranch.branch', compared.source, true);
+    FOR held IN SELECT c.* FROM rowbranch.keys_a_parent_can_hand_over(ARRAY[tbl], ARRAY(SELECT e.relid FROM rowbranch.enabled e)) c
+                 WHERE inserts OR rowbranch.is_made_of_one_of(tbl, c.conkey, updated) LOOP
+        PERFORM rowbranch.hold(held.confrelid, false);
+        parent_beside_a_new_holder := format(
+            'SELECT p.* FROM (%s) fk CROSS JOIN LATERAL (SELECT * FROM (%s) pk WHERE %s) p'
+            ' WHERE NOT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) pk WHERE %s) h CROSS JOIN LATERAL (SELECT 1 FROM (%s) o WHERE %s AND NOT %s OFFSET 0) held_it_before)',
+            row_of_the_giver, rowbranch.rows_of_sql(held.confrelid, giver), rowbranch.same_key_values_sql(held, 'fk', 'pk'),
+            rowbranch.rows_of_sql(held.confrelid, taker), rowbranch.same_key_values_sql(held, 'fk', 'pk'), rowbranch.common_point_sql(held.confrelid, compared),
+            rowbranch.key_list(held.confrelid, 'rowbranch.same_key(o.%1$I, h.%1$I)', ' AND '), rowbranch.differs_in_columns_sql(held.confrelid, held.confkey, 'o.%I', 'h.%I'));
+        PERFORM rowbranch.refuse_children_of_another_parent(
+            held, rowbranch.keep_parents(held, rowbranch.children_and_parents_sql(held, row_of_the_giver, parent_beside_a_new_holder)),
+            rowbranch.rows_of_sql(tbl, taker), rowbranch.rows_of_sql(held.confrelid, taker), giver, caller,
+            way_on => format('If the row of "%s" that has the key on "%s" is in conflict, decide it first. Otherwise decide this row with ''mine'', or let it reference another row in a session on "%s".',
+                             (SELECT c.relname FROM pg_class c WHERE c.oid = held.confrelid), taker, giver));
+    END LOOP;
 END
 $$;
 
@@ -4392,7 +4423,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.is_to_be_asked_about(regclass), rowbranch.r
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_in_conflict(rowbranch.branch_list, text, text, oid, text, text, regclass, jsonb, boolean), rowbranch.rows_taken_along(rowbranch.branch_list, text, text, oid, regclass[], text[], bigint, regclass[], regclass, jsonb, boolean), rowbranch.decided_rows_taken_along(rowbranch.branch_list, text, text, oid, text, bigint), rowbranch.has_kept_rows(oid, text), rowbranch.refuse_rows_that_followed_the_row(regclass, rowbranch.branch_list, text, text, text, text[], oid), rowbranch.count_changes_left_out(regclass, text, oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.answered_changes_sql(regclass, text, text, text, oid, boolean), rowbranch.computes_from_rows(regclass), rowbranch.copy_rows(regclass, tid[], integer, oid, text), rowbranch.changes_of_the_source_sql(regclass, text, rowbranch.branch_list, bigint, integer[], bigint[], text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text), rowbranch.image_of(record) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.parents_before_merging(rowbranch.branch_list, regclass[], text[]), rowbranch.keep_parents(pg_constraint, text), rowbranch.refuse_children_of_another_parent(pg_constraint, text, text, text, text, oid, boolean), rowbranch.wait_for_rows_of_the_values_gone(pg_constraint, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.parents_before_merging(rowbranch.branch_list, regclass[], text[]), rowbranch.keep_parents(pg_constraint, text), rowbranch.refuse_children_of_another_parent(pg_constraint, text, text, text, text, oid, boolean, text), rowbranch.refuse_the_row_for_another_parent(regclass, rowbranch.branch_list, text, text, text, boolean, text[], oid), rowbranch.wait_for_rows_of_the_values_gone(pg_constraint, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_rows_of(regclass, integer, boolean), rowbranch.alter_as_the_owner(regclass, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.copy_that_holds(regclass), rowbranch.what_copies_are_lost_to(oid[]), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, text, text, regclass[]), rowbranch.record_history(), rowbranch.record_truncate(), rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.take_pin_of_a_tag(), rowbranch.oids_of_enabled_tables(), rowbranch.next_layer(), rowbranch.delete_versions_not_read(), rowbranch.forget_plans(regclass) FROM PUBLIC;

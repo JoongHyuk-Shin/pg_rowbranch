@@ -114,6 +114,19 @@ beside "select from hook where id = 3 for update" "select from hook where id = 4
 q -c "set rowbranch.branch = cloakroom" -c "update hook set place = 96 where id = 6" -c "update hook set place = 40 where id = 7"
 beside "insert into coat values (4, 40)" commit "select from rowbranch.merge('cloakroom')" "ERROR:  23503"
 q > /dev/null <<SQL
+create table pier (id int primary key, number int unique, note text);
+create table boat (id int primary key, pier int references pier (number) on delete cascade, note text);
+insert into pier values (1, 10);
+insert into boat values (1, 10);
+select rowbranch.enable('pier'), rowbranch.enable('boat');
+select rowbranch.create_branch('marina');
+set rowbranch.branch = 'marina';
+update boat set note = 'marina';
+reset rowbranch.branch;
+delete from boat;
+SQL
+beside "alter table pier drop column note" commit "begin isolation level repeatable read; select rowbranch.resolve('marina', 'boat', '{\"id\": 1}', 'theirs')" "ERROR:  40001"
+q > /dev/null <<SQL
 create table code (id int primary key, code text unique);
 insert into code values (1, 'a'), (2, 'b');
 create table coded (id int primary key, code text references code (code) on update cascade, note text);

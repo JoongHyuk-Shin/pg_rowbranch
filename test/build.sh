@@ -5742,6 +5742,32 @@ BEGIN
     in_function is_set_back_sql 'rowbranch.columns_by_rule(tbl, false) AS without_a_rule(names)' '(SELECT NULL::text[]) AS without_a_rule(names)' ;;
   source_read_as_of_now_by_merge_from)
     in_function rows_of_the_source_sql 'CASE WHEN source_pin IS NOT NULL THEN' 'CASE WHEN false THEN' ;;
+  child_written_back_for_another_row)
+    in_function decide_between 'PERFORM rowbranch.refuse_the_row_for_another_parent(' 'PERFORM (' ;;
+  child_not_written_back_while_any_other_row_has_the_value)
+    in_function refuse_the_row_for_another_parent 'WHERE NOT EXISTS (' 'WHERE true OR NOT EXISTS (' ;;
+  child_written_back_where_both_sides_handed_the_value_over)
+    in_function refuse_the_row_for_another_parent 'WHERE NOT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) pk WHERE %s) h' 'WHERE EXISTS (SELECT 1 FROM (SELECT p.* FROM (%s) pk WHERE %s) h' ;;
+  child_written_back_for_a_row_that_had_another_value)
+    in_function refuse_the_row_for_another_parent 'WHERE %s AND NOT %s OFFSET 0)' 'WHERE %s AND (true OR NOT %s) OFFSET 0)' ;;
+  child_written_back_for_any_value_a_row_had_before)
+    in_function refuse_the_row_for_another_parent 'rowbranch.same_key(o.%1$I, h.%1$I)' 'true' ;;
+  child_not_written_back_where_both_sides_have_the_parent)
+    in_function refuse_children_of_another_parent "rowbranch.key_list(held.confrelid, 'rowbranch.same_key(pk.%1\$I, (x.rb_parent).%1\$I)', ' AND '));" "CASE WHEN way_on IS NULL THEN rowbranch.key_list(held.confrelid, 'rowbranch.same_key(pk.%1\$I, (x.rb_parent).%1\$I)', ' AND ') ELSE 'false' END);" ;;
+  child_written_back_asked_about_with_main_read_as_the_branch)
+    in_function refuse_the_row_for_another_parent "PERFORM set_config('rowbranch.branch', compared.source, true);" '' ;;
+  reference_written_alone_not_asked_about)
+    in_function refuse_the_row_for_another_parent 'inserts OR rowbranch.is_made_of_one_of(tbl, c.conkey, updated)' 'inserts' ;;
+  reference_left_alone_asked_about_by_resolve)
+    in_function refuse_the_row_for_another_parent 'WHERE inserts OR' 'WHERE true OR' ;;
+  child_written_back_asked_about_without_the_keys)
+    in_function refuse_the_row_for_another_parent "= 'replica'" "= 'none'" ;;
+  common_point_read_whole_for_a_child_written_back)
+    in_function refuse_the_row_for_another_parent 'AND NOT %s OFFSET 0)' 'AND NOT %s)' ;;
+  parent_of_a_child_written_back_not_held)
+    in_function refuse_the_row_for_another_parent 'PERFORM rowbranch.hold(held.confrelid, false);' '' ;;
+  child_not_written_back_with_the_hint_of_a_merge)
+    in_function refuse_children_of_another_parent 'HINT = coalesce(way_on, ' 'HINT = coalesce(NULL, ' ;;
   branch_given_written_by_a_statement)
     OLD='refuse_writes_of_a_branch_given(query_desc->plannedstmt);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   main_written_while_its_rows_are_taken)
