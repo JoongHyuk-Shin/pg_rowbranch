@@ -772,12 +772,12 @@ SELECT rowbranch.enable('indexed');
 SELECT made_as FROM copies WHERE of_table = 'indexed'::regclass ORDER BY made_as COLLATE "C";
 SELECT rowbranch.create_branch('reader');
 CREATE INDEX indexed_w ON indexed (w);
-SELECT count(*), count(*) FILTER (WHERE made_as LIKE '%w)') AS on_w FROM copies WHERE of_table = 'indexed'::regclass;
+SELECT count(*), count(*) FILTER (WHERE made_as LIKE '%w)%') AS on_w FROM copies WHERE of_table = 'indexed'::regclass;
 DROP INDEX indexed_w;
-SELECT count(*), count(*) FILTER (WHERE made_as LIKE '%w)') AS on_w FROM copies WHERE of_table = 'indexed'::regclass;
+SELECT count(*), count(*) FILTER (WHERE made_as LIKE '%w)%') AS on_w FROM copies WHERE of_table = 'indexed'::regclass;
 CREATE INDEX indexed_w ON indexed (w);
 DROP INDEX CONCURRENTLY indexed_w;
-SELECT count(*), count(*) FILTER (WHERE made_as LIKE '%w)') AS on_w FROM copies WHERE of_table = 'indexed'::regclass;
+SELECT count(*), count(*) FILTER (WHERE made_as LIKE '%w)%') AS on_w FROM copies WHERE of_table = 'indexed'::regclass;
 SET ROLE regress_rb_migrator;
 DROP INDEX CONCURRENTLY indexed_h;
 RESET ROLE;
@@ -791,6 +791,92 @@ SELECT count(*) FROM copies WHERE of_table = 'indexed'::regclass;
 SELECT rowbranch.drop_branch('reader');
 ALTER TABLE indexed ALTER COLUMN w TYPE bigint;
 SELECT count(*) FROM copies WHERE of_table = 'indexed'::regclass;
+
+\echo == a copy beside the history leaves out the records of absent rows, unless it is on a later column of the key
+CREATE TABLE member (org integer, person integer, joined integer, PRIMARY KEY (org, person) INCLUDE (joined));
+CREATE INDEX member_joined ON member (joined);
+CREATE INDEX member_joined_person ON member (joined) INCLUDE (person);
+CREATE INDEX member_org_joined ON member (org, joined);
+CREATE INDEX member_person ON member (person);
+INSERT INTO member SELECT org, person, person % 50 FROM generate_series(1, 30) org, generate_series(1, 200) person;
+SELECT rowbranch.enable('member');
+SELECT made_as FROM copies WHERE of_table = 'member'::regclass AND made_as LIKE '%hist\_N\_copy%' ORDER BY made_as COLLATE "C";
+SELECT rowbranch.create_branch('joins');
+INSERT INTO member SELECT org, person, person % 50 FROM generate_series(31, 60) org, generate_series(1, 200) person;
+UPDATE member SET joined = joined + 1 WHERE org = 1;
+DELETE FROM member WHERE org = 2;
+SET rowbranch.branch = 'joins';
+INSERT INTO member SELECT 61, person, person % 50 FROM generate_series(1, 200) person;
+SELECT rowbranch.create_branch('under_joins', 'joins');
+INSERT INTO member SELECT org, person, person % 50 FROM generate_series(62, 90) org, generate_series(1, 200) person;
+UPDATE member SET joined = joined + 1 WHERE org IN (3, 61);
+DELETE FROM member WHERE org = 4;
+RESET rowbranch.branch;
+\set ECHO none
+SELECT format('ANALYZE %s, %s, %s', history, layer, layer_history) FROM rowbranch.enabled WHERE relid = 'member'::regclass \gexec
+\set ECHO all
+CREATE FUNCTION read_on(branch text, condition text, OUT read_whole text, OUT read_by_an_index text, OUT searches_of_a_key_index_without_its_first_column bigint) LANGUAGE plpgsql AS $$
+DECLARE
+    counted text := format('SELECT concat(count(*), '' rows of '', count(DISTINCT org), '' orgs'') FROM member WHERE %s', condition);
+    line text;
+    is_of_a_key_index boolean := false;
+BEGIN
+    PERFORM set_config('rowbranch.branch', branch, true), set_config('enable_indexscan', 'off', true), set_config('enable_bitmapscan', 'off', true);
+    EXECUTE counted INTO read_whole;
+    PERFORM set_config('enable_indexscan', 'on', true), set_config('enable_bitmapscan', 'on', true), set_config('enable_seqscan', 'off', true);
+    EXECUTE counted INTO read_by_an_index;
+    searches_of_a_key_index_without_its_first_column := 0;
+    FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || counted LOOP
+        IF is_of_a_key_index AND line !~ 'Index Cond: .*\(org = ' THEN
+            searches_of_a_key_index_without_its_first_column := searches_of_a_key_index_without_its_first_column + 1;
+        END IF;
+        is_of_a_key_index := line ~ 'Scan (using|on) l?hist_[0-9]+_key';
+    END LOOP;
+    PERFORM set_config('enable_seqscan', 'on', true);
+END
+$$;
+SELECT * FROM read_on('joins', 'joined = 7');
+SELECT * FROM read_on('joins', 'person = 7');
+SELECT * FROM read_on('under_joins', 'joined = 7');
+SELECT * FROM read_on('under_joins', 'person = 7');
+SELECT rowbranch.drop_branch('under_joins'), rowbranch.drop_branch('joins');
+DROP FUNCTION read_on(text, text);
+DROP TABLE member;
+
+\echo == a read by the key searches the history by the key, also where an ANALYZE found the records of absent rows alone in it
+CREATE TABLE sown (id integer PRIMARY KEY, v integer);
+CREATE INDEX sown_v ON sown (v);
+INSERT INTO sown SELECT i, i FROM generate_series(1, 1000) i;
+SELECT rowbranch.enable('sown');
+SELECT rowbranch.create_tag('before_sowing'), rowbranch.create_branch('sowing');
+INSERT INTO sown SELECT i, i FROM generate_series(1001, 3000) i;
+SET rowbranch.branch = 'sowing';
+SELECT rowbranch.create_branch('under_sowing', 'sowing');
+INSERT INTO sown SELECT i, i FROM generate_series(1001, 3000) i;
+RESET rowbranch.branch;
+CREATE FUNCTION history_searched_on(branch text) RETURNS TABLE (history text, by_the_index text) LANGUAGE plpgsql AS $$
+DECLARE
+    line text;
+BEGIN
+    PERFORM set_config('rowbranch.branch', branch, true);
+    FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) SELECT v FROM sown WHERE id = 500' LOOP
+        IF line ~ 'Scan .*\ml?hist_' AND line !~ 'Bitmap Heap Scan' THEN
+            history := substring(line FROM '\m(l?hist)_');
+            by_the_index := coalesce(substring(line FROM '(?:using|on) l?hist_[0-9]+_(key|copy)'), 'none');
+            RETURN NEXT;
+        END IF;
+    END LOOP;
+END
+$$;
+\set ECHO none
+SELECT format('ANALYZE %s, %s', history, layer_history) FROM rowbranch.enabled WHERE relid = 'sown'::regclass \gexec
+\set ECHO all
+SELECT DISTINCT * FROM history_searched_on('before_sowing');
+SELECT DISTINCT * FROM history_searched_on('under_sowing') ORDER BY history;
+SELECT rowbranch.drop_branch('under_sowing'), rowbranch.drop_branch('sowing'), rowbranch.drop_tag('before_sowing');
+DROP FUNCTION history_searched_on(text);
+DROP TABLE sown;
+
 CREATE TABLE singled (id integer PRIMARY KEY, code text, tag text, note text);
 INSERT INTO singled VALUES (1, 'c1', 't1', 'x'), (2, 'c2', 't2', 'x'), (3, 'c3', 't3', 'y');
 SELECT rowbranch.enable('singled');

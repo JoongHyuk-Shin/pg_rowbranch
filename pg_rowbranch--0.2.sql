@@ -174,6 +174,8 @@ BEGIN
     EXECUTE format('ALTER TABLE rowbranch_storage.%I RENAME TO %I', last_made_as, layer_history_name);
     EXECUTE format('CREATE INDEX %I ON rowbranch_storage.%I (rb_layer, %s%s', layer_history_name || '_key', layer_history_name, key_columns,
                    CASE WHEN key_count + 2 <= current_setting('max_index_keys')::integer THEN ', rb_died_seq DESC) WITH (deduplicate_items = off)' ELSE ')' END);
+    EXECUTE format('ALTER TABLE rowbranch_storage.%I ALTER COLUMN rb_absent SET STATISTICS 0', history_name);
+    EXECUTE format('ALTER TABLE rowbranch_storage.%I ALTER COLUMN rb_absent SET STATISTICS 0', layer_history_name);
     EXECUTE format('ALTER TABLE rowbranch_storage.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_name);
     EXECUTE format('ALTER TABLE rowbranch_storage.%I ALTER COLUMN rb_layer SET STATISTICS 0', layer_history_name);
     PERFORM pg_restore_attribute_stats('schemaname', 'rowbranch_storage', 'relname', layer_name, 'attname', 'rb_layer', 'inherited', false, 'null_frac', 0::real, 'avg_width', 4, 'n_distinct', 1::real);

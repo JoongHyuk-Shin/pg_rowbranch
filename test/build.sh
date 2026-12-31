@@ -1606,8 +1606,7 @@ case "$mutation" in
     sed -i 's/^\tcopy->iswithoutoverlaps = false;$/\tcopy->iswithoutoverlaps = copy->nulls_not_distinct = false;/' src/storage.c
     grep -c '^	copy->iswithoutoverlaps = copy->nulls_not_distinct = false;$' src/storage.c ;;
   copies_beside_keep_the_predicate)
-    sed -i 's/^\t\tcopy->whereClause = NULL;$/\t\t(void) copy;/' src/storage.c
-    grep -c '^		(void) copy;$' src/storage.c ;;
+    OLD='		copy->whereClause = leaves_absences_out ?' NEW='		if (copy->whereClause == NULL) copy->whereClause = leaves_absences_out ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   expressions_of_a_copy_read_the_places_of_the_table)
     sed -i 's/^\t\tplaces->attnums\[place\] = place + 1 + fixed_columns;$/\t\tplaces->attnums[place] = place + 1 + fixed_columns * 0;/' src/storage.c
     grep -c 'place + 1 + fixed_columns \* 0;$' src/storage.c ;;
@@ -7286,6 +7285,16 @@ BEGIN
     OLD=' && !(rowbranch_commands_stated(writer) & 1 << CMD_INSERT) &&' NEW=' &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_that_a_trigger_gives_not_asked_about)
     OLD='		!rowbranch_trigger_may_assign(rowbranch_table_of_the_layer(writer->resultRelInfo->ri_RelationDesc)))' NEW='		true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  absences_left_out_of_a_copy_that_looks_for_them)
+    OLD=' && !has_a_later_column_of_the_key(table, index_of_the_table);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  included_columns_of_an_index_taken_for_those_it_searches)
+    OLD='for (int place = 0; place < IndexRelationGetNumberOfKeyAttributes(index); place++)' NEW='for (int place = 0; place < IndexRelationGetNumberOfAttributes(index); place++)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  included_columns_of_the_key_taken_for_the_key)
+    OLD='of_the_key < IndexRelationGetNumberOfKeyAttributes(key)' NEW='of_the_key < IndexRelationGetNumberOfAttributes(key)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  absences_of_main_counted_by_an_analyze)
+    in_function enable_body 'ALTER COLUMN rb_absent SET STATISTICS 0'\'', history_name)' 'ALTER COLUMN rb_absent SET STATISTICS -1'\'', history_name)' ;;
+  absences_of_a_branch_counted_by_an_analyze)
+    in_function enable_body 'ALTER COLUMN rb_absent SET STATISTICS 0'\'', layer_history_name)' 'ALTER COLUMN rb_absent SET STATISTICS -1'\'', layer_history_name)' ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

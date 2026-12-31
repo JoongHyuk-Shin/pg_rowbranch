@@ -154,6 +154,7 @@ static List *copies_out_of_step(Oid table_oid, MemoryContext kept_in);
 static void start_the_next_transaction(MemoryContext of_the_portal);
 static void drop_concurrently(Oid copy_oid);
 static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool concurrently);
+static bool has_a_later_column_of_the_key(Relation table, Relation index);
 static bool add_layers_left_out(List **conditions, Oid layer_oid, Oid index_oid);
 static IndexStmt *index_of_layers_left_out(IndexStmt *copy);
 static void define_copy(IndexStmt *copy, Oid beside_oid, Oid index_oid, Oid table_oid);
@@ -1297,6 +1298,7 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	IndexStmt  *copy;
 	bool		is_deferrable;
 	bool		has_layers_left_out = false;
+	bool		leaves_absences_out;
 	IndexStmt  *of_the_rest = NULL;
 
 	if (table == NULL)
@@ -1316,6 +1318,7 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 		return;
 	}
 	copy = generateClonedIndexStmt(NULL, index_of_the_table, places_beside(table, index_of_the_table, beside_oid), NULL);
+	leaves_absences_out = get_attnum(beside_oid, "rb_absent") != InvalidAttrNumber && !has_a_later_column_of_the_key(table, index_of_the_table);
 	table_close(table, NoLock);
 	copy->idxname = named;
 	copy->concurrent = concurrently;
@@ -1333,7 +1336,8 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	{
 		copy->unique = false;
 		copy->nulls_not_distinct = false;
-		copy->whereClause = NULL;
+		copy->whereClause = leaves_absences_out ?
+			(Node *) makeBoolExpr(NOT_EXPR, list_make1(makeVar(1, get_attnum(beside_oid, "rb_absent"), BOOLOID, -1, InvalidOid, 0)), -1) : NULL;
 	}
 	copy->iswithoutoverlaps = false;
 	copy->primary = false;
@@ -1379,6 +1383,25 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 		define_copy(of_the_rest, beside_oid, index_oid, table_oid);
 	if (is_deferrable)
 		rowbranch_leave_rechecks_to_the_relay(beside_oid);
+}
+
+static bool
+has_a_later_column_of_the_key(Relation table, Relation index)
+{
+	Oid			key_oid = RelationGetPrimaryKeyIndex(table, true);
+	Relation	key;
+	bool		is_found = false;
+
+	if (!OidIsValid(key_oid))
+		return false;
+	key = index_open(key_oid, AccessShareLock);
+	for (int of_the_key = 1; of_the_key < IndexRelationGetNumberOfKeyAttributes(key); of_the_key++)
+	{
+		for (int place = 0; place < IndexRelationGetNumberOfKeyAttributes(index); place++)
+			is_found |= index->rd_index->indkey.values[place] == key->rd_index->indkey.values[of_the_key];
+	}
+	index_close(key, NoLock);
+	return is_found;
 }
 
 static bool
