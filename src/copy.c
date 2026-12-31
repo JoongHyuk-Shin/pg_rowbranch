@@ -69,7 +69,7 @@ bool		rowbranch_rows_are_truncated = false;
 static void route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree,
 					   ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *query_environment,
 					   DestReceiver *dest, QueryCompletion *completion);
-static BranchLeft leave_the_branch(void);
+static BranchLeft leave_the_branch(AlterTableStmt *alter);
 static void return_to_the_branch(BranchLeft left);
 static bool resets_the_branch(Node *statement);
 static Oid	table_named_by_a_concurrent_index_statement(Node *utility);
@@ -165,7 +165,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		PushActiveSnapshot(GetTransactionSnapshot());
 	}
 	if (alters_a_table && branch != NULL)
-		left = leave_the_branch();
+		left = leave_the_branch((AlterTableStmt *) statement->utilityStmt);
 	rowbranch_follows_what_is_there_now = false;
 	rowbranch_recordings = &recordings;
 	if (context != PROCESS_UTILITY_SUBCOMMAND)
@@ -213,11 +213,11 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 }
 
 static BranchLeft
-leave_the_branch(void)
+leave_the_branch(AlterTableStmt *alter)
 {
 	BranchLeft	left = {.name = pstrdup(rowbranch_branch_of_the_session()),.transaction = MyProc->vxid.lxid,.settings_level = NewGUCNestLevel()};
 
-	rowbranch_go_to_main_for_a_statement();
+	rowbranch_go_to_main_for_a_statement(RangeVarGetRelid(alter->relation, NoLock, true), true);
 	return left;
 }
 

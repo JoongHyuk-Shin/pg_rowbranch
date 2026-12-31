@@ -224,6 +224,7 @@ typedef struct BranchSetting
 	Oid			storage;
 	bool		is_set_by_a_statement;
 	bool		is_main_for_a_statement;
+	Oid			altered_oid;
 } BranchSetting;
 
 static post_parse_analyze_hook_type previous_post_parse_analyze_hook = NULL;
@@ -241,6 +242,8 @@ static Oid *storage_the_branch_is_of = NULL;
 static bool branch_is_set_by_a_statement = false;
 static bool goes_to_main_for_a_statement = false;
 static bool is_on_main_for_a_statement = false;
+static Oid	altered_by_the_statement = InvalidOid;
+static const char write_on_main_for_a_statement[] = "\"%s\" cannot be written inside an ALTER TABLE from a session on a branch";
 static HTAB *cached_reads = NULL;
 static MemoryContext cached_reads_context = NULL;
 static uint64 cached_reads_generation = 0;
@@ -521,6 +524,7 @@ note_the_extension(char **new_value, void **extra, GucSource source)
 	setting->storage = InvalidOid;
 	setting->is_set_by_a_statement = source >= PGC_S_SESSION;
 	setting->is_main_for_a_statement = is_main_for_a_statement;
+	setting->altered_oid = is_main_for_a_statement ? altered_by_the_statement : InvalidOid;
 	if (IsTransactionState() && OidIsValid(MyDatabaseId))
 	{
 		note_the_storage(get_namespace_oid("rowbranch_storage", true));
@@ -548,14 +552,16 @@ branch_changed(const char *new_value, void *extra)
 {
 	storage_the_branch_is_of = &((BranchSetting *) extra)->storage;
 	branch_is_set_by_a_statement = ((BranchSetting *) extra)->is_set_by_a_statement;
+	altered_by_the_statement = ((BranchSetting *) extra)->altered_oid;
 	is_on_main_for_a_statement = ((BranchSetting *) extra)->is_main_for_a_statement;
 	ResetPlanCache();
 }
 
 void
-rowbranch_go_to_main_for_a_statement(void)
+rowbranch_go_to_main_for_a_statement(Oid altered_oid, bool refuses_writes)
 {
-	goes_to_main_for_a_statement = true;
+	altered_by_the_statement = altered_oid;
+	goes_to_main_for_a_statement = refuses_writes;
 	(void) set_config_option("rowbranch.branch", "main", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 }
 
@@ -570,9 +576,15 @@ rowbranch_refuse_a_write_on_main_for_a_statement(Oid table_oid)
 {
 	ereport(ERROR,
 			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-			 errmsg("\"%s\" cannot be written inside an ALTER TABLE from a session on a branch", get_rel_name(table_oid)),
+			 errmsg(write_on_main_for_a_statement, get_rel_name(table_oid)),
 			 errdetail("An ALTER TABLE runs on main, so the write would go there."),
-			 errhint("Run the ALTER TABLE from a session on main, or give the function that writes a SET clause for rowbranch.branch.")));
+			 table_oid == altered_by_the_statement ? 0 : errhint("Run the ALTER TABLE from a session on main, or give the function that writes a SET clause for rowbranch.branch.")));
+}
+
+bool
+rowbranch_is_of_a_write_on_main_for_a_statement(ErrorData *raised)
+{
+	return raised->message_id != NULL && strcmp(raised->message_id, write_on_main_for_a_statement) == 0;
 }
 
 void

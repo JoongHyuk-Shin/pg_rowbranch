@@ -5243,6 +5243,19 @@ BEGIN
     in_function refuse_rows_of_a_partition_put_on " AND c.convalidated" "" ;;
   partition_with_a_period_asked_about_when_put_on)
     in_function refuse_rows_of_a_partition_put_on " AND NOT c.conperiod" "" ;;
+  rows_of_the_branches_drawn_under_the_setting_of_an_event_trigger)
+    OLD='	rowbranch_go_to_main_for_a_statement(drawing->table_oid, drawing->refuses_writes);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  writes_let_through_while_the_rows_of_the_branches_are_drawn)
+    OLD='drawing->refuses_writes = rowbranch_is_on_main_for_a_statement();' NEW='drawing->refuses_writes = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  writes_of_main_refused_while_the_rows_of_the_branches_are_drawn)
+    OLD='drawing->refuses_writes = rowbranch_is_on_main_for_a_statement();' NEW='drawing->refuses_writes = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  hint_given_for_a_write_of_the_altered_table)
+    OLD='table_oid == altered_by_the_statement ? 0 : errhint' NEW='errhint' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  hint_kept_from_a_write_of_another_table)
+    OLD='table_oid == altered_by_the_statement ? 0 : errhint' NEW='true ? 0 : errhint' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  branch_named_for_a_write_refused_while_its_row_is_drawn)
+    OLD=' && !rowbranch_is_of_a_write_on_main_for_a_statement(raised))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

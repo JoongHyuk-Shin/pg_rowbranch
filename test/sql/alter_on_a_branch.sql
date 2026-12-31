@@ -275,6 +275,38 @@ ALTER TABLE lease DETACH PARTITION lease_1;
 ALTER TABLE used ATTACH PARTITION used_1 FOR VALUES FROM (0) TO (10);
 RESET rowbranch.branch;
 
+\echo == the rows of the branches get their values on main under whatever setting an event trigger leaves
+CREATE TABLE drawn_for (id integer PRIMARY KEY);
+CREATE TABLE side (id integer PRIMARY KEY);
+SELECT rowbranch.enable('drawn_for'), rowbranch.enable('side');
+SET rowbranch.branch = 'b';
+INSERT INTO drawn_for VALUES (1);
+CREATE FUNCTION writes_side() RETURNS text LANGUAGE plpgsql AS $$ BEGIN INSERT INTO side SELECT coalesce(max(id), 0) + 1 FROM side; RETURN 'wrote'; END $$;
+CREATE FUNCTION turn_to_the_branch() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN SET LOCAL rowbranch.branch = 'b'; END $$;
+\set VERBOSITY default
+ALTER TABLE drawn_for ADD COLUMN drawn text DEFAULT writes_side();
+ALTER TABLE drawn_for ADD COLUMN drawn text DEFAULT runs('INSERT INTO drawn_for VALUES (2)');
+\set VERBOSITY terse
+CREATE EVENT TRIGGER a_turn_to_the_branch ON ddl_command_end WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION turn_to_the_branch();
+ALTER TABLE drawn_for ADD COLUMN drawn text DEFAULT writes_side();
+BEGIN;
+ALTER TABLE drawn_for ADD COLUMN drawn text DEFAULT parents();
+SELECT parents() AS parents_of_the_branch, * FROM drawn_for;
+ROLLBACK;
+SET rowbranch.branch = 'main';
+BEGIN;
+ALTER TABLE drawn_for ADD COLUMN drawn text DEFAULT parents();
+SELECT * FROM drawn_for;
+ROLLBACK;
+BEGIN;
+ALTER TABLE drawn_for ADD COLUMN drawn text DEFAULT writes_side();
+SELECT count(*) AS written_on_the_branch FROM side;
+SET LOCAL rowbranch.branch = 'main';
+SELECT count(*) AS written_on_main FROM side;
+ROLLBACK;
+DROP EVENT TRIGGER a_turn_to_the_branch;
+RESET rowbranch.branch;
+
 SELECT count(rowbranch.drop_branch(name)) AS branches FROM (SELECT name FROM rowbranch.branches() WHERE name <> 'main' ORDER BY parent = 'main') AS made;
 SELECT count(rowbranch.drop_tag(name)) AS tags FROM rowbranch.tags();
 SELECT count(rowbranch.disable(relid)) AS tables FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'alter_on_a_branch'::regnamespace);

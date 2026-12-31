@@ -361,6 +361,7 @@ note_drawing(Oid table_oid)
 	table_close(table, NoLock);
 	GetUserIdAndSecContext(&drawing->drawn_by, &drawing->security_context);
 	drawing->path = pstrdup(namespace_search_path);
+	drawing->refuses_writes = rowbranch_is_on_main_for_a_statement();
 	drawing->outer = rowbranch_rewrite.drawing;
 	rowbranch_rewrite.drawing = drawing;
 }
@@ -394,7 +395,7 @@ draw_for(RowbranchDrawing *drawing)
 	readers = readers_of_the_branches(drawing->table_oid);
 	raised = run_apart(&rewrite, readers, true);
 	drawing->is_under_way = false;
-	if (raised != NULL && ItemPointerIsValid(&drawing->drawn_at) && !is_of_the_server(raised))
+	if (raised != NULL && ItemPointerIsValid(&drawing->drawn_at) && !is_of_the_server(raised) && !rowbranch_is_of_a_write_on_main_for_a_statement(raised))
 		name_whoever_reads_the_key(drawing, raised, readers);
 	if (raised != NULL)
 		ReThrowError(raised);
@@ -430,6 +431,7 @@ give_what_was_drawn(Rewrite *rewrite, List *readers)
 	SetUserIdAndSecContext(drawing->drawn_by, drawing->security_context);
 	settings_level = NewGUCNestLevel();
 	(void) set_config_option("search_path", drawing->path, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	rowbranch_go_to_main_for_a_statement(drawing->table_oid, drawing->refuses_writes);
 	rowbranch_give_what_was_drawn(drawing, &beside);
 	for (int nth = 0; nth < RELATIONS_BESIDE; nth++)
 	{
