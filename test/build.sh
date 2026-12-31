@@ -2783,6 +2783,20 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='	if (rowbranch_statement.is_of_a_merge)
 		return false;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  resolves_fire_triggers)
+    OLD='merge_is_under_way = takes_changes;' NEW='merge_is_under_way = merges(body_name_of(fcinfo));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  resolves_into_main_fire_triggers)
+    OLD='merge_is_under_way = takes_changes;' NEW='merge_is_under_way = merges(body_name_of(fcinfo)) || (takes_changes && rowbranch_branch_of_the_session() != NULL);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  resolves_into_a_branch_fire_triggers)
+    OLD='merge_is_under_way = takes_changes;' NEW='merge_is_under_way = merges(body_name_of(fcinfo)) || (takes_changes && rowbranch_branch_of_the_session() == NULL);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  resolves_refused_where_merges_are)
+    OLD='strcmp(body_name, "merge_from_body") == 0;' NEW='strcmp(body_name, "merge_from_body") == 0 || strcmp(body_name, "resolve_body") == 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  triggers_ahead_of_a_write_of_a_merge_fire)
+    OLD='			if (!triggers->triggers[nth].tgisinternal)
+				triggers->triggers[nth].tgenabled = TRIGGER_DISABLED;' NEW='			if (!triggers->triggers[nth].tgisinternal && !TRIGGER_FOR_BEFORE(triggers->triggers[nth].tgtype))
+				triggers->triggers[nth].tgenabled = TRIGGER_DISABLED;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  statements_of_a_merge_into_a_branch_fire_triggers)
+    OLD='!is_of_a_merge && has_statement_triggers(' NEW='has_statement_triggers(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   merges_silence_the_actions_of_plain_tables)
     OLD='		if (triggers == NULL || !rowbranch_is_enabled_table(RelationGetRelid(written->ri_RelationDesc)))
 ' NEW='		if (triggers == NULL)
@@ -4344,13 +4358,13 @@ BEGIN
   deletions_go_on_in_a_merge)
     in_function refuse_keys_compared_by_names_beside 'w.change = '"'"'deleted'"'"' AND call = '"'"'resolve'"'"' AND' 'w.change = '"'"'deleted'"'"' AND' ;;
   every_column_taken_for_changed_of_a_referenced_table)
-    in_function refuse_keys_compared_by_names_beside 'rowbranch.may_set_one_of(w.relid, w.columns, c.confkey, call)
+    in_function refuse_keys_compared_by_names_beside 'rowbranch.may_set_one_of(w.relid, w.columns, c.confkey, w.fires_triggers)
              UNION ALL' 'true
              UNION ALL' ;;
   keys_the_written_row_refers_to_not_asked_about)
-    in_function refuse_keys_compared_by_names_beside 'WHERE w.change = '"'"'inserted'"'"' OR w.change = '"'"'updated'"'"' AND rowbranch.may_set_one_of(w.relid, w.columns, c.conkey, call)' 'WHERE false' ;;
+    in_function refuse_keys_compared_by_names_beside 'WHERE w.change = '"'"'inserted'"'"' OR w.change = '"'"'updated'"'"' AND rowbranch.may_set_one_of(w.relid, w.columns, c.conkey, w.fires_triggers)' 'WHERE false' ;;
   keys_an_updated_row_refers_to_not_asked_about)
-    in_function refuse_keys_compared_by_names_beside 'WHERE w.change = '"'"'inserted'"'"' OR w.change = '"'"'updated'"'"' AND rowbranch.may_set_one_of(w.relid, w.columns, c.conkey, call)' 'WHERE w.change = '"'"'inserted'"'"'' ;;
+    in_function refuse_keys_compared_by_names_beside 'WHERE w.change = '"'"'inserted'"'"' OR w.change = '"'"'updated'"'"' AND rowbranch.may_set_one_of(w.relid, w.columns, c.conkey, w.fires_triggers)' 'WHERE w.change = '"'"'inserted'"'"'' ;;
   keys_beside_a_write_refused_to_every_role)
     in_function refuse_keys_compared_by_names_beside 'WHERE rowbranch.is_read_past(a.relid, caller)' 'WHERE true' ;;
   key_not_compared_by_a_branch_without_an_action)
@@ -4367,10 +4381,10 @@ BEGIN
     in_function refuse_keys_compared_by_names_beside ' OR rowbranch.is_given_to_names_by(a.atttypid, k.operator)' '' ;;
   generated_columns_taken_for_unchanged)
     in_function may_set_one_of 'a.attgenerated = '"'"'s'"'"'' 'false' ;;
-  triggers_of_a_resolved_row_passed_over)
-    in_function may_set_one_of 'call = '"'"'resolve'"'"' AND' 'false AND' ;;
-  triggers_taken_to_run_in_a_merge)
-    in_function may_set_one_of 'call = '"'"'resolve'"'"' AND' 'true AND' ;;
+  triggers_of_a_row_that_followed_passed_over)
+    in_function may_set_one_of 'fires_triggers AND' 'false AND' ;;
+  triggers_of_the_written_row_taken_to_run)
+    in_function may_set_one_of 'fires_triggers AND' 'true AND' ;;
   cast_by_names_passed_over)
     OLD='PG_RETURN_BOOL(true);' NEW='continue;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/keys.c ;;
   operator_of_a_reference_by_names_passed_over)

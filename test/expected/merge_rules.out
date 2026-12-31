@@ -187,27 +187,26 @@ SELECT id, title, body, updated_at FROM doc ORDER BY id;
  id | title | body | updated_at 
 ----+-------+------+------------
   1 | b     | main |          2
-  2 | main  | b2   |          3
+  2 | main  | b2   |          2
   3 | t3    | b3   |          2
   5 | main  | b5   |          2
   7 | b     | b7   |          2
   8 | t8    | b8   |          1
   9 | t9    | b9   |          0
  10 | new   | new  |          2
- 11 | main  | new  |          3
+ 11 | main  | new  |          1
 (9 rows)
 
 SELECT pk, op, old_row ->> 'updated_at' AS was_updated_at, new_row ->> 'updated_at' AS updated_at FROM rowbranch.diff('b') ORDER BY pk;
      pk     |   op   | was_updated_at | updated_at 
 ------------+--------+----------------+------------
  {"id": 1}  | update | 1              | 2
- {"id": 2}  | update | 1              | 3
+ {"id": 2}  | update | 1              | 2
  {"id": 3}  | update | 1              | 2
  {"id": 4}  | delete | 1              | 
  {"id": 5}  | update | 1              | 2
  {"id": 10} | update | 1              | 2
- {"id": 11} | update | 1              | 3
-(7 rows)
+(6 rows)
 
 SELECT rowbranch.merge_from('main') AS again;
  again 
@@ -219,21 +218,21 @@ RESET rowbranch.branch;
 SELECT rowbranch.merge('b') AS rows_listed;
  rows_listed 
 -------------
-           7
+           6
 (1 row)
 
 SELECT id, title, body, updated_at FROM doc ORDER BY id;
  id | title | body | updated_at 
 ----+-------+------+------------
   1 | b     | main |          2
-  2 | main  | b2   |          3
+  2 | main  | b2   |          2
   3 | t3    | b3   |          2
   5 | main  | b5   |          2
   7 | b     | b7   |          2
   8 | t8    | b8   |          1
   9 | t9    | b9   |          0
  10 | new   | new  |          2
- 11 | main  | new  |          3
+ 11 | main  | new  |          1
 (9 rows)
 
 GRANT EXECUTE ON FUNCTION rowbranch.merge_from(text) TO regress_rb_ruler;

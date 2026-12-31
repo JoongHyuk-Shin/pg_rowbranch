@@ -2090,25 +2090,25 @@ DECLARE
     reached record;
 BEGIN
     FOR reached IN
-        WITH RECURSIVE written(relid, change, columns) AS (
-            SELECT tbl::oid, 'deleted', '{}'::smallint[] WHERE deletes
+        WITH RECURSIVE written(relid, change, columns, fires_triggers) AS (
+            SELECT tbl::oid, 'deleted', '{}'::smallint[], false WHERE deletes
              UNION ALL
-            SELECT tbl::oid, 'inserted', '{}' WHERE inserts
+            SELECT tbl::oid, 'inserted', '{}', false WHERE inserts
              UNION ALL
-            SELECT tbl::oid, 'updated', ARRAY(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = tbl AND a.attname = ANY (updated)) WHERE cardinality(updated) > 0
+            SELECT tbl::oid, 'updated', ARRAY(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = tbl AND a.attname = ANY (updated)), false WHERE cardinality(updated) > 0
              UNION
-            SELECT c.conrelid, CASE WHEN w.change = 'deleted' AND c.confdeltype = 'c' THEN 'deleted' ELSE 'updated' END, CASE WHEN w.change = 'deleted' AND c.confdeltype = 'c' THEN '{}' ELSE c.conkey END
+            SELECT c.conrelid, CASE WHEN w.change = 'deleted' AND c.confdeltype = 'c' THEN 'deleted' ELSE 'updated' END, CASE WHEN w.change = 'deleted' AND c.confdeltype = 'c' THEN '{}' ELSE c.conkey END, true
               FROM written w JOIN pg_constraint c ON c.contype = 'f' AND c.confrelid = w.relid
              WHERE w.change = 'deleted' AND call = 'resolve' AND c.confdeltype NOT IN ('a', 'r')
-                   OR w.change = 'updated' AND c.confupdtype NOT IN ('a', 'r') AND rowbranch.may_set_one_of(w.relid, w.columns, c.confkey, call)
+                   OR w.change = 'updated' AND c.confupdtype NOT IN ('a', 'r') AND rowbranch.may_set_one_of(w.relid, w.columns, c.confkey, w.fires_triggers)
         ), asked(relid, columns, operators, acts) AS (
             SELECT c.conrelid, c.conkey, c.conpfeqop, w.change = 'deleted' AND c.confdeltype <> 'a' OR w.change = 'updated' AND c.confupdtype <> 'a'
               FROM written w JOIN pg_constraint c ON c.contype = 'f' AND c.confrelid = w.relid
-             WHERE w.change = 'deleted' OR w.change = 'updated' AND rowbranch.may_set_one_of(w.relid, w.columns, c.confkey, call)
+             WHERE w.change = 'deleted' OR w.change = 'updated' AND rowbranch.may_set_one_of(w.relid, w.columns, c.confkey, w.fires_triggers)
              UNION ALL
             SELECT c.confrelid, c.confkey, c.conpfeqop, false
               FROM written w JOIN pg_constraint c ON c.contype = 'f' AND c.conrelid = w.relid
-             WHERE w.change = 'inserted' OR w.change = 'updated' AND rowbranch.may_set_one_of(w.relid, w.columns, c.conkey, call)
+             WHERE w.change = 'inserted' OR w.change = 'updated' AND rowbranch.may_set_one_of(w.relid, w.columns, c.conkey, w.fires_triggers)
         )
         SELECT a.relid, a.columns, a.operators, (a.acts OR taker <> 'main') AND EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = a.relid) AS compares_the_whole_key
           FROM asked a WHERE rowbranch.is_read_past(a.relid, caller)
@@ -2145,11 +2145,11 @@ LANGUAGE sql STABLE AS $$
                   WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts)
 $$;
 
-CREATE FUNCTION rowbranch.may_set_one_of(tbl regclass, assigned smallint[], columns smallint[], call text) RETURNS boolean
+CREATE FUNCTION rowbranch.may_set_one_of(tbl regclass, assigned smallint[], columns smallint[], fires_triggers boolean) RETURNS boolean
 LANGUAGE sql STABLE AS $$
     SELECT assigned && columns
            OR EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (columns) AND a.attgenerated = 's')
-           OR call = 'resolve' AND EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = tbl AND NOT t.tgisinternal AND t.tgenabled <> 'D' AND t.tgtype & 19 = 19)
+           OR fires_triggers AND EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = tbl AND NOT t.tgisinternal AND t.tgenabled <> 'D' AND t.tgtype & 19 = 19)
 $$;
 
 CREATE FUNCTION rowbranch.is_compared_by_names(compared_type oid) RETURNS boolean
@@ -4093,7 +4093,7 @@ BEGIN
     SELECT counted.c1 INTO written
       FROM rowbranch.rows_as(caller, format('WITH w AS (%s RETURNING 1) SELECT count(*) FROM w', write), caller_path, false) AS counted(c1 bigint);
     IF written <> 1 THEN
-        RAISE EXCEPTION 'rowbranch.resolve() could not write the row of table %: another transaction changed it, or a trigger, a rule or a policy of the table kept it out', tbl
+        RAISE EXCEPTION 'rowbranch.resolve() could not write the row of table %: another transaction changed it, or a rule or a policy of the table kept it out', tbl
             USING ERRCODE = '09000';
     END IF;
 END
@@ -4385,7 +4385,7 @@ $$;
 REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_branch(text), rowbranch.merge(text), rowbranch.merge_from(text), rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.conflicts_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve(text, regclass, jsonb, text, jsonb, jsonb), rowbranch.branches(), rowbranch.merge_rules(), rowbranch.set_merge_rule_body(regclass, name, text, oid, text), rowbranch.find_the_column_of_a_rule(), rowbranch.follow_columns_under_a_rule() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean, boolean) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_a_key_compared_by_names(regclass, oid), rowbranch.refuse_keys_compared_by_names_beside(regclass, oid, text, text, boolean, boolean, text[]), rowbranch.refuse_the_key(regclass), rowbranch.is_read_past(regclass, oid), rowbranch.columns_of_the_key(regclass), rowbranch.may_set_one_of(regclass, smallint[], smallint[], text), rowbranch.is_compared_by_names(oid), rowbranch.is_given_to_names_by(oid, oid), rowbranch.refuse_children_left_behind(text), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, jsonb, jsonb, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text, jsonb[]) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_a_key_compared_by_names(regclass, oid), rowbranch.refuse_keys_compared_by_names_beside(regclass, oid, text, text, boolean, boolean, text[]), rowbranch.refuse_the_key(regclass), rowbranch.is_read_past(regclass, oid), rowbranch.columns_of_the_key(regclass), rowbranch.may_set_one_of(regclass, smallint[], smallint[], boolean), rowbranch.is_compared_by_names(oid), rowbranch.is_given_to_names_by(oid, oid), rowbranch.refuse_children_left_behind(text), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, jsonb, jsonb, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text, jsonb[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_rows_newer_than_the_snapshot(text, integer), rowbranch.hold(regclass, boolean), rowbranch.snapshot_is_outdated(), rowbranch.hold_changed_tables(text, boolean, boolean), rowbranch.has_rows_of(regclass, integer), rowbranch.has_rows_died_after(regclass, integer, bigint, xid8, pg_snapshot), rowbranch.is_changed_under(rowbranch.enabled, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.is_to_be_asked_about(regclass), rowbranch.refuse_values_inherited_too(rowbranch.enabled, bigint, integer, integer[], bigint[], oid, text, boolean) FROM PUBLIC;

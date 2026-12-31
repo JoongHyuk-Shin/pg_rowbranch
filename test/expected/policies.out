@@ -1684,7 +1684,9 @@ CREATE TABLE tables_in_a_chain (chain, tables) AS VALUES
     ('set null', 'CREATE TABLE top (id integer PRIMARY KEY, note text); INSERT INTO top VALUES (1); CREATE TABLE midway (id integer PRIMARY KEY, top integer UNIQUE REFERENCES top ON DELETE SET NULL);'
                  ' CREATE TABLE held (id code PRIMARY KEY, top integer REFERENCES midway (top) ON UPDATE CASCADE)'),
     ('a trigger', 'CREATE TABLE top (id integer PRIMARY KEY, name text UNIQUE, note text); INSERT INTO top VALUES (1, ''one'');'
-                  ' CREATE TRIGGER names BEFORE UPDATE ON top FOR EACH ROW EXECUTE FUNCTION names(); CREATE TABLE held (id code PRIMARY KEY, name text REFERENCES top (name) ON UPDATE CASCADE)');
+                  ' CREATE TRIGGER names BEFORE UPDATE ON top FOR EACH ROW EXECUTE FUNCTION names(); CREATE TABLE held (id code PRIMARY KEY, name text REFERENCES top (name) ON UPDATE CASCADE)'),
+    ('a trigger of a row that follows', 'CREATE TABLE top (id integer PRIMARY KEY, name text UNIQUE); INSERT INTO top VALUES (1, ''one''); CREATE TABLE midway (id integer PRIMARY KEY, top text REFERENCES top (name) ON UPDATE CASCADE, name text UNIQUE);'
+                                        ' CREATE TRIGGER names BEFORE UPDATE ON midway FOR EACH ROW EXECUTE FUNCTION names(); CREATE TABLE held (id code PRIMARY KEY, name text REFERENCES midway (name) ON UPDATE CASCADE)');
 SELECT chain, branch AS change_of_the_branch, call, answers.*
   FROM (VALUES (1, 'update', 'UPDATE top SET name = ''uno''', NULL, 'merge(''t'')'),
                (2, 'update sets null', 'UPDATE top SET name = ''uno''', NULL, 'merge(''t'')'),
@@ -1694,22 +1696,24 @@ SELECT chain, branch AS change_of_the_branch, call, answers.*
                (6, 'delete', 'DELETE FROM top WHERE id = 1', 'UPDATE top SET note = ''main''', 'resolve(''t'', ''top'', ''{"id": 1}'', ''mine'')'),
                (7, 'set null', 'DELETE FROM top WHERE id = 1', 'UPDATE top SET note = ''main''', 'resolve(''t'', ''top'', ''{"id": 1}'', ''theirs'')'),
                (8, 'a trigger', 'ALTER TABLE top DISABLE TRIGGER names; UPDATE top SET note = ''branch''; ALTER TABLE top ENABLE TRIGGER names', NULL, 'merge(''t'')'),
-               (9, 'a trigger', 'ALTER TABLE top DISABLE TRIGGER names; UPDATE top SET note = ''branch''', 'UPDATE top SET note = ''main''; ALTER TABLE top ENABLE TRIGGER names', 'resolve(''t'', ''top'', ''{"id": 1}'', ''theirs'')')) AS made(nth, chain, branch, main, call)
+               (9, 'a trigger', 'ALTER TABLE top DISABLE TRIGGER names; UPDATE top SET note = ''branch''', 'UPDATE top SET note = ''main''; ALTER TABLE top ENABLE TRIGGER names', 'resolve(''t'', ''top'', ''{"id": 1}'', ''theirs'')'),
+               (10, 'a trigger of a row that follows', 'UPDATE top SET name = ''uno''', NULL, 'merge(''t'')')) AS made(nth, chain, branch, main, call)
   JOIN tables_in_a_chain USING (chain)
  CROSS JOIN LATERAL reached(tables, CASE WHEN chain = 'a trigger' THEN '{top,held}' ELSE '{top,midway,held}' END::text[], branch, main, 'main', format('SELECT ''done'' FROM rowbranch.%s', call)) AS answers
  ORDER BY nth;
-      chain       |                                            change_of_the_branch                                             |                    call                    |                              ann                               | auditor 
-------------------+-------------------------------------------------------------------------------------------------------------+--------------------------------------------+----------------------------------------------------------------+---------
- update           | UPDATE top SET name = 'uno'                                                                                 | merge('t')                                 | 0A000 the key of table "held" cannot be compared for this role | done
- update sets null | UPDATE top SET name = 'uno'                                                                                 | merge('t')                                 | 0A000 the key of table "held" cannot be compared for this role | done
- generated        | UPDATE top SET n = 7                                                                                        | merge_from('t')                            | 0A000 the key of table "held" cannot be compared for this role | done
- delete           | DELETE FROM top WHERE id = 1                                                                                | merge('t')                                 | done                                                           | done
- delete           | DELETE FROM top WHERE id = 1                                                                                | resolve('t', 'top', '{"id": 1}', 'theirs') | 0A000 the key of table "held" cannot be compared for this role | done
- delete           | DELETE FROM top WHERE id = 1                                                                                | resolve('t', 'top', '{"id": 1}', 'mine')   | done                                                           | done
- set null         | DELETE FROM top WHERE id = 1                                                                                | resolve('t', 'top', '{"id": 1}', 'theirs') | 0A000 the key of table "held" cannot be compared for this role | done
- a trigger        | ALTER TABLE top DISABLE TRIGGER names; UPDATE top SET note = 'branch'; ALTER TABLE top ENABLE TRIGGER names | merge('t')                                 | done                                                           | done
- a trigger        | ALTER TABLE top DISABLE TRIGGER names; UPDATE top SET note = 'branch'                                       | resolve('t', 'top', '{"id": 1}', 'theirs') | 0A000 the key of table "held" cannot be compared for this role | done
-(9 rows)
+              chain              |                                            change_of_the_branch                                             |                    call                    |                              ann                               | auditor 
+---------------------------------+-------------------------------------------------------------------------------------------------------------+--------------------------------------------+----------------------------------------------------------------+---------
+ update                          | UPDATE top SET name = 'uno'                                                                                 | merge('t')                                 | 0A000 the key of table "held" cannot be compared for this role | done
+ update sets null                | UPDATE top SET name = 'uno'                                                                                 | merge('t')                                 | 0A000 the key of table "held" cannot be compared for this role | done
+ generated                       | UPDATE top SET n = 7                                                                                        | merge_from('t')                            | 0A000 the key of table "held" cannot be compared for this role | done
+ delete                          | DELETE FROM top WHERE id = 1                                                                                | merge('t')                                 | done                                                           | done
+ delete                          | DELETE FROM top WHERE id = 1                                                                                | resolve('t', 'top', '{"id": 1}', 'theirs') | 0A000 the key of table "held" cannot be compared for this role | done
+ delete                          | DELETE FROM top WHERE id = 1                                                                                | resolve('t', 'top', '{"id": 1}', 'mine')   | done                                                           | done
+ set null                        | DELETE FROM top WHERE id = 1                                                                                | resolve('t', 'top', '{"id": 1}', 'theirs') | 0A000 the key of table "held" cannot be compared for this role | done
+ a trigger                       | ALTER TABLE top DISABLE TRIGGER names; UPDATE top SET note = 'branch'; ALTER TABLE top ENABLE TRIGGER names | merge('t')                                 | done                                                           | done
+ a trigger                       | ALTER TABLE top DISABLE TRIGGER names; UPDATE top SET note = 'branch'                                       | resolve('t', 'top', '{"id": 1}', 'theirs') | done                                                           | done
+ a trigger of a row that follows | UPDATE top SET name = 'uno'                                                                                 | merge('t')                                 | 0A000 the key of table "held" cannot be compared for this role | done
+(10 rows)
 
 SELECT left(ann, 5) AS ann_about_a_row_not_in_conflict_beside_held
   FROM tables_in_a_chain CROSS JOIN LATERAL reached(tables, '{top,midway,held}', 'INSERT INTO held VALUES (ROW(''b''))', NULL, 'main', 'SELECT rowbranch.resolve(''t'', ''midway'', ''{"id": 1}'', ''mine'')') WHERE chain = 'delete';

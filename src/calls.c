@@ -135,7 +135,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	settings_level = run_without_compiling();
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
-	merge_is_under_way = merges(body_name_of(fcinfo));
+	merge_is_under_way = takes_changes;
 	if (takes_changes && !PG_ARGISNULL(0))
 	{
 		branch_given.branch = text_to_cstring(PG_GETARG_TEXT_PP(0));
