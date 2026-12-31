@@ -1,0 +1,307 @@
+# Changes, conflicts and merging
+
+How to see what a branch changed, which rows are in conflict, how to decide them, and what `merge` and `merge_from` write.
+
+- [What diff shows](#what-diff-shows)
+- [The two directions: merge and merge_from](#the-two-directions-merge-and-merge_from)
+- [How two changed rows are combined](#how-two-changed-rows-are-combined)
+- [What counts as the same value](#what-counts-as-the-same-value)
+- [Listing conflicts](#listing-conflicts)
+- [Deciding conflicts](#deciding-conflicts)
+- [How long a decision holds](#how-long-a-decision-holds)
+- [Deciding with the rows as they were shown](#deciding-with-the-rows-as-they-were-shown)
+- [Columns that never clash](#columns-that-never-clash)
+- [Foreign keys in a merge](#foreign-keys-in-a-merge)
+- [Deleted rows and the rows that reference them](#deleted-rows-and-the-rows-that-reference-them)
+- [Unique values in a merge](#unique-values-in-a-merge)
+- [Merges that are refused](#merges-that-are-refused)
+- [Merging inside a larger transaction](#merging-inside-a-larger-transaction)
+
+The [walkthrough](../README.md#walkthrough) shows the calls one after the other. What a role needs for them is under [Privileges](roles.md#privileges).
+
+## What diff shows
+
+`diff('b')` lists the rows that `b` changed against the branch it was made from, before and after.
+
+`diff`, `conflicts` and `conflicts_from` write the dates in the rows in the ISO style, those in ranges too, whatever `DateStyle` is.
+
+A `VIRTUAL` column can fail to be computed for a row, such as `amount / share` where `share` is 0. `diff`, `conflicts`, `conflicts_from` and `history` show such a row without that column (one that is NULL is there, as `null`), and every other column and row as usual. `merge`, `merge_from` and `resolve` take such a row like any other.
+
+## The two directions: merge and merge_from
+
+`merge('b')` applies the changes of `b` to the branch it was made from. `merge_from('b')` takes the changes of `b` into the session's branch. One of the two has to be made from the other.
+
+- A branch takes what the branch it was made from changed since, `main` included, and keeps its own changes
+- `main`, or a branch others were made from, takes a branch's changes as `merge` does, and the branch goes on from there
+
+`merge('b')` besides moves `b` to the rows it was merged into. So a session on `b` then reads what others changed there, in rows the caller may not see too. After `merge_from('b')` a session on `b` reads what it read before.
+
+The two can be called in any order and as often as wanted: what one side has taken is no change of the other the next time.
+
+When a branch takes rows of the branch it was made from, it takes the ones committed before the call and those of its own transaction.
+
+### What the calls return
+
+`merge_from('b')` returns how many rows it took of those that `b` changed since the two last had them in common. A row that both sides had made the same, or that was decided with `'mine'` and takes nothing else, is not among them.
+
+`merge('b')` returns the number of rows that `b` changed, those already equal in both included.
+
+The number that either call returns counts new rows that the role cannot see.
+
+## How two changed rows are combined
+
+A row both sides changed is combined column by column: what one side alone changed is taken from that side. `merge` and `merge_from` combine rows the same way.
+
+The call raises `RB409` and takes nothing:
+
+- where both sides gave one column different values
+- where one side deleted a row the other changed
+- where both inserted one key with different rows
+
+Columns with a rule are [left out of this](#columns-that-never-clash).
+
+Values are compared, not what was done to them. Two sides that each add 10 to one balance have both 110 and no conflict, and one 10 is left after the merge.
+
+Where a trigger sets a column at each write, such as `updated_at`, a row that both sides changed conflicts in that column, also where the two changed different columns. A [rule](#columns-that-never-clash) for that column ends that.
+
+## What counts as the same value
+
+Two values are the same when PostgreSQL shows them as the same text, floating-point numbers with all their digits. `1.0` and `1.00` are different numerics. An array is the same whether it was written at once or element by element, although PostgreSQL may store the two in different ways.
+
+`diff`, `conflicts`, `merge` and `resolve` go by this too, whatever the session's settings are.
+
+Two values of type `regproc` or `regoper`, or that contain such ones, are compared as they are stored, since several functions or operators have one name.
+
+## Listing conflicts
+
+`conflicts_from('b')` lists the rows in conflict between the session's branch and `b`, with the row they had in common, the row of each side and the columns that clash. These are NULL where the whole row is in conflict.
+
+`conflicts('b')` lists the rows that both sides of `merge('b')` changed differently. Its `parent_row` is the `session_row` of a session on the branch that `b` was made from.
+
+`conflicts_from('b')` leaves out a row that `'mine'` has decided. `conflicts('b')` goes on listing it.
+
+Rows of a table that is not enabled are in no conflict. When a `DELETE` on `main` takes such rows along and the deleted row is written back or kept by a decision, it stands without them.
+
+## Deciding conflicts
+
+`resolve('b', 'accounts', '{"id": 1}', 'mine')` decides one of the rows that `conflicts_from('b')` lists, by its table and key.
+
+- `'theirs'` writes what `b` has in the clashing columns, or its whole row where that is in conflict, on the session's branch at once and without firing the table's triggers
+- `'mine'` keeps the session's side of them at the next merge between the two, which still takes the other columns `b` changed
+- `'undecided'` takes `'mine'` back
+
+`'theirs'` writes nothing where the session's branch already has what both sides changed as `b` has it, such as a child deleted along with the row it references, and takes back a `'mine'` said of that row before.
+
+For a row that only one side changed, or none, the call raises `RB400`.
+
+`merge('b')` uses the decisions made on the branch that `b` was made from.
+
+The role needs the rights to write the row of `b` for `'mine'` and `'theirs'`.
+
+This decides every row that is left in one statement:
+
+```sql
+SELECT count(rowbranch.resolve('b', tbl, pk, 'mine')) FROM rowbranch.conflicts_from('b');
+```
+
+## How long a decision holds
+
+A decision is about the row of `b` that is there when it is made, also when that row changed after it was listed. Once a value in the row of `b` is another one, it is listed again and the merge raises `RB409`.
+
+The same goes for `'mine'` once the row clashes in one more column than when it was made, or the session has deleted the row or inserted it again. A further change of the session in a column that clashed then keeps the decision.
+
+Where a column no longer clashes at the merge, because one side set it back, the merge takes the side that changed it as it does without a decision.
+
+A decision holds in every session, whatever its `TimeZone`, `DateStyle`, `IntervalStyle`, `bytea_output` or `extra_float_digits`. There are two exceptions, in which the row is listed again:
+
+- a decision on a table with a key column of type `money` is found only in sessions with the same `lc_monetary`
+- one with a key column that holds the name of an object, such as `regclass`, is found only in those with the same `search_path` and `quote_all_identifiers`
+
+A decision holds through a change of a generated column or of one with a rule, and through `ADD COLUMN`, `DROP COLUMN` and an `ALTER TABLE` that gives a column another type or [rewrites the table](schema-changes.md#decisions-through-a-rewrite). Once a column was added with a default, a `VACUUM FULL` or `CLUSTER` of the table makes the row be listed again. After a key column is renamed it is listed again too.
+
+## Deciding with the rows as they were shown
+
+`resolve('b', 'accounts', '{"id": 1}', 'mine', session_row, branch_row)` decides with the two rows as `conflicts_from('b')` listed them, NULL for a side without a row. It raises `RB412` and changes nothing where one of them is another row now, or the row is no longer in conflict.
+
+A program that shows conflicts to someone and passes back what it showed so never decides about values nobody saw, also when another session wrote the row in between. Without the two rows, `resolve` decides about the rows of the moment. `'undecided'` takes them too.
+
+`'theirs'` is no error where the session's branch has taken the row since, such as a child deleted along with the row it references. That is so as long as the row of `b` is still the one given and the session's row holds in every column what one of the two rows given holds.
+
+### Passing the rows back unchanged
+
+The rows can be listed in a session with another `TimeZone`, `DateStyle`, `IntervalStyle` or `bytea_output`. A range written with day and month in another order is refused.
+
+They have to come back with the values as the server sent them. `1.10` in a `numeric` column without a scale is another value once a client turned it into `1.1`, and so is a floating-point number listed under an `extra_float_digits` below 1.
+
+A generated column and a column with a rule are not compared. A change that the list does not show, such as the spaces in a `json` value, is not noticed. After `ADD COLUMN` the row has to be listed again.
+
+## Columns that never clash
+
+A table whose `BEFORE UPDATE` trigger sets `updated_at` has a conflict in that column for every row that both sides changed, also where they changed different columns otherwise. The owner of the table can take the column out of conflicts:
+
+```sql
+SELECT rowbranch.set_merge_rule('articles', 'updated_at', 'mine');
+```
+
+`merge`, `merge_from`, `conflicts`, `conflicts_from` and `resolve` then go by the other columns. Where both sides changed `updated_at`, the side that takes the merge keeps its own value: the session's branch in `merge_from`, and in `merge` the branch that is merged into. Where only the other side changed it, that value is taken, as in any other column.
+
+A merge into the branch that the other was made from still needs the right to update every column the branch changed, one with a rule included.
+
+`diff` goes on showing the column as changed.
+
+### A row that changed in such columns alone
+
+A side that changed nothing of a row but such columns counts as not having changed it. So when the other side deleted the row, the merge deletes it, or leaves it deleted, without a conflict.
+
+Two rows that the sides inserted with one key and that differ in such columns alone are no conflict either.
+
+One conflict stays: a foreign key column that `ON DELETE SET NULL` or `SET DEFAULT` changed because the row it references is in conflict is asked about also under a rule.
+
+### Setting and removing a rule
+
+The rule needs the rights of `ALTER TABLE`: the owner of the table, a member of that role, or a superuser.
+
+It is for the whole table and every branch, and counts from the next call on. `set_merge_rule` waits for the transactions of the `merge`, `merge_from` and `resolve` calls that are under way, and such calls wait for its transaction.
+
+It follows the column when it or the table is renamed, goes with a dropped column, and stays through `disable` and a new `enable`.
+
+`set_merge_rule` with NULL takes it back, and `merge_rules()` lists the rules.
+
+A column of the primary key, a generated column and a table that is not enabled are refused.
+
+`'mine'` is the only rule. There is none for sums: two sides that each add 10 to one balance still end with one 10, with the rule and without it.
+
+## Foreign keys in a merge
+
+`merge`, and `merge_from` of a branch, run no `ON DELETE` action. The rows that the branch's own `DELETE` took along are deleted or changed with it.
+
+`merge` and `merge_from` fire none of the table's triggers for the rows they carry over, see [Triggers and rules in merge, merge_from and resolve](constraints-and-triggers.md#triggers-and-rules-in-merge-merge_from-and-resolve).
+
+### A row that the other side still references
+
+Where the branch deleted a row that a row of the other side still references, one that was inserted there, pointed there since or kept by a decision, the call raises `23503`, names the key and the table, and changes nothing. That is so whether the key says `CASCADE`, `SET NULL`, `SET DEFAULT` or `NO ACTION`, also where another row of the branch took the value the key references.
+
+To go on, delete the referencing row or let it reference another one, and merge again.
+
+### A key that another row took
+
+Where a referenced row gave up its key on a branch and another row took it, `merge` leaves the rows that the branch reads with that key where they are. A row that the branch does not read with it, such as one that only the other side has, follows the row it referenced by the key's `ON UPDATE` action. With `RESTRICT` the merge raises `23001` only for such a row, and with `NO ACTION` `23503`.
+
+`merge` and `merge_from` raise `23503` where they would leave a row with another parent than the one it had: one side added a row that references a value of a `UNIQUE` constraint, or let a row reference it, and on the other side the row with that value gave it up and another row took it.
+
+- The key's `ON UPDATE` action moves such a row only in a `merge` of the branch that handed the value over, as above. Elsewhere it does not follow, since an update of a row and a delete followed by an insert leave the same records
+- To go on, delete the referencing row or let it reference another one on the side that has it, merge, and let it reference the row it belongs to
+- A referencing row that both sides read with that value is not refused: it belongs to the row that took the value
+
+A foreign key that references the primary key is not asked in this way, since the primary key says which row is meant. Where one side gives a primary key to another row, or deletes a row and inserts one with the same key, a row that the other side added for the old one belongs to the new one after the merge.
+
+### Keys that a merge would leave broken
+
+`merge_from` of a branch's source is refused (`23503`) where the rows the branch would then read break a key, also one that is `DEFERRABLE`, and one that is `NOT VALID` where the merge gave the row a value that is in no row of the other table.
+
+So is `merge` where the merged branch would read rows that break a `DEFERRABLE` key whose check waits for the commit: write the missing row before the merge, not after it.
+
+### resolve with 'theirs' and foreign keys
+
+`resolve` with `'theirs'` for a row that the other side deleted is a `DELETE` on the session's branch that fires no trigger of its table. It runs the key's action there, also for a row the other side never read, with the triggers of the rows the action reaches.
+
+`resolve` with `'theirs'` raises `23503` where the row references one the branch has not taken yet: write that row on the branch first.
+
+A row taken with `resolve(..., 'theirs')` is asked about once more by the next `merge` or `merge_from` that brings the changes of the side it was taken from to the side that took it. The call raises `23503` and changes nothing where the row would reference another row than on the side it was taken from. That happens where the rows that had and took the value of the `UNIQUE` constraint were decided the other way, or a merge rule kept that column. To go on, delete the row on the session's branch or let it reference another one, decide it once more where it is in conflict again, and merge again.
+
+`resolve` with `'theirs'` for a row that has a value of a `UNIQUE` constraint, and gives it up or is deleted, raises `23503` where another row has that value on the other side and a row of the session's branch that references it would follow, or where the key's action would change the reference of a row taken before. Decide a referencing row that is in conflict first, and delete another one or let it reference another row.
+
+`resolve` raises `0A000` where it would give a row back the value that `SET NULL` or `SET DEFAULT` changed, and rows that reference that value changed with it by an `ON UPDATE` action. Decide the row the other way, and set the value in the rows of both tables afterwards.
+
+`resolve(..., 'theirs')` is refused for a row that references an enabled table by a foreign key with `PERIOD`, where it would write the columns of the key.
+
+## Deleted rows and the rows that reference them
+
+This is about foreign keys with `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`, where one side deleted a row and the other changed it.
+
+### Which rows are in conflict with a deleted row
+
+The rows that reference it through such a key are in conflict with it, and so are, on every level, the rows that reference one of them that was deleted. They are the ones
+
+- that referenced it when the two sides last had them in common,
+- that the other side still has with that reference,
+- and that the deleting side has as the action leaves a row.
+
+A row whose reference `SET NULL` or `SET DEFAULT` changed clashes in the columns of the key alone, also where they have a rule, and what else a side changed in it is taken as in any merge.
+
+The branches keep the rows that changed and not the statement that changed them. So a child that a statement of its own left as the action would is in conflict too: one deleted under `CASCADE`, one set to NULL under `SET NULL`, one deleted or given another reference under `SET DEFAULT`. A child given another reference under `CASCADE` or `SET NULL`, or deleted under `SET NULL`, is not.
+
+A deleted row that the other side changed only in columns with a rule is in no conflict and takes no other row into one. Once a side has set back what it did to the row, its children, but for those decided with `'mine'`, follow the side that changed them.
+
+### Which row to decide first
+
+Each row is listed and decided by itself, with or without the two rows given, and `merge` and `merge_from` raise `RB409` until all are decided.
+
+Decide the row they reference first, and where the session's side has given its value to another row that is in conflict too, that row as well.
+
+### Taking a child with 'theirs'
+
+`'theirs'` writes a deleted child back only where a row with the value it references is there, for a deferred key at the commit. Otherwise it raises `23503`.
+
+It raises `23503` too where that is another row than the one the child references on the other side and did not have the value when the two sides last had it in common. It does not where the key is `DEFERRABLE` and that row is still in conflict: the next merge asks then, so two rows that each need the other decided first can be decided in one transaction, if the key has no action that would change the reference. The same holds for a reference it writes alone.
+
+Where the other side alone handed the value over, the child is written and belongs to the row that still has the value here. The next merge gives it to the right one, and without a merge it stays where it is.
+
+### Children of a row that stays deleted
+
+Where `'mine'` leaves the referenced row deleted, `conflicts_from` lists the children no more, but for those that the other side decided to keep with `'mine'`, and the merge deletes or changes them with it.
+
+Where `'theirs'` deletes it, the children that reference it by then are deleted or changed at once, and a child whose value another row has taken over stays in conflict until it is decided.
+
+### Children of a row that is kept or written back
+
+Where the decision keeps the row or writes it back, the children stay in conflict, also for a call in the other direction, and after `'theirs'` has written the row back also when the other side changes the row again.
+
+### Children kept with 'mine'
+
+A merge keeps a child decided with `'mine'`, also after the session deleted the referenced row itself or set it back to what the two sides had in common. Where the child would have no row to reference, the merge raises `23503` and changes nothing.
+
+A child that the session's branch keeps with `'mine'` and had not written itself becomes a row the branch wrote at the next `merge_from`. So where it breaks a constraint added `NOT VALID`, that call raises `23502` or `23514` and changes nothing, until the child gets a value the constraint takes.
+
+## Unique values in a merge
+
+A value that a row of the branch and a row it takes would share under a unique index raises `23505`.
+
+Values under a unique index that a branch exchanged between rows, or gave from one row to another, go through in `merge` and `merge_from`. The call asks the index about the rows as they are at its end, so any order of the branch's writes goes through, and `23505` is raised, with nothing written, where two rows then hold one value. The exceptions are below.
+
+In a merge into the branch that the other was made from, a row that only that branch has, and that references an exchanged value with `ON UPDATE CASCADE`, goes on referencing the row it referenced. Where a branch takes the changes of the branch it was made from, such a row does not follow, and the call raises `23503`.
+
+### Exchanged values that are refused all the same
+
+`merge` and `merge_from` of values exchanged under a unique index can raise `23505`, with nothing written, in four cases where no two rows would hold one value:
+
+- Where the call waited for another session that changed one of the rows. Called again, it goes through
+- Where the row that gave its value away is also in conflict, in place of `RB409`. `conflicts` and `conflicts_from` list the row, and the call goes through once `resolve` has decided it
+- On a branch, where a row that only the branch has references an exchanged value with a column of its own primary key and `ON UPDATE CASCADE`
+- Where the referencing table is partitioned by the referencing column and has a unique index on it
+
+`merge` and `merge_from` of rows that exchanged their values under an exclusion constraint or a key `WITHOUT OVERLAPS`, or of one that gave its value to another, can raise `23P01`, as one `UPDATE` that does so can on a plain table. Under a constraint that is `DEFERRABLE` they go through.
+
+A merge of exchanged values raises `0A000` where a trigger that it fires moves a referencing row to another partition, and where its own foreign key action does so to a row that others reference by more than one column.
+
+## Merges that are refused
+
+These raise an error:
+
+- `resolve(..., 'theirs')`, and `merge_from` on a branch for a row it would combine, where the other side changed a `GENERATED ALWAYS` identity column
+- `merge` and `merge_from` of a branch that deleted a row and inserted another at the same key, where the two differ in such a column
+- `merge` of a branch that set such a column of a row to `DEFAULT`
+
+`merge` and `merge_from` raise `0A000` in a transaction above `READ COMMITTED`.
+
+Tables with rules are under [Triggers and rules in merge, merge_from and resolve](constraints-and-triggers.md#triggers-and-rules-in-merge-merge_from-and-resolve), and what row-level security refuses under [Row-level security](roles.md#row-level-security).
+
+## Merging inside a larger transaction
+
+While `merge`, `merge_from` or `resolve` takes the changes of a branch, or of `main`, the session cannot write there. A trigger, a rule or a function that the call runs and that sets `rowbranch.branch` to it and writes an enabled table raises `55006`, and nothing of the call stays. The call has listed the changes by then, so it could neither carry such a write nor tell of it later. Write there before the call or after it. A write to the side that takes the changes, or to a third branch, goes through.
+
+`merge` or `merge_from` of a branch from which another branch was made raises `55006` inside a statement that writes to it, as in a trigger of a table written there.
+
+`merge`, `merge_from` and `drop_branch` raise `55006` while a cursor or a statement of the session that locks rows of a branch is open and the call would move or drop those rows, as inside a PL/pgSQL loop over `SELECT ... FOR UPDATE` there: call them after the loop. A loop without a locking clause goes on with the rows it began with.
+
+A setting that a function changes while `merge`, `merge_from`, `resolve`, `diff` or another of these calls runs it, such as `search_path` by a function of a generated column, is back at its old value when the call goes on.

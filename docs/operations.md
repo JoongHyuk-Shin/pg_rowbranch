@@ -1,0 +1,69 @@
+# Backup, upgrade and replication
+
+What `pg_dump`, `pg_upgrade` and logical replication do with branches, how partitioned tables and inheritance go together with them, and what differs on a server that does not preload the library.
+
+- [pg_dump](#pg_dump)
+- [pg_upgrade](#pg_upgrade)
+- [Logical replication](#logical-replication)
+- [Partitioned tables and inheritance](#partitioned-tables-and-inheritance)
+- [A server that does not preload the library](#a-server-that-does-not-preload-the-library)
+
+## pg_dump
+
+`pg_dump` does not carry branches. In the restored database an enabled table is a plain table with the rows of `main`, and there is no branch and no tag.
+
+The extension's storage relations arrive there as plain tables and views that nothing reads, which `enable` and `create_branch` replace where they need the name.
+
+A session that sets `rowbranch.branch` to a branch's old name reads the rows of `main` there.
+
+The rules of `set_merge_rule` are carried, and count once the table is enabled again. So are the [bindings of roles](roles.md#when-the-branch-is-dropped-or-the-database-restored).
+
+### Running it
+
+- For a role whose setting names a branch `pg_dump` fails (`55000`). Run it with `PGOPTIONS='-c rowbranch.branch='`
+- A table owner who may not read schema `rowbranch_storage` runs it with `-N rowbranch_storage`, and one without `USAGE` on schema `rowbranch` with `-N rowbranch` besides
+- Where a table with a column of a `NOT NULL` domain was rewritten beside a branch or a tag, a restore can report an error for its history, which nothing reads there. A dump made with `-N rowbranch_storage` has none
+
+## pg_upgrade
+
+`pg_upgrade` does not carry branches or tags either: merge what is to be kept before it.
+
+Afterwards a table that was enabled holds the rows of `main`, and a session with `rowbranch.branch` set gets `55000` for it until it is enabled again, or given up with `disable`.
+
+`branches()` and `tags()` still list the names. `merge`, `diff`, `create_branch` from one of them and `enable` raise `55000` until `drop_branch`, on a branch made from another before that other, and `drop_tag` have taken all of them off the list.
+
+`DROP TABLE` alone leaves the storage relations of such a table in the database: call `disable` on it first.
+
+## Logical replication
+
+Logical replication carries the rows of `main`. A `rowbranch.branch` that a database or a role sets means nothing to a subscription, on either side.
+
+A publication `FOR ALL TABLES` publishes the extension's own tables too, under names of the publisher's database, and a subscriber stops with an error for them, with the extension or without it. Publish the tables or their schemas by name.
+
+A copy of the whole database, as `pg_createsubscriber` makes one, has the same names. Where a superuser owns the subscription, it leaves the rows of these tables out and its branches are its own, until a table is enabled on the publisher or disabled on the subscriber.
+
+A published `TRUNCATE ... RESTART IDENTITY` of an enabled table restarts the sequence of the subscriber.
+
+## Partitioned tables and inheritance
+
+`enable` refuses a partitioned table, a partition and a table with inheritance children, see [Tables that enable refuses](enabling-tables.md#tables-that-enable-refuses).
+
+What a statement through an inheritance parent or a partitioned table does on a branch is under [Statements that raise an error on a branch](reading-and-writing.md#statements-that-raise-an-error-on-a-branch).
+
+What `ATTACH PARTITION` and `DETACH PARTITION` ask about foreign keys between a partition and an enabled table is under [ATTACH PARTITION and DETACH PARTITION](schema-changes.md#attach-partition-and-detach-partition).
+
+## A server that does not preload the library
+
+`CREATE EXTENSION` and every write to an enabled table raise `55000`.
+
+A session with `rowbranch.branch` set reads `main` without an error until something in it loads the library.
+
+Until then these do not ask the branches there either, so a branch can then read a row that breaks the key:
+
+- `ATTACH PARTITION`
+- `VALIDATE CONSTRAINT` of a key of a partition
+- with `event_triggers = off`, `DETACH PARTITION` and every `VALIDATE CONSTRAINT`
+
+Nor is an `ALTER TABLE` refused there that gives a column under a unique or an exclusion constraint a type that is not PostgreSQL's own and does not rewrite the table, although no branch holds the constraint from then on.
+
+What a role that `bind_role` holds can do on such a server is under [What a binding does not hold](roles.md#what-a-binding-does-not-hold).

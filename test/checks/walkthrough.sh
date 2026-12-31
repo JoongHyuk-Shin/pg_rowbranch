@@ -1,18 +1,21 @@
 #!/bin/bash
 set -euo pipefail
-readme=${1:?usage: walkthrough.sh README.md}
+: "${1:?usage: walkthrough.sh README.md docs/schema-changes.md docs/roles.md}"
 db=rowbranch_walkthrough
 w=$(mktemp -d /tmp/rowbranch-walkthrough.XXXXXX)
 trap 'rm -rf "$w"' EXIT
 
 awk -v w="$w" '
-  /^## / { inside = ($0 == "## Walkthrough" || $0 == "## Migrations" || $0 == "## A role that writes on one branch"); next }
+  /^## / {
+    inside = ($0 == "## A short example" || $0 == "## Walkthrough" || $0 == "## Migrations" || $0 == "## A role that writes on one branch")
+    next
+  }
   !inside { next }
   /^```sql$/ { file = sprintf("%s/%02d.sql", w, ++blocks); next }
   /^```text$/ { file = sprintf("%s/%02d.stated", w, blocks); next }
   /^```/ { file = ""; next }
   file != "" { print > file }
-' "$readme"
+' "$@"
 
 dropdb --if-exists "$db" 2>/dev/null
 createdb "$db"
@@ -26,8 +29,8 @@ for block in "$w"/*.sql; do
 done
 dropdb "$db"
 dropuser agent
-if [ "$wrong" = 0 ] && [ "$blocks" -ge 13 ]; then
-  echo "walkthrough: PASS, $blocks blocks print what the README says"
+if [ "$wrong" = 0 ] && [ "$blocks" -ge 16 ]; then
+  echo "walkthrough: PASS, $blocks blocks print what the README and docs say"
 else
   echo "walkthrough: FAIL, of $blocks blocks"
   exit 1

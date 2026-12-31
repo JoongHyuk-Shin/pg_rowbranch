@@ -88,7 +88,7 @@ if is_of_this_part; then
   "$bin/pg_ctl" -D "$run/data" -l "$run/server.log" -w -m fast restart > /dev/null
   check restart after
 fi
-if is_of_this_part; then check walkthrough "$run/src/README.md"; fi
+if is_of_this_part; then check walkthrough "$run/src/README.md" "$run/src/docs/schema-changes.md" "$run/src/docs/roles.md"; fi
 if is_of_this_part; then
   check not_preloaded make_the_tables
   "$bin/pg_ctl" -D "$run/data" -l "$run/server.log" -w -m fast -o "-c shared_preload_libraries=" restart > /dev/null
