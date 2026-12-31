@@ -68,6 +68,17 @@ typedef struct RowbranchRowEvent
 	bool		is_of_a_layer_left_behind;
 } RowbranchRowEvent;
 
+typedef struct RowbranchReference
+{
+	Oid			table_oid;
+	int32		layer;
+	int			column_count;
+	const AttrNumber *columns;
+	const Oid  *equality;
+	const Oid  *types;
+	const Datum *values;
+} RowbranchReference;
+
 typedef struct ValueWatched ValueWatched;
 
 typedef struct RowbranchPin
@@ -221,6 +232,7 @@ extern bool rowbranch_is_dead(TupleTableSlot *layer_row);
 extern TupleTableSlot *rowbranch_empty_row_of(Relation table, TupleDesc columns);
 extern TupleTableSlot *rowbranch_store_row_of_the_table(TupleTableSlot *row, TupleTableSlot *layer_row);
 extern Bitmapset *rowbranch_columns_of_the_table(const Bitmapset *layer_columns);
+extern bool rowbranch_lock_the_row_held(const RowbranchReference *reference);
 extern bool rowbranch_is_key_still_there(Relation table, TupleTableSlot *old_row, Oid key_oid);
 extern void rowbranch_leave_rows_given_to_their_parents(EState *estate);
 extern void rowbranch_end_giving(RowsGiven *given_next);

@@ -849,6 +849,156 @@ SELECT rowbranch.drop_branch('giving');
  
 (1 row)
 
+CREATE COLLATION letters_alone (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE TABLE desk (id integer PRIMARY KEY, place integer NOT NULL, code numeric UNIQUE, name text COLLATE "C");
+CREATE INDEX desk_twice ON desk USING brin (place, place);
+ALTER TABLE desk ADD UNIQUE (place);
+CREATE UNIQUE INDEX desk_name ON desk (name COLLATE letters_alone);
+CREATE TABLE lamp (id integer PRIMARY KEY, place integer REFERENCES desk (place) DEFERRABLE, code integer REFERENCES desk (code), name text REFERENCES desk (name));
+INSERT INTO desk VALUES (1, 1, 1, 'oak'), (2, 2, 2, 'elm');
+SELECT rowbranch.enable('desk'), rowbranch.enable('lamp'), rowbranch.create_branch('lighting');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
+(1 row)
+
+ALTER TABLE desk OWNER TO regress_key_parent_owner;
+SET rowbranch.branch = 'lighting';
+UPDATE desk SET name = 'ash' WHERE id = 1;
+BEGIN;
+SELECT coalesce(sum(seq_scan + idx_scan), 0) AS reads_before FROM pg_stat_xact_user_tables WHERE relid = 'desk'::regclass \gset
+INSERT INTO lamp (id, place) VALUES (1, 1);
+SELECT coalesce(sum(seq_scan + idx_scan), 0) - :reads_before AS reads_of_main_for_a_row_of_the_branch FROM pg_stat_xact_user_tables WHERE relid = 'desk'::regclass;
+ reads_of_main_for_a_row_of_the_branch 
+---------------------------------------
+                                     0
+(1 row)
+
+COMMIT;
+INSERT INTO lamp (id, code) VALUES (2, 1);
+INSERT INTO lamp (id, name) VALUES (3, 'ash');
+INSERT INTO lamp (id, name) VALUES (4, 'ASH');
+ERROR:  insert or update on table "lamp" violates foreign key constraint "lamp_name_fkey"
+DELETE FROM desk WHERE id = 2;
+INSERT INTO lamp (id, place) VALUES (4, 2);
+ERROR:  insert or update on table "lamp" violates foreign key constraint "lamp_place_fkey"
+BEGIN;
+SET CONSTRAINTS ALL DEFERRED;
+INSERT INTO lamp (id, place) VALUES (4, 1);
+SET TRANSACTION READ ONLY;
+COMMIT;
+ERROR:  cannot execute SELECT FOR KEY SHARE in a read-only transaction
+BEGIN; REVOKE UPDATE ON desk FROM regress_key_parent_owner; INSERT INTO lamp (id, place) VALUES (4, 1); ROLLBACK;
+ERROR:  permission denied for table desk
+BEGIN; REVOKE USAGE ON SCHEMA keys FROM regress_key_parent_owner; INSERT INTO lamp (id, place) VALUES (4, 1); ROLLBACK;
+ERROR:  permission denied for schema keys at character 20
+BEGIN; REVOKE EXECUTE ON FUNCTION int4eq(integer, integer) FROM PUBLIC; INSERT INTO lamp (id, place) VALUES (4, 1); ROLLBACK;
+ERROR:  permission denied for function int4eq
+SELECT * FROM lamp ORDER BY id;
+ id | place | code | name 
+----+-------+------+------
+  1 |     1 |      | 
+  2 |       |    1 | 
+  3 |       |      | ash
+(3 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('lighting');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+CREATE SCHEMA sizes;
+CREATE SCHEMA matches;
+GRANT USAGE ON SCHEMA sizes, matches TO regress_key_parent_owner;
+CREATE TYPE sizes.wide_and_high AS (wide integer, high integer);
+CREATE FUNCTION matches.same_size(sizes.wide_and_high, sizes.wide_and_high) RETURNS boolean LANGUAGE sql IMMUTABLE STRICT AS 'SELECT $1.wide = $2.wide AND $1.high = $2.high';
+CREATE FUNCTION matches.order_of_sizes(sizes.wide_and_high, sizes.wide_and_high) RETURNS integer LANGUAGE sql IMMUTABLE STRICT AS 'SELECT btrecordcmp($1, $2)';
+CREATE OPERATOR matches.= (LEFTARG = sizes.wide_and_high, RIGHTARG = sizes.wide_and_high, FUNCTION = matches.same_size);
+CREATE OPERATOR CLASS matches.in_order DEFAULT FOR TYPE sizes.wide_and_high USING btree AS OPERATOR 3 matches.=, FUNCTION 1 matches.order_of_sizes(sizes.wide_and_high, sizes.wide_and_high);
+CREATE DOMAIN size AS sizes.wide_and_high;
+CREATE TABLE format (size size PRIMARY KEY, note text);
+CREATE TABLE bookcase (id integer PRIMARY KEY, room integer, spot integer, label text, weight integer);
+CREATE INDEX bookcase_room ON bookcase (room, spot);
+CREATE INDEX bookcase_label ON bookcase (label text_pattern_ops);
+ALTER TABLE bookcase ADD UNIQUE (spot), ADD UNIQUE (label);
+CREATE TABLE book (id integer PRIMARY KEY, spot integer REFERENCES bookcase (spot), label name REFERENCES bookcase (label), weight integer, size size REFERENCES format);
+INSERT INTO format VALUES ('(1,1)');
+INSERT INTO bookcase VALUES (1, 1, 1, 'one', 1), (2, 1, 2, 'two', 2);
+SELECT rowbranch.enable('format'), rowbranch.enable('bookcase'), rowbranch.enable('book'), rowbranch.create_branch('reading_room');
+ enable | enable | enable | create_branch 
+--------+--------+--------+---------------
+        |        |        | 
+(1 row)
+
+ALTER TABLE format OWNER TO regress_key_parent_owner;
+SET rowbranch.branch = 'reading_room';
+UPDATE bookcase SET room = 2;
+INSERT INTO book (id, spot) VALUES (1, 1);
+INSERT INTO book (id, label) VALUES (2, 'one');
+INSERT INTO book (id, size) VALUES (3, '(1,1)');
+BEGIN; REVOKE USAGE ON SCHEMA matches FROM regress_key_parent_owner; INSERT INTO book (id, size) VALUES (4, '(1,1)'); ROLLBACK;
+ERROR:  permission denied for schema matches at character 68
+BEGIN; REVOKE USAGE ON SCHEMA sizes FROM regress_key_parent_owner; INSERT INTO book (id, size) VALUES (4, '(1,1)'); ROLLBACK;
+ERROR:  permission denied for schema sizes at character 48
+\setenv PGDATABASE :DBNAME
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT 'the snapshot of the first statement' AS taken;
+                taken                
+-------------------------------------
+ the snapshot of the first statement
+(1 row)
+
+\! psql -X -q -c "SET search_path = keys" -c "SET rowbranch.branch = 'reading_room'" -c "INSERT INTO bookcase (id, spot) VALUES (5, 5)" -c "UPDATE bookcase SET weight = 70 WHERE id = 1" -c "RESET rowbranch.branch" -c "ALTER TABLE bookcase ADD UNIQUE (weight)" -c "ALTER TABLE book ADD FOREIGN KEY (weight) REFERENCES bookcase (weight)"
+SAVEPOINT before_the_book;
+INSERT INTO book (id, spot) VALUES (4, 5);
+ERROR:  insert or update on table "book" violates foreign key constraint "book_spot_fkey"
+ROLLBACK TO before_the_book;
+INSERT INTO book (id, weight) VALUES (4, 70);
+ERROR:  insert or update on table "book" violates foreign key constraint "book_weight_fkey"
+ROLLBACK;
+INSERT INTO book (id, spot, weight) VALUES (4, 5, 70);
+RESET rowbranch.branch;
+SELECT layer AS rows_of_the_branches FROM rowbranch.enabled WHERE relid = 'bookcase'::regclass \gset
+BEGIN;
+LOCK TABLE :rows_of_the_branches IN ROW EXCLUSIVE MODE;
+PREPARE TRANSACTION 'writes_on_a_branch';
+SET lock_timeout = '100ms';
+CREATE INDEX CONCURRENTLY bookcase_spot ON bookcase (spot);
+ERROR:  canceling statement due to lock timeout
+RESET lock_timeout;
+ROLLBACK PREPARED 'writes_on_a_branch';
+SET client_min_messages = error;
+REINDEX TABLE CONCURRENTLY :rows_of_the_branches;
+RESET client_min_messages;
+SELECT array_agg(indisvalid ORDER BY indexrelid) AS indexes_of_the_spot FROM pg_index
+ WHERE indrelid = :'rows_of_the_branches'::regclass AND indnkeyatts = 2 AND indkey[1] = (SELECT attnum FROM pg_attribute WHERE attrelid = indrelid AND attname = 'spot');
+ indexes_of_the_spot 
+---------------------
+ {f,t}
+(1 row)
+
+SET rowbranch.branch = 'reading_room';
+INSERT INTO book (id, spot) VALUES (5, 2);
+SELECT * FROM book ORDER BY id;
+ id | spot | label | weight | size  
+----+------+-------+--------+-------
+  1 |    1 |       |        | 
+  2 |      | one   |        | 
+  3 |      |       |        | (1,1)
+  4 |    5 |       |     70 | 
+  5 |    2 |       |        | 
+(5 rows)
+
+RESET rowbranch.branch;
+DROP INDEX bookcase_spot;
+SELECT rowbranch.drop_branch('reading_room');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 CREATE TABLE unproven_child (id integer PRIMARY KEY, pid integer, note text);
 INSERT INTO unproven_child VALUES (1, 99), (2, 99);
 ALTER TABLE unproven_child ADD CONSTRAINT unproven FOREIGN KEY (pid) REFERENCES left_parent DEFERRABLE INITIALLY DEFERRED NOT VALID;
@@ -2102,12 +2252,12 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    66
+    71
 (1 row)
 
 RESET search_path;
 SET client_min_messages = warning;
-DROP SCHEMA keys CASCADE;
+DROP SCHEMA keys, matches, sizes CASCADE;
 DROP ROLE regress_key_parent_owner, regress_key_child_owner;
 RESET client_min_messages;
 \set VERBOSITY default

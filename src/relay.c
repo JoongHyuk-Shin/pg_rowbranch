@@ -21,7 +21,6 @@
 #include "optimizer/optimizer.h"
 #include "parser/parser.h"
 #include "rewrite/rewriteHandler.h"
-#include "storage/lmgr.h"
 #include "storage/proc.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
@@ -154,6 +153,7 @@ static void call_key_function(RowbranchRowEvent *event, Trigger *trigger, bool i
 static void check_referenced_row_exists(RowbranchRowEvent *event, Oid key_oid);
 static bool has_values_to_check(RowbranchRowEvent *event, ForeignKey *key, Datum *values);
 static void raise_mixed_nulls(RowbranchRowEvent *event, ForeignKey *key);
+static bool is_row_held(RowbranchRowEvent *event, ForeignKey *key, Datum *values);
 static bool is_row_there(ForeignKey *key, Datum *values);
 static SPIPlanPtr check_of_the_key(ForeignKey *key);
 static char *check_text(ForeignKey *key);
@@ -959,9 +959,26 @@ check_referenced_row_exists(RowbranchRowEvent *event, Oid key_oid)
 	DeconstructFkConstraintRow(constraint, &key.column_count, key.referencing, key.referenced, key.equality, NULL, NULL, NULL, NULL);
 	for (int nth = 0; nth < key.column_count; nth++)
 		key.types[nth] = TupleDescAttr(RelationGetDescr(event->table), key.referencing[nth] - 1)->atttypid;
-	if (has_values_to_check(event, &key, values) && !is_row_there(&key, values))
+	if (has_values_to_check(event, &key, values) && !is_row_held(event, &key, values) && !is_row_there(&key, values))
 		raise_missing_row(event, &key, values);
 	ReleaseSysCache(constraint);
+}
+
+static bool
+is_row_held(RowbranchRowEvent *event, ForeignKey *key, Datum *values)
+{
+	bool		is_null;
+	RowbranchReference reference = {
+		.table_oid = key->form->confrelid,
+		.layer = DatumGetInt32(slot_getattr(event->new_layer_row, LAYER_NUMBER_ATTNO, &is_null)),
+		.column_count = key->column_count,
+		.columns = key->referenced,
+		.equality = key->equality,
+		.types = key->types,
+		.values = values,
+	};
+
+	return rowbranch_lock_the_row_held(&reference);
 }
 
 static bool
@@ -1023,7 +1040,6 @@ check_of_the_key(ForeignKey *key)
 	KeptCheck  *kept;
 	bool		is_kept;
 
-	LockRelationOid(key->form->confrelid, RowShareLock);
 	if (kept_checks == NULL)
 	{
 		HASHCTL		shape = {.keysize = 2 * sizeof(Oid),.entrysize = sizeof(KeptCheck)};

@@ -2634,6 +2634,45 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='if (null_count > 0 && null_count < key->column_count &&' NEW='if (false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   referenced_rows_read_as_the_writer)
     OLD='SetUserIdAndSecContext(rowbranch_owner_of_relation(key->form->confrelid),' NEW='SetUserIdAndSecContext(caller,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  main_read_for_a_referenced_row_of_the_branch)
+    OLD=' && !is_row_held(event, &key, values)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  referenced_row_of_the_branch_left_unlocked)
+    OLD=' && lock_row(layer, row)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  referenced_row_locked_without_its_newer_version)
+    OLD='TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS' NEW='0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  row_deleted_on_the_branch_referenced)
+    OLD=' && !rowbranch_is_dead(row)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  referenced_row_of_the_branch_locked_where_all_is_read_only)
+    OLD='XactReadOnly || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  referenced_row_of_the_branch_locked_without_the_right)
+    OLD='pg_class_aclmask(table_oid, role, ACL_SELECT | ACL_UPDATE, ACLMASK_ALL) == (ACL_SELECT | ACL_UPDATE)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  schema_of_a_referenced_row_of_the_branch_not_asked_about)
+    OLD='object_aclcheck(NamespaceRelationId, get_rel_namespace(table_oid), role, ACL_USAGE) == ACLCHECK_OK' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  equality_of_a_key_called_without_the_right)
+    OLD='object_aclcheck(ProcedureRelationId, get_opcode(equality), GetUserId(), ACL_EXECUTE) == ACLCHECK_OK' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  schema_of_the_equality_of_a_key_not_asked_about)
+    OLD='		GetSysCacheOid1(OPEROID, Anum_pg_operator_oprnamespace, ObjectIdGetDatum(equality)),
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  schema_of_the_type_of_a_key_not_asked_about)
+    OLD='		GetSysCacheOid1(TYPEOID, Anum_pg_type_typnamespace, ObjectIdGetDatum(left_type)),
+		GetSysCacheOid1(TYPEOID, Anum_pg_type_typnamespace, ObjectIdGetDatum(right_type)),
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  key_searched_for_in_an_index_left_unfinished)
+    OLD='!form->indisvalid || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  key_searched_for_in_an_index_newer_than_the_snapshot)
+    OLD='is_newer_than_the_snapshot(index) || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  key_searched_for_in_an_index_of_more_columns)
+    OLD='form->indnkeyatts != reference->column_count + 1 || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  key_searched_for_by_an_operator_the_index_lacks)
+    OLD='get_op_opfamily_strategy(equality, index->rd_opfamily[place]) != BTEqualStrategyNumber || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  key_searched_for_past_the_snapshot)
+    OLD='PushActiveSnapshot(GetTransactionSnapshot());' NEW='PushActiveSnapshot(GetLatestSnapshot());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  key_compared_with_the_collation_of_an_index)
+    OLD=' || index->rd_indcollation[place] != TupleDescAttr(RelationGetDescr(layer), column - 1)->attcollation' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  key_value_searched_for_in_its_own_type)
+    OLD=' || !IsBinaryCoercible(reference->types[nth], right_type)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
+  key_searched_for_in_an_index_of_every_branch)
+    OLD=' || form->indkey.values[0] != LAYER_NUMBER_ATTNO' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
   key_values_shown_to_whoever_writes)
     OLD='may_read_the_key(event->table, key) ?' NEW='true ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   disabled_keys_checked_on_a_branch)
@@ -3564,8 +3603,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   merge_above_read_committed)
     OLD='if (merges(body_name_of(fcinfo)) && IsolationUsesXactSnapshot())' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   key_check_written_ahead_of_the_lock)
-    OLD='	LockRelationOid(key->form->confrelid, RowShareLock);
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='	LockRelationOid(reference->table_oid, RowShareLock);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
   plans_of_a_dropped_table_forgotten)
     OLD='	if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(PG_GETARG_OID(0))))
 ' NEW='	if (true)
