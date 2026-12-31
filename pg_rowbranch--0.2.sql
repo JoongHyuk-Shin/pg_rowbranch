@@ -3210,6 +3210,7 @@ BEGIN
      CROSS JOIN LATERAL rowbranch.needed_writes(kept.changes, CASE WHEN asks_policies THEN 'x.rb_seen OR x.rb_answer = ''written''' ELSE 'true' END, caller, caller_path) needed
      CROSS JOIN LATERAL rowbranch.require_the_rights_to_write(e.relid, caller, needed.deletes, needed.inserts, needed.updated)
      CROSS JOIN LATERAL rowbranch.refuse_keys_compared_by_names_beside(e.relid, caller, merged.source, call, needed.deletes, needed.inserts, needed.updated)
+     CROSS JOIN LATERAL rowbranch.rows_as(caller, format('SELECT %L AND rowbranch.refuse_code_without_a_path_of(%s)', needed.inserts OR cardinality(needed.updated) > 0, e.relid::oid), caller_path, true) AS asked(is_computed boolean)
      CROSS JOIN LATERAL (SELECT CASE WHEN asks_policies THEN format('TABLE %I', kept.changes)
                                      ELSE rowbranch.answered_changes_sql(e.relid, rowbranch.kept_changes_sql(e.relid, kept.changes, merged.source = 'main'), merged.source, merged.name, caller, false)
                                      END) answered(changes)
@@ -3742,6 +3743,9 @@ BEGIN
         CONTINUE WHEN NOT holds_rows AND NOT source_changed;
         CONTINUE WHEN NOT rowbranch.hold(storage.relid, false);
         PERFORM rowbranch.refuse_a_key_compared_by_names(storage.relid, caller);
+        IF holds_rows THEN
+            PERFORM 1 FROM rowbranch.rows_as(caller, format('SELECT rowbranch.refuse_code_without_a_path_of(%s)', storage.relid::oid), caller_path, true) AS asked(is_computed boolean);
+        END IF;
         left_out := kept_along[array_position(tables_along, storage.relid)];
         IF source_changed THEN
             changed_keys := rowbranch.keys_changed_under_sql(storage, taker, new_pin, new_layers, new_pins_under);
@@ -3878,6 +3882,9 @@ $$;
 
 CREATE FUNCTION rowbranch.copy_rows(layer regclass, rows_kept tid[], newer_layer integer, caller oid, path text) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_copy_rows';
+
+CREATE FUNCTION rowbranch.refuse_code_without_a_path_of(tbl oid) RETURNS boolean
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_refuse_code_without_a_path_of';
 
 CREATE FUNCTION rowbranch.path_over_hidden_rows(tbl regclass, caller oid, caller_path text) RETURNS text
 LANGUAGE plpgsql STABLE AS $$
@@ -4208,6 +4215,7 @@ BEGIN
     DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = met.recorded_key AND NOT d.is_written_back;
     IF keep = 'theirs' THEN
         PERFORM rowbranch.refuse_keys_compared_by_names_beside(tbl, caller, taker, 'resolve', met.deletes, met.inserts, met.updated);
+        PERFORM 1 FROM rowbranch.rows_as(caller, format('SELECT %L AND rowbranch.refuse_code_without_a_path_of(%s)', met.inserts OR cardinality(met.updated) > 0, tbl::oid), caller_path, true) AS asked(is_computed boolean);
         PERFORM rowbranch.refuse_a_reference_with_a_period(tbl, met.inserts, met.updated);
         parents_of := rowbranch.parents_before_resolving(tbl, format('SELECT (x.%I).* FROM %I x', mine, kept), taker, giver, met.deletes, met.updated);
         PERFORM rowbranch.write_the_row_of_the_other(tbl, kept, mine, theirs, met.deletes, met.inserts, met.updated, caller, caller_path);

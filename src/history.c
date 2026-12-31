@@ -735,6 +735,8 @@ rowbranch_copy_rows(PG_FUNCTION_ARGS)
 	SetUserIdAndSecContext(PG_GETARG_OID(3), security_context | SECURITY_LOCAL_USERID_CHANGE);
 	(void) set_config_option("search_path", text_to_cstring(PG_GETARG_TEXT_PP(4)), PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 	ExecOpenIndices(layer_info, false);
+	if (rowbranch_has_the_rights_of_another_role())
+		rowbranch_compute_indexes_under_a_safe_path(layer_info, estate);
 	recording = open_recording(history_trigger_of(layer_table), layer_table);
 	blocks_ahead_of_the_copies = RelationGetNumberOfBlocks(layer_table);
 	for (int nth = 0; nth < place_count; nth++)

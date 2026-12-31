@@ -405,7 +405,6 @@ static bool read_listed_branch(Snapshot snapshot, int64 *listed_pin, int32 *list
 static void refuse_writes_of_a_branch_given(PlannedStmt *statement);
 static void refuse_write_on_a_tag(void);
 static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
-static bool is_layer(Oid relation_oid);
 static void plan_every_row_as_inherited(PlannerInfo *root, RelOptInfo *rel, Index range_table_index, RangeTblEntry *reference);
 static bool is_searched_for_absence(PlannerInfo *root, RelOptInfo *rel);
 static void run_with_the_statement_noted(QueryDesc *query_desc, ScanDirection direction, uint64 count);
@@ -417,7 +416,8 @@ static bool is_part_of_a_merge(QueryDesc *query_desc);
 static void watch_writes_of(QueryDesc *query_desc);
 static void claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void run_claims_of(QueryDesc *query_desc);
-static void prepare_to_write(PlanState *node, EState *estate);
+static void refuse_what_a_writer_cannot_compute(PlanState *node);
+static void prepare_to_write(PlanState *node, EState *estate, bool is_path_of_another);
 static void meet_the_copies_first(ModifyTableState *writer, EState *estate);
 static void compute_every_generated_column(ResultRelInfo *written, EState *estate);
 static void compute_no_generated_column_of_a_deleted_row(ResultRelInfo *written, EState *estate);
@@ -784,6 +784,7 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 		route_walker((Node *) parse, &context);
 		foreach(cell, context.lock_claims)
 			route_walker(lfirst(cell), &context);
+		rowbranch_refuse_code_without_a_path_in(parse);
 	}
 	if (is_a_branch_named() && !is_on_branch())
 		cursor_options &= ~CURSOR_OPT_PARALLEL_OK;
@@ -1023,7 +1024,7 @@ branch_row_lock_walker(Node *node, void *context)
 		{
 			RangeTblEntry *locked = rt_fetch(row_mark->rti, query->rtable);
 
-			if (locked->rtekind == RTE_RELATION && (rowbranch_is_enabled_table(locked->relid) || is_layer(locked->relid)))
+			if (locked->rtekind == RTE_RELATION && (rowbranch_is_enabled_table(locked->relid) || rowbranch_is_layer(locked->relid)))
 				return true;
 		}
 		return query_tree_walker(query, branch_row_lock_walker, context, 0);
@@ -2831,6 +2832,7 @@ hold_unique_values(Query *write, Query *layer_write, RouteContext *context)
 		value_is_free = makeNode(WithCheckOption);
 		value_is_free->kind = WCO_VIEW_CHECK;
 		value_is_free->relname = get_rel_name(rt_fetch(write->resultRelation, write->rtable)->relid);
+		value_is_free->polname = pstrdup(VALUE_IS_FREE_NAME);
 		value_is_free->qual = (Node *) carried->expr;
 		write->withCheckOptions = lappend(write->withCheckOptions, value_is_free);
 		write->hasSubLinks = true;
@@ -3685,7 +3687,7 @@ refuse_writes_of_a_branch_given(PlannedStmt *statement)
 	{
 		Oid			written_oid = rt_fetch(lfirst_int(cell), statement->rtable)->relid;
 
-		if (is_on_branch() && is_layer(written_oid))
+		if (is_on_branch() && rowbranch_is_layer(written_oid))
 			rowbranch_refuse_write_of_a_branch_given(session_branch);
 		else if (rowbranch_is_enabled_table(written_oid))
 			rowbranch_refuse_write_of_a_branch_given(NULL);
@@ -3883,8 +3885,8 @@ plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparen
 	rel->pages = LAYER_PAGES_PLANNED_AT_LEAST;
 }
 
-static bool
-is_layer(Oid relation_oid)
+bool
+rowbranch_is_layer(Oid relation_oid)
 {
 	char	   *relation_name;
 
@@ -4017,7 +4019,7 @@ writes_a_layer(PlannedStmt *statement)
 
 	foreach(cell, statement->resultRelations)
 	{
-		if (is_layer(rt_fetch(lfirst_int(cell), statement->rtable)->relid))
+		if (rowbranch_is_layer(rt_fetch(lfirst_int(cell), statement->rtable)->relid))
 			return true;
 	}
 	return false;
@@ -4050,7 +4052,7 @@ watch_writes_of(QueryDesc *query_desc)
 	{
 		ModifyTableState *writer = lfirst(cell);
 
-		if (writer != NULL && IsA(writer, ModifyTableState) && is_layer(RelationGetRelid(writer->resultRelInfo->ri_RelationDesc)))
+		if (writer != NULL && IsA(writer, ModifyTableState) && rowbranch_is_layer(RelationGetRelid(writer->resultRelInfo->ri_RelationDesc)))
 			rowbranch_watch_write(writer, rowbranch_statement.is_of_a_merge);
 	}
 }
@@ -4111,7 +4113,19 @@ claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 }
 
 static void
-prepare_to_write(PlanState *node, EState *estate)
+refuse_what_a_writer_cannot_compute(PlanState *node)
+{
+	Relation	written;
+
+	if (node == NULL || !IsA(node, ModifyTableState))
+		return;
+	written = ((ModifyTableState *) node)->resultRelInfo->ri_RelationDesc;
+	if (rowbranch_is_layer(RelationGetRelid(written)))
+		rowbranch_refuse_code_without_a_path(rowbranch_table_of_the_layer(written));
+}
+
+static void
+prepare_to_write(PlanState *node, EState *estate, bool is_path_of_another)
 {
 	ModifyTableState *writer = (ModifyTableState *) node;
 
@@ -4123,6 +4137,8 @@ prepare_to_write(PlanState *node, EState *estate)
 	if (rowbranch_commands_stated(writer) & 1 << CMD_UPDATE)
 		tell_triggers_the_columns_changed(writer->resultRelInfo, estate);
 	take_keys_from_those_who_share_them(writer, estate);
+	if (is_path_of_another && rowbranch_is_layer(RelationGetRelid(writer->resultRelInfo->ri_RelationDesc)))
+		rowbranch_compute_under_a_safe_path(writer);
 }
 
 static void
@@ -4360,10 +4376,17 @@ run_claims_of(QueryDesc *query_desc)
 	CommandId	next_claim_command;
 	CommandId  *command_now = NULL;
 	ListCell   *cell;
+	bool		is_path_of_another = rowbranch_has_the_rights_of_another_role();
 
-	prepare_to_write(query_desc->planstate, estate);
+	if (is_path_of_another)
+	{
+		refuse_what_a_writer_cannot_compute(query_desc->planstate);
+		foreach(cell, estate->es_subplanstates)
+			refuse_what_a_writer_cannot_compute(lfirst(cell));
+	}
+	prepare_to_write(query_desc->planstate, estate, is_path_of_another);
 	foreach(cell, estate->es_subplanstates)
-		prepare_to_write(lfirst(cell), estate);
+		prepare_to_write(lfirst(cell), estate, is_path_of_another);
 	if (claims == NIL && puts == NIL)
 		return;
 	next_claim_command = GetCurrentCommandId(true);

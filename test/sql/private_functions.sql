@@ -175,6 +175,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('record_truncate',             'trigger'),
   ('refuse_a_written_image',      'open to every role'),
   ('refuse_children_left_behind', 'extension body only'),
+  ('refuse_code_without_a_path_of', 'open to every role'),
   ('refuse_left_behind',          'reads the branch list'),
   ('refuse_rows_newer_than_the_snapshot', 'extension body only'),
   ('refuse_rows_under_a_lock',    'extension body only'),

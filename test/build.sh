@@ -2597,7 +2597,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   key_moved_beside_a_with_query_that_locks)
     OLD='(rowbranch_with_query_walker((Node *) write->targetList, NULL) &&' NEW='(false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_not_moved_beside_a_lock_of_a_plain_table)
-    OLD='(rowbranch_is_enabled_table(locked->relid) || is_layer(locked->relid))' NEW='OidIsValid(locked->relid)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='(rowbranch_is_enabled_table(locked->relid) || rowbranch_is_layer(locked->relid))' NEW='OidIsValid(locked->relid)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   snapshot_of_a_raw_lock_not_behind_the_lock)
     OLD='search->locks_rows |= ((SelectStmt *) node)->lockingClause != NIL;' NEW='(void) search;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   snapshot_of_a_lock_not_behind_the_lock)
@@ -3022,14 +3022,14 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='		if (false)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claims_ahead_of_the_order_of_indexes)
-    OLD='	prepare_to_write(query_desc->planstate, estate);
+    OLD='	prepare_to_write(query_desc->planstate, estate, is_path_of_another);
 	foreach(cell, estate->es_subplanstates)
-		prepare_to_write(lfirst(cell), estate);
+		prepare_to_write(lfirst(cell), estate, is_path_of_another);
 ' NEW='	if (claims != NIL)
 		run_claim(linitial(claims), estate, GetCurrentCommandId(true));
-	prepare_to_write(query_desc->planstate, estate);
+	prepare_to_write(query_desc->planstate, estate, is_path_of_another);
 	foreach(cell, estate->es_subplanstates)
-		prepare_to_write(lfirst(cell), estate);
+		prepare_to_write(lfirst(cell), estate, is_path_of_another);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   upserts_taken_as_updates_of_every_column)
     OLD='		if (write->commandType == CMD_INSERT && (write->onConflict == NULL || write->onConflict->action != ONCONFLICT_UPDATE))
@@ -3251,10 +3251,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_of_an_insert_under_one_command)
     OLD='stated == NULL || stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " "' NEW='stated != NULL && stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_meet_only_beside_a_claim)
-    OLD='	prepare_to_write(query_desc->planstate, estate);
+    OLD='	prepare_to_write(query_desc->planstate, estate, is_path_of_another);
 ' NEW='	if (claims == NIL && puts == NIL)
 		return;
-	prepare_to_write(query_desc->planstate, estate);
+	prepare_to_write(query_desc->planstate, estate, is_path_of_another);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_a_merge_adds_under_one_command)
     OLD='		outerPlanState(writer)->ExecProcNode = each_added_row_under_its_own_command;
@@ -6448,6 +6448,360 @@ BEGIN
     OLD='rowbranch.unbind_role(regrole), rowbranch.unbind_role_by_name(name), ' NEW='rowbranch.unbind_role(regrole), ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   any_role_binds)
     OLD='rowbranch.bind_role(regrole, text), rowbranch.unbind_role(regrole), rowbranch.unbind_role_by_name(name)' NEW='rowbranch.unbind_role_by_name(name)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  index_expression_for_another_role_under_the_path_of_the_caller)
+    OLD='computed = looks_up_names ? under_a_safe_path(made, estate) : made;' NEW='computed = made;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  index_predicate_for_another_role_under_the_path_of_the_caller)
+    OLD='shape->ii_PredicateState = looks_up_names ? under_a_safe_path(made, estate) : made;' NEW='shape->ii_PredicateState = made;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  stored_column_of_a_moved_row_for_another_role_under_the_path_of_the_caller)
+    OLD='		int			settings_of_the_caller = rowbranch_enter_a_safe_path();' NEW='		int			settings_of_the_caller = NewGUCNestLevel();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  stored_column_of_a_copy_for_another_role_under_the_path_of_the_caller)
+    OLD='		if (written->ri_GeneratedExprsI != NULL)
+' NEW='		if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  stored_column_another_role_changes_under_the_path_of_the_caller)
+    OLD='		if (written->ri_GeneratedExprsU != NULL)
+' NEW='		if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  value_asked_for_another_role_under_the_path_of_the_caller)
+    OLD='		if (is_question_about_a_value(lfirst(check)))
+' NEW='		if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  index_code_for_another_role_as_the_session_keeps_it)
+    OLD='(List *) index_code_as_it_was_made(index, Anum_pg_index_indexprs)' NEW='RelationGetIndexExpressions(index)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_kept_after_an_expression_for_another_role)
+    OLD='	Datum		computed = ExecEvalExpr((ExprState *) asked->evalfunc_private, row_read, is_null);
+
+	AtEOXact_GUC(false, settings_of_the_caller);
+' NEW='	Datum		computed = ExecEvalExpr((ExprState *) asked->evalfunc_private, row_read, is_null);
+
+	(void) settings_of_the_caller;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  others_waited_for_under_the_path_of_the_caller)
+    OLD='rowbranch_has_the_rights_of_another_role() ? rowbranch_shape_under_a_safe_path(copy, estate) : BuildIndexInfo(copy);' NEW='BuildIndexInfo(copy);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/deferred.c ;;
+  value_held_twice_asked_under_the_path_of_the_caller)
+    OLD='rowbranch_has_the_rights_of_another_role() ? rowbranch_enter_a_safe_path() : NewGUCNestLevel();' NEW='NewGUCNestLevel();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/deferred.c ;;
+  path_left_as_the_caller_set_it)
+    OLD='	if (!is_under_a_path_its_role_chose())
+		RestrictSearchPath();' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_a_function_set_for_its_role_replaced)
+    OLD='	if (!is_under_a_path_its_role_chose())
+		RestrictSearchPath();' NEW='	RestrictSearchPath();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_of_a_function_of_another_role_left)
+    OLD='innermost->chosen_as == GetUserId() && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_changed_since_a_function_set_it_left)
+    OLD=' && strcmp(innermost->path, namespace_search_path) == 0' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  rights_of_another_role_told_for_a_key_only)
+    OLD='	return GetUserId() != GetOuterUserId() || !is_under_a_path_its_role_chose();' NEW='	return InNoForceRLSOperation();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_kept_noted_after_its_function_ended)
+    OLD='	if (event != FHET_START)
+		path_count--;' NEW='	if (event == FHET_END)
+		return;
+	if (event != FHET_START)
+		path_count--;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_kept_noted_after_its_function_failed)
+    OLD='	if (event != FHET_START)
+		path_count--;' NEW='	if (event == FHET_ABORT)
+		return;
+	if (event != FHET_START)
+		path_count--;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_of_a_function_of_the_extension_noted)
+    OLD='((Form_pg_proc) GETSTRUCT(function_tuple))->pronamespace != get_namespace_oid("rowbranch", true) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  any_function_with_settings_noted)
+    OLD='pg_strcasecmp(lfirst(name), "search_path") == 0' NEW='lfirst(name) != NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  rows_a_merge_copies_entered_under_the_path_of_the_caller)
+    OLD='	if (rowbranch_has_the_rights_of_another_role())
+		rowbranch_compute_indexes_under_a_safe_path(layer_info, estate);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  code_without_a_path_refused_at_the_start_alone)
+    OLD='		rowbranch_refuse_code_without_a_path_in(parse);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  code_without_a_path_refused_at_the_start_alone_under_a_path_of_the_role)
+    OLD='	if (rowbranch_has_the_rights_of_another_role())
+		(void) refuse_walker' NEW='	if (!is_under_a_path_its_role_chose())
+		(void) refuse_walker' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_refused_by_the_planner_alone)
+    OLD='		refuse_what_a_writer_cannot_compute(query_desc->planstate);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  code_without_a_path_of_a_write_in_a_with_refused_by_the_planner_alone)
+    OLD='			refuse_what_a_writer_cannot_compute(lfirst(cell));' NEW='			;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  code_without_a_path_asked_about_a_value_at_the_end)
+    OLD='	rowbranch_refuse_code_without_a_path(RelationGetRelid(event->table));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/deferred.c ;;
+  code_without_a_path_computed_by_a_merge)
+    in_function take_from_source 'SELECT rowbranch.refuse_code_without_a_path_of(%s)' 'SELECT %s IS NOT NULL' ;;
+  path_of_the_session_relied_on_whoever_set_it)
+    OLD='return path_in_force->source < PGC_S_INTERACTIVE || ' NEW='return true || ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_nobody_set_not_relied_on)
+    OLD='path_in_force->source < PGC_S_INTERACTIVE || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_set_before_the_role_not_relied_on)
+    OLD=' || path_in_force->srole == GetSessionUserId()' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_set_after_the_role_not_relied_on)
+    OLD='path_in_force->srole == GetOuterUserId() || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_of_the_session_relied_on_for_another_role)
+    OLD='	if (GetUserId() == GetOuterUserId())
+		return is_under_the_path_of_the_session();' NEW='	if (GetUserId() == GetOuterUserId() || innermost == NULL)
+		return is_under_the_path_of_the_session();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  body_of_an_atomic_function_not_read)
+    OLD='is_made_of_others = body != NULL || ' NEW='is_made_of_others = ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  atomic_function_taken_for_one_with_a_path)
+    OLD='is_found = is_first_read_of(ProcedureRelationId, function_oid, found) && (' NEW='is_found = false && (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  aggregate_taken_for_one_function)
+    OLD=' || ((Form_pg_proc) GETSTRUCT(function_tuple))->prokind == PROKIND_AGGREGATE' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  operator_in_an_atomic_function_not_read)
+    OLD='is_found = lacks_a_path(get_opcode(dependency->refobjid), found);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  type_in_an_atomic_function_not_read)
+    OLD='is_found = find_in_the_type(dependency->refobjid, found);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  view_in_an_atomic_function_not_read)
+    OLD='relation->rd_rel->relkind == RELKIND_VIEW ? ' NEW='false ? ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  functions_that_name_each_other_read_forever)
+    OLD='		if (memcmp(read_before, object, sizeof(ObjectRead)) == 0)
+			return false;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_an_expression_missed)
+    OLD='find_walker(index_code_as_it_was_made(index, Anum_pg_index_indexprs), found)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_a_predicate_missed)
+    OLD='find_walker(index_code_as_it_was_made(index, Anum_pg_index_indpred), found)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_an_exclusion_missed)
+    OLD='(index->rd_index->indisunique || index->rd_index->indisexclusion)' NEW='index->rd_index->indisunique' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_any_index_refused)
+    OLD='(index->rd_index->indisunique || index->rd_index->indisexclusion)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_a_default_refused)
+    OLD='if (TupleDescAttr(columns, computed->defval[nth].adnum - 1)->attgenerated != '"'\\0'"')' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_a_generated_column_missed)
+    OLD='nth < computed->num_defval && !is_found' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_a_check_missed)
+    OLD='nth < computed->num_check && !is_found' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_the_type_of_a_column_missed)
+    OLD='is_found || find_in_the_columns(table_oid, &found)' NEW='is_found' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_a_cast_to_a_domain_missed)
+    OLD='		case T_CoerceToDomain:
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_under_a_domain_over_another_missed)
+    OLD=' || find_in_the_type(type->typbasetype, found)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_a_range_missed)
+    OLD='return find_in_the_type(get_range_subtype(type_oid), found);' NEW='return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_a_multirange_missed)
+    OLD='return find_in_the_type(get_multirange_range(type_oid), found);' NEW='return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_an_array_missed)
+    OLD='return find_in_the_type(type->typelem, found);' NEW='return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_a_row_missed)
+    OLD='OidIsValid(type->typrelid) && ' NEW='false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  answer_about_a_table_kept_forever)
+    OLD='asked != NULL && asked->asked_at == asked_at' NEW='asked != NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  answer_about_a_table_kept_when_a_function_changes)
+    OLD='	CacheRegisterSyscacheCallback(PROCOID, note_a_changed_object, (Datum) 0);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  answer_about_a_table_kept_when_a_domain_gets_a_check)
+    OLD='	CacheRegisterSyscacheCallback(CONSTROID, note_a_changed_object, (Datum) 0);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  answer_about_a_table_kept_when_it_gets_an_index)
+    OLD='	CacheRegisterRelcacheCallback(note_a_changed_relation, (Datum) 0);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  temporary_objects_first_in_the_path_of_a_function)
+    OLD='else if (GetUserId() == GetOuterUserId() || ' NEW='else if (true || ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  temporary_objects_last_in_the_path_of_a_function_on_main)
+    OLD=' || (rowbranch_branch_of_the_session() == NULL && !rowbranch_is_in_a_merge_or_a_resolve()))
+		note_a_path' NEW=')
+		note_a_path' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  temporary_objects_last_in_the_path_of_a_function_of_the_session)
+    OLD='else if (GetUserId() == GetOuterUserId() || ' NEW='else if (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  temporary_objects_last_in_the_path_of_a_function_on_a_branch_alone)
+    OLD=' && !rowbranch_is_in_a_merge_or_a_resolve()' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  temporary_objects_put_last_again)
+    OLD='	if (list_member(schemas, makeString("pg_temp")))
+		return path;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  temporary_objects_put_behind_no_schema)
+    OLD='schemas == NIL ? "pg_temp" : ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  temporary_objects_not_named_taken_for_last)
+    OLD='equal(llast(schemas), temporary) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  temporary_objects_first_and_last_taken_for_last)
+    OLD=' && !list_member(list_truncate(schemas, list_length(schemas) - 1), temporary)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_in_force_not_asked_for_temporary_objects)
+    OLD=' &&
+		innermost->puts_temporary_objects_last;' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_of_the_role_of_the_session_asked_for_temporary_objects)
+    OLD='	if (GetUserId() == GetOuterUserId())
+		return is_under_the_path_of_the_session();' NEW='	if (GetUserId() == GetOuterUserId() && innermost == NULL)
+		return is_under_the_path_of_the_session();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_of_a_function_not_asked_for_temporary_objects)
+    OLD='path != NULL && puts_temporary_objects_last(with_temporary_objects_last(path))' NEW='path != NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_of_a_function_that_names_no_temporary_objects_refused)
+    OLD='puts_temporary_objects_last(with_temporary_objects_last(path))' NEW='puts_temporary_objects_last(path)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  functions_not_asked_about_under_a_path_of_the_role)
+    OLD='	if (rowbranch_rows_are_truncated || !rowbranch_has_the_rights_of_another_role())
+		return;
+	rowbranch_require' NEW='	if (rowbranch_rows_are_truncated || is_under_a_path_its_role_chose())
+		return;
+	rowbranch_require' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_refused_under_a_path_of_the_role)
+    OLD='found->may_do_without_a_path || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  answer_about_a_table_kept_for_every_path)
+    OLD='question = {table_oid, GetUserId(), is_under_a_path_its_role_chose()};' NEW='question = {table_oid, GetUserId(), false};' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_computed_by_a_merge_into_main)
+    in_function take_from_branch '%L AND rowbranch.refuse_code_without_a_path_of(%s)' '%L IS NULL AND %s IS NULL' ;;
+  code_without_a_path_refused_to_a_merge_that_deletes)
+    in_function take_from_branch 'needed.inserts OR cardinality(needed.updated) > 0, e.relid::oid)' 'true, e.relid::oid)' ;;
+  code_without_a_path_computed_for_an_inserted_row_of_a_merge)
+    in_function take_from_branch 'needed.inserts OR cardinality(needed.updated) > 0, e.relid::oid)' 'cardinality(needed.updated) > 0, e.relid::oid)' ;;
+  code_without_a_path_computed_for_an_updated_row_of_a_merge)
+    in_function take_from_branch 'needed.inserts OR cardinality(needed.updated) > 0, e.relid::oid)' 'needed.inserts, e.relid::oid)' ;;
+  functions_followed_from_the_middle_of_one)
+    OLD='		rowbranch_watch_functions_with_settings();
+	}
+' NEW='	}
+	rowbranch_watch_functions_with_settings();
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/module.c ;;
+  code_computed_where_no_function_is_followed)
+    OLD='	rowbranch_require_the_preload();
+	without_a_path' NEW='	without_a_path' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_refused_to_a_truncate)
+    OLD='rowbranch_rows_are_truncated || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_asked_about_no_table)
+    OLD='	rowbranch_require_relation(PG_GETARG_OID(0));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_taken_for_one_the_role_of_the_session_chose)
+    OLD='path.chosen_as = GetUserId();' NEW='path.chosen_as = GetOuterUserId();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  path_taken_for_one_the_owner_of_the_function_chose)
+    OLD='		note_a_path(followed->path_on_a_branch);
+	}
+' NEW='		note_a_path(followed->path_on_a_branch);
+	}
+	if (event == FHET_START)
+	{
+		HeapTuple	owned = SearchSysCache1(PROCOID, ObjectIdGetDatum(function->fn_oid));
+
+		paths_of_functions[path_count - 1].chosen_as = ((Form_pg_proc) GETSTRUCT(owned))->proowner;
+		ReleaseSysCache(owned);
+	}
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  functions_of_the_server_asked_about)
+    OLD='if (function_oid < FirstNormalObjectId)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_a_check_not_enforced_refused)
+    OLD='computed->check[nth].ccenforced && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_in_the_default_of_an_argument_missed)
+    OLD='IsA(node, FuncExpr) && find_in_the_defaults' NEW='false && find_in_the_defaults' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  domain_in_the_result_of_a_function_missed)
+    OLD='		case T_FuncExpr:
+		case T_OpExpr:
+' NEW='		case T_OpExpr:
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  domain_in_the_result_of_an_operator_missed)
+    OLD='		case T_OpExpr:
+		case T_CoerceToDomain:
+' NEW='		case T_CoerceToDomain:
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  domain_in_a_value_read_from_text_missed)
+    OLD='		case T_CoerceViaIO:
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  domain_in_a_value_read_from_json_missed)
+    OLD='		case T_JsonExpr:
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  expressions_of_an_atomic_function_not_read)
+    OLD=' || find_walker(body, found)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  expressions_of_a_view_not_read)
+    OLD=' || find_walker((Node *) get_view_query(view), found)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  function_of_the_server_that_looks_up_a_name_under_the_path_of_the_caller)
+    OLD='		found->can_look_up_names |= func_volatile(function_oid) != PROVOLATILE_IMMUTABLE;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  internal_function_that_looks_up_a_name_under_the_path_of_the_caller)
+    OLD='	found->can_look_up_names = true;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  index_code_that_looks_up_no_name_as_the_session_keeps_it)
+    OLD='	for (int nth = 0; nth < written->ri_NumIndices; nth++)
+' NEW='	for (int nth = 0; looks_up_names && nth < written->ri_NumIndices; nth++)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  check_option_of_a_view_asked_under_the_safe_path)
+    OLD='		if (is_question_about_a_value(lfirst(check)))
+' NEW='		if (true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  code_without_a_path_refused_to_a_merge_that_writes_nothing)
+    in_function take_from_source 'IF holds_rows THEN
+            PERFORM 1 FROM rowbranch.rows_as' 'IF true THEN
+            PERFORM 1 FROM rowbranch.rows_as' ;;
+  code_without_a_path_computed_by_a_resolve)
+    in_function decide_between '%L AND rowbranch.refuse_code_without_a_path_of(%s)' '%L IS NULL AND %s IS NULL' ;;
+  temporary_objects_first_in_the_path_of_a_function_in_a_resolve)
+    OLD='	merge_is_under_way = takes_changes;' NEW='	merge_is_under_way = merges(body_name_of(fcinfo));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  cast_a_function_of_the_server_looks_up_missed)
+    OLD='find_in_the_casts_made_by(node, found)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_to_json_in_an_aggregate_missed)
+    OLD='arguments = ((Aggref *) node)->args;' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_to_json_in_a_window_missed)
+    OLD='arguments = ((WindowFunc *) node)->args;' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_to_json_in_a_constructor_missed)
+    OLD='IsA(node, JsonConstructorExpr) ? list_make1_oid(JSONOID) : NIL' NEW='NIL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_to_text_beside_text_missed)
+    OLD='arguments = ((OpExpr *) node)->args;' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_to_text_in_a_function_of_the_server_missed)
+    OLD='casts->targets = lappend_oid(casts->targets, TEXTOID);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_to_json_asked_of_every_function_of_the_server)
+    OLD='else if (function->prorettype == JSONOID || function->prorettype == JSONBOID)' NEW='else if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_of_an_element_missed)
+    OLD='if (target == JSONOID && OidIsValid(element))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_of_a_column_of_a_row_missed)
+    OLD='if (target == JSONOID && type_is_rowtype(cast_from))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_of_a_column_of_a_record_missed)
+    OLD='found.turns_records_into_json && ' NEW='false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_of_any_column_asked_where_no_record_is_turned)
+    OLD='found.turns_records_into_json && !is_found' NEW='!is_found' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  column_of_an_unnamed_row_missed)
+    OLD='IsA(node, RowExpr) || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  column_read_from_json_missed)
+    OLD='list_concat(types, call->funccoltypes)' NEW='types' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  column_made_by_a_function_missed)
+    OLD=', exprType(call->funcexpr));' NEW=', TEXTOID);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  column_given_out_by_a_function_missed)
+    OLD='IsA(node, FuncExpr) || IsA(node, OpExpr)' NEW='IsA(node, OpExpr)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  column_given_out_by_an_operator_missed)
+    OLD='IsA(node, FuncExpr) || IsA(node, OpExpr)' NEW='IsA(node, FuncExpr)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  column_of_a_join_missed)
+    OLD='foreach_ptr(Node, column, read->joinaliasvars)' NEW='foreach_ptr(Node, column, NIL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_in_the_step_of_an_aggregate_missed)
+    OLD='steps[0] = aggregate->aggtransfn;' NEW='steps[0] = InvalidOid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_at_the_end_of_an_aggregate_missed)
+    OLD='steps[1] = aggregate->aggfinalfn;' NEW='steps[1] = InvalidOid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_in_the_step_of_a_moving_aggregate_missed)
+    OLD='steps[2] = aggregate->aggmtransfn;' NEW='steps[2] = InvalidOid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_in_the_step_back_of_a_moving_aggregate_missed)
+    OLD='steps[3] = aggregate->aggminvtransfn;' NEW='steps[3] = InvalidOid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_at_the_end_of_a_moving_aggregate_missed)
+    OLD='steps[4] = aggregate->aggmfinalfn;' NEW='steps[4] = InvalidOid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_of_the_state_of_an_aggregate_missed)
+    OLD='casts->types = lappend_oid(casts->types, aggregate->aggtranstype);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  cast_of_the_state_of_a_moving_aggregate_missed)
+    OLD='casts->types = lappend_oid(casts->types, aggregate->aggmtranstype);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  answer_about_a_table_kept_when_a_cast_is_made)
+    OLD='	CacheRegisterSyscacheCallback(CASTSOURCETARGET, note_a_changed_object, (Datum) 0);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  answer_about_a_table_kept_when_a_role_changes)
+    OLD='	CacheRegisterSyscacheCallback(AUTHOID, note_a_changed_object, (Datum) 0);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  answer_about_a_table_kept_when_a_role_joins_another)
+    OLD='	CacheRegisterSyscacheCallback(AUTHMEMMEMROLE, note_a_changed_object, (Datum) 0);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  policy_a_body_reads_past_missed)
+    OLD='find_in_the_view(relation, found) : find_in_the_policies(relation, found)' NEW='find_in_the_view(relation, found) : false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  policy_asked_of_a_role_that_passes_it)
+    OLD='has_bypassrls_privilege(reader)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  policy_asked_of_the_owner_of_its_table)
+    OLD='!read->rd_rel->relforcerowsecurity && ' NEW='false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  policy_of_another_command_asked)
+    OLD='(policy->polcmd == '"'*'"' || policy->polcmd == ACL_SELECT_CHR) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  policy_of_another_role_asked)
+    OLD='is_asked_of(policy, reader) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  policy_under_a_view_asked_of_the_reader)
+    OLD='	if (!RelationHasSecurityInvoker(view))
+' NEW='	if (false)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  policy_under_a_function_of_a_view_asked_of_the_owner_of_the_view)
+    OLD='->proowner : found->roles.runs_as;' NEW='->proowner : found->roles.reads_as;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  policy_asked_of_the_first_role_that_reads_alone)
+    OLD='memcmp(read_before, object, sizeof(ObjectRead))' NEW='memcmp(read_before, object, offsetof(ObjectRead, roles))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  policy_under_a_view_asked_of_its_owner_always)
+    OLD='	if (!RelationHasSecurityInvoker(view))
+' NEW='	if (true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

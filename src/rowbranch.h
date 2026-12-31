@@ -19,6 +19,7 @@
 #define ANY_TABLE InvalidOid
 #define NOT_NULL_CHECK_PREFIX "!rb_not_null_"
 #define RIGHTS_TO_WRITE (ACL_INSERT | ACL_UPDATE | ACL_DELETE)
+#define VALUE_IS_FREE_NAME "rb_value: that no inherited row holds the unique value of the row, as named by pg_rowbranch"
 
 typedef enum RowbranchStorageColumns
 {
@@ -226,6 +227,7 @@ extern void rowbranch_change_behind_the_gate(void (*change) (Oid table_oid), Oid
 extern uint64 rowbranch_rows_kept_so_far(void);
 extern void rowbranch_refuse_write_of_a_branch_given(const char *branch);
 extern void rowbranch_drop_rows_kept_after(uint64 number);
+extern bool rowbranch_is_in_a_merge_or_a_resolve(void);
 extern Datum rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments);
 extern void rowbranch_install_routing(void);
 extern void rowbranch_install_copy_routing(void);
@@ -264,6 +266,14 @@ extern void rowbranch_note_a_command_that_copies(CommandId command);
 extern bool rowbranch_is_written_by_this_transaction(HeapTuple layer_row);
 extern void rowbranch_refuse_while_checks_wait(Oid relation_oid, const char *statement);
 extern bool rowbranch_is_a_copy(HeapTuple layer_row);
+extern void rowbranch_watch_functions_with_settings(void);
+extern bool rowbranch_has_the_rights_of_another_role(void);
+extern int	rowbranch_enter_a_safe_path(void);
+extern void rowbranch_refuse_code_without_a_path(Oid table_oid);
+extern void rowbranch_refuse_code_without_a_path_in(Query *statement);
+extern void rowbranch_compute_under_a_safe_path(ModifyTableState *writer);
+extern void rowbranch_compute_indexes_under_a_safe_path(ResultRelInfo *written, EState *estate);
+extern IndexInfo *rowbranch_shape_under_a_safe_path(Relation index, EState *estate);
 extern void rowbranch_note_lock_under_way(EState *estate, int32 layer);
 extern void rowbranch_note_moved_row(EState *estate, Oid layer_oid, TupleTableSlot *moved);
 extern bool rowbranch_relay_is_under_way(void);
@@ -271,6 +281,7 @@ extern bool rowbranch_run_as_nested_in_the_relay(int *security_context);
 extern void rowbranch_go_on_with_the_relay(bool is_relayed, int security_context);
 extern bool rowbranch_set_relay_under_way(bool under_way);
 extern Oid	rowbranch_table_of_the_layer(Relation layer);
+extern bool rowbranch_is_layer(Oid relation_oid);
 extern bool rowbranch_is_dead(TupleTableSlot *layer_row);
 extern TupleTableSlot *rowbranch_empty_row_of(Relation table, TupleDesc columns);
 extern TupleTableSlot *rowbranch_store_row_of_the_table(TupleTableSlot *row, TupleTableSlot *layer_row);

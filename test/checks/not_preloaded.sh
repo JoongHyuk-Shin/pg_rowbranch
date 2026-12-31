@@ -2,12 +2,13 @@
 set -euo pipefail
 db=${CHECK_DB:-rowbranch_not_preloaded}
 enabled=${db}_enabled
+owner=${db}_owner
 export PGUSER=${PGUSER:-postgres}
 
 if [ "${1:-}" = make_the_tables ]; then
   dropdb --if-exists "$enabled" 2>/dev/null
   createdb "$enabled"
-  psql -X -q -v ON_ERROR_STOP=1 -d "$enabled" > /dev/null <<'SQL'
+  psql -X -q -v ON_ERROR_STOP=1 -v owner="$owner" -d "$enabled" > /dev/null <<'SQL'
 create extension pg_rowbranch;
 create table t (id integer primary key, v integer);
 create table p (id integer not null, v integer) partition by range (id);
@@ -26,11 +27,26 @@ insert into town values (1), (11);
 create table quay (id integer primary key) partition by range (id);
 create table quay_1 partition of quay for values from (0) to (10);
 create table trip (id integer primary key, town_id integer references town);
-select rowbranch.enable('trip');
-select rowbranch.create_branch('b');
+create domain label as text;
+create function with_half_a_path(value text) returns text language plpgsql immutable set search_path = public as $$ begin return value::label; end $$;
+create table named (id integer primary key, name text);
+create unique index on named (with_half_a_path(name));
+insert into named values (1, 'one');
+create function as_the_owner(statement text) returns void language plpgsql security definer as $$ begin execute statement; end $$;
+create function is_told(value text) returns boolean language plpgsql as $$ begin raise warning 'told %', value; return true; end $$;
+drop role if exists :owner;
+create role :owner;
+alter table named owner to :owner;
+alter function as_the_owner owner to :owner;
+grant usage on schema rowbranch to :owner;
+grant execute on function rowbranch.merge(text) to :owner;
+select rowbranch.enable('trip'), rowbranch.enable('named');
+select rowbranch.create_branch('b'), rowbranch.create_branch('named');
 insert into trip values (2, 11);
 set rowbranch.branch = 'b';
 insert into trip values (1, 1);
+set rowbranch.branch = 'named';
+update named set name = 'one more';
 create function runs_inside() returns event_trigger language plpgsql as 'declare
   inside text := current_setting(''inside.runs'', true);
 begin
@@ -81,9 +97,31 @@ echo "not_preloaded: statements that join an enabled table, and three that join 
 echo "not_preloaded: a row for an enabled partition from a session on a branch: said='$written'"
 bound=$(psql -X -q -At -d "$enabled" -c 'select count(*) from rowbranch.bound_roles()' 2>&1 || true)
 echo "not_preloaded: bound roles listed by the statement that loads the library: said='$bound'"
+computed=$(psql -X -q -At -v VERBOSITY=sqlstate -d "$enabled" <<'SQL' 2>&1 || true
+create domain pg_temp.label as text check (is_told(value));
+select as_the_owner($$ select rowbranch.merge('named') $$);
+set rowbranch.branch = 'named';
+select as_the_owner($$ update named set name = 'two' where id = 1 $$);
+SQL
+)
+computed=${computed//$'\n'/ }
+echo "not_preloaded: a merge and a write on a branch with the rights of the owner: said='$computed'"
+loaded=$(psql -X -q -At -d "$db" <<'SQL' 2>&1 || true
+create function loads_it() returns text language plpgsql set search_path = public as $$ begin load 'pg_rowbranch'; return 'loaded'; end $$;
+create function under_a_path() returns text language sql set search_path = public as $$ select 'alive' $$;
+\c
+begin;
+select loads_it();
+select under_a_path();
+commit;
+SQL
+)
+loaded=${loaded//$'\n'/ }
+echo "not_preloaded: the first function of a session that sets a path loads the library: said='$loaded'"
 if [ "$(head -n 1 <<< "$said")" != "$wanted" ] || [ "${joined//ERROR:  /}" != '42809 42809 42809 42809 42809 42809 done done done ' ] || [ "$links" != 8 ] || [ "$written" != 'ERROR:  55000' ] || \
   [ "$taken_off" != 'ERROR:  23503 ERROR:  23503 ERROR:  23503 done done ERROR:  39P03 ' ] || \
-  [ "$on_the_branch" != 'ERROR:  23503 ERROR:  23503 1 1 1 ' ] || [ "$asked" != 0 ] || [ "$bound" != 0 ]; then
+  [ "$on_the_branch" != 'ERROR:  23503 ERROR:  23503 1 1 1 ' ] || [ "$asked" != 0 ] || [ "$bound" != 0 ] || \
+  [ "$computed" != 'ERROR:  55000 ERROR:  55000' ] || [ "$loaded" != 'loaded alive' ]; then
   echo "not_preloaded: FAIL"
   exit 1
 fi

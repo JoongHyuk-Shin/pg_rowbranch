@@ -141,6 +141,7 @@ rowbranch_ask_about_the_value(RowbranchRowEvent *event, Oid index_oid)
 {
 	if (event->is_of_a_layer_left_behind || !table_tuple_satisfies_snapshot(event->layer, event->new_layer_row, SnapshotSelf))
 		return;
+	rowbranch_refuse_code_without_a_path(RelationGetRelid(event->table));
 	wait_for_the_others(event->layer, question_about(event->table, index_oid)->copy_oid, event->new_layer_row);
 	(void) holds_a_value_twice(event->table, index_oid, event->new_row, true);
 }
@@ -148,6 +149,7 @@ rowbranch_ask_about_the_value(RowbranchRowEvent *event, Oid index_oid)
 static bool
 holds_a_value_twice(Relation table, Oid index_oid, TupleTableSlot *new_row, bool refuses)
 {
+	int			settings_of_the_caller = rowbranch_has_the_rights_of_another_role() ? rowbranch_enter_a_safe_path() : NewGUCNestLevel();
 	QuestionAboutValues *question = question_about(table, index_oid);
 	Datum		row = ExecFetchSlotHeapTupleDatum(new_row);
 	bool		is_held;
@@ -159,6 +161,7 @@ holds_a_value_twice(Relation table, Oid index_oid, TupleTableSlot *new_row, bool
 	if (is_held && refuses)
 		refuse_the_value(question, SPI_tuptable->vals[0], SPI_tuptable->tupdesc);
 	SPI_finish();
+	AtEOXact_GUC(false, settings_of_the_caller);
 	return is_held;
 }
 
@@ -166,8 +169,8 @@ static void
 wait_for_the_others(Relation layer, Oid copy_oid, TupleTableSlot *layer_row)
 {
 	Relation	copy = index_open(copy_oid, AccessShareLock);
-	IndexInfo  *shape = BuildIndexInfo(copy);
 	EState	   *estate = CreateExecutorState();
+	IndexInfo  *shape = rowbranch_has_the_rights_of_another_role() ? rowbranch_shape_under_a_safe_path(copy, estate) : BuildIndexInfo(copy);
 	ItemPointerData held_at;
 	TransactionId other;
 

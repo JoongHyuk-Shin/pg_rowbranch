@@ -2262,6 +2262,1214 @@ SELECT rowbranch.drop_branch('emptying');
  
 (1 row)
 
+CREATE FUNCTION in_lower(value varchar) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT lower(value)';
+CREATE FUNCTION also_in_lower(value varchar) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN lower(value); END $$;
+CREATE TABLE trunks (id integer PRIMARY KEY, name varchar);
+CREATE UNIQUE INDEX trunks_name ON trunks (also_in_lower(name));
+CREATE TABLE twigs (id integer PRIMARY KEY, trunk integer REFERENCES trunks);
+CREATE TABLE heads (id integer PRIMARY KEY, code integer UNIQUE);
+CREATE TABLE nails (id integer PRIMARY KEY, name varchar);
+CREATE UNIQUE INDEX nails_name ON nails (also_in_lower(name));
+CREATE UNIQUE INDEX nails_name_too ON nails (in_lower(name));
+INSERT INTO trunks VALUES (1, 'Oak');
+INSERT INTO heads SELECT n, n FROM generate_series(1, 9) n;
+INSERT INTO nails SELECT n, 'N' || n FROM generate_series(1, 9) n;
+SELECT format('CREATE TABLE %I (id integer PRIMARY KEY, head integer DEFAULT 9 REFERENCES heads %s, name varchar, lowered text GENERATED ALWAYS AS (also_in_lower(name) || also_in_lower(''K'') || coalesce(head, 0)) STORED)', name, action),
+       format('CREATE UNIQUE INDEX ON %I (head, in_lower(name), (also_in_lower(''K'') || name))', name),
+       format('CREATE UNIQUE INDEX ON %I (name) WHERE also_in_lower(name) > ''''', name),
+       format('INSERT INTO %I (id, head, name) SELECT n, n, ''L'' || n FROM generate_series(1, 8) n', name),
+       format('ALTER TABLE %I OWNER TO regress_key_child_owner', name)
+  FROM (VALUES ('limbs_gone', 'ON DELETE CASCADE'), ('limbs_null', 'ON DELETE SET NULL'), ('limbs_default', 'ON DELETE SET DEFAULT'),
+               ('limbs_kept', ''), ('limbs_moved', '(code) ON UPDATE CASCADE')) AS made(name, action)
+\gexec
+CREATE TABLE limbs_gone (id integer PRIMARY KEY, head integer DEFAULT 9 REFERENCES heads ON DELETE CASCADE, name varchar, lowered text GENERATED ALWAYS AS (also_in_lower(name) || also_in_lower('K') || coalesce(head, 0)) STORED)
+CREATE UNIQUE INDEX ON limbs_gone (head, in_lower(name), (also_in_lower('K') || name))
+CREATE UNIQUE INDEX ON limbs_gone (name) WHERE also_in_lower(name) > ''
+INSERT INTO limbs_gone (id, head, name) SELECT n, n, 'L' || n FROM generate_series(1, 8) n
+ALTER TABLE limbs_gone OWNER TO regress_key_child_owner
+CREATE TABLE limbs_null (id integer PRIMARY KEY, head integer DEFAULT 9 REFERENCES heads ON DELETE SET NULL, name varchar, lowered text GENERATED ALWAYS AS (also_in_lower(name) || also_in_lower('K') || coalesce(head, 0)) STORED)
+CREATE UNIQUE INDEX ON limbs_null (head, in_lower(name), (also_in_lower('K') || name))
+CREATE UNIQUE INDEX ON limbs_null (name) WHERE also_in_lower(name) > ''
+INSERT INTO limbs_null (id, head, name) SELECT n, n, 'L' || n FROM generate_series(1, 8) n
+ALTER TABLE limbs_null OWNER TO regress_key_child_owner
+CREATE TABLE limbs_default (id integer PRIMARY KEY, head integer DEFAULT 9 REFERENCES heads ON DELETE SET DEFAULT, name varchar, lowered text GENERATED ALWAYS AS (also_in_lower(name) || also_in_lower('K') || coalesce(head, 0)) STORED)
+CREATE UNIQUE INDEX ON limbs_default (head, in_lower(name), (also_in_lower('K') || name))
+CREATE UNIQUE INDEX ON limbs_default (name) WHERE also_in_lower(name) > ''
+INSERT INTO limbs_default (id, head, name) SELECT n, n, 'L' || n FROM generate_series(1, 8) n
+ALTER TABLE limbs_default OWNER TO regress_key_child_owner
+CREATE TABLE limbs_kept (id integer PRIMARY KEY, head integer DEFAULT 9 REFERENCES heads , name varchar, lowered text GENERATED ALWAYS AS (also_in_lower(name) || also_in_lower('K') || coalesce(head, 0)) STORED)
+CREATE UNIQUE INDEX ON limbs_kept (head, in_lower(name), (also_in_lower('K') || name))
+CREATE UNIQUE INDEX ON limbs_kept (name) WHERE also_in_lower(name) > ''
+INSERT INTO limbs_kept (id, head, name) SELECT n, n, 'L' || n FROM generate_series(1, 8) n
+ALTER TABLE limbs_kept OWNER TO regress_key_child_owner
+CREATE TABLE limbs_moved (id integer PRIMARY KEY, head integer DEFAULT 9 REFERENCES heads (code) ON UPDATE CASCADE, name varchar, lowered text GENERATED ALWAYS AS (also_in_lower(name) || also_in_lower('K') || coalesce(head, 0)) STORED)
+CREATE UNIQUE INDEX ON limbs_moved (head, in_lower(name), (also_in_lower('K') || name))
+CREATE UNIQUE INDEX ON limbs_moved (name) WHERE also_in_lower(name) > ''
+INSERT INTO limbs_moved (id, head, name) SELECT n, n, 'L' || n FROM generate_series(1, 8) n
+ALTER TABLE limbs_moved OWNER TO regress_key_child_owner
+ALTER TABLE limbs_default ADD CONSTRAINT limbs_apart EXCLUDE USING btree (head WITH =, also_in_lower(name) WITH =, also_in_lower('K') WITH =) DEFERRABLE INITIALLY DEFERRED;
+CREATE UNIQUE INDEX ON limbs_moved (head, also_in_lower(name));
+ALTER TABLE limbs_null ADD CHECK (to_regclass('heads') IS NOT NULL);
+ALTER TABLE trunks OWNER TO regress_key_child_owner;
+ALTER TABLE nails OWNER TO regress_key_child_owner;
+GRANT ALL ON heads, twigs TO regress_key_child_owner;
+DELETE FROM limbs_kept WHERE id <> 4;
+DELETE FROM limbs_gone WHERE id NOT IN (1, 6);
+DELETE FROM limbs_null WHERE id <> 2;
+DELETE FROM limbs_default WHERE id NOT IN (3, 7, 8);
+UPDATE limbs_default SET head = 9, name = 'l7' WHERE id = 8;
+DELETE FROM limbs_moved WHERE id <> 5;
+CREATE FUNCTION lose_a_nail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM keys.nails WHERE id = OLD.id + CASE TG_WHEN WHEN 'AFTER' THEN 1 ELSE 0 END; RETURN OLD; END $$;
+CREATE TRIGGER lose_before BEFORE DELETE ON limbs_gone FOR EACH ROW EXECUTE FUNCTION lose_a_nail();
+CREATE TRIGGER lose_after AFTER DELETE ON limbs_gone FOR EACH ROW EXECUTE FUNCTION lose_a_nail();
+CREATE FUNCTION bend_a_nail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE keys.nails SET name = name || ' bent' WHERE id = 9; RETURN NULL; END $$;
+CREATE TRIGGER bend_after AFTER DELETE ON limbs_gone EXECUTE FUNCTION bend_a_nail();
+CREATE FUNCTION pull_a_nail(id integer) RETURNS void LANGUAGE sql SECURITY DEFINER SET work_mem = 1024 AS 'DELETE FROM keys.nails WHERE nails.id = pull_a_nail.id';
+CREATE FUNCTION pull_a_nail_in_keys(id integer) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = keys AS 'DELETE FROM keys.nails WHERE nails.id = pull_a_nail_in_keys.id';
+CREATE FUNCTION pull_a_nail_elsewhere(id integer) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = keys AS $$ SELECT set_config('search_path', 'of_the_caller, keys', true); DELETE FROM keys.nails WHERE nails.id = pull_a_nail_elsewhere.id $$;
+CREATE FUNCTION break_a_nail(id integer) RETURNS integer LANGUAGE sql SET search_path = keys AS 'SELECT id / 0';
+CREATE FUNCTION pull_a_nail_after_all(id integer) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN BEGIN id := break_a_nail(id); EXCEPTION WHEN division_by_zero THEN NULL; END; DELETE FROM keys.nails WHERE nails.id = pull_a_nail_after_all.id; END $$;
+CREATE FUNCTION take_in(name text) RETURNS void LANGUAGE sql SECURITY DEFINER AS 'SELECT FROM rowbranch.merge(name)';
+CREATE FUNCTION take_from(name text) RETURNS void LANGUAGE sql SECURITY DEFINER AS 'SELECT FROM rowbranch.merge_from(name)';
+CREATE FUNCTION take_from_in_keys(name text) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = keys AS 'SELECT FROM rowbranch.merge_from(name)';
+CREATE FUNCTION take_in_in_keys(name text) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = keys, pg_temp AS 'SELECT FROM rowbranch.merge(name)';
+SELECT format('ALTER FUNCTION %s OWNER TO regress_key_child_owner', oid::regprocedure) FROM pg_proc WHERE proname ~ '^(pull_a_nail|take_)' AND pronamespace = 'keys'::regnamespace ORDER BY proname
+\gexec
+ALTER FUNCTION pull_a_nail(integer) OWNER TO regress_key_child_owner
+ALTER FUNCTION pull_a_nail_after_all(integer) OWNER TO regress_key_child_owner
+ALTER FUNCTION pull_a_nail_elsewhere(integer) OWNER TO regress_key_child_owner
+ALTER FUNCTION pull_a_nail_in_keys(integer) OWNER TO regress_key_child_owner
+ALTER FUNCTION take_from(text) OWNER TO regress_key_child_owner
+ALTER FUNCTION take_from_in_keys(text) OWNER TO regress_key_child_owner
+ALTER FUNCTION take_in(text) OWNER TO regress_key_child_owner
+ALTER FUNCTION take_in_in_keys(text) OWNER TO regress_key_child_owner
+GRANT USAGE ON SCHEMA rowbranch TO regress_key_child_owner;
+GRANT EXECUTE ON FUNCTION rowbranch.merge(text), rowbranch.merge_from(text) TO regress_key_child_owner;
+CREATE SCHEMA of_the_caller;
+CREATE FUNCTION of_the_caller.cut_a_head(id integer) RETURNS void LANGUAGE sql SET search_path = of_the_caller, keys, pg_temp AS 'DELETE FROM keys.heads WHERE heads.id = cut_a_head.id';
+CREATE FUNCTION of_the_caller.lower(value varchar) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE WARNING 'a function of the caller is given %', value; RETURN value; END $$;
+GRANT USAGE ON SCHEMA of_the_caller TO regress_key_child_owner;
+SELECT count(rowbranch.enable(oid)) FROM pg_class WHERE relnamespace = 'keys'::regnamespace AND relname ~ '^(limbs_[a-z]*|heads|nails|trunks|twigs)$' AND relkind = 'r';
+ count 
+-------
+     9
+(1 row)
+
+SELECT rowbranch.create_branch('taking_along');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('further_along', 'taking_along');
+ create_branch 
+---------------
+ 
+(1 row)
+
+\c -
+SET search_path = of_the_caller, keys;
+SET rowbranch.branch = 'taking_along';
+SELECT (SELECT count(*) FROM limbs_gone WHERE id = 1), (SELECT count(*) FROM limbs_null WHERE id = 2), (SELECT count(*) FROM limbs_default WHERE id = 3), (SELECT count(*) FROM limbs_moved WHERE id = 5), (SELECT count(*) FROM trunks WHERE id = 1);
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+ count | count | count | count | count 
+-------+-------+-------+-------+-------
+     1 |     1 |     1 |     1 |     1
+(1 row)
+
+INSERT INTO twigs VALUES (1, 1);
+ERROR:  a branch cannot compute function keys.also_in_lower(character varying) for the rows of table "trunks" with the rights of role "regress_key_child_owner" under the search_path in force
+BEGIN;
+DELETE FROM limbs_gone WHERE id = 6;
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given L6
+WARNING:  a function of the caller is given L6
+WARNING:  a function of the caller is given L6
+WARNING:  a function of the caller is given L6
+WARNING:  a function of the caller is given L6
+WARNING:  a function of the caller is given N6
+WARNING:  a function of the caller is given N6
+WARNING:  a function of the caller is given N6
+WARNING:  a function of the caller is given N6
+WARNING:  a function of the caller is given N7
+WARNING:  a function of the caller is given N7
+WARNING:  a function of the caller is given N7
+WARNING:  a function of the caller is given N7
+WARNING:  a function of the caller is given N9
+WARNING:  a function of the caller is given N9
+WARNING:  a function of the caller is given N9
+WARNING:  a function of the caller is given N9
+WARNING:  a function of the caller is given N9 bent
+WARNING:  a function of the caller is given N9 bent
+WARNING:  a function of the caller is given N9 bent
+WARNING:  a function of the caller is given N9 bent
+ROLLBACK;
+DELETE FROM heads WHERE id = 1;
+ERROR:  a branch cannot compute function keys.in_lower(character varying) for the rows of table "limbs_gone" with the rights of role "regress_key_child_owner" under the search_path in force
+DELETE FROM heads WHERE id = 2;
+ERROR:  a branch cannot compute function keys.in_lower(character varying) for the rows of table "limbs_gone" with the rights of role "regress_key_child_owner" under the search_path in force
+DELETE FROM heads WHERE id = 3;
+ERROR:  a branch cannot compute function keys.in_lower(character varying) for the rows of table "limbs_gone" with the rights of role "regress_key_child_owner" under the search_path in force
+DELETE FROM heads WHERE id = 4;
+ERROR:  a branch cannot compute function keys.in_lower(character varying) for the rows of table "limbs_gone" with the rights of role "regress_key_child_owner" under the search_path in force
+UPDATE heads SET code = 50 WHERE id = 5;
+ERROR:  a branch cannot compute function keys.in_lower(character varying) for the rows of table "limbs_moved" with the rights of role "regress_key_child_owner" under the search_path in force
+DELETE FROM heads WHERE id = 7;
+ERROR:  a branch cannot compute function keys.in_lower(character varying) for the rows of table "limbs_gone" with the rights of role "regress_key_child_owner" under the search_path in force
+SELECT * FROM limbs_gone UNION ALL SELECT * FROM limbs_null UNION ALL SELECT * FROM limbs_default UNION ALL SELECT * FROM limbs_kept UNION ALL SELECT * FROM limbs_moved ORDER BY id;
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+ id | head | name | lowered 
+----+------+------+---------
+  1 |    1 | L1   | l1k1
+  2 |    2 | L2   | l2k2
+  3 |    3 | L3   | l3k3
+  4 |    4 | L4   | l4k4
+  5 |    5 | L5   | l5k5
+  6 |    6 | L6   | l6k6
+  7 |    7 | L7   | l7k7
+  8 |    9 | l7   | l7k9
+(8 rows)
+
+SELECT array_agg(id ORDER BY id) AS nails_left FROM nails;
+     nails_left      
+---------------------
+ {1,2,3,4,5,6,7,8,9}
+(1 row)
+
+INSERT INTO nails VALUES (10, 'N10');
+WARNING:  a function of the caller is given N10
+WARNING:  a function of the caller is given N10
+WARNING:  a function of the caller is given N10
+WARNING:  a function of the caller is given N10
+CREATE OR REPLACE FUNCTION keys.also_in_lower(value varchar) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN in_lower(value); END $$;
+DELETE FROM heads WHERE id = 6;
+ERROR:  a branch cannot compute function keys.in_lower(character varying) for the rows of table "limbs_gone" with the rights of role "regress_key_child_owner" under the search_path in force
+\echo :LAST_ERROR_SQLSTATE
+0A000
+SELECT cut_a_head(6);
+ERROR:  a branch cannot compute function keys.in_lower(character varying) for the rows of table "limbs_gone" with the rights of role "regress_key_child_owner" under the search_path in force
+\echo :LAST_ERROR_SQLSTATE
+0A000
+SELECT pull_a_nail(5);
+ERROR:  a branch cannot compute function keys.also_in_lower(character varying) for the rows of table "nails" with the rights of role "regress_key_child_owner" under the search_path in force
+\echo :LAST_ERROR_SQLSTATE
+0A000
+SELECT pull_a_nail_elsewhere(5);
+ERROR:  a branch cannot compute function keys.also_in_lower(character varying) for the rows of table "nails" with the rights of role "regress_key_child_owner" under the search_path in force
+\echo :LAST_ERROR_SQLSTATE
+0A000
+SET search_path = keys;
+SELECT pull_a_nail(5);
+ERROR:  a branch cannot compute function keys.also_in_lower(character varying) for the rows of table "nails" with the rights of role "regress_key_child_owner" under the search_path in force
+\echo :LAST_ERROR_SQLSTATE
+0A000
+SELECT pull_a_nail_in_keys(5), pull_a_nail(6);
+ERROR:  a branch cannot compute function keys.also_in_lower(character varying) for the rows of table "nails" with the rights of role "regress_key_child_owner" under the search_path in force
+\echo :LAST_ERROR_SQLSTATE
+0A000
+SELECT pull_a_nail_after_all(5);
+ERROR:  a branch cannot compute function keys.also_in_lower(character varying) for the rows of table "nails" with the rights of role "regress_key_child_owner" under the search_path in force
+\echo :LAST_ERROR_SQLSTATE
+0A000
+SELECT pull_a_nail_in_keys(5);
+ pull_a_nail_in_keys 
+---------------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'further_along';
+UPDATE nails SET name = 'N seven' WHERE id = 7;
+WARNING:  a function of the caller is given N7
+WARNING:  a function of the caller is given N7
+WARNING:  a function of the caller is given N seven
+RESET rowbranch.branch;
+INSERT INTO trunks VALUES (2, 'Elm');
+SELECT take_in('further_along');
+ERROR:  a branch cannot compute function keys.also_in_lower(character varying) for the rows of table "nails" with the rights of role "regress_key_child_owner" under the search_path in force
+\echo :LAST_ERROR_SQLSTATE
+0A000
+SET rowbranch.branch = 'taking_along';
+SELECT take_from('main');
+ERROR:  a branch cannot compute function keys.also_in_lower(character varying) for the rows of table "nails" with the rights of role "regress_key_child_owner" under the search_path in force
+\echo :LAST_ERROR_SQLSTATE
+0A000
+RESET rowbranch.branch;
+SELECT take_in_in_keys('further_along');
+ take_in_in_keys 
+-----------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'taking_along';
+SELECT take_from_in_keys('main');
+ take_from_in_keys 
+-------------------
+ 
+(1 row)
+
+SELECT array_agg(name ORDER BY id) AS nails_left FROM nails;
+              nails_left              
+--------------------------------------
+ {N1,N2,N3,N4,N6,"N seven",N8,N9,N10}
+(1 row)
+
+CREATE DOMAIN keys.some_text AS text;
+CREATE OR REPLACE FUNCTION keys.also_in_lower(value varchar) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN value::some_text; END $$;
+DELETE FROM heads WHERE id = 6;
+ERROR:  a branch cannot compute function keys.in_lower(character varying) for the rows of table "limbs_gone" with the rights of role "regress_key_child_owner" under the search_path in force
+\echo :LAST_ERROR_SQLSTATE
+0A000
+\c -
+SET search_path = keys;
+SELECT rowbranch.drop_branch('further_along'), rowbranch.drop_branch('taking_along');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+REVOKE ALL ON SCHEMA rowbranch FROM regress_key_child_owner;
+REVOKE ALL ON FUNCTION rowbranch.merge(text), rowbranch.merge_from(text) FROM regress_key_child_owner;
+DROP SCHEMA of_the_caller CASCADE;
+NOTICE:  drop cascades to 2 other objects
+CREATE SCHEMA of_the_caller;
+CREATE FUNCTION as_text(value varchar) RETURNS pg_catalog.text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN value::text; END $$;
+CREATE FUNCTION in_text(value varchar) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT as_text(value); END;
+CREATE FUNCTION in_letters(value varchar) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT in_lower(value); END;
+CREATE FUNCTION by_the_path(value varchar) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN in_lower(value); END $$;
+CREATE TABLE pegs (id integer PRIMARY KEY, name varchar);
+CREATE UNIQUE INDEX ON pegs (in_text(name));
+CREATE UNIQUE INDEX ON pegs (in_letters(name));
+CREATE TABLE pins (id integer PRIMARY KEY, name varchar);
+CREATE UNIQUE INDEX ON pins (by_the_path(name));
+CREATE TABLE tacks (id integer PRIMARY KEY, name varchar);
+CREATE UNIQUE INDEX ON tacks (by_the_path(name));
+INSERT INTO pegs SELECT n, 'P' || n FROM generate_series(1, 9) n;
+INSERT INTO pins TABLE pegs;
+CREATE FUNCTION pull_a_peg(id integer) RETURNS void LANGUAGE sql SECURITY DEFINER AS 'DELETE FROM keys.pegs WHERE pegs.id = pull_a_peg.id';
+CREATE FUNCTION pull_a_pin(id integer) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = keys SET work_mem = 1024 AS 'DELETE FROM keys.pins WHERE pins.id = pull_a_pin.id';
+CREATE FUNCTION push_a_tack(id integer) RETURNS void LANGUAGE sql SECURITY DEFINER AS $$ INSERT INTO keys.tacks VALUES (id, 'T' || id) $$;
+CREATE FUNCTION add_a_peg(id integer, OUT pegs_added bigint) LANGUAGE plpgsql AS $$ BEGIN WITH added AS (INSERT INTO keys.pegs VALUES (add_a_peg.id, 'P' || add_a_peg.id) RETURNING 1) SELECT count(*) INTO pegs_added FROM added; END $$;
+CREATE FUNCTION have_a_peg_added(id integer) RETURNS bigint LANGUAGE sql SECURITY DEFINER AS 'SELECT keys.add_a_peg(id)';
+SELECT format('ALTER TABLE %I OWNER TO regress_key_child_owner', name) FROM (VALUES ('pegs'), ('pins'), ('tacks')) AS made(name)
+\gexec
+ALTER TABLE pegs OWNER TO regress_key_child_owner
+ALTER TABLE pins OWNER TO regress_key_child_owner
+ALTER TABLE tacks OWNER TO regress_key_child_owner
+SELECT format('ALTER FUNCTION %s OWNER TO regress_key_child_owner', oid::regprocedure) FROM pg_proc WHERE proname IN ('pull_a_peg', 'pull_a_pin', 'push_a_tack', 'have_a_peg_added') AND pronamespace = 'keys'::regnamespace ORDER BY proname
+\gexec
+ALTER FUNCTION have_a_peg_added(integer) OWNER TO regress_key_child_owner
+ALTER FUNCTION pull_a_peg(integer) OWNER TO regress_key_child_owner
+ALTER FUNCTION pull_a_pin(integer) OWNER TO regress_key_child_owner
+ALTER FUNCTION push_a_tack(integer) OWNER TO regress_key_child_owner
+CREATE FUNCTION of_the_caller.say(value text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN IF current_user = 'regress_key_child_owner' THEN RAISE WARNING 'a function of the caller is given % by the owner', value; END IF; RETURN true; END $$;
+CREATE FUNCTION of_the_caller.lower(value varchar) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN PERFORM of_the_caller.say(value); RETURN pg_catalog.lower(value); END $$;
+CREATE FUNCTION of_the_caller.have_a_pin_pulled(id integer) RETURNS void LANGUAGE sql SET search_path = of_the_caller AS 'SELECT keys.pull_a_pin(id)';
+GRANT USAGE ON SCHEMA of_the_caller TO regress_key_child_owner;
+SELECT count(rowbranch.enable(name)) FROM (VALUES ('pegs'::regclass), ('pins')) AS made(name);
+ count 
+-------
+     2
+(1 row)
+
+SELECT rowbranch.create_branch('pegging');
+ create_branch 
+---------------
+ 
+(1 row)
+
+\c -
+CREATE DOMAIN pg_temp.text AS pg_catalog.varchar CHECK (of_the_caller.say(VALUE));
+SET search_path = of_the_caller, keys;
+SET rowbranch.branch = 'pegging';
+SELECT pull_a_peg(1);
+ERROR:  a branch cannot compute function keys.as_text(character varying) for the rows of table "pegs" with the rights of role "regress_key_child_owner" under the search_path in force
+SELECT pull_a_pin(1);
+ pull_a_pin 
+------------
+ 
+(1 row)
+
+SELECT have_a_pin_pulled(2);
+ have_a_pin_pulled 
+-------------------
+ 
+(1 row)
+
+SET plan_cache_mode = force_generic_plan;
+SELECT add_a_peg(20), have_a_peg_added(21);
+ERROR:  a branch cannot compute function keys.as_text(character varying) for the rows of table "pegs" with the rights of role "regress_key_child_owner" under the search_path in force
+RESET plan_cache_mode;
+SET search_path = keys;
+SELECT push_a_tack(1);
+ push_a_tack 
+-------------
+ 
+(1 row)
+
+SELECT (SELECT array_agg(id ORDER BY id) FROM pegs) AS pegs, (SELECT array_agg(id ORDER BY id) FROM pins) AS pins, (SELECT array_agg(id) FROM tacks) AS tacks;
+        pegs         |      pins       | tacks 
+---------------------+-----------------+-------
+ {1,2,3,4,5,6,7,8,9} | {3,4,5,6,7,8,9} | {1}
+(1 row)
+
+\c -
+SET search_path = keys;
+SELECT rowbranch.drop_branch('pegging');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+CREATE FUNCTION by_lower(value varchar) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN lower(value); END $$;
+CREATE TABLE clips (id integer PRIMARY KEY, name varchar, lowered text GENERATED ALWAYS AS (by_lower(name) || by_lower('K')) STORED, EXCLUDE USING btree (by_lower(name) WITH =, by_lower('K') WITH =) DEFERRABLE);
+CREATE UNIQUE INDEX ON clips (by_lower(name), (by_lower('K') || name));
+CREATE UNIQUE INDEX ON clips (name) WHERE by_lower(name) > '';
+CREATE TABLE hooks (id integer PRIMARY KEY, name varchar, EXCLUDE USING btree (in_lower(name) WITH =) DEFERRABLE);
+CREATE FUNCTION add_a_hook(id integer, name varchar) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = keys AS 'INSERT INTO keys.hooks VALUES (id, name)';
+INSERT INTO clips SELECT n, 'C' || n FROM generate_series(1, 9) n;
+CREATE FUNCTION of_the_caller.look_elsewhere(id integer) RETURNS integer LANGUAGE plpgsql AS $$ BEGIN PERFORM set_config('search_path', 'of_the_caller, keys', false); RETURN id; END $$;
+CREATE FUNCTION cut_a_clip(id integer) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = keys AS 'DELETE FROM keys.clips WHERE clips.id = of_the_caller.look_elsewhere(cut_a_clip.id)';
+CREATE FUNCTION bend_a_clip(id integer) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = keys AS $$ UPDATE keys.clips SET name = name || 'B' WHERE clips.id = of_the_caller.look_elsewhere(bend_a_clip.id) $$;
+CREATE FUNCTION add_a_clip(id integer) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = keys AS $$ INSERT INTO keys.clips VALUES (of_the_caller.look_elsewhere(id), 'A' || id) $$;
+CREATE FUNCTION bend_a_clip_and_look(id integer) RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path = keys AS $$ UPDATE keys.clips SET name = name || 'B' WHERE clips.id = of_the_caller.look_elsewhere(bend_a_clip_and_look.id) RETURNING current_setting('search_path') $$;
+ALTER TABLE clips OWNER TO regress_key_child_owner;
+ALTER TABLE hooks OWNER TO regress_key_child_owner;
+SELECT format('ALTER FUNCTION %s OWNER TO regress_key_child_owner', oid::regprocedure) FROM pg_proc WHERE proname ~ '_a_(clip|hook|clip_and_look)$' AND pronamespace = 'keys'::regnamespace ORDER BY proname
+\gexec
+ALTER FUNCTION add_a_clip(integer) OWNER TO regress_key_child_owner
+ALTER FUNCTION add_a_hook(integer,character varying) OWNER TO regress_key_child_owner
+ALTER FUNCTION bend_a_clip(integer) OWNER TO regress_key_child_owner
+ALTER FUNCTION bend_a_clip_and_look(integer) OWNER TO regress_key_child_owner
+ALTER FUNCTION cut_a_clip(integer) OWNER TO regress_key_child_owner
+SELECT rowbranch.enable('clips'), rowbranch.enable('hooks'), rowbranch.create_branch('clipping');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
+(1 row)
+
+\c -
+SET search_path = of_the_caller, keys;
+SET rowbranch.branch = 'clipping';
+SELECT keys.cut_a_clip(1), keys.bend_a_clip(2), keys.add_a_clip(20);
+ cut_a_clip | bend_a_clip | add_a_clip 
+------------+-------------+------------
+            |             | 
+(1 row)
+
+SELECT keys.bend_a_clip_and_look(3) AS path_in_a_returning;
+ path_in_a_returning 
+---------------------
+ of_the_caller, keys
+(1 row)
+
+\set VERBOSITY sqlstate
+INSERT INTO hooks VALUES (3, 'H3');
+ERROR:  0A000
+\set VERBOSITY terse
+SET search_path = of_the_caller, keys;
+INSERT INTO hooks VALUES (1, 'H1');
+SELECT add_a_hook(2, 'h1');
+ERROR:  conflicting key value violates exclusion constraint "hooks_in_lower_excl"
+\echo :LAST_ERROR_SQLSTATE
+23P01
+BEGIN;
+SET CONSTRAINTS ALL DEFERRED;
+SELECT add_a_hook(2, 'h1');
+ add_a_hook 
+------------
+ 
+(1 row)
+
+SET CONSTRAINTS ALL IMMEDIATE;
+ERROR:  a branch cannot compute function keys.in_lower(character varying) for the rows of table "hooks" with the rights of role "regress_key_child_owner" under the search_path in force
+\echo :LAST_ERROR_SQLSTATE
+0A000
+ROLLBACK;
+RESET search_path;
+SELECT * FROM keys.clips WHERE id NOT BETWEEN 4 AND 9 ORDER BY id;
+ id | name | lowered 
+----+------+---------
+  2 | C2B  | c2bk
+  3 | C3B  | c3bk
+ 20 | A20  | a20k
+(3 rows)
+
+RESET rowbranch.branch;
+SET search_path = keys;
+SELECT rowbranch.drop_branch('clipping');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP SCHEMA of_the_caller CASCADE;
+NOTICE:  drop cascades to 4 other objects
+CREATE SCHEMA kinds AUTHORIZATION regress_key_child_owner;
+CREATE SCHEMA policed AUTHORIZATION regress_key_child_owner;
+SET ROLE regress_key_child_owner;
+SET search_path = kinds;
+CREATE FUNCTION same(value text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN value; END $$;
+CREATE FUNCTION is_fit(value text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN true; END $$;
+CREATE FUNCTION is_same(value text, other text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN true; END $$;
+CREATE FUNCTION join_on(state text, value text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN state || value; END $$;
+CREATE FUNCTION with_a_path(value text) RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path = kinds, pg_temp AS $$ BEGIN RETURN value; END $$;
+CREATE OPERATOR === (LEFTARG = text, RIGHTARG = text, FUNCTION = is_same);
+CREATE AGGREGATE joined(text) (SFUNC = join_on, STYPE = text, INITCOND = '');
+CREATE DOMAIN fit AS text CHECK (is_fit(VALUE));
+CREATE DOMAIN still_fit AS fit;
+CREATE TYPE pair AS (one integer, other fit);
+CREATE TYPE fit_range AS RANGE (SUBTYPE = fit, SUBTYPE_OPCLASS = text_ops);
+CREATE VIEW one_same AS SELECT same('x') AS value;
+CREATE VIEW one_same_again AS SELECT value FROM one_same;
+CREATE FUNCTION atomic_builtin(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT pg_catalog.lower(value); END;
+CREATE FUNCTION atomic_with_a_path(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT with_a_path(value); END;
+CREATE FUNCTION atomic_function(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT same(value); END;
+CREATE FUNCTION atomic_operator(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value WHERE value === value; END;
+CREATE FUNCTION atomic_aggregate(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT joined(given) FROM (VALUES (value)) AS one(given); END;
+CREATE FUNCTION atomic_type(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value::fit; END;
+CREATE FUNCTION atomic_json(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT JSON_VALUE(to_jsonb(value), '$' RETURNING fit); END;
+CREATE VIEW one_fit AS SELECT JSON_VALUE('"x"'::jsonb, '$' RETURNING fit) AS value;
+CREATE FUNCTION atomic_json_in_a_view(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT one_fit.value || atomic_json_in_a_view.value FROM one_fit; END;
+CREATE FUNCTION with_a_default(value text, other text DEFAULT same('x')) RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path = kinds, pg_temp AS $$ BEGIN RETURN value || other; END $$;
+CREATE OPERATOR ##= (LEFTARG = anyelement, RIGHTARG = jsonb, FUNCTION = jsonb_populate_record);
+CREATE FUNCTION atomic_view(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT one_same_again.value || atomic_view.value FROM one_same_again; END;
+CREATE FUNCTION same_aloud(value text) RETURNS text LANGUAGE plpgsql IMMUTABLE STRICT AS $$ BEGIN RAISE WARNING '% is computed', value; RETURN value; END $$;
+CREATE FUNCTION atomic_aloud(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT same_aloud(value); END;
+CREATE FUNCTION atomic_circle(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value; END;
+CREATE FUNCTION atomic_half(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT CASE WHEN value IS NULL THEN atomic_circle(value) ELSE value END; END;
+CREATE OR REPLACE FUNCTION atomic_circle(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT CASE WHEN value IS NULL THEN value ELSE atomic_half(value) END; END;
+CREATE TYPE hue AS ENUM ('red', 'blue');
+CREATE TYPE hues AS (one integer, others hue[]);
+CREATE TYPE tint AS (one text);
+CREATE FUNCTION hue_as_json(value hue) RETURNS json LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN to_json(value::text); END $$;
+CREATE FUNCTION tint_as_text(value tint) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN value.one; END $$;
+CREATE CAST (hue AS json) WITH FUNCTION hue_as_json(hue);
+CREATE CAST (tint AS text) WITH FUNCTION tint_as_text(tint);
+CREATE FUNCTION hue_and_one(value text, OUT hue hue, OUT one integer) LANGUAGE plpgsql IMMUTABLE SET search_path = kinds, pg_temp AS $$ BEGIN hue := value; one := 1; END $$;
+CREATE OPERATOR ## (RIGHTARG = text, FUNCTION = hue_and_one);
+CREATE FUNCTION text_before(before text, value tint) RETURNS text LANGUAGE sql IMMUTABLE STRICT BEGIN ATOMIC SELECT before; END;
+CREATE FUNCTION hue_after(before hue, value text) RETURNS hue LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value::hue; END;
+CREATE FUNCTION json_after(before json, value text) RETURNS json LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(value); END;
+CREATE AGGREGATE tints(tint) (SFUNC = textanycat, STYPE = text, INITCOND = '');
+CREATE AGGREGATE tints_in_a_frame(tint) (SFUNC = text_before, STYPE = text, INITCOND = '', MSFUNC = textanycat, MINVFUNC = text_before, MSTYPE = text, MINITCOND = '');
+CREATE AGGREGATE tints_leaving_a_frame(tint) (SFUNC = text_before, STYPE = text, INITCOND = '', MSFUNC = text_before, MINVFUNC = textanycat, MSTYPE = text, MINITCOND = '');
+CREATE AGGREGATE last_hue(text) (SFUNC = hue_after, STYPE = hue, FINALFUNC = to_json);
+CREATE AGGREGATE last_hue_in_a_frame(text) (SFUNC = json_after, STYPE = json, MSFUNC = hue_after, MINVFUNC = hue_after, MSTYPE = hue, MFINALFUNC = to_json);
+CREATE FUNCTION atomic_hue_as_json(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_jsonb(value::hue); END;
+CREATE FUNCTION atomic_hue_in_an_aggregate(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT json_agg(value::hue); END;
+CREATE FUNCTION atomic_hue_in_a_window(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT json_agg(value::hue) OVER (); END;
+CREATE FUNCTION atomic_hue_in_a_row(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(ROW(1, ARRAY[value::hue])::hues); END;
+CREATE FUNCTION atomic_hue_in_a_record(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(made) FROM (SELECT 1 AS one, value::hue AS other) made; END;
+CREATE FUNCTION atomic_hue_in_a_row_unnamed(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(ROW(1, value::hue)); END;
+CREATE FUNCTION atomic_hue_in_values(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(made) FROM (VALUES (1, value::hue)) made; END;
+CREATE FUNCTION atomic_hue_read_from_json(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(made) FROM jsonb_to_record(jsonb_build_object('one', value, 'other', 1)) AS made(one hue, other integer); END;
+CREATE FUNCTION atomic_hue_in_two_arrays(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(made) FROM unnest(ARRAY[value]::hue[], ARRAY[1]) made; END;
+CREATE FUNCTION atomic_hue_given_out(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(hue_and_one(value)); END;
+CREATE FUNCTION atomic_hue_given_out_by_an_operator(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(## value); END;
+CREATE FUNCTION atomic_hue_at_the_end(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT last_hue(value); END;
+CREATE FUNCTION atomic_hue_at_the_end_of_a_frame(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT last_hue_in_a_frame(value) OVER (); END;
+CREATE FUNCTION atomic_hue_as_text(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(made) FROM (SELECT format('%s', value::hue) AS one) made; END;
+CREATE FUNCTION atomic_hue_in_no_json(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT made.other FROM (SELECT value::hue AS other) made; END;
+CREATE FUNCTION atomic_tint_beside_text(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT 'a' || ROW(value)::tint; END;
+CREATE FUNCTION atomic_tint_in_quotes(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT quote_nullable(ROW(value)::tint); END;
+CREATE FUNCTION atomic_tint_in_a_step(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT tints(ROW(value)::tint); END;
+CREATE FUNCTION atomic_tint_in_a_frame(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT tints_in_a_frame(ROW(value)::tint) OVER (); END;
+CREATE FUNCTION atomic_tint_leaving_a_frame(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT tints_leaving_a_frame(ROW(value)::tint) OVER (); END;
+CREATE FUNCTION atomic_tint_as_json(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_json(ROW(value)::tint); END;
+CREATE TABLE of_hue (id integer PRIMARY KEY, hue hue, name text GENERATED ALWAYS AS (JSON_ARRAY(hue RETURNING text)) STORED);
+CREATE FUNCTION atomic_hue_in_a_join(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || row_to_json(made)::text FROM (of_hue CROSS JOIN (VALUES (1)) beside(one)) made; END;
+CREATE TABLE of_hue_beside_json (id integer PRIMARY KEY, name text CHECK (JSON_ARRAY(name RETURNING text) <> ''), hue hue CHECK (hue <> 'blue'));
+CREATE TABLE policed.from_all (id integer PRIMARY KEY);
+CREATE TABLE policed.from_others (id integer PRIMARY KEY);
+CREATE TABLE policed.from_a_role (id integer PRIMARY KEY);
+CREATE TABLE policed.through_another (id integer PRIMARY KEY);
+CREATE POLICY for_all ON policed.from_all USING (is_fit(id::text));
+CREATE POLICY for_all ON policed.from_others USING (is_fit(id::text));
+CREATE POLICY for_a_role ON policed.from_a_role TO regress_key_parent_owner USING (is_fit(id::text));
+CREATE POLICY for_an_update ON policed.from_a_role FOR UPDATE USING (is_fit(id::text));
+CREATE POLICY for_all ON policed.through_another USING (EXISTS (SELECT FROM policed.from_all));
+SELECT format('ALTER TABLE policed.%I ENABLE ROW LEVEL SECURITY', relname), CASE relname WHEN 'from_others' THEN 'SELECT' ELSE format('ALTER TABLE policed.%I FORCE ROW LEVEL SECURITY', relname) END
+  FROM pg_class WHERE relnamespace = 'policed'::regnamespace AND relkind = 'r' ORDER BY relname
+\gexec
+ALTER TABLE policed.from_a_role ENABLE ROW LEVEL SECURITY
+ALTER TABLE policed.from_a_role FORCE ROW LEVEL SECURITY
+ALTER TABLE policed.from_all ENABLE ROW LEVEL SECURITY
+ALTER TABLE policed.from_all FORCE ROW LEVEL SECURITY
+ALTER TABLE policed.from_others ENABLE ROW LEVEL SECURITY
+SELECT
+--
+(1 row)
+
+ALTER TABLE policed.through_another ENABLE ROW LEVEL SECURITY
+ALTER TABLE policed.through_another FORCE ROW LEVEL SECURITY
+CREATE VIEW policed.seen_by_its_owner AS SELECT * FROM policed.from_others;
+CREATE VIEW policed.seen_by_the_reader WITH (security_invoker) AS SELECT * FROM policed.from_others;
+CREATE FUNCTION policed.counted() RETURNS bigint LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT count(*) FROM policed.from_all; END;
+CREATE VIEW policed.counted_by_the_reader AS SELECT policed.counted() AS held;
+CREATE FUNCTION atomic_policy_under_a_function_of_a_view(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || held FROM policed.counted_by_the_reader; END;
+CREATE FUNCTION atomic_policy_beside_a_view(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || (SELECT count(*) FROM policed.seen_by_its_owner) || (SELECT count(*) FROM policed.from_others); END;
+CREATE FUNCTION atomic_policy(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || count(*) FROM policed.from_all; END;
+CREATE FUNCTION atomic_policy_in_a_policy(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || count(*) FROM policed.through_another; END;
+CREATE FUNCTION atomic_policy_of_a_role(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || count(*) FROM policed.from_a_role; END;
+CREATE FUNCTION atomic_policy_of_the_owner(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || count(*) FROM policed.from_others; END;
+CREATE FUNCTION atomic_policy_under_a_view(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || count(*) FROM policed.seen_by_its_owner; END;
+CREATE FUNCTION atomic_policy_of_the_reader(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT value || count(*) FROM policed.seen_by_the_reader; END;
+CREATE TABLE of_builtins (id integer PRIMARY KEY, name text CHECK (length(name || id) < 99) CHECK (is_fit(name)) NOT ENFORCED DEFAULT same('x'), low text GENERATED ALWAYS AS (lower(name)) STORED);
+CREATE UNIQUE INDEX ON of_builtins (lower(name));
+CREATE INDEX ON of_builtins (same(name));
+CREATE TABLE of_expression (id integer PRIMARY KEY, name text);
+CREATE UNIQUE INDEX ON of_expression (same(name));
+CREATE TABLE of_predicate (id integer PRIMARY KEY, name text);
+CREATE UNIQUE INDEX ON of_predicate (name) WHERE is_fit(name);
+CREATE TABLE of_exclusion (id integer PRIMARY KEY, name text, EXCLUDE USING btree (same(name) WITH =));
+CREATE TABLE of_generated (id integer PRIMARY KEY, name text, made text GENERATED ALWAYS AS (same(name)) STORED);
+CREATE TABLE of_check (id integer PRIMARY KEY, name text CHECK (is_fit(name)));
+CREATE TABLE of_cast (id integer PRIMARY KEY, name text);
+CREATE UNIQUE INDEX ON of_cast ((name::fit));
+CREATE TABLE of_text_as_a_row (id integer PRIMARY KEY, name text CHECK (('(1,' || coalesce(name, '') || ')')::pair IS DISTINCT FROM NULL));
+CREATE TABLE of_row_of_a_function (id integer PRIMARY KEY, name text CHECK (jsonb_populate_record(NULL::pair, jsonb_build_object('one', id, 'other', name)) IS DISTINCT FROM NULL));
+CREATE TABLE of_row_of_an_operator (id integer PRIMARY KEY, name text CHECK (NULL::pair ##= jsonb_build_object('one', id, 'other', name) IS DISTINCT FROM NULL));
+CREATE TABLE of_default (id integer PRIMARY KEY, name text);
+CREATE UNIQUE INDEX ON of_default (with_a_default(name));
+CREATE TABLE of_domain (id integer PRIMARY KEY, name still_fit);
+CREATE TABLE of_array (id integer PRIMARY KEY, name fit[]);
+CREATE TABLE of_row (id integer PRIMARY KEY, name pair);
+CREATE TABLE of_range (id integer PRIMARY KEY, name fit_range);
+CREATE TABLE of_multirange (id integer PRIMARY KEY, name fit_multirange);
+CREATE DOMAIN loose AS text;
+CREATE TABLE of_loose (id integer PRIMARY KEY, name loose);
+CREATE DOMAIN label AS text;
+CREATE FUNCTION is_told(value text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE WARNING 'a temporary domain is given a name %', value; RETURN true; END $$;
+CREATE FUNCTION with_half_a_path(value text) RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path = kinds AS $$ BEGIN RETURN value::label; END $$;
+CREATE TABLE of_half_a_path (id integer PRIMARY KEY, name text);
+CREATE UNIQUE INDEX ON of_half_a_path (with_half_a_path(name));
+CREATE FUNCTION with_temporary_objects_ahead(value text) RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path = pg_temp, kinds, pg_temp AS $$ BEGIN RETURN value::label; END $$;
+SELECT set_config('search_path', '', false);
+ set_config 
+------------
+ 
+(1 row)
+
+CREATE FUNCTION kinds.path_in_force() RETURNS text LANGUAGE sql SET search_path FROM CURRENT AS $$ SELECT current_setting('search_path') $$;
+SET search_path = kinds;
+CREATE TABLE of_temporary_objects_ahead (id integer PRIMARY KEY, name text, made text GENERATED ALWAYS AS (with_temporary_objects_ahead(name)) STORED);
+CREATE UNIQUE INDEX ON of_temporary_objects_ahead (with_temporary_objects_ahead(name));
+SELECT format('CREATE TABLE of_%s (id integer PRIMARY KEY, name text)', proname), format('CREATE UNIQUE INDEX ON of_%s (%s(name))', proname, proname)
+  FROM pg_proc WHERE pronamespace = 'kinds'::regnamespace AND proname LIKE 'atomic%' ORDER BY proname
+\gexec
+CREATE TABLE of_atomic_aggregate (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_aggregate (atomic_aggregate(name))
+CREATE TABLE of_atomic_aloud (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_aloud (atomic_aloud(name))
+CREATE TABLE of_atomic_builtin (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_builtin (atomic_builtin(name))
+CREATE TABLE of_atomic_circle (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_circle (atomic_circle(name))
+CREATE TABLE of_atomic_function (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_function (atomic_function(name))
+CREATE TABLE of_atomic_half (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_half (atomic_half(name))
+CREATE TABLE of_atomic_hue_as_json (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_as_json (atomic_hue_as_json(name))
+CREATE TABLE of_atomic_hue_as_text (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_as_text (atomic_hue_as_text(name))
+CREATE TABLE of_atomic_hue_at_the_end (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_at_the_end (atomic_hue_at_the_end(name))
+CREATE TABLE of_atomic_hue_at_the_end_of_a_frame (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_at_the_end_of_a_frame (atomic_hue_at_the_end_of_a_frame(name))
+CREATE TABLE of_atomic_hue_given_out (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_given_out (atomic_hue_given_out(name))
+CREATE TABLE of_atomic_hue_given_out_by_an_operator (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_given_out_by_an_operator (atomic_hue_given_out_by_an_operator(name))
+CREATE TABLE of_atomic_hue_in_a_join (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_in_a_join (atomic_hue_in_a_join(name))
+CREATE TABLE of_atomic_hue_in_a_record (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_in_a_record (atomic_hue_in_a_record(name))
+CREATE TABLE of_atomic_hue_in_a_row (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_in_a_row (atomic_hue_in_a_row(name))
+CREATE TABLE of_atomic_hue_in_a_row_unnamed (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_in_a_row_unnamed (atomic_hue_in_a_row_unnamed(name))
+CREATE TABLE of_atomic_hue_in_a_window (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_in_a_window (atomic_hue_in_a_window(name))
+CREATE TABLE of_atomic_hue_in_an_aggregate (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_in_an_aggregate (atomic_hue_in_an_aggregate(name))
+CREATE TABLE of_atomic_hue_in_no_json (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_in_no_json (atomic_hue_in_no_json(name))
+CREATE TABLE of_atomic_hue_in_two_arrays (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_in_two_arrays (atomic_hue_in_two_arrays(name))
+CREATE TABLE of_atomic_hue_in_values (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_in_values (atomic_hue_in_values(name))
+CREATE TABLE of_atomic_hue_read_from_json (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_hue_read_from_json (atomic_hue_read_from_json(name))
+CREATE TABLE of_atomic_json (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_json (atomic_json(name))
+CREATE TABLE of_atomic_json_in_a_view (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_json_in_a_view (atomic_json_in_a_view(name))
+CREATE TABLE of_atomic_operator (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_operator (atomic_operator(name))
+CREATE TABLE of_atomic_policy (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_policy (atomic_policy(name))
+CREATE TABLE of_atomic_policy_beside_a_view (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_policy_beside_a_view (atomic_policy_beside_a_view(name))
+CREATE TABLE of_atomic_policy_in_a_policy (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_policy_in_a_policy (atomic_policy_in_a_policy(name))
+CREATE TABLE of_atomic_policy_of_a_role (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_policy_of_a_role (atomic_policy_of_a_role(name))
+CREATE TABLE of_atomic_policy_of_the_owner (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_policy_of_the_owner (atomic_policy_of_the_owner(name))
+CREATE TABLE of_atomic_policy_of_the_reader (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_policy_of_the_reader (atomic_policy_of_the_reader(name))
+CREATE TABLE of_atomic_policy_under_a_function_of_a_view (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_policy_under_a_function_of_a_view (atomic_policy_under_a_function_of_a_view(name))
+CREATE TABLE of_atomic_policy_under_a_view (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_policy_under_a_view (atomic_policy_under_a_view(name))
+CREATE TABLE of_atomic_tint_as_json (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_tint_as_json (atomic_tint_as_json(name))
+CREATE TABLE of_atomic_tint_beside_text (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_tint_beside_text (atomic_tint_beside_text(name))
+CREATE TABLE of_atomic_tint_in_a_frame (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_tint_in_a_frame (atomic_tint_in_a_frame(name))
+CREATE TABLE of_atomic_tint_in_a_step (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_tint_in_a_step (atomic_tint_in_a_step(name))
+CREATE TABLE of_atomic_tint_in_quotes (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_tint_in_quotes (atomic_tint_in_quotes(name))
+CREATE TABLE of_atomic_tint_leaving_a_frame (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_tint_leaving_a_frame (atomic_tint_leaving_a_frame(name))
+CREATE TABLE of_atomic_type (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_type (atomic_type(name))
+CREATE TABLE of_atomic_view (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_view (atomic_view(name))
+CREATE TABLE of_atomic_with_a_path (id integer PRIMARY KEY, name text)
+CREATE UNIQUE INDEX ON of_atomic_with_a_path (atomic_with_a_path(name))
+SELECT format('INSERT INTO %I (id) VALUES (1)', relname) FROM pg_class WHERE relnamespace = 'kinds'::regnamespace AND relkind = 'r' ORDER BY relname
+\gexec
+INSERT INTO of_array (id) VALUES (1)
+INSERT INTO of_atomic_aggregate (id) VALUES (1)
+INSERT INTO of_atomic_aloud (id) VALUES (1)
+INSERT INTO of_atomic_builtin (id) VALUES (1)
+INSERT INTO of_atomic_circle (id) VALUES (1)
+INSERT INTO of_atomic_function (id) VALUES (1)
+INSERT INTO of_atomic_half (id) VALUES (1)
+INSERT INTO of_atomic_hue_as_json (id) VALUES (1)
+INSERT INTO of_atomic_hue_as_text (id) VALUES (1)
+INSERT INTO of_atomic_hue_at_the_end (id) VALUES (1)
+INSERT INTO of_atomic_hue_at_the_end_of_a_frame (id) VALUES (1)
+INSERT INTO of_atomic_hue_given_out (id) VALUES (1)
+INSERT INTO of_atomic_hue_given_out_by_an_operator (id) VALUES (1)
+INSERT INTO of_atomic_hue_in_a_join (id) VALUES (1)
+INSERT INTO of_atomic_hue_in_a_record (id) VALUES (1)
+INSERT INTO of_atomic_hue_in_a_row (id) VALUES (1)
+INSERT INTO of_atomic_hue_in_a_row_unnamed (id) VALUES (1)
+INSERT INTO of_atomic_hue_in_a_window (id) VALUES (1)
+INSERT INTO of_atomic_hue_in_an_aggregate (id) VALUES (1)
+INSERT INTO of_atomic_hue_in_no_json (id) VALUES (1)
+INSERT INTO of_atomic_hue_in_two_arrays (id) VALUES (1)
+INSERT INTO of_atomic_hue_in_values (id) VALUES (1)
+INSERT INTO of_atomic_hue_read_from_json (id) VALUES (1)
+INSERT INTO of_atomic_json (id) VALUES (1)
+INSERT INTO of_atomic_json_in_a_view (id) VALUES (1)
+INSERT INTO of_atomic_operator (id) VALUES (1)
+INSERT INTO of_atomic_policy (id) VALUES (1)
+INSERT INTO of_atomic_policy_beside_a_view (id) VALUES (1)
+INSERT INTO of_atomic_policy_in_a_policy (id) VALUES (1)
+INSERT INTO of_atomic_policy_of_a_role (id) VALUES (1)
+INSERT INTO of_atomic_policy_of_the_owner (id) VALUES (1)
+INSERT INTO of_atomic_policy_of_the_reader (id) VALUES (1)
+INSERT INTO of_atomic_policy_under_a_function_of_a_view (id) VALUES (1)
+INSERT INTO of_atomic_policy_under_a_view (id) VALUES (1)
+INSERT INTO of_atomic_tint_as_json (id) VALUES (1)
+INSERT INTO of_atomic_tint_beside_text (id) VALUES (1)
+INSERT INTO of_atomic_tint_in_a_frame (id) VALUES (1)
+INSERT INTO of_atomic_tint_in_a_step (id) VALUES (1)
+INSERT INTO of_atomic_tint_in_quotes (id) VALUES (1)
+INSERT INTO of_atomic_tint_leaving_a_frame (id) VALUES (1)
+INSERT INTO of_atomic_type (id) VALUES (1)
+INSERT INTO of_atomic_view (id) VALUES (1)
+INSERT INTO of_atomic_with_a_path (id) VALUES (1)
+INSERT INTO of_builtins (id) VALUES (1)
+INSERT INTO of_cast (id) VALUES (1)
+INSERT INTO of_check (id) VALUES (1)
+INSERT INTO of_default (id) VALUES (1)
+INSERT INTO of_domain (id) VALUES (1)
+INSERT INTO of_exclusion (id) VALUES (1)
+INSERT INTO of_expression (id) VALUES (1)
+INSERT INTO of_generated (id) VALUES (1)
+INSERT INTO of_half_a_path (id) VALUES (1)
+INSERT INTO of_hue (id) VALUES (1)
+INSERT INTO of_hue_beside_json (id) VALUES (1)
+INSERT INTO of_loose (id) VALUES (1)
+INSERT INTO of_multirange (id) VALUES (1)
+INSERT INTO of_predicate (id) VALUES (1)
+INSERT INTO of_range (id) VALUES (1)
+INSERT INTO of_row (id) VALUES (1)
+INSERT INTO of_row_of_a_function (id) VALUES (1)
+INSERT INTO of_row_of_an_operator (id) VALUES (1)
+INSERT INTO of_temporary_objects_ahead (id) VALUES (1)
+INSERT INTO of_text_as_a_row (id) VALUES (1)
+CREATE FUNCTION refused_for(statement text) RETURNS text LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN EXECUTE statement; RETURN ''; EXCEPTION WHEN feature_not_supported THEN RETURN substring(SQLERRM FROM 'compute function (.*) for the rows'); END $$;
+CREATE FUNCTION refused_as_it_runs(statement text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN EXECUTE statement; RETURN ''; EXCEPTION WHEN feature_not_supported THEN RETURN substring(SQLERRM FROM 'compute function (.*) for the rows'); END $$;
+CREATE FUNCTION refused_under_a_path(statement text) RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path = kinds, pg_temp AS 'SELECT kinds.refused_as_it_runs(statement)';
+CREATE FUNCTION refused_under_half_a_path(statement text) RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path = kinds AS 'SELECT kinds.refused_as_it_runs(statement)';
+CREATE FUNCTION path_of_one_with_no_schema() RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT kinds.path_in_force()';
+CREATE FUNCTION refused_under_temporary_objects(statement text) RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path = pg_temp, kinds AS 'SELECT kinds.refused_as_it_runs(statement)';
+CREATE FUNCTION add_one(id integer) RETURNS void LANGUAGE plpgsql AS $$ BEGIN INSERT INTO kinds.of_expression VALUES (id, 'n' || id); END $$;
+CREATE FUNCTION sweep() RETURNS void LANGUAGE plpgsql AS $$ BEGIN DELETE FROM kinds.of_expression; END $$;
+CREATE FUNCTION write_with_a_path() RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = kinds, pg_temp AS 'SELECT kinds.add_one(2), kinds.sweep()';
+CREATE FUNCTION add_without_a_path() RETURNS void LANGUAGE sql SECURITY DEFINER AS 'SELECT kinds.add_one(3)';
+CREATE FUNCTION sweep_without_a_path() RETURNS void LANGUAGE sql SECURITY DEFINER AS 'SELECT kinds.sweep()';
+CREATE FUNCTION fail_with_a_path() RETURNS void LANGUAGE sql SET search_path = kinds, pg_temp AS 'SELECT 1 / 0';
+CREATE FUNCTION failed_with_a_path() RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN PERFORM kinds.fail_with_a_path(); RETURN false; EXCEPTION WHEN division_by_zero THEN RETURN true; END $$;
+RESET ROLE;
+CREATE FUNCTION set_a_path(statement text) RETURNS text LANGUAGE sql SET search_path = kinds, pg_temp AS 'SELECT kinds.refused_as_it_runs(statement)';
+SET ROLE regress_key_child_owner;
+CREATE FUNCTION refused_under_the_path_of_another(statement text) RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT kinds.set_a_path(statement)';
+CREATE FUNCTION atomic_relation_named(value text) RETURNS regclass LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT to_regclass(value); END;
+CREATE TABLE of_a_name (id integer PRIMARY KEY, name text, made regclass GENERATED ALWAYS AS (atomic_relation_named(name)) STORED);
+CREATE VIEW checked AS SELECT id, name FROM of_a_name WHERE to_regclass('of_check') IS NOT NULL WITH CHECK OPTION;
+RESET ROLE;
+ALTER VIEW policed.seen_by_its_owner OWNER TO CURRENT_USER;
+ALTER VIEW policed.seen_by_the_reader OWNER TO CURRENT_USER;
+ALTER VIEW policed.counted_by_the_reader OWNER TO CURRENT_USER;
+GRANT SELECT ON policed.seen_by_its_owner, policed.seen_by_the_reader, policed.counted_by_the_reader TO regress_key_child_owner;
+SELECT count(rowbranch.enable(oid)) FROM pg_class WHERE relnamespace = 'kinds'::regnamespace AND relkind = 'r';
+ count 
+-------
+    64
+(1 row)
+
+SELECT rowbranch.create_branch('kinds');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'kinds';
+SELECT relname, refused_for(format('DELETE FROM kinds.%I', relname)) FROM pg_class WHERE relnamespace = 'kinds'::regnamespace AND relkind = 'r' ORDER BY relname;
+                   relname                   |                     refused_for                     
+---------------------------------------------+-----------------------------------------------------
+ of_a_name                                   | 
+ of_array                                    | kinds.is_fit(pg_catalog.text)
+ of_atomic_aggregate                         | kinds.join_on(pg_catalog.text,pg_catalog.text)
+ of_atomic_aloud                             | kinds.same_aloud(pg_catalog.text)
+ of_atomic_builtin                           | 
+ of_atomic_circle                            | 
+ of_atomic_function                          | kinds.same(pg_catalog.text)
+ of_atomic_half                              | 
+ of_atomic_hue_as_json                       | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_as_text                       | 
+ of_atomic_hue_at_the_end                    | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_at_the_end_of_a_frame         | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_given_out                     | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_given_out_by_an_operator      | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_in_a_join                     | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_in_a_record                   | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_in_a_row                      | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_in_a_row_unnamed              | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_in_a_window                   | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_in_an_aggregate               | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_in_no_json                    | 
+ of_atomic_hue_in_two_arrays                 | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_in_values                     | kinds.hue_as_json(kinds.hue)
+ of_atomic_hue_read_from_json                | kinds.hue_as_json(kinds.hue)
+ of_atomic_json                              | kinds.is_fit(pg_catalog.text)
+ of_atomic_json_in_a_view                    | kinds.is_fit(pg_catalog.text)
+ of_atomic_operator                          | kinds.is_same(pg_catalog.text,pg_catalog.text)
+ of_atomic_policy                            | kinds.is_fit(pg_catalog.text)
+ of_atomic_policy_beside_a_view              | 
+ of_atomic_policy_in_a_policy                | kinds.is_fit(pg_catalog.text)
+ of_atomic_policy_of_a_role                  | 
+ of_atomic_policy_of_the_owner               | 
+ of_atomic_policy_of_the_reader              | 
+ of_atomic_policy_under_a_function_of_a_view | kinds.is_fit(pg_catalog.text)
+ of_atomic_policy_under_a_view               | 
+ of_atomic_tint_as_json                      | 
+ of_atomic_tint_beside_text                  | kinds.tint_as_text(kinds.tint)
+ of_atomic_tint_in_a_frame                   | kinds.tint_as_text(kinds.tint)
+ of_atomic_tint_in_a_step                    | kinds.tint_as_text(kinds.tint)
+ of_atomic_tint_in_quotes                    | kinds.tint_as_text(kinds.tint)
+ of_atomic_tint_leaving_a_frame              | kinds.tint_as_text(kinds.tint)
+ of_atomic_type                              | kinds.is_fit(pg_catalog.text)
+ of_atomic_view                              | kinds.same(pg_catalog.text)
+ of_atomic_with_a_path                       | 
+ of_builtins                                 | 
+ of_cast                                     | kinds.is_fit(pg_catalog.text)
+ of_check                                    | kinds.is_fit(pg_catalog.text)
+ of_default                                  | kinds.same(pg_catalog.text)
+ of_domain                                   | kinds.is_fit(pg_catalog.text)
+ of_exclusion                                | kinds.same(pg_catalog.text)
+ of_expression                               | kinds.same(pg_catalog.text)
+ of_generated                                | kinds.same(pg_catalog.text)
+ of_half_a_path                              | 
+ of_hue                                      | kinds.hue_as_json(kinds.hue)
+ of_hue_beside_json                          | 
+ of_loose                                    | 
+ of_multirange                               | kinds.is_fit(pg_catalog.text)
+ of_predicate                                | kinds.is_fit(pg_catalog.text)
+ of_range                                    | kinds.is_fit(pg_catalog.text)
+ of_row                                      | kinds.is_fit(pg_catalog.text)
+ of_row_of_a_function                        | kinds.is_fit(pg_catalog.text)
+ of_row_of_an_operator                       | kinds.is_fit(pg_catalog.text)
+ of_temporary_objects_ahead                  | kinds.with_temporary_objects_ahead(pg_catalog.text)
+ of_text_as_a_row                            | kinds.is_fit(pg_catalog.text)
+(64 rows)
+
+CREATE UNIQUE INDEX ON of_builtins (same(name));
+SELECT refused_for('DELETE FROM kinds.of_builtins') AS an_index_on_it, refused_for('DELETE FROM kinds.of_loose') AS nothing_on_its_domain;
+       an_index_on_it        | nothing_on_its_domain 
+-----------------------------+-----------------------
+ kinds.same(pg_catalog.text) | 
+(1 row)
+
+ALTER DOMAIN loose ADD CHECK (is_fit(VALUE));
+SELECT refused_for('DELETE FROM kinds.of_loose') AS a_check_on_its_domain;
+     a_check_on_its_domain     
+-------------------------------
+ kinds.is_fit(pg_catalog.text)
+(1 row)
+
+ALTER FUNCTION same(text) SET search_path = kinds, pg_temp;
+SELECT refused_for('DELETE FROM kinds.of_expression') AS a_path_for_its_function;
+ a_path_for_its_function 
+-------------------------
+ 
+(1 row)
+
+ALTER FUNCTION same(text) RESET search_path;
+SELECT refused_for('DELETE FROM kinds.of_expression') AS no_path_for_its_function;
+  no_path_for_its_function   
+-----------------------------
+ kinds.same(pg_catalog.text)
+(1 row)
+
+DROP CAST (hue AS json);
+SELECT refused_for('DELETE FROM kinds.of_hue') AS no_cast_to_json;
+ no_cast_to_json 
+-----------------
+ 
+(1 row)
+
+CREATE CAST (hue AS json) WITH FUNCTION hue_as_json(hue);
+SELECT refused_for('DELETE FROM kinds.of_hue') AS a_cast_to_json;
+        a_cast_to_json        
+------------------------------
+ kinds.hue_as_json(kinds.hue)
+(1 row)
+
+ALTER TABLE policed.from_others FORCE ROW LEVEL SECURITY;
+SELECT refused_for('DELETE FROM kinds.of_atomic_policy_of_the_owner') AS a_policy_its_owner_is_asked, refused_for('DELETE FROM kinds.of_atomic_policy_under_a_view') AS under_a_view_of_another_role,
+       refused_for('DELETE FROM kinds.of_atomic_policy_of_the_reader') AS under_a_view_asked_of_its_reader, refused_for('DELETE FROM kinds.of_atomic_policy_beside_a_view') AS beside_a_view_of_another_role;
+  a_policy_its_owner_is_asked  | under_a_view_of_another_role | under_a_view_asked_of_its_reader | beside_a_view_of_another_role 
+-------------------------------+------------------------------+----------------------------------+-------------------------------
+ kinds.is_fit(pg_catalog.text) |                              | kinds.is_fit(pg_catalog.text)    | kinds.is_fit(pg_catalog.text)
+(1 row)
+
+ALTER ROLE regress_key_child_owner BYPASSRLS;
+SELECT refused_for('DELETE FROM kinds.of_atomic_policy_of_the_owner') AS a_role_no_policy_is_asked_of;
+ a_role_no_policy_is_asked_of 
+------------------------------
+ 
+(1 row)
+
+ALTER ROLE regress_key_child_owner NOBYPASSRLS;
+SELECT refused_for('DELETE FROM kinds.of_atomic_policy_of_a_role') AS a_policy_of_another_role;
+ a_policy_of_another_role 
+--------------------------
+ 
+(1 row)
+
+GRANT regress_key_parent_owner TO regress_key_child_owner;
+SELECT refused_for('DELETE FROM kinds.of_atomic_policy_of_a_role') AS a_policy_of_a_role_it_belongs_to;
+ a_policy_of_a_role_it_belongs_to 
+----------------------------------
+ kinds.is_fit(pg_catalog.text)
+(1 row)
+
+REVOKE regress_key_parent_owner FROM regress_key_child_owner;
+SELECT refused_for('WITH gone AS (DELETE FROM kinds.of_check) DELETE FROM kinds.of_atomic_builtin') AS a_write_in_a_with;
+       a_write_in_a_with       
+-------------------------------
+ kinds.is_fit(pg_catalog.text)
+(1 row)
+
+SELECT refused_for('TRUNCATE kinds.of_check') AS a_truncate, refused_under_the_path_of_another('DELETE FROM kinds.of_expression') AS the_path_of_another_role;
+ a_truncate | the_path_of_another_role 
+------------+--------------------------
+            | 
+(1 row)
+
+SELECT refused_for($$ INSERT INTO kinds.checked VALUES (2, 'of_check') $$) AS a_name_looked_up;
+ a_name_looked_up 
+------------------
+ 
+(1 row)
+
+SELECT * FROM of_a_name;
+ id |   name   | made 
+----+----------+------
+  2 | of_check | 
+(1 row)
+
+RESET rowbranch.branch;
+SET ROLE regress_key_child_owner;
+CREATE TABLE of_a_key (id integer PRIMARY KEY, name text, made oid GENERATED ALWAYS AS (atomic_relation_named(name)::oid) STORED UNIQUE);
+CREATE TABLE beside_the_key (id integer PRIMARY KEY, made oid REFERENCES of_a_key (made) ON UPDATE RESTRICT);
+INSERT INTO of_a_key VALUES (1, 'pg_class');
+INSERT INTO beside_the_key VALUES (1, 'pg_class'::regclass);
+RESET ROLE;
+SELECT rowbranch.enable('of_a_key'), rowbranch.enable('beside_the_key');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+CREATE TABLE pg_class ();
+SET rowbranch.branch = 'kinds';
+SET search_path = kinds, pg_catalog;
+SELECT refused_for('UPDATE kinds.of_a_key SET id = 2') AS a_key_looked_up;
+ a_key_looked_up 
+-----------------
+ 
+(1 row)
+
+SELECT id, made = 'pg_catalog.pg_class'::regclass AS is_kept FROM of_a_key;
+ id | is_kept 
+----+---------
+  2 | t
+(1 row)
+
+SET search_path = kinds;
+DROP TABLE kinds.pg_class;
+SELECT count(*) FROM of_atomic_aloud;
+ count 
+-------
+     1
+(1 row)
+
+CREATE OR REPLACE FUNCTION atomic_aloud(value text) RETURNS text LANGUAGE sql IMMUTABLE BEGIN ATOMIC SELECT lower(value); END;
+SELECT refused_for($$ INSERT INTO kinds.of_atomic_aloud VALUES (3, 'as it is now') $$) AS another_body_for_its_function;
+ another_body_for_its_function 
+-------------------------------
+ 
+(1 row)
+
+SELECT rowbranch.refuse_code_without_a_path_of(0);
+ERROR:  relation with OID 0 does not exist
+\echo :LAST_ERROR_SQLSTATE
+42P01
+SET search_path = kinds, pg_temp;
+SET plan_cache_mode = force_generic_plan;
+SELECT write_with_a_path();
+ write_with_a_path 
+-------------------
+ 
+(1 row)
+
+SELECT add_without_a_path();
+ERROR:  a branch cannot compute function kinds.same(pg_catalog.text) for the rows of table "of_expression" with the rights of role "regress_key_child_owner" under the search_path in force
+SELECT sweep_without_a_path();
+ERROR:  a branch cannot compute function kinds.same(pg_catalog.text) for the rows of table "of_expression" with the rights of role "regress_key_child_owner" under the search_path in force
+RESET plan_cache_mode;
+SET search_path = kinds;
+SET ROLE regress_key_child_owner;
+SELECT refused_for('DELETE FROM kinds.of_expression') AS path_set_before_the_role;
+ path_set_before_the_role 
+--------------------------
+ 
+(1 row)
+
+BEGIN;
+SELECT with_a_path('x');
+ with_a_path 
+-------------
+ x
+(1 row)
+
+SELECT refused_for('DELETE FROM kinds.of_expression') AS after_a_function_with_a_path;
+ after_a_function_with_a_path 
+------------------------------
+ 
+(1 row)
+
+COMMIT;
+BEGIN;
+SELECT failed_with_a_path();
+ failed_with_a_path 
+--------------------
+ t
+(1 row)
+
+SELECT refused_for('DELETE FROM kinds.of_expression') AS after_one_that_failed;
+ after_one_that_failed 
+-----------------------
+ 
+(1 row)
+
+COMMIT;
+SET search_path = kinds, public;
+SELECT refused_for('DELETE FROM kinds.of_expression') AS path_set_by_the_role;
+ path_set_by_the_role 
+----------------------
+ 
+(1 row)
+
+RESET ROLE;
+SET ROLE regress_key_parent_owner;
+SET search_path = kinds;
+RESET ROLE;
+SET ROLE regress_key_child_owner;
+SELECT kinds.refused_for('DELETE FROM kinds.of_expression') AS path_set_by_another_role;
+  path_set_by_another_role   
+-----------------------------
+ kinds.same(pg_catalog.text)
+(1 row)
+
+RESET ROLE;
+RESET search_path;
+SET SESSION AUTHORIZATION regress_key_child_owner;
+SELECT kinds.refused_for('DELETE FROM kinds.of_expression') AS path_nobody_set;
+ path_nobody_set 
+-----------------
+ 
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+RESET rowbranch.branch;
+GRANT USAGE ON SCHEMA rowbranch TO regress_key_child_owner;
+GRANT EXECUTE ON FUNCTION rowbranch.merge(text), rowbranch.merge_from(text), rowbranch.resolve(text, regclass, jsonb, text) TO regress_key_child_owner;
+SELECT count(rowbranch.create_branch(name)) FROM (VALUES ('kinds_half'), ('kinds_ahead'), ('kinds_none'), ('kinds_gone'), ('kinds_idle'), ('kinds_split')) AS made(name);
+ count 
+-------
+     6
+(1 row)
+
+SET search_path = kinds;
+UPDATE of_check SET name = 'here';
+UPDATE of_half_a_path SET name = 'here';
+SET rowbranch.branch = 'kinds_split';
+UPDATE of_check SET name = 'there';
+UPDATE of_half_a_path SET name = 'there';
+SET rowbranch.branch = 'kinds_idle';
+SELECT refused_for($$ SELECT rowbranch.merge_from('main') $$) AS taken_where_nothing_is_written;
+ taken_where_nothing_is_written 
+--------------------------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'kinds_half';
+INSERT INTO of_half_a_path VALUES (5, 'by a merge');
+SET rowbranch.branch = 'kinds_ahead';
+UPDATE of_temporary_objects_ahead SET name = 'by a merge';
+SET rowbranch.branch = 'kinds_none';
+INSERT INTO of_expression VALUES (5, 'by a merge');
+SET rowbranch.branch = 'kinds_gone';
+DELETE FROM of_expression;
+SET rowbranch.branch = 'kinds';
+CREATE DOMAIN pg_temp.label AS text CHECK (kinds.is_told(VALUE));
+SELECT refused_for($$ INSERT INTO kinds.of_half_a_path VALUES (2, 'on a branch') $$);
+ refused_for 
+-------------
+ 
+(1 row)
+
+SET ROLE regress_key_child_owner;
+SELECT refused_for($$ INSERT INTO kinds.of_half_a_path VALUES (3, 'by the role of the session') $$);
+WARNING:  a temporary domain is given a name by the role of the session
+WARNING:  a temporary domain is given a name by the role of the session
+WARNING:  a temporary domain is given a name <NULL>
+WARNING:  a temporary domain is given a name by the role of the session
+ refused_for 
+-------------
+ 
+(1 row)
+
+SELECT refused_under_half_a_path('DELETE FROM kinds.of_expression') AS half_a_path_of_the_role_of_the_session;
+ half_a_path_of_the_role_of_the_session 
+----------------------------------------
+ 
+(1 row)
+
+RESET ROLE;
+SELECT refused_under_half_a_path('DELETE FROM kinds.of_expression') AS half_a_path, refused_under_temporary_objects('DELETE FROM kinds.of_expression') AS temporary_objects_ahead,
+       refused_under_a_path('DELETE FROM kinds.of_expression') AS a_path, refused_under_a_path($$ INSERT INTO kinds.of_temporary_objects_ahead VALUES (2, 'as it is planned') ON CONFLICT DO NOTHING $$) AS temporary_objects_ahead_in_the_function, path_of_one_with_no_schema();
+ half_a_path |   temporary_objects_ahead   | a_path |       temporary_objects_ahead_in_the_function       | path_of_one_with_no_schema 
+-------------+-----------------------------+--------+-----------------------------------------------------+----------------------------
+             | kinds.same(pg_catalog.text) |        | kinds.with_temporary_objects_ahead(pg_catalog.text) | pg_temp
+(1 row)
+
+SET rowbranch.branch = 'main';
+SELECT refused_for($$ INSERT INTO kinds.of_half_a_path VALUES (4, 'on main') $$);
+WARNING:  a temporary domain is given a name on main
+ refused_for 
+-------------
+ 
+(1 row)
+
+SELECT refused_under_half_a_path($$ SELECT set_config('rowbranch.branch', 'kinds', true); DELETE FROM kinds.of_expression $$) AS half_a_path_brought_from_main,
+       refused_under_a_path($$ SELECT set_config('rowbranch.branch', 'kinds', true); DELETE FROM kinds.of_expression $$) AS a_path_brought_from_main;
+ half_a_path_brought_from_main | a_path_brought_from_main 
+-------------------------------+--------------------------
+ kinds.same(pg_catalog.text)   | 
+(1 row)
+
+SELECT refused_for($$ SELECT rowbranch.merge('kinds_none') $$) AS merged_without_a_path, refused_under_half_a_path($$ SELECT rowbranch.merge('kinds_none') $$) AS merged_under_half_a_path;
+    merged_without_a_path    |  merged_under_half_a_path   
+-----------------------------+-----------------------------
+ kinds.same(pg_catalog.text) | kinds.same(pg_catalog.text)
+(1 row)
+
+SELECT refused_under_a_path($$ SELECT rowbranch.merge('kinds_none') $$) AS merged_under_a_path, refused_under_a_path($$ SELECT rowbranch.merge('kinds_ahead') $$) AS with_temporary_objects_ahead,
+       refused_for($$ SELECT rowbranch.merge('kinds_half') $$) AS with_half_a_path, refused_for($$ SELECT rowbranch.merge('kinds_gone') $$) AS of_a_deleted_row;
+ merged_under_a_path |            with_temporary_objects_ahead             | with_half_a_path | of_a_deleted_row 
+---------------------+-----------------------------------------------------+------------------+------------------
+                     | kinds.with_temporary_objects_ahead(pg_catalog.text) |                  | 
+(1 row)
+
+SELECT array_agg(id ORDER BY id) AS with_half_a_path, (SELECT array_agg(id ORDER BY id) FROM of_expression) AS without_a_path FROM of_half_a_path;
+ with_half_a_path | without_a_path 
+------------------+----------------
+ {1,4,5}          | {5}
+(1 row)
+
+SELECT refused_for($$ SELECT rowbranch.resolve('kinds_split', 'kinds.of_check', '{"id": 1}', 'theirs') $$) AS decided_without_a_path,
+       refused_for($$ SELECT rowbranch.resolve('kinds_split', 'kinds.of_half_a_path', '{"id": 1}', 'theirs') $$) AS decided_with_half_a_path;
+    decided_without_a_path     | decided_with_half_a_path 
+-------------------------------+--------------------------
+ kinds.is_fit(pg_catalog.text) | 
+(1 row)
+
+SELECT o.name AS without_a_path, h.name AS with_half_a_path FROM of_check o JOIN of_half_a_path h USING (id) WHERE id = 1;
+ without_a_path | with_half_a_path 
+----------------+------------------
+ here           | there
+(1 row)
+
+RESET rowbranch.branch;
+DROP DOMAIN pg_temp.label;
+REVOKE ALL ON SCHEMA rowbranch FROM regress_key_child_owner;
+REVOKE ALL ON FUNCTION rowbranch.merge(text), rowbranch.merge_from(text), rowbranch.resolve(text, regclass, jsonb, text) FROM regress_key_child_owner;
+SELECT count(rowbranch.drop_branch(name)) FROM (VALUES ('kinds'), ('kinds_half'), ('kinds_ahead'), ('kinds_none'), ('kinds_gone'), ('kinds_idle'), ('kinds_split')) AS made(name);
+ count 
+-------
+     7
+(1 row)
+
+SET client_min_messages = warning;
+DROP SCHEMA policed CASCADE;
+DROP SCHEMA kinds CASCADE;
+RESET client_min_messages;
+SET search_path = keys;
 SELECT count(rowbranch.drop_branch(name)) FROM (VALUES ('under_reading'), ('reading'), ('owned')) AS made(name);
  count 
 -------
@@ -2285,7 +3493,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    73
+    86
 (1 row)
 
 RESET search_path;

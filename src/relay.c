@@ -274,9 +274,11 @@ rowbranch_note_moved_row(EState *estate, Oid layer_oid, TupleTableSlot *moved)
 	if (columns->constr != NULL && columns->constr->has_generated_stored)
 	{
 		ResultRelInfo *written = makeNode(ResultRelInfo);
+		int			settings_of_the_caller = rowbranch_enter_a_safe_path();
 
 		InitResultRelInfo(written, table, 0, NULL, 0);
 		ExecComputeStoredGenerated(written, estate, noted->row, CMD_INSERT);
+		AtEOXact_GUC(false, settings_of_the_caller);
 	}
 	ExecMaterializeSlot(noted->row);
 	table_close(table, NoLock);

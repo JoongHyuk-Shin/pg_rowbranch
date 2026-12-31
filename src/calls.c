@@ -534,6 +534,12 @@ is_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber stamp_seq, Attr
 		!DatumGetBool(DirectFunctionCall2(pg_visible_in_snapshot, xid, pin->snapshot));
 }
 
+bool
+rowbranch_is_in_a_merge_or_a_resolve(void)
+{
+	return merge_is_under_way;
+}
+
 uint64
 rowbranch_rows_kept_so_far(void)
 {
