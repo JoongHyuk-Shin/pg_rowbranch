@@ -152,6 +152,20 @@ RESET rowbranch.branch;
 DROP FUNCTION waiters(integer);
 SELECT rowbranch.drop_branch('b');
 
+CREATE TABLE seen_page (id integer PRIMARY KEY, title text, seen integer);
+INSERT INTO seen_page VALUES (1, 'one', 0), (2, 'two', 0);
+SELECT rowbranch.enable('seen_page'), rowbranch.set_merge_rule('seen_page', 'seen', 'mine'), rowbranch.create_branch('b'), rowbranch.create_branch('over_b', 'b');
+SET rowbranch.branch = 'over_b';
+DELETE FROM seen_page WHERE id = 1;
+UPDATE seen_page SET title = 'over b' WHERE id = 2;
+SET rowbranch.branch = 'b';
+UPDATE seen_page SET seen = 1;
+SELECT rowbranch.merge_from('over_b');
+SELECT * FROM seen_page;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('over_b'), rowbranch.drop_branch('b');
+DROP TABLE seen_page;
+
 ALTER TABLE doc RENAME updated_at TO changed_at;
 ALTER TABLE doc RENAME TO page;
 CREATE SCHEMA elsewhere;

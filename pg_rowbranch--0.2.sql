@@ -4835,7 +4835,7 @@ BEGIN
             ' AND (SELECT count(*) FROM d_%1$s) >= 0 RETURNING 1',
             mark, tbl, assignments, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1$I, c.%1$I)', ' AND '), is_the_row_answered_about);
         combine_arm := format(
-            'UPDATE %2$s m SET %3$s FROM c_%1$s c WHERE %4$s AND NOT c.rb_parent_is_base AND c.rb_answer = ''written'' AND %5$s'
+            'UPDATE %2$s m SET %3$s FROM c_%1$s c WHERE %4$s AND NOT c.rb_gone AND NOT c.rb_parent_is_base AND c.rb_answer = ''written'' AND %5$s'
             ' AND (SELECT count(*) FROM u_%1$s) >= 0 RETURNING 1',
             mark, tbl, combined_assignments, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1$I, c.%1$I)', ' AND '), is_the_row_answered_about);
     END IF;

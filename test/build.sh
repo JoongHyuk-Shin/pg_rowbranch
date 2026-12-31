@@ -2501,6 +2501,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function take_from_source ' AND NOT x.rb_only_branch AND NOT x.rb_keeps_by_rule)' ' AND NOT x.rb_only_branch)' ;;
   columns_of_the_source_left_out_beside_a_rule)
     in_function take_from_source ' OR x.rb_keeps_by_rule))' '))' ;;
+  row_deleted_beside_a_rule_combined_too)
+    in_function merge_sql ' AND NOT c.rb_gone AND NOT c.rb_parent_is_base' ' AND NOT c.rb_parent_is_base' ;;
   row_changed_under_a_rule_alone_refused_to_a_delete)
     in_function both_changed_sql 'THEN %2$s WHEN %6$s THEN '"'"''"'"'{}'"'"''"'"' END' 'THEN %2$s END' ;;
   row_deleted_beside_a_rule_kept)
