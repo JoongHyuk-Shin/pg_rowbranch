@@ -2392,7 +2392,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   decision_looked_up_by_the_key_as_the_session_shows_it)
     in_function is_decided_sql 'rowbranch.recorded_key_sql(tbl, read_as)' ''"'"'jsonb_build_object('"'"' || rowbranch.key_list(tbl, '"'"'%1$L, '"'"' || read_as || '"'"'.%1$I'"'"', '"'"', '"'"') || '"'"')'"'"'' ;;
   decision_taken_back_by_the_key_as_given)
-    in_function decide_between 'd.pk = key_given' 'd.pk = decide_between.pk' ;;
+    in_function decide_between 'd.pk = key_given AND NOT d.is_written_back;
+            IF FOUND THEN' 'd.pk = decide_between.pk AND NOT d.is_written_back;
+            IF FOUND THEN' ;;
   columns_written_for_their_bytes)
     OLD='!rowbranch_is_same_value(seen->values_now[column], seen->values_before[column], attribute)' NEW='!datum_image_eq(seen->values_now[column], seen->values_before[column], attribute->attbyval, attribute->attlen)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/changes.c ;;
   one_text_for_two_functions)
@@ -6038,6 +6040,24 @@ BEGIN
     in_function rows_taken_along 'asked, only_of, only_row) LOOP' 'asked, only_of, only_row) AS beside WHERE beside.kept_by IS NULL OR beside.kept_by = taker LOOP' ;;
   children_undecided_asked_about_beside_one_that_is_kept)
     in_function rows_taken_along 'WHEN kept_by[nth] IS NOT NULL THEN' 'WHEN false THEN' ;;
+  hidden_key_cast_to_json_for_a_row_taken_already)
+    in_function key_of_the_row_taken 'rowbranch.changes_sql(tbl, compared, true)' 'rowbranch.changes_sql(tbl, compared, true, only_row => pk)' ;;
+  row_gone_with_another_refused)
+    in_function key_of_the_row_taken 'THEN x.rb_now IS NOT DISTINCT FROM NULL AND x.rb_parent IS NOT DISTINCT FROM NULL ELSE' 'THEN false ELSE' ;;
+  row_changed_alike_refused)
+    in_function key_of_the_row_taken 'ELSE %s END AS rb_taken' 'ELSE false AND (%s) END AS rb_taken' ;;
+  row_changed_in_other_columns_taken_for_one_changed_alike)
+    in_function key_of_the_row_taken " AND NOT rowbranch.same_values(ROW(%1\$s), ROW(%2\$s))'" "'" ;;
+  row_changed_under_a_rule_taken_for_one_changed_alike)
+    in_function key_of_the_row_taken 'rowbranch.columns_by_rule(tbl, false)' 'NULL' ;;
+  row_written_back_refused_again)
+    in_function key_of_the_row_taken 'x.rb_parent, %s FROM (%s) x) y' 'x.rb_parent, false AND %s FROM (%s) x) y' ;;
+  row_changed_after_it_was_written_back_taken_for_taken)
+    in_function key_of_the_row_taken 'x.rb_parent, %s FROM (%s) x) y' 'x.rb_parent, true OR %s FROM (%s) x) y' ;;
+  row_given_up_kept_without_an_error)
+    in_function decide_between "CASE WHEN keep = 'theirs' THEN rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path) END" 'rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path)' ;;
+  rows_changed_alike_told_to_a_role_that_a_policy_keeps_them_from)
+    in_function key_of_the_row_taken 'WHERE CASE WHEN %s THEN y.rb_taken' 'WHERE CASE WHEN true OR %s THEN y.rb_taken' ;;
   undecided_forgets_a_row_written_back)
     in_function decide_between ' AND NOT d.is_written_back;
             IF FOUND THEN' ';

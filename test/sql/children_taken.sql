@@ -470,6 +470,30 @@ RESET shown.hints;
 SELECT * FROM tried(:'ann_leaves', :'ann_is_renamed', 'main', 'SET LOCAL rowbranch.branch = port; SELECT rowbranch.resolve(''main'', ''sailor'', ''{"id": 1}'', ''mine''); SET LOCAL rowbranch.branch = main', :'keep_ann', 'merge(''port'')', :'keep_sailor', 'merge(''port'')');
 \echo a reference that is set back follows the side that changed it
 SELECT * FROM tried('UPDATE pass SET berth = 30', 'UPDATE pass SET berth = NULL', 'main', :'keep_pass', 'UPDATE pass SET berth = 10', 'merge(''port'')');
+
+\echo == a row that this side already took from the other can be decided for it again
+\set take_all 'SELECT count(rowbranch.resolve(''port'', tbl, pk, ''theirs'')) FROM rowbranch.conflicts_from(''port'')'
+SELECT * FROM tried(:'ann_is_renamed', :'ann_leaves', 'main', :'take_all', :'take_ann', :'keep_sailor', 'merge(''port'')');
+SELECT * FROM tried(:'ann_leaves', :'ann_is_renamed', 'port', 'SELECT count(rowbranch.resolve(''main'', tbl, pk, ''theirs'')) FROM (SELECT tbl, pk FROM rowbranch.conflicts_from(''main'') ORDER BY tbl::oid DESC) AS last_first', 'merge_from(''main'')');
+\echo the referenced row is written back
+SELECT * FROM tried(:'ann_leaves', :'ann_is_renamed', 'main', :'take_all', :'sailor_of_port', 'UPDATE sailor SET note = ''again'' WHERE id = 1', :'sailor_of_port');
+\echo one never was in conflict
+SELECT * FROM tried('UPDATE sailor SET note = ''main'' WHERE id = 2', 'UPDATE sailor SET berth = 30 WHERE id = 2; UPDATE sailor SET note = ''port'' WHERE id = 3', 'main', :'sailor_of_port', replace(:'sailor_of_port', '1', '2'), replace(:'sailor_of_port', '1', '3'));
+SELECT rowbranch.set_merge_rule('sailor', 'note', 'mine');
+SELECT * FROM tried('UPDATE sailor SET note = ''both''', 'UPDATE sailor SET note = ''both''', 'main', :'sailor_of_port');
+SELECT rowbranch.set_merge_rule('sailor', 'note', NULL);
+\echo both sides changed it alike
+CREATE ROLE regress_rb_mate;
+GRANT USAGE ON SCHEMA quay, rowbranch TO regress_rb_mate;
+GRANT EXECUTE ON FUNCTION rowbranch.conflicts_from(text), rowbranch.resolve(text, regclass, jsonb, text) TO regress_rb_mate;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA quay TO regress_rb_mate;
+CREATE POLICY all_but_one ON sailor TO regress_rb_mate USING (id <> 1);
+ALTER TABLE sailor ENABLE ROW LEVEL SECURITY;
+SELECT * FROM tried('UPDATE sailor SET note = ''both''', 'UPDATE sailor SET note = ''both''', 'main', :'sailor_of_port', 'SET LOCAL ROLE regress_rb_mate', :'sailor_of_port', replace(:'sailor_of_port', '1', '2'));
+ALTER TABLE sailor DISABLE ROW LEVEL SECURITY;
+DROP POLICY all_but_one ON sailor;
+DROP OWNED BY regress_rb_mate;
+DROP ROLE regress_rb_mate;
 \pset tuples_only off
 \pset format aligned
 

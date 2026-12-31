@@ -3301,7 +3301,7 @@ LANGUAGE sql STABLE AS $$
       FROM (VALUES (compared.source)) AS of_the_source(name) LEFT JOIN rowbranch.branch_list parent ON parent.name = of_the_source.name AND parent.name <> 'main'
 $$;
 
-CREATE FUNCTION rowbranch.changes_of_a_side_sql(tbl regclass, compared rowbranch.branch_list, side text, source_pin bigint, only_row jsonb) RETURNS text
+CREATE FUNCTION rowbranch.changes_of_a_side_sql(tbl regclass, compared rowbranch.branch_list, side text, source_pin bigint, only_row jsonb, only_keys text DEFAULT NULL) RETURNS text
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     storage rowbranch.enabled;
@@ -3322,7 +3322,7 @@ BEGIN
     RETURN format('SELECT %1$s, ROW(%2$s)::%5$s AS rb_was, CASE WHEN rb_mine.rb_there THEN ROW(%3$s)::%5$s END AS rb_now, CASE WHEN rb_source.rb_there THEN ROW(%4$s)::%5$s END AS rb_parent FROM %6$s WHERE rb_was.rb_there',
                   rowbranch.key_list(tbl, 'k.%I', ', '), rowbranch.column_list(tbl, 'rb_was.%I', 'carried'), rowbranch.column_list(tbl, 'rb_mine.%I', 'carried'), rowbranch.column_list(tbl, 'rb_source.%I', 'carried'), tbl,
                   rowbranch.sides_of_a_key_sql(tbl, (SELECT format('SELECT * FROM (%s) k WHERE true%s', changed.keys, rowbranch.is_the_row_sql(tbl, 'k', only_row))
-                                                                       FROM rowbranch.keys_changed_under_sql(storage, compared, coalesce(source_pin, 0), layers, pins) AS changed(keys) WHERE changed.keys IS NOT NULL), compared, source_pin, layers, pins, rows_of_the_source));
+                                                                       FROM coalesce(only_keys, rowbranch.keys_changed_under_sql(storage, compared, coalesce(source_pin, 0), layers, pins)) AS changed(keys) WHERE changed.keys IS NOT NULL), compared, source_pin, layers, pins, rows_of_the_source));
 END
 $$;
 
@@ -4446,6 +4446,11 @@ BEGIN
                     ELSE rowbranch.is_side_shown_sql(tbl, 'rb_one.' || mine, rows_shown[1]) || ' AND ' || rowbranch.is_side_shown_sql(tbl, 'rb_one.' || theirs, rows_shown[2]) END),
                caller_path, true) AS found(c1 boolean, c2 boolean, c3 text[], c4 jsonb, c5 boolean, c6 jsonb, c7 boolean);
     IF NOT FOUND AND rows_shown IS NULL THEN
+        key_given := CASE WHEN keep = 'theirs' THEN rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path) END;
+        IF key_given IS NOT NULL THEN
+            DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = key_given AND NOT d.is_written_back;
+            RETURN;
+        END IF;
         RAISE EXCEPTION 'row % of table % is not in conflict between "%" and "%"', pk, tbl, taker, giver USING ERRCODE = 'RB400';
     END IF;
     PERFORM rowbranch.require_the_rights_to_write(tbl, caller, met.deletes, met.inserts, met.updated);
@@ -4504,6 +4509,19 @@ BEGIN
         END IF;
     END IF;
 END
+$$;
+
+CREATE FUNCTION rowbranch.key_of_the_row_taken(tbl regclass, compared rowbranch.branch_list, taker text, giver text, pk jsonb, caller oid, caller_path text) RETURNS jsonb
+LANGUAGE sql STABLE AS $$
+    SELECT found.recorded_key FROM rowbranch.rows_as(caller, format(
+        'SELECT %s FROM (SELECT %s, x.rb_was, x.rb_now, x.rb_parent, CASE WHEN x.rb_now IS NOT DISTINCT FROM NULL OR x.rb_parent IS NOT DISTINCT FROM NULL'
+        ' THEN x.rb_now IS NOT DISTINCT FROM NULL AND x.rb_parent IS NOT DISTINCT FROM NULL ELSE %s END AS rb_taken FROM (%s) x'
+        ' UNION ALL SELECT %s, x.rb_was, x.rb_now, x.rb_parent, %s FROM (%s) x) y WHERE CASE WHEN %s THEN y.rb_taken%s ELSE false END LIMIT 1',
+        rowbranch.recorded_key_sql(tbl, 'y'), rowbranch.key_list(tbl, 'x.%I', ', '),
+        rowbranch.each_column_sql(tbl, 'rowbranch.same_values(ROW(%1$s), ROW(%3$s)) AND NOT rowbranch.same_values(ROW(%1$s), ROW(%2$s))', ' OR ', '(x.rb_parent).%I', '(x.rb_was).%I', '(x.rb_now).%I', rowbranch.columns_by_rule(tbl, false)),
+        rowbranch.changes_sql(tbl, compared, true), rowbranch.key_list(tbl, 'x.%I', ', '), rowbranch.has_values_of_sql(tbl, 'x.rb_now', 'x.rb_parent'),
+        rowbranch.changes_of_a_side_sql(tbl, compared, compared.source, NULL, NULL, rowbranch.keys_decided_sql(tbl, taker, giver, true)),
+        rowbranch.are_seen_sql(tbl, caller, ARRAY['y.rb_was', 'y.rb_now', 'y.rb_parent']), rowbranch.is_the_row_sql(tbl, 'y', pk)), caller_path, true, past_policies => true) AS found(recorded_key jsonb)
 $$;
 
 CREATE FUNCTION rowbranch.refuse_the_row_for_another_parent(tbl regclass, compared rowbranch.branch_list, row_of_the_giver text, taker text, giver text, inserts boolean, updated text[],

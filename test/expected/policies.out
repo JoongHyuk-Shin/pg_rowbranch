@@ -1083,6 +1083,8 @@ SELECT pk FROM rowbranch.conflicts_from('graded');
 
 SELECT rowbranch.resolve('graded', 'report', '{"n": "top"}', 'mine');
 ERROR:  row {"n": "top"} of table public.report is not in conflict between "main" and "graded"
+SELECT rowbranch.resolve('graded', 'report', '{"n": "top"}', 'theirs');
+ERROR:  row {"n": "top"} of table public.report is not in conflict between "main" and "graded"
 SELECT rowbranch.resolve('graded', 'report', '{"n": "low"}', 'mine');
  resolve 
 ---------

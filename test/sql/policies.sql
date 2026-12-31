@@ -473,6 +473,7 @@ UPDATE report SET note = 'main';
 SET ROLE regress_rb_ann;
 SELECT pk FROM rowbranch.conflicts_from('graded');
 SELECT rowbranch.resolve('graded', 'report', '{"n": "top"}', 'mine');
+SELECT rowbranch.resolve('graded', 'report', '{"n": "top"}', 'theirs');
 SELECT rowbranch.resolve('graded', 'report', '{"n": "low"}', 'mine');
 RESET ROLE;
 SET client_min_messages = warning;
