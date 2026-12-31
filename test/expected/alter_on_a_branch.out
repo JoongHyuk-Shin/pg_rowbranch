@@ -232,6 +232,14 @@ EXECUTE read;
  1 2
 (1 row)
 
+\echo == a table of a type follows the type on main too
+== a table of a type follows the type on main too
+CREATE TYPE shape AS (id integer, ref bigint);
+CREATE TABLE shaped OF shape (CHECK (is_parent(ref::integer)));
+INSERT INTO shaped VALUES (1, 2);
+SET rowbranch.branch = 'b';
+ALTER TYPE shape ALTER ATTRIBUTE ref TYPE integer CASCADE;
+RESET rowbranch.branch;
 \echo == a plan of the branch is not used on main
 == a plan of the branch is not used on main
 CREATE FUNCTION planned_on_the_branch() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT string_agg(id::text, ' ' ORDER BY id) FROM parent); END $$;

@@ -5276,11 +5276,11 @@ BEGIN
     OLD='	goes_to_main_for_a_statement = false;
 	if (setting == NULL)' NEW='	if (setting == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   partition_taken_off_without_asking_the_branches)
-    OLD='if (command->subtype == AT_DetachPartition)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+    OLD='takes_off = command->subtype == AT_DetachPartition;' NEW='takes_off = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
   partition_taken_off_concurrently_without_asking_the_branches)
-    OLD='if (command->subtype == AT_DetachPartition)' NEW='if (command->subtype == AT_DetachPartition && !castNode(PartitionCmd, command->def)->concurrent)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+    OLD='takes_off = command->subtype == AT_DetachPartition;' NEW='takes_off = command->subtype == AT_DetachPartition && !castNode(PartitionCmd, command->def)->concurrent;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
   partition_put_on_without_asking_the_branches)
-    OLD='if (command->subtype == AT_AttachPartition)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+    OLD='puts_on = command->subtype == AT_AttachPartition;' NEW='puts_on = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
   partition_changed_from_main_without_asking_the_branches)
     OLD='partition = rowbranch_ask_ahead_of_a_change_of_partitions(' NEW='if (branch != NULL)
 				partition = rowbranch_ask_ahead_of_a_change_of_partitions(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
@@ -5333,7 +5333,7 @@ BEGIN
   partition_with_a_key_validated_told_as_put_on)
     in_function refuse_rows_of_a_partition "CASE WHEN is_put_on THEN" "CASE WHEN true THEN" ;;
   key_of_one_partition_validated_without_asking_the_branches)
-    OLD='if (validates_a_constraint(alter))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+    OLD=' && !validates_a_constraint(alter))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
   key_of_one_partition_validated_beside_another_not_asked_about)
     OLD='	foreach_node(AlterTableCmd, command, alter->cmds)
 	{
@@ -5386,6 +5386,33 @@ BEGIN
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   table_not_enabled_called_enabled_where_a_key_is_refused)
     in_function refuse_rows_that_break_a_key "CASE WHEN EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = held.conrelid) THEN" "CASE WHEN true THEN" ;;
+  altered_table_named_ahead_of_its_lock)
+    OLD='altered = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));' NEW='altered = RangeVarGetRelid(alter->relation, NoLock, true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_named_ahead_of_its_lock)
+    OLD='return RangeVarGetRelid(partition->name, lock, true);' NEW='return RangeVarGetRelid(partition->name, NoLock, true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_locked_against_changes_alone)
+    OLD='ShareUpdateExclusiveLock : AccessExclusiveLock;' NEW='ShareUpdateExclusiveLock : AccessShareLock;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_taken_off_concurrently_locked_against_readers)
+    OLD='LOCKMODE	lock = partition->concurrent ? ShareUpdateExclusiveLock : AccessExclusiveLock;' NEW='LOCKMODE	lock = AccessExclusiveLock;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  default_partition_locked_behind_the_partition)
+    OLD='	if (OidIsValid(default_partition))
+		LockRelationOid(default_partition, AccessExclusiveLock);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_waited_for_where_a_default_one_forbids_the_detach)
+    OLD='	if (OidIsValid(default_partition) && partition->concurrent)
+		return InvalidOid;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  table_waited_for_where_no_partition_can_be_put_on)
+    OLD=' || get_rel_relkind(whole) != RELKIND_PARTITIONED_TABLE' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_put_on_away_from_enabled_tables_waits_for_new_branches)
+    in_function refuse_rows_of_a_partition "
+        AND EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = c.confrelid)" "" ;;
+  one_key_of_a_partition_put_on_asked_about)
+    in_function refuse_rows_of_a_partition "
+       FROM pg_constraint c" "
+       FROM (SELECT * FROM pg_constraint k WHERE k.contype = 'f' AND k.conrelid = piece ORDER BY k.oid LIMIT 1) c" ;;
+  tables_alone_altered_on_main)
+    OLD='if (alters_a_table && branch != NULL)' NEW='if (alters_a_table && branch != NULL && ((AlterTableStmt *) statement->utilityStmt)->objtype == OBJECT_TABLE)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

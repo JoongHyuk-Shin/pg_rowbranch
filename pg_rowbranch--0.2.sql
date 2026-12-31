@@ -837,7 +837,7 @@ END
 $$;
 
 CREATE FUNCTION rowbranch.refuse_to_take_a_partition_off(piece oid, whole oid) RETURNS void
-LANGUAGE plpgsql SET rowbranch.branch = 'main' SET row_security = off SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     branch rowbranch.branch_list;
     held pg_constraint;

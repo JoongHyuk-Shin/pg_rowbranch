@@ -89,6 +89,16 @@ beside "$deleted" "$off concurrently" "ERROR:  23503"
 beside "$deleted_on_b" "$on" "ERROR:  23503"
 beside "$deleted_on_b" "$key" "ERROR:  23503"
 beside "$enabled insert into trip values (3, 21, 3)" "$off" "ERROR:  23503" "select rowbranch.create_branch('b')"
+hamlet="create table hamlet (id int primary key, trip_id int); insert into hamlet values (1, 1);"
+prepared="update shire set trip_id = 2; $hamlet $deleted_on_b"
+beside "alter table shire rename to old_shire; alter table hamlet rename to shire" "$on" "ERROR:  23503"
+prepared="$deleted_on_b"
+beside "comment on table county is ''; $hamlet" "alter table county attach partition hamlet for values from (0) to (10)" "ERROR:  23503"
+prepared="delete from trip where id = 1;"
+beside "select from town_1" "$off" "" "update trip set stop = 3"
+beside "select from town" "$off concurrently" "" "\\! psql -X -q -At -d $db -c \"set lock_timeout = '1s'\" -c 'select from town_1'"
+prepared="$prepared create table town_rest partition of town default"
+beside "select from town_rest" "$off" "" "alter table town_1 add check (id > 0)"
 
 prepared="create table stay (id int primary key, trip_id int);
 create table tour (id int primary key, trip_id int) partition by range (id);
@@ -120,20 +130,23 @@ key_holds
 beside "$validated" "$at_the_snapshot; $enabled commit" ""
 key_holds
 beside "$validated" "$enabled" "" "insert into trip values (5)"
+prepared="$prepared create table tour_2 partition of tour for values from (10) to (20); $gone insert into tour values (1, 2), (11, 1)"
+beside "alter table tour_1 rename to old_tour; alter table tour_2 rename to tour_1" "alter table tour_1 validate constraint at_trip" "ERROR:  23503"
 prepared="alter table trip add constraint next_stop foreign key (stop) references trip not valid"
 beside "insert into trip values (5)" "$enabled" "" "alter table trip add column later int"
 
-while_enable_is_open() {
-  local statement=$1 expected=$2 answered
+while_open() {
+  local opened=$1 statement=$2 expected=$3 answered
   answered=$(psql -X -q -At -d "$db" 2>&1 <<SQL || true
 begin;
-select from rowbranch.enable('trip');
+$opened;
 \! psql -X -q -At -v VERBOSITY=sqlstate -d $db -c "set lock_timeout = '1s'" -c "$statement" 2>&1
 commit;
 SQL
 )
-  [ "$answered" = "$expected" ] || tell "beside an open enable the statement '$statement' answered '$answered'"
+  [ "$answered" = "$expected" ] || tell "while '$opened' is open the statement '$statement' answered '$answered'"
 }
+while_enable_is_open() { while_open "select from rowbranch.enable('trip')" "$@"; }
 renew "$prepared"
 while_enable_is_open "analyze county" ""
 renew "$key not enforced"
@@ -149,16 +162,21 @@ PGAPPNAME=second while_enable_is_open "alter table shire validate constraint to_
 wait
 if grep -q ERROR "$w/first"; then tell "beside an enable a key that is not valid answered '$(grep ERROR "$w/first")'"; fi
 
-renew "delete from trip; select rowbranch.enable('unreferenced')"
-echo "set lock_timeout = '5s'; $off;" > "$w/change"
-answered=$(q 2>&1 <<SQL || true
-begin;
-select from rowbranch.create_branch('b');
-\! psql -X -q -At -v VERBOSITY=sqlstate -d $db -f $w/change 2>&1
-commit;
-SQL
-)
-[ "$answered" = "" ] || tell "beside a new branch the partition that no enabled table references answered '$answered'"
+renew "delete from shire; delete from trip; select rowbranch.enable('unreferenced')"
+while_open "select from rowbranch.create_branch('b')" "$off" ""
+while_open "select from rowbranch.create_branch('c')" "$on" ""
+renew "create table town_rest partition of town default"
+while_open "analyze town_1" "$off concurrently" "ERROR:  55000"
+while_open "lock table shire" "alter table elsewhere attach partition shire for values from (0) to (10)" "ERROR:  42809"
+
+renew "create table province (id int, first_trip int references trip, second_trip int references trip) partition by range (id);
+create table isle (like province);
+create table islet (like province);
+insert into isle values (1, 1, 2);
+insert into islet values (11, 2, 1);
+$deleted_on_b"
+then_answers "alter table province attach partition isle for values from (0) to (10)" "ERROR:  23503"
+then_answers "alter table province attach partition islet for values from (10) to (20)" "ERROR:  23503"
 dropdb "$db"
 dropdb "${db}_new"
 if [ "$wrong" = 0 ]; then echo "enabled_beside_ddl: PASS"; else echo "enabled_beside_ddl: FAIL"; exit 1; fi
