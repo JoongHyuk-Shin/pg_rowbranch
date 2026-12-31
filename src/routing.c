@@ -4129,19 +4129,19 @@ plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparen
 {
 	if (previous_get_relation_info_hook)
 		previous_get_relation_info_hook(root, relation_oid, inhparent, rel);
-	if (rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))
+	if ((rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST && rel->tuples >= MaxHeapTuplesPerPage * LAYER_PAGES_PLANNED_AT_LEAST) || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))
 		return;
-	if (rel->pages > 0)
+	if (rel->pages > 0 && rel->pages < LAYER_PAGES_PLANNED_AT_LEAST && rel->tuples > 0)
 		rel->tuples = rint(rel->tuples * LAYER_PAGES_PLANNED_AT_LEAST / rel->pages);
 	else
 	{
 		Relation	layer = table_open(relation_oid, NoLock);
 		int32		row_bytes = get_rel_data_width(layer, rel->attr_widths - rel->min_attr) + MAXALIGN(SizeofHeapTupleHeader) + sizeof(ItemIdData);
 
-		rel->tuples = rint((double) (BLCKSZ - SizeOfPageHeaderData) / row_bytes * LAYER_PAGES_PLANNED_AT_LEAST);
+		rel->tuples = Max(rel->tuples, rint((double) (BLCKSZ - SizeOfPageHeaderData) / row_bytes * LAYER_PAGES_PLANNED_AT_LEAST));
 		table_close(layer, NoLock);
 	}
-	rel->pages = LAYER_PAGES_PLANNED_AT_LEAST;
+	rel->pages = Max(rel->pages, LAYER_PAGES_PLANNED_AT_LEAST);
 }
 
 bool

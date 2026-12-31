@@ -184,6 +184,12 @@ RESET rowbranch.branch;
 UPDATE changed_since SET code = code;
 SET rowbranch.branch = 'upserting';
 EXPLAIN (COSTS OFF) INSERT INTO changed_since VALUES (5001, 7) ON CONFLICT (code) DO NOTHING \g (format=unaligned tuples_only=on) | grep -c 'Seq Scan on hist_'
+BEGIN;
+UPDATE changed_since SET code = -code;
+ROLLBACK;
+DO $$ BEGIN EXECUTE format('ANALYZE rowbranch_storage.layer_%s', 'changed_since'::regclass::oid); END $$;
+SELECT relpages > 10 AS has_pages, reltuples AS rows_left FROM pg_class WHERE relname = format('layer_%s', 'changed_since'::regclass::oid);
+EXPLAIN (COSTS OFF) INSERT INTO changed_since SELECT n, n FROM generate_series(1, 5000) AS n ON CONFLICT (code) DO UPDATE SET code = excluded.code \g (format=unaligned tuples_only=on) | grep -c 'Index Cond: (rb_layer = [0-9]*)$'
 
 CREATE FUNCTION say_low() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE WARNING '% of %', TG_NAME, NEW.id; RETURN NULL; END $$;
 CREATE TRIGGER of_low AFTER UPDATE OF low ON named FOR EACH ROW EXECUTE FUNCTION say_low();
