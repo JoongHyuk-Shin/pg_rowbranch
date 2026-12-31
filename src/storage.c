@@ -133,12 +133,14 @@ typedef struct EnabledHere
 
 static HTAB *tables_enabled_here = NULL;
 
+static void require_own_storage_table_or_view_of_a_branch(Oid beside_oid);
 static void make_storage(Oid table_oid);
 static bool is_bound_in(Snapshot snapshot, Oid beside_oid, Oid table_oid);
 static void find_beside(HTAB *tables, const char *prefix, size_t place, Oid storage_schema);
 static Oid	owner_of(Oid relation_oid);
 static void call_body_for_the_owner_of(Oid table_oid, char *body_name);
 static void require_table_of_the_caller(Oid table_oid);
+static void require_relation(Oid relation_oid);
 static CreateTrigStmt *trigger_calling(char *trigger_name, char *function_name);
 static void add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ArrayType *beside);
 static void require_owner(Oid relation_oid);
@@ -164,7 +166,9 @@ static bool every_class_is_known(HeapTuple index);
 static bool every_type_is_known(HeapTuple index);
 static bool is_known_type(Oid type_oid, bool of_an_extension_too);
 static bool is_known_object(Oid catalog, Oid object, bool of_an_extension_too);
-static AttrMap *places_beside(Relation table, Oid beside_oid);
+static AttrMap *places_beside(Relation table, Relation index, Oid beside_oid);
+static void add_columns_read_by(HeapTuple index, AttrNumber stored_as, Bitmapset **columns_read);
+static void require_columns_beside(Relation table, Bitmapset *columns_read, Relation beside, int fixed);
 static bool move_columns_walker(Node *node, void *places);
 static Node *stored_expression(Oid table_oid, int attnum);
 static Node *check_of_the_layer(Node *expression, Oid layer_oid);
@@ -201,11 +205,20 @@ rowbranch_bind_to_table(PG_FUNCTION_ARGS)
 	ObjectAddress table = {RelationRelationId, PG_GETARG_OID(1), 0};
 
 	rowbranch_only_the_extension_body("bind_to_table");
-	rowbranch_require_own_storage_relation(beside.objectId);
+	require_own_storage_table_or_view_of_a_branch(beside.objectId);
 	require_owner(table.objectId);
 	recordDependencyOn(&beside, &table, getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false) ?
 					   DEPENDENCY_INTERNAL : DEPENDENCY_AUTO);
 	PG_RETURN_VOID();
+}
+
+static void
+require_own_storage_table_or_view_of_a_branch(Oid beside_oid)
+{
+	if (get_rel_relkind(beside_oid) == RELKIND_VIEW && get_rel_namespace(beside_oid) == get_namespace_oid("rowbranch", false))
+		require_owner(beside_oid);
+	else
+		rowbranch_require_own_storage_table(beside_oid, NO_FIXED_COLUMN);
 }
 
 bool
@@ -404,7 +417,7 @@ rowbranch_unbind_from_table(PG_FUNCTION_ARGS)
 	Oid			beside_oid = PG_GETARG_OID(0);
 
 	rowbranch_only_the_extension_body("unbind_from_table");
-	rowbranch_require_own_storage_relation(beside_oid);
+	require_own_storage_table_or_view_of_a_branch(beside_oid);
 	deleteDependencyRecordsForClass(RelationRelationId, beside_oid, RelationRelationId, DEPENDENCY_INTERNAL);
 	PG_RETURN_VOID();
 }
@@ -419,7 +432,7 @@ rowbranch_drop_beside(PG_FUNCTION_ARGS)
 	{
 		ObjectAddress relation = {RelationRelationId, PG_GETARG_OID(nth), 0};
 
-		rowbranch_require_own_storage_relation(relation.objectId);
+		rowbranch_require_own_storage_table(relation.objectId, NO_FIXED_COLUMN);
 		add_exact_object_address(&relation, beside);
 	}
 	performMultipleDeletions(beside, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
@@ -447,6 +460,13 @@ rowbranch_add_system_triggers(PG_FUNCTION_ARGS)
 
 	rowbranch_only_the_extension_body("add_system_triggers");
 	beside = PG_GETARG_ARRAYTYPE_P(3);
+	require_relation(table_oid);
+	if (array_contains_nulls(beside))
+		ereport(ERROR,
+				(errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				 errmsg("rowbranch.add_system_triggers() takes the relations beside a table, not NULL")));
+	for (int nth = 0; nth < ArrayGetNItems(ARR_NDIM(beside), ARR_DIMS(beside)); nth++)
+		rowbranch_require_storage_table(((Oid *) ARR_DATA_PTR(beside))[nth], NO_FIXED_COLUMN);
 	recording->args = list_make2(makeString(text_to_cstring(PG_GETARG_TEXT_PP(1))), makeString(text_to_cstring(PG_GETARG_TEXT_PP(2))));
 	recording->row = true;
 	recording->timing = TRIGGER_TYPE_AFTER;
@@ -701,10 +721,7 @@ call_body_for_the_owner_of(Oid table_oid, char *body_name)
 static void
 require_table_of_the_caller(Oid table_oid)
 {
-	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(table_oid)))
-		ereport(ERROR,
-				(errcode(ERRCODE_UNDEFINED_TABLE),
-				 errmsg("relation with OID %u does not exist", table_oid)));
+	require_relation(table_oid);
 	require_owner(table_oid);
 }
 
@@ -715,8 +732,7 @@ rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 	PlannedStmt *wrapper = makeNode(PlannedStmt);
 	AlterTableUtilityContext context = {.pstmt = wrapper,.relid = beside_oid};
 	char	   *alteration;
-	RawStmt    *parsed;
-	AlterTableStmt *statement;
+	Node	   *statement;
 	int			settings_level;
 	Oid			caller;
 	int			caller_context;
@@ -725,14 +741,13 @@ rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 	LockRelationOid(beside_oid, AccessExclusiveLock);
 	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(beside_oid)))
 		PG_RETURN_VOID();
+	rowbranch_require_storage_table(beside_oid, NO_FIXED_COLUMN);
 	alteration = psprintf("ALTER TABLE %s %s", quote_qualified_identifier(get_namespace_name(get_rel_namespace(beside_oid)), get_rel_name(beside_oid)),
 						  text_to_cstring(PG_GETARG_TEXT_PP(1)));
-	parsed = linitial_node(RawStmt, raw_parser(alteration, RAW_PARSE_DEFAULT));
-	statement = castNode(AlterTableStmt, parsed->stmt);
+	statement = rowbranch_only_statement_of(alteration, T_AlterTableStmt, "ALTER TABLE");
 	context.queryString = alteration;
 	wrapper->commandType = CMD_UTILITY;
-	wrapper->utilityStmt = (Node *) statement;
-	wrapper->stmt_len = parsed->stmt_len;
+	wrapper->utilityStmt = statement;
 	settings_level = NewGUCNestLevel();
 	GetUserIdAndSecContext(&caller, &caller_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_relation(beside_oid), caller_context | SECURITY_RESTRICTED_OPERATION);
@@ -740,7 +755,7 @@ rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 	EventTriggerInhibitCommandCollection();
 	PG_TRY();
 	{
-		AlterTable(statement, AccessExclusiveLock, &context);
+		AlterTable((AlterTableStmt *) statement, AccessExclusiveLock, &context);
 	}
 	PG_FINALLY();
 	{
@@ -752,6 +767,19 @@ rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 	CommandCounterIncrement();
 	rowbranch_leave_rechecks_to_the_relay(beside_oid);
 	PG_RETURN_VOID();
+}
+
+Node *
+rowbranch_only_statement_of(const char *text, NodeTag expected, const char *shown_as)
+{
+	List	   *statements = raw_parser(text, RAW_PARSE_DEFAULT);
+	Node	   *statement = list_length(statements) == 1 ? linitial_node(RawStmt, statements)->stmt : NULL;
+
+	if (statement == NULL || nodeTag(statement) != expected)
+		ereport(ERROR,
+				(errcode(ERRCODE_SYNTAX_ERROR),
+				 errmsg("\"%s\" is not one %s statement", text, shown_as)));
+	return statement;
 }
 
 Datum
@@ -777,7 +805,7 @@ rowbranch_copy_missing_value(PG_FUNCTION_ARGS)
 	bool		has_none;
 
 	rowbranch_only_the_extension_body("copy_missing_value");
-	rowbranch_require_own_storage_relation(beside_oid);
+	rowbranch_require_own_storage_table(beside_oid, NO_FIXED_COLUMN);
 	table = table_open(table_oid, AccessShareLock);
 	beside = table_open(beside_oid, AccessExclusiveLock);
 	if (table_attnum < 1 || table_attnum > RelationGetDescr(table)->natts ||
@@ -810,7 +838,7 @@ rowbranch_copy_generation_expression(PG_FUNCTION_ARGS)
 	bool		found_whole_row;
 
 	rowbranch_only_the_extension_body("copy_generation_expression");
-	rowbranch_require_own_storage_relation(beside_oid);
+	rowbranch_require_own_storage_table(beside_oid, NO_FIXED_COLUMN);
 	table = table_open(table_oid, AccessShareLock);
 	beside = table_open(beside_oid, AccessExclusiveLock);
 	if (table_attnum < 1 || table_attnum > RelationGetDescr(table)->natts ||
@@ -920,6 +948,8 @@ rowbranch_copy_check(PG_FUNCTION_ARGS)
 	Oid			table_oid;
 	Node	   *expression;
 	Constraint *copy = makeNode(Constraint);
+	Bitmapset  *columns_read = NULL;
+	Relation	table;
 	Relation	layer;
 	HeapTuple	constraint;
 
@@ -927,8 +957,20 @@ rowbranch_copy_check(PG_FUNCTION_ARGS)
 	expression = check_expression(constraint_oid, &table_oid);
 	if (expression == NULL)
 		elog(ERROR, "cache lookup failed for constraint %u", constraint_oid);
-	rowbranch_require_own_storage_relation(layer_oid);
+	if (!OidIsValid(table_oid))
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("constraint \"%s\" is not a constraint of a table", get_constraint_name(constraint_oid))));
+	rowbranch_require_own_storage_table(layer_oid, FIRST_COLUMNS_OF_A_LAYER);
 	layer = table_open(layer_oid, AccessExclusiveLock);
+	if (layer->rd_refcnt != 1)
+		ereport(ERROR,
+				(errcode(ERRCODE_OBJECT_IN_USE),
+				 errmsg("cannot add a constraint to \"%s\" because it is being used by active queries in this session", RelationGetRelationName(layer))));
+	table = table_open(table_oid, AccessShareLock);
+	pull_varattnos(expression, 1, &columns_read);
+	require_columns_beside(table, columns_read, layer, LAYER_FIXED_COLUMNS);
+	table_close(table, NoLock);
 	copy->contype = CONSTR_CHECK;
 	copy->cooked_expr = nodeToString(check_of_the_layer(expression, layer_oid));
 	copy->is_enforced = true;
@@ -1014,13 +1056,21 @@ column_is_not_null(Oid table_oid, AttrNumber attnum)
 Datum
 rowbranch_copy_index(PG_FUNCTION_ARGS)
 {
-	Oid			index_oid = PG_GETARG_OID(0);
-	Oid			beside_oid = PG_GETARG_OID(1);
+	Oid			index_oid;
+	Oid			beside_oid;
+	bool		unique_among_live_rows;
+	char	   *excludes_by = PG_ARGISNULL(4) ? NULL : NameStr(*PG_GETARG_NAME(4));
 
 	rowbranch_only_the_extension_body("copy_index");
-	rowbranch_require_own_storage_relation(beside_oid);
-	make_copy(index_oid, IndexGetRelation(index_oid, true), beside_oid, NameStr(*PG_GETARG_NAME(2)), PG_GETARG_BOOL(3),
-			  PG_ARGISNULL(4) ? NULL : NameStr(*PG_GETARG_NAME(4)), false);
+	if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(2) || PG_ARGISNULL(3))
+		ereport(ERROR,
+				(errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				 errmsg("rowbranch.copy_index() takes an index, a relation, a name and whether live rows are unique, not NULL")));
+	index_oid = PG_GETARG_OID(0);
+	beside_oid = PG_GETARG_OID(1);
+	unique_among_live_rows = PG_GETARG_BOOL(3);
+	rowbranch_require_own_storage_table(beside_oid, unique_among_live_rows || excludes_by != NULL ? FIRST_COLUMNS_OF_A_LAYER : NO_FIXED_COLUMN);
+	make_copy(index_oid, IndexGetRelation(index_oid, true), beside_oid, NameStr(*PG_GETARG_NAME(2)), unique_among_live_rows, excludes_by, false);
 	PG_RETURN_VOID();
 }
 
@@ -1060,7 +1110,7 @@ rowbranch_drop_copy(PG_FUNCTION_ARGS)
 	beside_oid = IndexGetRelation(copy.objectId, true);
 	if (!OidIsValid(beside_oid) || !CheckRelationOidLockedByMe(table_oid, AccessExclusiveLock, true))
 		PG_RETURN_VOID();
-	rowbranch_require_own_storage_relation(beside_oid);
+	rowbranch_require_own_storage_table(beside_oid, NO_FIXED_COLUMN);
 	LockRelationOid(beside_oid, AccessExclusiveLock);
 	if (OidIsValid(constraint_oid))
 		ObjectAddressSet(copy, ConstraintRelationId, constraint_oid);
@@ -1195,7 +1245,7 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 		index_close(index_of_the_table, NoLock);
 		return;
 	}
-	copy = generateClonedIndexStmt(NULL, index_of_the_table, places_beside(table, beside_oid), NULL);
+	copy = generateClonedIndexStmt(NULL, index_of_the_table, places_beside(table, index_of_the_table, beside_oid), NULL);
 	table_close(table, NoLock);
 	copy->idxname = named;
 	copy->concurrent = concurrently;
@@ -1218,6 +1268,14 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	copy->initdeferred = is_deferrable;
 	if (is_deferrable && copy->unique)
 		exclude_the_same_values(copy, index_of_the_table, beside_oid);
+	if (excludes_by != NULL && list_length(copy->excludeOpNames) != list_length(copy->indexParams))
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("index \"%s\" does not exclude rows by an operator for each of its columns", RelationGetRelationName(index_of_the_table))));
+	if (is_deferrable && excludes_by == NULL)
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("index \"%s\" is deferrable and cannot be copied without a method that excludes", RelationGetRelationName(index_of_the_table))));
 	if (excludes_by != NULL)
 		exclude_among_one_branch(copy, excludes_by, beside_oid);
 	else
@@ -1413,6 +1471,10 @@ rowbranch_method_that_excludes(PG_FUNCTION_ARGS)
 
 	rowbranch_only_the_extension_body("method_that_excludes");
 	operators = PG_GETARG_ARRAYTYPE_P(0);
+	if (array_contains_nulls(operators) || ArrayGetNItems(ARR_NDIM(operators), ARR_DIMS(operators)) > classes->dim1)
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("rowbranch.method_that_excludes() takes an operator class for each operator")));
 	if (access_method == GIST_AM_OID || access_method == BTREE_AM_OID)
 		method = access_method == GIST_AM_OID ? "gist" : "btree";
 	else if (every_operator_is_of(operators, classes, BTREE_AM_OID, BTEqualStrategyNumber))
@@ -1528,16 +1590,54 @@ is_known_object(Oid catalog, Oid object, bool of_an_extension_too)
 }
 
 static AttrMap *
-places_beside(Relation table, Oid beside_oid)
+places_beside(Relation table, Relation index, Oid beside_oid)
 {
 	AttrMap    *places = make_attrmap(RelationGetDescr(table)->natts);
 	Relation	beside = table_open(beside_oid, NoLock);
 	int			fixed_columns = RelationGetDescr(beside)->natts - RelationGetDescr(table)->natts;
+	Bitmapset  *columns_read = NULL;
 
+	for (int place = 0; place < index->rd_index->indnatts; place++)
+		columns_read = bms_add_member(columns_read, index->rd_index->indkey.values[place] - FirstLowInvalidHeapAttributeNumber);
+	add_columns_read_by(index->rd_indextuple, Anum_pg_index_indexprs, &columns_read);
+	add_columns_read_by(index->rd_indextuple, Anum_pg_index_indpred, &columns_read);
+	require_columns_beside(table, columns_read, beside, fixed_columns);
 	table_close(beside, NoLock);
 	for (int place = 0; place < places->maplen; place++)
 		places->attnums[place] = place + 1 + fixed_columns;
 	return places;
+}
+
+static void
+add_columns_read_by(HeapTuple index, AttrNumber stored_as, Bitmapset **columns_read)
+{
+	bool		is_absent;
+	Datum		stored = SysCacheGetAttr(INDEXRELID, index, stored_as, &is_absent);
+
+	if (!is_absent)
+		pull_varattnos(stringToNode(TextDatumGetCString(stored)), 1, columns_read);
+}
+
+static void
+require_columns_beside(Relation table, Bitmapset *columns_read, Relation beside, int fixed)
+{
+	TupleDesc	columns = RelationGetDescr(table);
+	TupleDesc	columns_beside = RelationGetDescr(beside);
+
+	for (int member = -1; (member = bms_next_member(columns_read, member)) >= 0;)
+	{
+		int			place = member + FirstLowInvalidHeapAttributeNumber;
+		int64		place_beside = (int64) place + fixed;
+
+		if (place < 1)
+			continue;
+		if (place_beside < 1 || place_beside > columns_beside->natts ||
+			TupleDescAttr(columns, place - 1)->atttypid != TupleDescAttr(columns_beside, place_beside - 1)->atttypid)
+			ereport(ERROR,
+					(errcode(ERRCODE_DATATYPE_MISMATCH),
+					 errmsg("\"%s\" does not keep the column %d of \"%s\" as its column " INT64_FORMAT, RelationGetRelationName(beside), place,
+							RelationGetRelationName(table), place_beside)));
+	}
 }
 
 static CreateTrigStmt *
@@ -1565,14 +1665,53 @@ add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, Arra
 }
 
 void
-rowbranch_require_own_storage_relation(Oid beside_oid)
+rowbranch_require_own_storage_table(Oid beside_oid, int columns_read)
 {
-	if (get_rel_namespace(beside_oid) != get_namespace_oid("rowbranch", false) &&
-		get_rel_namespace(beside_oid) != get_namespace_oid("rowbranch_storage", false))
+	rowbranch_require_storage_table(beside_oid, columns_read);
+	require_owner(beside_oid);
+}
+
+void
+rowbranch_require_storage_table(Oid beside_oid, int columns_read)
+{
+	static const struct
+	{
+		int			read_as;
+		const char *name;
+		Oid			type;
+		AttrNumber	place;
+	}			columns[] = {
+		{COLUMN_OF_THE_LAYER, "rb_layer", INT4OID, InvalidAttrNumber},
+		{COLUMNS_OF_A_DEATH, "rb_died_seq", INT8OID, InvalidAttrNumber},
+		{COLUMNS_OF_A_DEATH, "rb_died_xid", XID8OID, InvalidAttrNumber},
+		{FIRST_COLUMNS_OF_A_LAYER, "rb_layer", INT4OID, LAYER_NUMBER_ATTNO},
+		{FIRST_COLUMNS_OF_A_LAYER, "rb_dead", BOOLOID, LAYER_DEAD_ATTNO},
+	};
+	bool		is_kept;
+
+	require_relation(beside_oid);
+	is_kept = get_rel_namespace(beside_oid) == get_namespace_oid("rowbranch_storage", false) && get_rel_relkind(beside_oid) == RELKIND_RELATION;
+	for (int nth = 0; is_kept && nth < lengthof(columns); nth++)
+	{
+		AttrNumber	place = columns_read & columns[nth].read_as ? get_attnum(beside_oid, columns[nth].name) : InvalidAttrNumber;
+
+		if (columns_read & columns[nth].read_as)
+			is_kept = place != InvalidAttrNumber && get_atttype(beside_oid, place) == columns[nth].type &&
+				(columns[nth].place == InvalidAttrNumber || columns[nth].place == place);
+	}
+	if (!is_kept)
 		ereport(ERROR,
 				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
 				 errmsg("\"%s\" is not a relation pg_rowbranch keeps beside a table", get_rel_name(beside_oid))));
-	require_owner(beside_oid);
+}
+
+static void
+require_relation(Oid relation_oid)
+{
+	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(relation_oid)))
+		ereport(ERROR,
+				(errcode(ERRCODE_UNDEFINED_TABLE),
+				 errmsg("relation with OID %u does not exist", relation_oid)));
 }
 
 static void

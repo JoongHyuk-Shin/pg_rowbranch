@@ -578,8 +578,8 @@ case "$mutation" in
     sed -i 's/^\t\tif (truncate->restart_seqs \&\& getOwnedSequences(lfirst_oid(cell)) != NIL)$/\t\tif (false)/' src/copy.c
     grep -c 'if (false)' src/copy.c ;;
   enable_without_asking_whether_the_relation_exists)
-    sed -i 's/^\tif (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(table_oid)))$/\tif (false)/' src/storage.c
-    grep -c 'if (false)' src/storage.c ;;
+    sed -i '/^require_table_of_the_caller(/,/^}$/s/^\trequire_relation(table_oid);$/\t(void) require_relation;/' src/storage.c
+    grep -c '(void) require_relation;' src/storage.c ;;
   never_overwrite)
     sed -i 's/overwrite_trailing = rowbranch_no_pin_can_need(/overwrite_trailing = false \&\& rowbranch_no_pin_can_need(/' src/history.c
     grep -c 'overwrite_trailing = false &&' src/history.c ;;
@@ -858,8 +858,8 @@ case "$mutation" in
     sed -i 's/^            PERFORM rowbranch.copy_missing_value(storage.relid, change.attnum, beside.relid, change.attnum + beside.fixed);$/            NULL;/' pg_rowbranch--0.2.sql
     grep -c '^            NULL;$' pg_rowbranch--0.2.sql ;;
   stored_default_copied_to_any_relation)
-    sed -i '/^rowbranch_copy_missing_value(/,/^}$/s/^\trowbranch_require_own_storage_relation(beside_oid);$/\t(void) rowbranch_require_own_storage_relation;/' src/storage.c
-    grep -c '(void) rowbranch_require_own_storage_relation;' src/storage.c ;;
+    sed -i '/^rowbranch_copy_missing_value(/,/^}$/s/^\trowbranch_require_own_storage_table(beside_oid, NO_FIXED_COLUMN);$/\t(void) rowbranch_require_own_storage_table;/' src/storage.c
+    grep -c '(void) rowbranch_require_own_storage_table;' src/storage.c ;;
   stored_default_copied_to_another_type)
     sed -i 's/^\t\tTupleDescAttr(RelationGetDescr(table), table_attnum - 1)->atttypid != TupleDescAttr(RelationGetDescr(beside), beside_attnum - 1)->atttypid)$/\t\tfalse)/' src/storage.c
     grep -c '^		false)$' src/storage.c ;;
@@ -1207,11 +1207,11 @@ case "$mutation" in
     sed -i 's/^\t\tOidIsValid(get_relname_relid(named, get_rel_namespace(beside_oid))))$/\t\tfalse)/' src/storage.c
     grep -c '^		false)$' src/storage.c ;;
   copy_made_beside_a_relation_outside_the_schema)
-    sed -i '/^rowbranch_copy_index(/,/^}$/s/^\trowbranch_require_own_storage_relation(beside_oid);$/\t(void) rowbranch_require_own_storage_relation;/' src/storage.c
-    grep -c '(void) rowbranch_require_own_storage_relation;' src/storage.c ;;
+    sed -i '/^rowbranch_copy_index(/,/^}$/s/^\trowbranch_require_own_storage_table(.*);$/\t(void) rowbranch_require_own_storage_table;/' src/storage.c
+    grep -c '(void) rowbranch_require_own_storage_table;' src/storage.c ;;
   copy_dropped_from_a_relation_outside_the_schema)
-    sed -i '/^rowbranch_drop_copy(/,/^}$/s/^\trowbranch_require_own_storage_relation(beside_oid);$/\t(void) rowbranch_require_own_storage_relation;/' src/storage.c
-    grep -c '(void) rowbranch_require_own_storage_relation;' src/storage.c ;;
+    sed -i '/^rowbranch_drop_copy(/,/^}$/s/^\trowbranch_require_own_storage_table(beside_oid, NO_FIXED_COLUMN);$/\t(void) rowbranch_require_own_storage_table;/' src/storage.c
+    grep -c '(void) rowbranch_require_own_storage_table;' src/storage.c ;;
   copies_left_as_they_are_behind_a_concurrent_build)
     sed -i 's/^\tif (IsA(utility, IndexStmt) \&\& ((IndexStmt \*) utility)->concurrent)$/\tif (IsA(utility, IndexStmt) \&\& false)/' src/copy.c
     grep -c '^	if (IsA(utility, IndexStmt) && false)$' src/copy.c ;;

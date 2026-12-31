@@ -17,6 +17,14 @@
 #define LAYER_FIXED_COLUMNS 2
 #define NOT_NULL_CHECK_PREFIX "!rb_not_null_"
 
+typedef enum RowbranchStorageColumns
+{
+	NO_FIXED_COLUMN = 0,
+	COLUMN_OF_THE_LAYER = 1 << 0,
+	COLUMNS_OF_A_DEATH = 1 << 1,
+	FIRST_COLUMNS_OF_A_LAYER = 1 << 2
+} RowbranchStorageColumns;
+
 typedef enum RowbranchWriteKind
 {
 	ROWS_ARE_COPIED,
@@ -162,7 +170,9 @@ extern void rowbranch_refuse_write_of_main(char *table_name);
 extern void rowbranch_require_the_preload(void);
 extern char *rowbranch_name_of_the_branch_at(int32 layer);
 extern Oid	rowbranch_owner_of_relation(Oid relation_oid);
-extern void rowbranch_require_own_storage_relation(Oid beside_oid);
+extern void rowbranch_require_storage_table(Oid beside_oid, int columns_read);
+extern void rowbranch_require_own_storage_table(Oid beside_oid, int columns_read);
+extern Node *rowbranch_only_statement_of(const char *text, NodeTag expected, const char *shown_as);
 extern bool rowbranch_is_bound_to_table(Oid beside_oid, Oid table_oid);
 extern void rowbranch_note_a_command_that_copies(CommandId command);
 extern void rowbranch_note_lock_under_way(EState *estate, int32 layer);

@@ -110,6 +110,8 @@ static KeyPlansAskedFor key_plans_last_asked_for = KEY_PLANS_NOT_ASKED_FOR;
 static HTAB *kept_checks = NULL;
 
 static void forget_lock_under_way(void *lock);
+static int	arguments_of_the_trigger(Oid layer_oid, Oid trigger_oid);
+static bool holds_arguments(bytea *arguments, int argument_count);
 static void change_layer_trigger(Oid layer_oid, Oid trigger_oid, int column_count, const int *columns, const Datum *values);
 static bool is_written_by_this_transaction(HeapTuple layer_row);
 static TriggerData *fired_by_a_write_of_a_layer(FunctionCallInfo fcinfo, const char *function_name, bool is_before);
@@ -330,10 +332,18 @@ rowbranch_add_layer_trigger(PG_FUNCTION_ARGS)
 	ObjectAddress trigger;
 
 	rowbranch_only_the_extension_body("add_layer_trigger");
-	rowbranch_require_own_storage_relation(layer_oid);
 	definition = text_to_cstring(PG_GETARG_TEXT_PP(1));
-	stated = castNode(CreateTrigStmt, linitial_node(RawStmt, raw_parser(definition, RAW_PARSE_DEFAULT))->stmt);
+	stated = (CreateTrigStmt *) rowbranch_only_statement_of(definition, T_CreateTrigStmt, "CREATE TRIGGER");
 	name = DirectFunctionCall1(namein, CStringGetDatum(stated->trigname));
+	rowbranch_require_own_storage_table(layer_oid, FIRST_COLUMNS_OF_A_LAYER);
+	if (stated->isconstraint != OidIsValid(constraint_oid))
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("rowbranch.add_layer_trigger() takes a constraint for a constraint trigger, and for no other")));
+	if (OidIsValid(constraint_oid) && !SearchSysCacheExists1(CONSTROID, ObjectIdGetDatum(constraint_oid)))
+		ereport(ERROR,
+				(errcode(ERRCODE_UNDEFINED_OBJECT),
+				 errmsg("constraint with OID %u does not exist", constraint_oid)));
 	trigger = CreateTriggerFiringOn(stated, definition, layer_oid, InvalidOid, constraint_oid, InvalidOid,
 									InvalidOid, InvalidOid, NULL, true, false, TRIGGER_FIRES_ALWAYS);
 	if (OidIsValid(constraint_oid))
@@ -358,9 +368,24 @@ rowbranch_drop_layer_trigger(PG_FUNCTION_ARGS)
 	ObjectAddress trigger = {TriggerRelationId, PG_GETARG_OID(1), 0};
 
 	rowbranch_only_the_extension_body("drop_layer_trigger");
-	rowbranch_require_own_storage_relation(layer_oid);
+	rowbranch_require_own_storage_table(layer_oid, FIRST_COLUMNS_OF_A_LAYER);
+	(void) arguments_of_the_trigger(layer_oid, trigger.objectId);
 	performDeletion(&trigger, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
 	PG_RETURN_VOID();
+}
+
+static int
+arguments_of_the_trigger(Oid layer_oid, Oid trigger_oid)
+{
+	Relation	layer = table_open(layer_oid, AccessShareLock);
+	Trigger    *trigger = rowbranch_copy_trigger(layer, trigger_oid);
+
+	if (trigger == NULL)
+		ereport(ERROR,
+				(errcode(ERRCODE_UNDEFINED_OBJECT),
+				 errmsg("\"%s\" has no trigger with OID %u", RelationGetRelationName(layer), trigger_oid)));
+	table_close(layer, NoLock);
+	return trigger->tgnargs;
 }
 
 Datum
@@ -369,11 +394,28 @@ rowbranch_change_layer_trigger(PG_FUNCTION_ARGS)
 	static const int columns[] = {Anum_pg_trigger_tgname, Anum_pg_trigger_tginitdeferred, Anum_pg_trigger_tgargs};
 	Datum		values[] = {PG_GETARG_DATUM(2), PG_GETARG_DATUM(3), PG_GETARG_DATUM(4)};
 	Oid			layer_oid = PG_GETARG_OID(0);
+	Oid			trigger_oid = PG_GETARG_OID(1);
 
 	rowbranch_only_the_extension_body("change_layer_trigger");
-	rowbranch_require_own_storage_relation(layer_oid);
-	change_layer_trigger(layer_oid, PG_GETARG_OID(1), lengthof(columns), columns, values);
+	rowbranch_require_own_storage_table(layer_oid, FIRST_COLUMNS_OF_A_LAYER);
+	if (!holds_arguments(PG_GETARG_BYTEA_PP(4), arguments_of_the_trigger(layer_oid, trigger_oid)))
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+				 errmsg("rowbranch.change_layer_trigger() takes as many arguments as the trigger has, each ended by a zero byte")));
+	change_layer_trigger(layer_oid, trigger_oid, lengthof(columns), columns, values);
 	PG_RETURN_VOID();
+}
+
+static bool
+holds_arguments(bytea *arguments, int argument_count)
+{
+	const char *bytes = VARDATA_ANY(arguments);
+	int			length = VARSIZE_ANY_EXHDR(arguments);
+	int			ends = 0;
+
+	for (int place = 0; place < length; place++)
+		ends += bytes[place] == '\0';
+	return ends == argument_count && (length == 0 || bytes[length - 1] == '\0');
 }
 
 void
