@@ -341,15 +341,17 @@ SELECT rowbranch.merge('p');
      0
 (1 row)
 
+CREATE SEQUENCE few_drawn;
+CREATE DOMAIN few AS integer DEFAULT nextval('few_drawn') CHECK (VALUE < 9);
 ALTER TABLE under ADD COLUMN no serial, ADD COLUMN twice integer GENERATED ALWAYS AS (no * 2) VIRTUAL;
-ALTER TABLE under ADD COLUMN more serial, ALTER COLUMN twice TYPE bigint;
+ALTER TABLE under ADD COLUMN own few, ADD COLUMN none few DEFAULT NULL, ALTER COLUMN twice TYPE bigint;
 SELECT * FROM seen('under');
- read_on |      rows_seen      
----------+---------------------
- main    | (1,main,1,2,1)
- c       | (1,main,1,2,1)
- c       | (2,"c alone",2,4,2)
- p       | (1,main,1,2,1)
+ read_on |      rows_seen       
+---------+----------------------
+ main    | (1,main,1,2,1,)
+ c       | (1,main,1,2,1,)
+ c       | (2,"c alone",2,4,2,)
+ p       | (1,main,1,2,1,)
 (4 rows)
 
 SELECT rowbranch.drop_branch('c');
@@ -741,7 +743,7 @@ SELECT * FROM seen('tally') WHERE read_on IN ('main', 'b');
 == a value that breaks a constraint on a branch alone, and what is refused
 CREATE SEQUENCE counter;
 CREATE FUNCTION until_two() RETURNS integer LANGUAGE sql AS $$ SELECT nullif(least(nextval('counter'), 3), 3)::integer $$;
-CREATE DOMAIN small AS integer;
+CREATE DOMAIN needed AS timestamptz NOT NULL;
 CREATE TABLE lot (id integer PRIMARY KEY, v text);
 INSERT INTO lot VALUES (1, 'v1');
 SELECT rowbranch.enable('lot');
@@ -773,6 +775,9 @@ ERROR:  division by zero
 DETAIL:  Branch "b" reads or changed such a row of table "lot".
 ALTER TABLE own.vault ADD COLUMN held_by integer DEFAULT until_two() NOT NULL;
 ERROR:  column "held_by" of table own.vault is null in a row that branch "b" reads or changed
+ALTER TABLE only_on_b ADD COLUMN no serial, ADD COLUMN made_at needed;
+ERROR:  domain needed does not allow null values
+DETAIL:  Branch "b" reads or changed such a row of table "only_on_b".
 ALTER TABLE step ADD COLUMN more serial, DROP COLUMN v;
 ERROR:  table public.step, enabled for branching, cannot be rewritten while a branch exists
 HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity and others with a default or none, add and change VIRTUAL ones, and do nothing else.
@@ -781,9 +786,20 @@ ERROR:  table public.step, enabled for branching, cannot be rewritten while a br
 HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity and others with a default or none, add and change VIRTUAL ones, and do nothing else.
 ALTER TABLE step ADD COLUMN more serial, ALTER COLUMN nowhere TYPE integer;
 ERROR:  column "nowhere" of relation "step" does not exist
-ALTER TABLE step ADD COLUMN more small DEFAULT random()::integer;
+ALTER TABLE step ADD COLUMN made_at needed DEFAULT now(), ALTER COLUMN v TYPE varchar(40);
 ERROR:  table public.step, enabled for branching, cannot be rewritten while a branch exists
+HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity and others with a default or none, add and change VIRTUAL ones, and do nothing else.
+ALTER TABLE step ADD COLUMN made_at needed DEFAULT now();
+SELECT count(*), count(*) FILTER (WHERE rows_seen ~ ' 20[0-9]+ ') AS with_a_time FROM seen('step');
+ count | with_a_time 
+-------+-------------
+    23 |          23
+(1 row)
+
 \set VERBOSITY terse
+ALTER TABLE step ADD COLUMN noted_at timestamptz DEFAULT now(), ADD COLUMN ranked few DEFAULT 1;
+ALTER TABLE step ADD COLUMN more serial GENERATED ALWAYS AS (id) VIRTUAL;
+ERROR:  both default and generation expression specified for column "more" of table "step"
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 ALTER TABLE step ADD COLUMN more serial;
 ERROR:  table public.step, enabled for branching, cannot be rewritten in a transaction above READ COMMITTED

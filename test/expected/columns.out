@@ -354,9 +354,6 @@ ALTER TABLE stock DROP COLUMN id;
 ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 ALTER TABLE stock ADD COLUMN twice integer GENERATED ALWAYS AS (amount * 2) STORED;
 ALTER TABLE stock DROP COLUMN twice;
-CREATE DOMAIN loose AS integer;
-ALTER TABLE stock ADD COLUMN held loose;
-ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 ALTER TABLE stock ADD COLUMN rb_mine integer, ADD COLUMN beyond integer DEFAULT 1;
 ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 ALTER TABLE stock RENAME COLUMN spare TO rb_spare;
@@ -1596,6 +1593,29 @@ ALTER TABLE @ ALTER COLUMN v TYPE date|42804|42804|0|(none)|as before
 ALTER TABLE @ ALTER COLUMN v TYPE bigint, ALTER COLUMN v SET EXPRESSION AS (a::bigint * 3), ALTER COLUMN b TYPE bigint|done|done|168|(none)|as before
 ALTER TABLE @ ALTER COLUMN s TYPE varchar(20)|done|done|168|(none)|as before
 (12 rows)
+CREATE DOMAIN five AS integer DEFAULT 5;
+CREATE DOMAIN few AS five CHECK (VALUE < 9);
+CREATE DOMAIN needed AS integer NOT NULL;
+CREATE DOMAIN price AS numeric(6,2);
+SELECT statement, told.* FROM (VALUES
+    ('ALTER TABLE @ ADD COLUMN w five'),
+    ('ALTER TABLE @ ADD COLUMN w five DEFAULT 3 CHECK (w > 2), ADD COLUMN x price DEFAULT 1.234, ADD COLUMN y integer DEFAULT 1, DROP COLUMN b'),
+    ('ALTER TABLE @ ADD COLUMN w five NOT NULL DEFAULT NULL'),
+    ('ALTER TABLE @ ADD COLUMN w few'),
+    ('ALTER TABLE @ ADD COLUMN w few DEFAULT NULL, ADD COLUMN x five, ALTER COLUMN b TYPE bigint'),
+    ('ALTER TABLE @ ADD COLUMN w few DEFAULT 9'),
+    ('ALTER TABLE @ ADD COLUMN w needed'),
+    ('ALTER TABLE @ ADD COLUMN w needed DEFAULT 1')) AS asked(statement), beside_plain_tables(statement, 'UPDATE @ SET w = 9') AS told;
+statement|enabled|plain|same_cells|other_cells|changes
+ALTER TABLE @ ADD COLUMN w five|done|done|196|(none)|as before
+ALTER TABLE @ ADD COLUMN w five DEFAULT 3 CHECK (w > 2), ADD COLUMN x price DEFAULT 1.234, ADD COLUMN y integer DEFAULT 1, DROP COLUMN b|done|done|224|(none)|as before
+ALTER TABLE @ ADD COLUMN w five NOT NULL DEFAULT NULL|23502|23502|0|(none)|as before
+ALTER TABLE @ ADD COLUMN w few|done|done|196|(none)|as before
+ALTER TABLE @ ADD COLUMN w few DEFAULT NULL, ADD COLUMN x five, ALTER COLUMN b TYPE bigint|done|done|224|(none)|as before
+ALTER TABLE @ ADD COLUMN w few DEFAULT 9|23514|23514|0|(none)|as before
+ALTER TABLE @ ADD COLUMN w needed|23502|23502|0|(none)|as before
+ALTER TABLE @ ADD COLUMN w needed DEFAULT 1|done|done|196|(none)|as before
+(8 rows)
 SELECT * FROM beside_plain_tables('ALTER TABLE @ ADD COLUMN w integer GENERATED ALWAYS AS (100 / a) VIRTUAL', 'UPDATE @ SET a = 0 WHERE id = 1');
 enabled|plain|same_cells|other_cells|changes
 done|done|196|(none)|as before

@@ -171,8 +171,6 @@ ALTER TABLE named ALTER COLUMN code TYPE char(10);
 ALTER TABLE stock DROP COLUMN id;
 ALTER TABLE stock ADD COLUMN twice integer GENERATED ALWAYS AS (amount * 2) STORED;
 ALTER TABLE stock DROP COLUMN twice;
-CREATE DOMAIN loose AS integer;
-ALTER TABLE stock ADD COLUMN held loose;
 ALTER TABLE stock ADD COLUMN rb_mine integer, ADD COLUMN beyond integer DEFAULT 1;
 ALTER TABLE stock RENAME COLUMN spare TO rb_spare;
 ALTER TABLE stock DROP CONSTRAINT stock_pkey;
@@ -739,6 +737,19 @@ SELECT statement, told.* FROM (VALUES
     ('ALTER TABLE @ ALTER COLUMN v TYPE date'),
     ('ALTER TABLE @ ALTER COLUMN v TYPE bigint, ALTER COLUMN v SET EXPRESSION AS (a::bigint * 3), ALTER COLUMN b TYPE bigint'),
     ('ALTER TABLE @ ALTER COLUMN s TYPE varchar(20)')) AS asked(statement), beside_plain_tables(statement) AS told;
+CREATE DOMAIN five AS integer DEFAULT 5;
+CREATE DOMAIN few AS five CHECK (VALUE < 9);
+CREATE DOMAIN needed AS integer NOT NULL;
+CREATE DOMAIN price AS numeric(6,2);
+SELECT statement, told.* FROM (VALUES
+    ('ALTER TABLE @ ADD COLUMN w five'),
+    ('ALTER TABLE @ ADD COLUMN w five DEFAULT 3 CHECK (w > 2), ADD COLUMN x price DEFAULT 1.234, ADD COLUMN y integer DEFAULT 1, DROP COLUMN b'),
+    ('ALTER TABLE @ ADD COLUMN w five NOT NULL DEFAULT NULL'),
+    ('ALTER TABLE @ ADD COLUMN w few'),
+    ('ALTER TABLE @ ADD COLUMN w few DEFAULT NULL, ADD COLUMN x five, ALTER COLUMN b TYPE bigint'),
+    ('ALTER TABLE @ ADD COLUMN w few DEFAULT 9'),
+    ('ALTER TABLE @ ADD COLUMN w needed'),
+    ('ALTER TABLE @ ADD COLUMN w needed DEFAULT 1')) AS asked(statement), beside_plain_tables(statement, 'UPDATE @ SET w = 9') AS told;
 SELECT * FROM beside_plain_tables('ALTER TABLE @ ADD COLUMN w integer GENERATED ALWAYS AS (100 / a) VIRTUAL', 'UPDATE @ SET a = 0 WHERE id = 1');
 \pset format aligned
 \pset null ''

@@ -860,7 +860,7 @@ ERROR:  generation expression is not immutable
 \set VERBOSITY terse
 ALTER TABLE seat ALTER COLUMN id TYPE bigint USING id;
 ERROR:  table public.seat, enabled for branching, cannot change its key column "id" with USING while a branch exists
-ALTER TABLE seat ADD COLUMN held small;
+ALTER TABLE seat ADD COLUMN held small, DROP COLUMN side;
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
 ALTER TABLE seat ADD COLUMN rb_held integer GENERATED ALWAYS AS (spot) STORED;
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists

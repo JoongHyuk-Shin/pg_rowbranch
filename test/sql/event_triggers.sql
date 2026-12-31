@@ -37,6 +37,7 @@ BEGIN
 END
 $$;
 CREATE DOMAIN positive AS integer CHECK (VALUE > 0);
+CREATE DOMAIN given_at AS timestamptz NOT NULL;
 CREATE DOMAIN making AS integer CHECK (makes_a_table('made_' || VALUE));
 CREATE EVENT TRIGGER a_rewrite ON table_rewrite EXECUTE FUNCTION let_two_tables_be_rewritten();
 CREATE EVENT TRIGGER an_end ON ddl_command_end EXECUTE FUNCTION hear();
@@ -45,11 +46,12 @@ CREATE EVENT TRIGGER an_end ON ddl_command_end EXECUTE FUNCTION hear();
 SELECT heard_of('SELECT rowbranch.enable(%L)', 'watched');
 CREATE TEMP TABLE commands (no serial, command text);
 INSERT INTO commands (command) VALUES
-    ('ALTER TABLE %I ADD COLUMN p uuid DEFAULT gen_random_uuid()'),
+    ('ALTER TABLE %I ADD COLUMN p positive DEFAULT 1'),
+    ('ALTER TABLE %I ADD COLUMN g given_at DEFAULT now()'),
     ('ALTER TABLE %I ALTER COLUMN v TYPE positive'),
     ('ALTER TABLE %I ADD COLUMN twice integer GENERATED ALWAYS AS (v * 2) STORED'),
     ('ALTER TABLE %I RENAME COLUMN p TO q'),
-    ('ALTER TABLE %I DROP COLUMN twice, DROP COLUMN q, ALTER COLUMN v TYPE integer');
+    ('ALTER TABLE %I DROP COLUMN twice, DROP COLUMN q, DROP COLUMN g, ALTER COLUMN v TYPE integer');
 SELECT command, heard_of(command, 'watched') AS heard, heard_of(command, 'plain') AS of_a_plain_table FROM commands ORDER BY no;
 SELECT heard_of('SELECT rowbranch.create_branch(''b''), %L', 'watched');
 SET rowbranch.branch = 'b';
@@ -58,7 +60,7 @@ RESET rowbranch.branch;
 SELECT command, heard_of(command, 'watched') AS heard, heard_of(command, 'plain') AS of_a_plain_table FROM commands ORDER BY no;
 
 \echo == and of what others change: a function that a domain calls, or a superuser in the storage
-SELECT heard_of('ALTER TABLE %I ALTER COLUMN v TYPE making', 'watched');
+SELECT heard_of('ALTER TABLE %I ADD COLUMN m making DEFAULT 1', 'watched');
 SELECT heard_of('ALTER TABLE rowbranch_storage.%I SET (fillfactor = 80)', 'hist_' || 'watched'::regclass::oid);
 SELECT heard_of('SELECT rowbranch.drop_branch(''b''), %L', 'watched');
 \c :home :boot

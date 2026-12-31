@@ -314,8 +314,7 @@ CREATE FUNCTION rowbranch.columns_out_of_step(tbl regclass, beside regclass, fix
 RETURNS TABLE (attnum integer, table_name name, beside_name name, kind text)
 LANGUAGE sql STABLE AS $$
     SELECT t.attnum::integer, t.attname, s.attname,
-           CASE WHEN s.attnum IS NULL AND t.attname NOT LIKE 'rb\_%'
-                     AND (SELECT typtype <> 'd' FROM pg_type WHERE oid = t.atttypid) THEN 'added'
+           CASE WHEN s.attnum IS NULL AND NOT t.attisdropped AND t.attname NOT LIKE 'rb\_%' THEN 'added'
                 WHEN t.attisdropped AND NOT s.attisdropped THEN 'dropped'
                 WHEN t.attname NOT LIKE 'rb\_%'
                      AND (t.atttypid, t.atttypmod, t.attcollation, t.attgenerated) = (s.atttypid, s.atttypmod, s.attcollation, s.attgenerated)
@@ -475,6 +474,23 @@ BEGIN
         FOR change IN SELECT * FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o WHERE o.kind = 'renamed' LOOP
             EXECUTE format('ALTER TABLE %s RENAME COLUMN %I TO %I', beside.relid, change.beside_name, change.table_name);
         END LOOP;
+        FOR change IN SELECT o.*, base.type_name, a.attcollation, a.attgenerated
+                        FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
+                        JOIN pg_attribute a ON a.attrelid = storage.relid AND a.attnum = o.attnum
+                        LEFT JOIN LATERAL (
+                             WITH RECURSIVE below(type_oid, modifier) AS (
+                                  SELECT a.atttypid, a.atttypmod
+                                  UNION ALL
+                                  SELECT d.typbasetype, d.typtypmod FROM below JOIN pg_type d ON d.oid = below.type_oid AND d.typtype = 'd')
+                             SELECT format_type(below.type_oid, below.modifier) FROM below JOIN pg_type b ON b.oid = below.type_oid AND b.typtype <> 'd') AS base(type_name) ON true
+                       WHERE o.beside_name IS NULL
+                       ORDER BY o.attnum LOOP
+            EXIT WHEN change.kind <> 'added';
+            PERFORM rowbranch.alter_as_the_owner(beside.relid, format('ADD COLUMN %I %s%s%s', change.table_name, change.type_name,
+                                                                        CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END,
+                                                                        CASE WHEN change.attgenerated = 'v' THEN format(' GENERATED ALWAYS AS (NULL::%s) VIRTUAL', change.type_name) END));
+            PERFORM rowbranch.copy_missing_value(storage.relid, change.attnum, beside.relid, change.attnum + beside.fixed);
+        END LOOP;
         made_again := ARRAY(SELECT copy.relname
                               FROM pg_constraint k JOIN pg_index i ON i.indexrelid = k.conindid JOIN pg_class copy ON copy.oid = i.indexrelid
                              WHERE k.conrelid = beside.relid AND k.condeferrable
@@ -499,17 +515,6 @@ BEGIN
             PERFORM rowbranch.copy_index(c.to_copy, c.beside, c.named, c.unique_among_live_rows, c.excludes_by)
                FROM rowbranch.copies_out_of_step(storage.relid, storage.history, storage.layer, storage.layer_history) AS c WHERE c.named = ANY (made_again);
         END IF;
-        FOR change IN SELECT o.*, format_type(a.atttypid, a.atttypmod) AS type_name, a.attcollation, a.attgenerated
-                        FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
-                        JOIN pg_attribute a ON a.attrelid = storage.relid AND a.attnum = o.attnum
-                       WHERE o.beside_name IS NULL
-                       ORDER BY o.attnum LOOP
-            EXIT WHEN change.kind <> 'added';
-            PERFORM rowbranch.alter_as_the_owner(beside.relid, format('ADD COLUMN %I %s%s%s', change.table_name, change.type_name,
-                                                                        CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END,
-                                                                        CASE WHEN change.attgenerated = 'v' THEN format(' GENERATED ALWAYS AS (NULL::%s) VIRTUAL', change.type_name) END));
-            PERFORM rowbranch.copy_missing_value(storage.relid, change.attnum, beside.relid, change.attnum + beside.fixed);
-        END LOOP;
         FOR change IN SELECT * FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o WHERE o.kind = 'expression' LOOP
             PERFORM rowbranch.alter_as_the_owner(beside.relid, format('ALTER COLUMN %I DROP NOT NULL', change.table_name));
             PERFORM rowbranch.copy_generation_expression(storage.relid, change.attnum, beside.relid, beside.fixed);

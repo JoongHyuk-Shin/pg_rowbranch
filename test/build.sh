@@ -719,7 +719,25 @@ case "$mutation" in
   new_virtual_column_taken_for_a_rewrite)
     OLD='rewrite->has_generated |= computed->generated_kind == ATTRIBUTE_GENERATED_STORED;' NEW='rewrite->has_generated = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   value_drawn_for_a_virtual_column)
-    OLD='stated_default != NULL && TupleDescAttr(RelationGetDescr(drawing->table), attnum - 1)->attgenerated == '"'\\0'" NEW='stated_default != NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/draw.c ;;
+    OLD="column->attgenerated == '\\0' ? build_column_default(drawing->table, attnum) : NULL" NEW='build_column_default(drawing->table, attnum)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/draw.c ;;
+  null_drawn_for_a_domain_told_without_its_branch)
+    OLD='coerce_null_to_domain(column->atttypid,' NEW='coerce_null_to_domain(getBaseType(column->atttypid),' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/draw.c ;;
+  drawn_column_kept_without_its_domain)
+    OLD='	hold_to_the_domains(rewrite, &beside);' NEW='	(void) hold_to_the_domains;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rewrite_for_a_domain_shown_to_event_triggers)
+    OLD='	rowbranch_quiet_event_triggers();
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  constraint_of_a_domain_not_asked_beside_a_table)
+    OLD='rewrite->asks_a_domain = true;' NEW='(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  constraint_of_a_domain_refused_beside_drawn_values)
+    OLD='rewrite.asks_a_domain && !rewrite.draws' NEW='rewrite.asks_a_domain' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  time_of_the_statement_refused_for_a_domain)
+    OLD='	rewrite.draws |= rewrite.asks_a_domain && rewrite.has_stable_default;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  missing_type_told_ahead_of_postgresql)
+    OLD='(type = LookupTypeName(NULL, column->typeName, NULL, true)) != NULL && DomainHasConstraints(typeTypeId(type))' NEW='(type = LookupTypeName(NULL, column->typeName, NULL, true)) == type && DomainHasConstraints(typenameTypeId(NULL, column->typeName))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  default_of_a_domain_not_looked_at)
+    OLD='stated_default == NULL ? get_typdefault(type_oid) :' NEW='stated_default == NULL ? NULL :' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   new_constraints_put_on_a_layer_by_a_rewrite)
     OLD='	column->constraints = computed == NULL ? NIL : list_make1(computed);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
@@ -893,7 +911,7 @@ case "$mutation" in
     sed -i '/^rowbranch_copy_missing_value(/,/^}$/s/^\trowbranch_require_own_storage_table(beside_oid, table_oid, NO_FIXED_COLUMN);$/\t(void) rowbranch_require_own_storage_table;/' src/storage.c
     grep -c '(void) rowbranch_require_own_storage_table;' src/storage.c ;;
   stored_default_copied_to_another_type)
-    sed -i 's/^\t\tTupleDescAttr(RelationGetDescr(table), table_attnum - 1)->atttypid != TupleDescAttr(RelationGetDescr(beside), beside_attnum - 1)->atttypid)$/\t\tfalse)/' src/storage.c
+    sed -i 's/^\t\tgetBaseType(TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->atttypid) != TupleDescAttr(RelationGetDescr(beside), beside_attnum - 1)->atttypid)$/\t\tfalse)/' src/storage.c
     grep -c '^		false)$' src/storage.c ;;
   null_in_a_not_null_column_of_a_layer)
     in_function follow_not_null "PERFORM rowbranch.alter_as_the_owner(storage.layer, format('ALTER COLUMN %I SET NOT NULL', change.layer_name));" 'NULL;' ;;
@@ -961,14 +979,17 @@ case "$mutation" in
   collation_of_a_new_column_not_followed)
     in_function follow_columns "CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END," "''," ;;
   columns_named_like_ours_followed)
-    in_function columns_out_of_step "s.attnum IS NULL AND t.attname NOT LIKE 'rb\_%'" 's.attnum IS NULL' ;;
+    in_function columns_out_of_step "NOT t.attisdropped AND t.attname NOT LIKE 'rb\_%' THEN" 'NOT t.attisdropped THEN' ;;
   virtual_columns_not_added)
-    in_function columns_out_of_step 's.attnum IS NULL AND' "s.attnum IS NULL AND t.attgenerated = '' AND" ;;
+    in_function columns_out_of_step 'NOT t.attisdropped AND' "NOT t.attisdropped AND t.attgenerated = '' AND" ;;
   virtual_columns_added_as_plain_ones)
     in_function follow_columns "WHEN change.attgenerated = 'v' THEN" 'WHEN false THEN' ;;
-  columns_of_a_domain_followed)
-    sed -i "s/^                     AND (SELECT typtype <> 'd' FROM pg_type WHERE oid = t.atttypid) THEN 'added'\$/                     AND true THEN 'added'/" pg_rowbranch--0.2.sql
-    grep -c "^                     AND true THEN 'added'\$" pg_rowbranch--0.2.sql ;;
+  dropped_columns_taken_for_new_ones)
+    in_function columns_out_of_step 's.attnum IS NULL AND NOT t.attisdropped AND' 's.attnum IS NULL AND' ;;
+  columns_of_a_domain_added_as_they_are)
+    in_function follow_columns 'format_type(below.type_oid, below.modifier)' 'format_type(a.atttypid, a.atttypmod)' ;;
+  length_of_a_domain_not_followed)
+    in_function follow_columns 'format_type(below.type_oid, below.modifier)' 'format_type(below.type_oid, -1)' ;;
   renamed_columns_not_followed)
     sed -i "s/^                     AND table_expression.is_that_of_beside THEN 'renamed'\$/                     AND table_expression.is_that_of_beside THEN 'other'/" pg_rowbranch--0.2.sql
     grep -c "^                     AND table_expression.is_that_of_beside THEN 'other'\$" pg_rowbranch--0.2.sql ;;

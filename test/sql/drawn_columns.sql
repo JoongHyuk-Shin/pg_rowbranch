@@ -117,8 +117,10 @@ SELECT rowbranch.create_branch('c', 'p');
 SELECT rowbranch.merge('p');
 DELETE FROM under WHERE id = 2;
 SELECT rowbranch.merge('p');
+CREATE SEQUENCE few_drawn;
+CREATE DOMAIN few AS integer DEFAULT nextval('few_drawn') CHECK (VALUE < 9);
 ALTER TABLE under ADD COLUMN no serial, ADD COLUMN twice integer GENERATED ALWAYS AS (no * 2) VIRTUAL;
-ALTER TABLE under ADD COLUMN more serial, ALTER COLUMN twice TYPE bigint;
+ALTER TABLE under ADD COLUMN own few, ADD COLUMN none few DEFAULT NULL, ALTER COLUMN twice TYPE bigint;
 SELECT * FROM seen('under');
 SELECT rowbranch.drop_branch('c');
 SELECT rowbranch.drop_branch('p');
@@ -287,7 +289,7 @@ SELECT * FROM seen('tally') WHERE read_on IN ('main', 'b');
 \echo == a value that breaks a constraint on a branch alone, and what is refused
 CREATE SEQUENCE counter;
 CREATE FUNCTION until_two() RETURNS integer LANGUAGE sql AS $$ SELECT nullif(least(nextval('counter'), 3), 3)::integer $$;
-CREATE DOMAIN small AS integer;
+CREATE DOMAIN needed AS timestamptz NOT NULL;
 CREATE TABLE lot (id integer PRIMARY KEY, v text);
 INSERT INTO lot VALUES (1, 'v1');
 SELECT rowbranch.enable('lot');
@@ -304,11 +306,16 @@ CREATE FUNCTION not_the_second() RETURNS integer LANGUAGE sql AS $$ SELECT 1 / (
 ALTER TABLE lot ADD COLUMN no integer DEFAULT not_the_second();
 ALTER TABLE lot ADD COLUMN no serial CHECK (1 / (no - 3) < 1);
 ALTER TABLE own.vault ADD COLUMN held_by integer DEFAULT until_two() NOT NULL;
+ALTER TABLE only_on_b ADD COLUMN no serial, ADD COLUMN made_at needed;
 ALTER TABLE step ADD COLUMN more serial, DROP COLUMN v;
 ALTER TABLE step ADD COLUMN more serial, ALTER COLUMN v TYPE varchar(40);
 ALTER TABLE step ADD COLUMN more serial, ALTER COLUMN nowhere TYPE integer;
-ALTER TABLE step ADD COLUMN more small DEFAULT random()::integer;
+ALTER TABLE step ADD COLUMN made_at needed DEFAULT now(), ALTER COLUMN v TYPE varchar(40);
+ALTER TABLE step ADD COLUMN made_at needed DEFAULT now();
+SELECT count(*), count(*) FILTER (WHERE rows_seen ~ ' 20[0-9]+ ') AS with_a_time FROM seen('step');
 \set VERBOSITY terse
+ALTER TABLE step ADD COLUMN noted_at timestamptz DEFAULT now(), ADD COLUMN ranked few DEFAULT 1;
+ALTER TABLE step ADD COLUMN more serial GENERATED ALWAYS AS (id) VIRTUAL;
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 ALTER TABLE step ADD COLUMN more serial;
 ROLLBACK;

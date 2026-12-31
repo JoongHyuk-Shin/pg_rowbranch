@@ -845,7 +845,7 @@ rowbranch_copy_missing_value(PG_FUNCTION_ARGS)
 	beside = table_open(beside_oid, AccessExclusiveLock);
 	if (table_attnum < 1 || table_attnum > RelationGetDescr(table)->natts ||
 		beside_attnum < 1 || beside_attnum > RelationGetDescr(beside)->natts ||
-		TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->atttypid != TupleDescAttr(RelationGetDescr(beside), beside_attnum - 1)->atttypid)
+		getBaseType(TupleDescAttr(RelationGetDescr(table), table_attnum - 1)->atttypid) != TupleDescAttr(RelationGetDescr(beside), beside_attnum - 1)->atttypid)
 		ereport(ERROR,
 				(errcode(ERRCODE_DATATYPE_MISMATCH),
 				 errmsg("column %d of \"%s\" is not the column %d of \"%s\"", beside_attnum, RelationGetRelationName(beside),

@@ -11,6 +11,7 @@
 #include "commands/cluster.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
+#include "parser/parse_coerce.h"
 #include "rewrite/rewriteHandler.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
@@ -110,10 +111,12 @@ draw_for_the_other_keys(Drawing *drawing)
 	for (int nth = 0; nth < drawing->new_columns; nth++)
 	{
 		AttrNumber	attnum = drawing->columns_before + 1 + nth;
-		Node	   *stated_default = build_column_default(drawing->table, attnum);
+		Form_pg_attribute column = TupleDescAttr(RelationGetDescr(drawing->table), attnum - 1);
+		Node	   *given = column->attgenerated == '\0' ? build_column_default(drawing->table, attnum) : NULL;
 
-		if (stated_default != NULL && TupleDescAttr(RelationGetDescr(drawing->table), attnum - 1)->attgenerated == '\0')
-			defaults[nth] = ExecPrepareExpr((Expr *) stated_default, estate);
+		if (given == NULL)
+			given = coerce_null_to_domain(column->atttypid, column->atttypmod, column->attcollation, column->attlen, column->attbyval);
+		defaults[nth] = ExecPrepareExpr((Expr *) given, estate);
 	}
 	while (tuplesort_gettupleslot(by_key, true, true, row, NULL))
 	{
@@ -126,11 +129,7 @@ draw_for_the_other_keys(Drawing *drawing)
 			drawing->noted->drawn_at = *(ItemPointer) DatumGetPointer(slot_getattr(row, drawing->place_attnum, &is_null));
 			ResetExprContext(context);
 			for (int nth = 0; nth < drawing->new_columns; nth++)
-			{
-				nulls[nth] = true;
-				if (defaults[nth] != NULL)
-					values[nth] = ExecEvalExprSwitchContext(defaults[nth], context, &nulls[nth]);
-			}
+				values[nth] = ExecEvalExprSwitchContext(defaults[nth], context, &nulls[nth]);
 		}
 		slot_getallattrs(row);
 		ExecClearTuple(with_values);

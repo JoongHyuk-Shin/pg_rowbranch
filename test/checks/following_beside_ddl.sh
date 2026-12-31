@@ -142,8 +142,8 @@ create table referencing (id int primary key, qty int, referenced int references
 insert into referenced values (1);
 insert into referencing values (1, 1, 1, 1, null), (2, 2, 1, 2, 2);
 alter table referencing add not null loose not valid;
-create domain whole as int;
-create table asked (id int primary key, second int not null, qty int, twice int generated always as (qty * 2) virtual);
+create cast (int as date) without function;
+create table asked (id int primary key, second int not null, day int, qty int, twice int generated always as (qty * 2) virtual);
 select rowbranch.enable('referenced'), rowbranch.enable('referencing'), rowbranch.enable('asked');
 SQL
 q -c "alter table referencing alter qty type bigint"
@@ -152,7 +152,7 @@ remade=$(q -c "select 'checks ' || sum((select count(*) from rowbranch.checks_ou
 beside "a branch is made while a table is rewritten" "alter table referencing alter qty type int" "$the_second_waits" "do \$\$ begin perform rowbranch.create_branch('r'); end \$\$"
 checked=$(q -c "set rowbranch.branch = 'r'" -c "delete from referencing where loose is null returning id" -c "update referencing set limited = -7" 2>&1) || true
 q -c "select rowbranch.drop_branch('r')" > /dev/null
-for change in "alter qty set not null" "drop constraint asked_pkey, add primary key (second)" "add given whole" "alter twice set expression as (qty * 3), alter twice set not null"; do
+for change in "alter qty set not null" "drop constraint asked_pkey, add primary key (second)" "alter day type date using day::date" "alter twice set expression as (qty * 3), alter twice set not null"; do
   beside "the list of branches is held by a session that comes to the storage: $change" "lock table rowbranch.branch_list in row exclusive mode" "$the_second_waits" "alter table asked $change" \
     "lock table $(kept_beside layer asked) in row exclusive mode"
 done

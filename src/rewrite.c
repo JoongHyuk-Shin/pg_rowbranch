@@ -47,6 +47,7 @@
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
 #include "utils/tuplestore.h"
+#include "utils/typcache.h"
 #include "utils/xid8.h"
 
 #include "rowbranch.h"
@@ -117,6 +118,7 @@ typedef struct Rewrite
 	bool		has_others;
 	bool		has_stable_default;
 	bool		draws;
+	bool		asks_a_domain;
 	RowbranchDrawing *drawing;
 	const RowbranchUtilityCall *call;
 	void		(*step) (struct Rewrite *rewrite, List *readers);
@@ -141,6 +143,7 @@ static void keep_the_decisions(Rewrite *rewrite);
 static void note_drawing(Oid table_oid);
 static void draw_for(RowbranchDrawing *drawing);
 static void give_what_was_drawn(Rewrite *rewrite, List *readers);
+static void hold_to_the_domains(Rewrite *rewrite, const RowbranchBesides *beside);
 static void name_whoever_reads_the_key(RowbranchDrawing *drawing, ErrorData *raised, List *readers);
 static void follow(Oid table_oid);
 static RelFileNumber storage_of(Oid table_oid);
@@ -206,6 +209,8 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 	if (!OidIsValid(rewrite.table_oid) || !rowbranch_is_enabled_table(rewrite.table_oid))
 		return;
 	sort_actions(&rewrite);
+	rewrite.draws |= rewrite.asks_a_domain && rewrite.has_stable_default;
+	rewrite.is_of_the_rows |= rewrite.asks_a_domain && !rewrite.draws;
 	rewrite.has_others |= rewrite.draws ? rewrite.is_of_the_rows || rewrite.has_generated || rewrite.key_changes != NIL : rewrite.has_stable_default;
 	if ((!rewrite.is_of_the_rows && !rewrite.has_generated && rewrite.key_changes == NIL && !rewrite.draws) || !is_a_branch_there())
 		return;
@@ -573,6 +578,7 @@ give_what_was_drawn(Rewrite *rewrite, List *readers)
 	(void) set_config_option("search_path", drawing->path, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 	rowbranch_go_to_main_for_a_statement(drawing->table_oid, drawing->refuses_writes);
 	rowbranch_give_what_was_drawn(drawing, &beside);
+	hold_to_the_domains(rewrite, &beside);
 	for (int nth = 0; nth < RELATIONS_BESIDE; nth++)
 	{
 		Relation	relation;
@@ -587,6 +593,35 @@ give_what_was_drawn(Rewrite *rewrite, List *readers)
 	CommandCounterIncrement();
 	AtEOXact_GUC(false, settings_level);
 	SetUserIdAndSecContext(caller, caller_security_context);
+}
+
+static void
+hold_to_the_domains(Rewrite *rewrite, const RowbranchBesides *beside)
+{
+	Relation	table = table_open(rewrite->table_oid, NoLock);
+	TupleDesc	columns = RelationGetDescr(table);
+	List	   *domains_to_take = NIL;
+
+	for (int nth = rewrite->drawing->columns_before; nth < columns->natts; nth++)
+	{
+		Form_pg_attribute column = TupleDescAttr(columns, nth);
+		AlterTableCmd *take_the_domain;
+
+		if (!DomainHasConstraints(column->atttypid))
+			continue;
+		take_the_domain = makeNode(AlterTableCmd);
+		take_the_domain->subtype = AT_AlterColumnType;
+		take_the_domain->name = pstrdup(NameStr(column->attname));
+		take_the_domain->def = (Node *) makeColumnDef(take_the_domain->name, column->atttypid, column->atttypmod, column->attcollation);
+		take_the_domain->behavior = DROP_RESTRICT;
+		domains_to_take = lappend(domains_to_take, take_the_domain);
+	}
+	table_close(table, NoLock);
+	if (domains_to_take == NIL)
+		return;
+	rowbranch_quiet_event_triggers();
+	for (int nth = 0; nth < RELATIONS_BESIDE; nth++)
+		alter_beside(rewrite, beside->oids[nth], get_rel_name(beside->oids[nth]), domains_to_take);
 }
 
 static void
@@ -822,6 +857,7 @@ sort_new_column(Rewrite *rewrite, Relation table, AlterTableCmd *command)
 	Constraint *computed = NULL;
 	bool		is_generated;
 	char		volatility;
+	Type		type = NULL;
 
 	if (command->missing_ok && get_attnum(rewrite->table_oid, column->colname) != InvalidAttrNumber)
 		return;
@@ -832,13 +868,17 @@ sort_new_column(Rewrite *rewrite, Relation table, AlterTableCmd *command)
 	}
 	is_generated = computed != NULL && computed->contype == CONSTR_GENERATED;
 	volatility = is_generated ? PROVOLATILE_IMMUTABLE : volatility_of(column, computed == NULL ? NULL : computed->raw_expr);
-	if (volatility != '\0' && computed != NULL && computed->contype == CONSTR_IDENTITY)
+	if (computed != NULL && computed->contype == CONSTR_IDENTITY)
 		volatility = PROVOLATILE_VOLATILE;
-	if (strncmp(column->colname, "rb_", 3) == 0 || volatility == '\0')
+	if (strncmp(column->colname, "rb_", 3) == 0)
 	{
 		rewrite->has_others = true;
 		return;
 	}
+	if (volatility != PROVOLATILE_VOLATILE && (type = LookupTypeName(NULL, column->typeName, NULL, true)) != NULL && DomainHasConstraints(typeTypeId(type)))
+		rewrite->asks_a_domain = true;
+	if (type != NULL)
+		ReleaseSysCache(type);
 	rewrite->draws |= volatility == PROVOLATILE_VOLATILE;
 	rewrite->has_stable_default |= volatility == PROVOLATILE_STABLE;
 	column->constraints = computed == NULL ? NIL : list_make1(computed);
@@ -871,11 +911,10 @@ volatility_of(ColumnDef *column, Node *stated_default)
 		return PROVOLATILE_VOLATILE;
 	ReleaseSysCache(type);
 	typenameTypeIdAndMod(NULL, column->typeName, &type_oid, &type_modifier);
-	if (get_typtype(type_oid) == TYPTYPE_DOMAIN)
-		return '\0';
-	if (stated_default == NULL)
+	cooked = stated_default == NULL ? get_typdefault(type_oid) :
+		cookDefault(make_parsestate(NULL), copyObject(stated_default), type_oid, type_modifier, column->colname, '\0');
+	if (cooked == NULL)
 		return PROVOLATILE_IMMUTABLE;
-	cooked = cookDefault(make_parsestate(NULL), copyObject(stated_default), type_oid, type_modifier, column->colname, '\0');
 	cooked = (Node *) expression_planner((Expr *) cooked);
 	if (contain_volatile_functions(cooked))
 		return PROVOLATILE_VOLATILE;
