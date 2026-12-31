@@ -1870,7 +1870,10 @@ CREATE FUNCTION rowbranch.make_view_of_a_branch(layer_id integer) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_make_view_of_a_branch';
 
 CREATE FUNCTION rowbranch.create_branch(branch text, source text DEFAULT 'main') RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_call_body';
+
+CREATE FUNCTION rowbranch.create_branch_body(branch text, source text, caller oid, caller_path text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     layer_id integer := rowbranch.next_layer();
     parent rowbranch.branch_list;
@@ -1884,24 +1887,24 @@ BEGIN
         RAISE EXCEPTION 'branch "%" already exists', branch USING ERRCODE = 'RB400';
     END IF;
     PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
-    IF create_branch.source <> 'main' THEN
-        UPDATE rowbranch.branch_list b SET name = b.name WHERE b.name = create_branch.source RETURNING * INTO parent;
+    IF create_branch_body.source <> 'main' THEN
+        UPDATE rowbranch.branch_list b SET name = b.name WHERE b.name = create_branch_body.source RETURNING * INTO parent;
         IF NOT FOUND THEN
-            RAISE EXCEPTION 'branch "%" does not exist', create_branch.source USING ERRCODE = 'RB404';
+            RAISE EXCEPTION 'branch "%" does not exist', create_branch_body.source USING ERRCODE = 'RB404';
         END IF;
         IF parent.is_tag THEN
             RAISE EXCEPTION 'a branch at a tag is not supported yet' USING ERRCODE = '0A000';
         END IF;
-        PERFORM rowbranch.refuse_left_behind(create_branch.source);
+        PERFORM rowbranch.refuse_left_behind(create_branch_body.source);
         layers_of_the_source := parent.layer || parent.layers_under;
         pins_of_the_source := parent.pin || parent.pins_under;
     END IF;
     INSERT INTO rowbranch.branch_list (name, layer, source, pin, layers_under, pins_under)
-    VALUES (branch, layer_id, create_branch.source, rowbranch.take_pin(), layers_of_the_source, pins_of_the_source);
+    VALUES (branch, layer_id, create_branch_body.source, rowbranch.take_pin(), layers_of_the_source, pins_of_the_source);
     PERFORM rowbranch.make_view_of_a_branch(layer_id);
     PERFORM rowbranch.bind_to_table(format('rowbranch.branch_%s', layer_id)::regclass, 'rowbranch.branch_list'::regclass);
-    PERFORM rowbranch.refuse_keys_left_to_the_commit(create_branch.branch);
-    PERFORM rowbranch.refuse_values_left_to_the_commit(create_branch.branch);
+    PERFORM rowbranch.refuse_keys_left_to_the_commit(create_branch_body.branch);
+    PERFORM rowbranch.refuse_values_left_to_the_commit(create_branch_body.branch);
 END
 $$;
 
@@ -2262,7 +2265,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 CREATE FUNCTION rowbranch.create_tag(tag text) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_call_body';
+
+CREATE FUNCTION rowbranch.create_tag_body(tag text, caller oid, caller_path text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
     IF tag IS NULL OR tag = '' THEN
         RAISE EXCEPTION 'a tag name cannot be empty or NULL' USING ERRCODE = 'RB400';
@@ -2277,7 +2283,10 @@ END
 $$;
 
 CREATE FUNCTION rowbranch.drop_tag(tag text) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_call_body';
+
+CREATE FUNCTION rowbranch.drop_tag_body(tag text, caller oid, caller_path text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     dropped rowbranch.branch_list;
 BEGIN
@@ -4563,6 +4572,7 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_branch(text), rowbranch.merge(text), rowbranch.merge_from(text), rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.conflicts_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve(text, regclass, jsonb, text, jsonb, jsonb), rowbranch.branches(), rowbranch.merge_rules(), rowbranch.set_merge_rule_body(regclass, name, text, oid, text), rowbranch.find_the_column_of_a_rule(), rowbranch.follow_columns_under_a_rule() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.create_branch_body(text, text, oid, text), rowbranch.create_tag_body(text, oid, text), rowbranch.drop_tag_body(text, oid, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_a_key_compared_by_names(regclass, oid), rowbranch.refuse_keys_compared_by_names_beside(regclass, oid, text, text, boolean, boolean, text[]), rowbranch.refuse_the_key(regclass), rowbranch.is_read_past(regclass, oid), rowbranch.columns_of_the_key(regclass), rowbranch.may_set_one_of(regclass, smallint[], smallint[], boolean), rowbranch.is_compared_by_names(oid), rowbranch.is_given_to_names_by(oid, oid), rowbranch.refuse_children_left_behind(text), rowbranch.parent_of_a_child_sql(pg_constraint, text), rowbranch.has_references_taken(regclass, text, text), rowbranch.columns_of_the_reference(pg_constraint), rowbranch.leave_the_decisions_behind(text, text), rowbranch.rows_whose_reference_was_taken_sql(pg_constraint, text, text, text), rowbranch.way_on_from_a_child_taken(regclass, text), rowbranch.refuse_a_reference_with_a_period(regclass, boolean, text[]), rowbranch.parents_before_resolving(regclass, text, text, text, boolean, text[]), rowbranch.refuse_children_that_lost_their_reference(pg_constraint, text, text, text, text, oid), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, jsonb, jsonb, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text, jsonb[]) FROM PUBLIC;

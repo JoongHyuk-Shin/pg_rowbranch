@@ -296,8 +296,7 @@ case "$mutation" in
     sed -i "/^CREATE FUNCTION rowbranch.merge_body(/,/^\\\$\\\$;/s/^LANGUAGE plpgsql SET rowbranch.branch = 'main' SET search_path = pg_catalog, pg_temp AS \\\$\\\$\$/LANGUAGE plpgsql SET rowbranch.branch = 'main' AS \$\$/" pg_rowbranch--0.2.sql
     grep -c "^LANGUAGE plpgsql SET rowbranch.branch = 'main' AS" pg_rowbranch--0.2.sql ;;
   create_branch_under_the_path_of_the_session)
-    sed -i '/^CREATE FUNCTION rowbranch.create_branch(/,/^\$\$;$/ s/^LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS \$\$$/LANGUAGE plpgsql SECURITY DEFINER AS $$/' pg_rowbranch--0.2.sql
-    grep -c '^LANGUAGE plpgsql SECURITY DEFINER AS' pg_rowbranch--0.2.sql ;;
+    in_function create_branch_body 'LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS' 'LANGUAGE plpgsql AS' ;;
   history_relations_looked_up_as_the_writer)
     sed -i 's/^\thistory_oid = relation_named(trigger->tgargs\[0\]);$/\thistory_oid = DatumGetObjectId(DirectFunctionCall1(regclassin, CStringGetDatum(trigger->tgargs[0])));/' src/history.c
     grep -c '^	history_oid = DatumGetObjectId(DirectFunctionCall1(regclassin, CStringGetDatum(trigger->tgargs\[0\])));$' src/history.c ;;
@@ -1451,8 +1450,7 @@ case "$mutation" in
     sed -i 's/^        pins_of_the_source := parent.pin || parent.pins_under;$/        pins_of_the_source := ARRAY[parent.pin];/' pg_rowbranch--0.2.sql
     grep -c '^        pins_of_the_source := ARRAY\[parent.pin\];$' pg_rowbranch--0.2.sql ;;
   branch_made_from_a_branch_without_locking_it)
-    sed -i 's/^        UPDATE rowbranch.branch_list b SET name = b.name WHERE b.name = create_branch.source RETURNING \* INTO parent;$/        SELECT * INTO parent FROM rowbranch.branch_list b WHERE b.name = create_branch.source;/' pg_rowbranch--0.2.sql
-    grep -c '^        SELECT \* INTO parent FROM rowbranch.branch_list b WHERE b.name = create_branch.source;$' pg_rowbranch--0.2.sql ;;
+    in_function create_branch_body 'UPDATE rowbranch.branch_list b SET name = b.name WHERE b.name = create_branch_body.source RETURNING * INTO parent;' 'SELECT * INTO parent FROM rowbranch.branch_list b WHERE b.name = create_branch_body.source;' ;;
   branch_with_branches_made_from_it_dropped)
     sed -i 's/^    IF EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE b.source = branch) THEN$/    IF false AND branch IS NOT NULL THEN/' pg_rowbranch--0.2.sql
     grep -c '^    IF false AND branch IS NOT NULL THEN$' pg_rowbranch--0.2.sql ;;
@@ -1716,7 +1714,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/foreach(cell, met->is_every_index ? RelationGetIndexList(table) : list_difference_oid(met->other_indexes, held))$/foreach(cell, list_difference_oid(met->other_indexes, held))/' src/routing.c
     grep -c '^	foreach(cell, list_difference_oid(met->other_indexes, held))$' src/routing.c ;;
   branch_made_of_values_left_to_the_commit)
-    in_function create_branch 'PERFORM rowbranch.refuse_values_left_to_the_commit(create_branch.branch);' '' ;;
+    in_function create_branch_body 'PERFORM rowbranch.refuse_values_left_to_the_commit(create_branch_body.branch);' '' ;;
   branch_goes_on_from_values_left_to_the_commit)
     in_function merge_body 'PERFORM rowbranch.refuse_values_left_to_the_commit(merged.name);' '' ;;
   values_left_to_the_commit_taken_by_a_branch)
@@ -2762,7 +2760,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   branch_of_a_layer_kept_past_the_statement)
     OLD='layer_last_relayed.command == command && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   new_branches_not_asked_for_keys_left_to_the_commit)
-    OLD='    PERFORM rowbranch.refuse_keys_left_to_the_commit(create_branch.branch);
+    OLD='    PERFORM rowbranch.refuse_keys_left_to_the_commit(create_branch_body.branch);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   takers_not_asked_for_keys_left_to_the_commit)
     OLD='    PERFORM rowbranch.refuse_keys_left_to_the_commit(taker.name);
@@ -3635,10 +3633,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' '' ;;
   source_locked_ahead_of_the_step)
     OLD='    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
-    IF create_branch.source <> '"'"'main'"'"' THEN
-' NEW='    UPDATE rowbranch.branch_list b SET name = b.name WHERE b.name = create_branch.source;
+    IF create_branch_body.source <> '"'"'main'"'"' THEN
+' NEW='    UPDATE rowbranch.branch_list b SET name = b.name WHERE b.name = create_branch_body.source;
     PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
-    IF create_branch.source <> '"'"'main'"'"' THEN
+    IF create_branch_body.source <> '"'"'main'"'"' THEN
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   drop_locks_the_branch_ahead_of_the_tables)
     in_function drop_branch_body '        CONTINUE WHEN rowbranch.has_rows_of(storage.layer, dropped.layer) IS NOT TRUE;
@@ -3754,7 +3752,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD="    PERFORM rowbranch.refuse_left_behind(branch);
 " NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   branch_left_by_pg_upgrade_branched_from)
-    OLD="        PERFORM rowbranch.refuse_left_behind(create_branch.source);
+    OLD="        PERFORM rowbranch.refuse_left_behind(create_branch_body.source);
 " NEW="" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   rows_left_by_pg_upgrade_dropped_by_enable)
     OLD="    PERFORM rowbranch.refuse_left_behind(NULL);
