@@ -6,6 +6,7 @@ w=$(mktemp -d)
 export PGUSER=${PGUSER:-postgres}
 printf 'CREATE TABLE gate_probe (id integer);\nDROP TABLE gate_probe;\n' > "$w/pair.sql"
 printf "COMMENT ON TABLE beside IS 'x';\n" > "$w/comment.sql"
+printf 'ALTER TABLE held_1 ALTER a SET DEFAULT 1;\n' > "$w/alter.sql"
 
 new_database() {
   dropdb --if-exists "$1" 2>/dev/null
@@ -79,6 +80,9 @@ echo "extension, $(with_enabled_tables rowbranch_ddl 10): $(pairs rowbranch_ddl)
 echo "extension, $(with_enabled_tables rowbranch_ddl 100): $(pairs rowbranch_ddl)"
 psql -X -q -At -d rowbranch_ddl -c "select rowbranch.create_branch('held')" > /dev/null
 echo "extension, $(with_enabled_tables rowbranch_ddl 100), 1 branch: $(pairs rowbranch_ddl)"
+for branch in main held; do
+  echo "the same, ALTER TABLE held_1 ALTER a SET DEFAULT 1 from a session on $branch: $(PGOPTIONS="-c rowbranch.branch=$branch" latencies rowbranch_ddl alter.sql statement)"
+done
 echo "database without the extension, again: $(pairs rowbranch_ddl_plain)"
 psql -X -q -At -d rowbranch_ddl_unanalyzed -c 'create extension pg_rowbranch'
 echo "extension, $(with_enabled_tables rowbranch_ddl_unanalyzed 100): $(latencies rowbranch_ddl_unanalyzed pair.sql "pair of statements" unanalyzed)"
