@@ -164,7 +164,119 @@ ALTER TABLE place DETACH PARTITION place_2 CONCURRENTLY;
 SELECT count(*) AS visits_on_the_branch FROM visit;
 RESET rowbranch.branch;
 
-SELECT rowbranch.drop_branch('v'), rowbranch.drop_branch('b'), rowbranch.drop_tag('noon');
-SELECT rowbranch.disable(relid) FROM rowbranch.enabled WHERE relid IN ('parent'::regclass, 'ticket'::regclass, 'log'::regclass, 'visit'::regclass);
+\echo == a partition is not taken off while a branch reads a row that references it
+CREATE TABLE town (id integer PRIMARY KEY) PARTITION BY RANGE (id);
+CREATE TABLE town_1 PARTITION OF town FOR VALUES FROM (0) TO (10);
+CREATE TABLE town_2 PARTITION OF town FOR VALUES FROM (10) TO (20);
+INSERT INTO town VALUES (1), (11);
+CREATE TABLE plain_trip (id integer PRIMARY KEY, town_id integer REFERENCES town);
+CREATE TABLE trip (id integer PRIMARY KEY, town_id integer REFERENCES town);
+CREATE TABLE stay (id integer PRIMARY KEY, town_id integer REFERENCES town_2);
+SELECT rowbranch.enable('trip'), rowbranch.enable('stay'), rowbranch.create_branch('w');
+SET rowbranch.branch = 'w';
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE town DETACH PARTITION town_2;
+ROLLBACK;
+INSERT INTO plain_trip VALUES (1, 11);
+\set VERBOSITY default
+ALTER TABLE town DETACH PARTITION town_2;
+ALTER TABLE town DETACH PARTITION town_2 CONCURRENTLY;
+DELETE FROM plain_trip;
+INSERT INTO trip VALUES (1, 11);
+INSERT INTO stay VALUES (1, 11);
+ALTER TABLE town DETACH PARTITION town_2;
+ALTER TABLE town DETACH PARTITION town_2 CONCURRENTLY;
+SET rowbranch.branch = 'main';
+ALTER TABLE town DETACH PARTITION town_2;
+ALTER TABLE town DETACH PARTITION town_2 CONCURRENTLY;
+BEGIN;
+CREATE TABLE town_else PARTITION OF town DEFAULT;
+ALTER TABLE town DETACH PARTITION town_2;
+ROLLBACK;
+BEGIN;
+INSERT INTO trip VALUES (2, 11);
+ALTER TABLE town DETACH PARTITION town_2;
+ROLLBACK;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE town DETACH PARTITION town_2;
+ROLLBACK;
+ALTER TABLE place DETACH PARTITION town_2;
+\set VERBOSITY terse
+\echo == and is taken off where no branch reads one
+BEGIN;
+ALTER TABLE town DETACH PARTITION town_1;
+ROLLBACK;
+INSERT INTO trip VALUES (2, 11);
+SELECT rowbranch.create_tag('trip_on_main');
+SELECT rowbranch.create_branch('late');
+DELETE FROM trip;
+SET rowbranch.branch = 'w';
+DELETE FROM trip;
+ALTER TABLE town DETACH PARTITION town_2;
+SET rowbranch.branch = 'late';
+DELETE FROM trip;
+SET rowbranch.branch = 'w';
+BEGIN;
+ALTER TABLE town DETACH PARTITION town_2;
+ROLLBACK;
+ALTER TABLE town DETACH PARTITION town_2 CONCURRENTLY;
+SELECT count(*) AS partitions FROM pg_inherits WHERE inhparent = 'town'::regclass;
+
+\echo == a partition is not put on while its rows break a key on a branch
+CREATE TABLE land (id integer PRIMARY KEY);
+CREATE TABLE plain_land (id integer PRIMARY KEY);
+CREATE TABLE county (id integer, land_id integer REFERENCES land) PARTITION BY RANGE (id);
+CREATE TABLE plain_county (id integer, land_id integer REFERENCES plain_land) PARTITION BY RANGE (id);
+CREATE TABLE county_not_validated (id integer, land_id integer) PARTITION BY RANGE (id);
+CREATE TABLE shire (id integer, land_id integer);
+INSERT INTO land VALUES (1), (2);
+INSERT INTO plain_land VALUES (1);
+INSERT INTO shire VALUES (1, 2);
+RESET rowbranch.branch;
+SELECT rowbranch.enable('land');
+SET rowbranch.branch = 'w';
+BEGIN;
+ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
+ROLLBACK;
+DELETE FROM land WHERE id = 2;
+\set VERBOSITY default
+ALTER TABLE plain_county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
+ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
+SET rowbranch.branch = 'main';
+ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
+ALTER TABLE county ATTACH PARTITION shire DEFAULT;
+\set VERBOSITY terse
+\echo == and is put on where PostgreSQL asks nothing of a plain table
+ALTER TABLE county_not_validated ADD CONSTRAINT not_validated FOREIGN KEY (land_id) REFERENCES land NOT VALID;
+ALTER TABLE county_not_validated ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
+ALTER TABLE county_not_validated DETACH PARTITION shire;
+ALTER TABLE shire DROP CONSTRAINT not_validated;
+DELETE FROM shire;
+ALTER TABLE shire ADD CONSTRAINT valid_before FOREIGN KEY (land_id) REFERENCES land;
+INSERT INTO shire VALUES (1, 2);
+ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
+SELECT count(*) AS partitions FROM pg_inherits WHERE inhparent = 'county'::regclass;
+
+\echo == keys with PERIOD are left to the merge
+CREATE TABLE lease (id int4range, during daterange, PRIMARY KEY (id, during WITHOUT OVERLAPS)) PARTITION BY LIST (id);
+CREATE TABLE lease_1 PARTITION OF lease FOR VALUES IN ('[1,2)');
+CREATE TABLE rent (id integer PRIMARY KEY, lease_id int4range, during daterange, FOREIGN KEY (lease_id, PERIOD during) REFERENCES lease (id, PERIOD during));
+INSERT INTO lease VALUES ('[1,2)', '[2026-01-01,2027-01-01)');
+CREATE TABLE owned (id int4range, during daterange, PRIMARY KEY (id, during WITHOUT OVERLAPS));
+CREATE TABLE used (id integer, owned_id int4range, during daterange, FOREIGN KEY (owned_id, PERIOD during) REFERENCES owned (id, PERIOD during)) PARTITION BY RANGE (id);
+CREATE TABLE used_1 (id integer, owned_id int4range, during daterange);
+INSERT INTO owned VALUES ('[1,2)', '[2026-01-01,2027-01-01)');
+INSERT INTO used_1 VALUES (1, '[1,2)', '[2026-02-01,2026-03-01)');
+SELECT rowbranch.enable('rent'), rowbranch.enable('owned');
+SET rowbranch.branch = 'w';
+INSERT INTO rent VALUES (1, '[1,2)', '[2026-01-01,2027-01-01)');
+DELETE FROM owned;
+ALTER TABLE lease DETACH PARTITION lease_1;
+ALTER TABLE used ATTACH PARTITION used_1 FOR VALUES FROM (0) TO (10);
+RESET rowbranch.branch;
+
+SELECT count(rowbranch.drop_branch(name)) AS branches FROM (SELECT name FROM rowbranch.branches() WHERE name <> 'main' ORDER BY parent = 'main') AS made;
+SELECT count(rowbranch.drop_tag(name)) AS tags FROM rowbranch.tags();
+SELECT count(rowbranch.disable(relid)) AS tables FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'alter_on_a_branch'::regnamespace);
 SET client_min_messages = warning;
 DROP SCHEMA alter_on_a_branch CASCADE;

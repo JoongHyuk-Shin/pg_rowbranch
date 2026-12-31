@@ -112,6 +112,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	bool		is_reset_of_the_branch = resets_the_branch(statement->utilityStmt);
 	bool		alters_a_table = IsA(statement->utilityStmt, AlterTableStmt);
 	BranchLeft	left = {NULL};
+	RowbranchPartitionPutOn put_on = {InvalidOid};
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
 	RowbranchRewrite rewrite_in_the_caller = rowbranch_rewrite;
 	bool		followed_in_the_caller = rowbranch_follows_what_is_there_now;
@@ -172,7 +173,10 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	PG_TRY();
 	{
 		if (alters_a_table)
+		{
+			put_on = rowbranch_ask_ahead_of_a_change_of_partitions((AlterTableStmt *) statement->utilityStmt);
 			rowbranch_rewrite_what_is_beside(statement, query_string);
+		}
 		rowbranch_run_utility(&(RowbranchUtilityCall) {.statement = statement,.query_string = query_string,.read_only_tree = read_only_tree,
 							  .context = context,.params = params,.query_environment = query_environment,.dest = dest,.completion = completion,
 							  .run = previous_process_utility_hook ? previous_process_utility_hook : standard_ProcessUtility});
@@ -181,6 +185,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		if (alters_a_table)
 		{
 			rowbranch_refuse_to_lose_a_copy();
+			rowbranch_ask_behind_a_partition_put_on(put_on);
 			rowbranch_follow_what_is_drawn();
 			rowbranch_note_the_rows_rewritten();
 			rowbranch_renew_the_decisions();

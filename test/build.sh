@@ -5212,6 +5212,37 @@ BEGIN
   main_that_a_function_names_refused)
     OLD='	goes_to_main_for_a_statement = false;
 	if (setting == NULL)' NEW='	if (setting == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  partition_taken_off_without_asking_the_branches)
+    OLD='if (command->subtype == AT_DetachPartition)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_taken_off_concurrently_without_asking_the_branches)
+    OLD='if (command->subtype == AT_DetachPartition)' NEW='if (command->subtype == AT_DetachPartition && !castNode(PartitionCmd, command->def)->concurrent)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_put_on_without_asking_the_branches)
+    OLD='if (command->subtype == AT_AttachPartition)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_changed_from_main_without_asking_the_branches)
+    OLD='put_on = rowbranch_ask_ahead_of_a_change_of_partitions(' NEW='if (branch != NULL)
+				put_on = rowbranch_ask_ahead_of_a_change_of_partitions(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  tags_asked_about_a_partition_taken_off)
+    in_function refuse_to_take_a_partition_off "WHERE NOT b.is_tag" "WHERE true" ;;
+  partition_main_reads_told_as_a_branch)
+    in_function refuse_to_take_a_partition_off "WHEN foreign_key_violation THEN
+            RETURN;" "WHEN foreign_key_violation THEN
+            RAISE;" ;;
+  partition_of_another_table_asked_about)
+    in_function refuse_to_take_a_partition_off " AND i.inhparent = whole" "" ;;
+  keys_to_the_partition_itself_asked_about)
+    in_function refuse_to_take_a_partition_off " AND c.conparentid <> 0" "" ;;
+  partition_with_a_period_asked_about_when_taken_off)
+    in_function refuse_to_take_a_partition_off " AND NOT c.conperiod" "" ;;
+  partition_taken_off_at_an_old_snapshot)
+    in_function refuse_to_take_a_partition_off "IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN" "IF false THEN" ;;
+  partition_beside_no_rows_of_a_branch_not_taken_off)
+    in_function refuse_to_take_a_partition_off "CONTINUE WHEN pg_relation_size(storage.layer) = 0 AND pg_relation_size(storage.history) = 0;" "" ;;
+  partition_put_on_asked_about_a_key_that_held_before)
+    in_function refuse_rows_of_a_partition_put_on " AND c.oid <> ALL (valid_before)" "" ;;
+  partition_put_on_asked_about_a_key_not_validated)
+    in_function refuse_rows_of_a_partition_put_on " AND c.convalidated" "" ;;
+  partition_with_a_period_asked_about_when_put_on)
+    in_function refuse_rows_of_a_partition_put_on " AND NOT c.conperiod" "" ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
