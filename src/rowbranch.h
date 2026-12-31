@@ -82,6 +82,32 @@ typedef struct RowbranchReference
 
 typedef struct ValueWatched ValueWatched;
 
+typedef enum RowbranchAskedKind
+{
+	A_STATEMENT,
+	A_FUNCTION,
+	TRIGGERS_THAT_WAITED
+} RowbranchAskedKind;
+
+typedef enum RowbranchKeyStatement
+{
+	NO_KEY_STATEMENT,
+	STATEMENT_OF_THE_KEY,
+	STATEMENT_OF_A_RULE
+} RowbranchKeyStatement;
+
+typedef struct RowbranchAsked
+{
+	RowbranchAskedKind kind;
+	PlannedStmt *statement;
+	Oid			function_oid;
+	Oid			user;
+	int			security_context;
+	bool		is_inside_a_trigger;
+	List	   *writers_by_rules;
+	struct RowbranchAsked *outer;
+} RowbranchAsked;
+
 typedef struct RowbranchPin
 {
 	int64		seq;
@@ -206,7 +232,17 @@ extern void rowbranch_install_copy_routing(void);
 extern void rowbranch_install_bindings(void);
 extern void rowbranch_ask_the_bindings_about_a_truncate(Oid table_oid, const char *branch);
 extern void rowbranch_ask_the_bindings_about_a_call(const char *function_name);
+extern RowbranchKeyStatement rowbranch_kind_of_key_statement(PlannedStmt *statement);
+extern void rowbranch_ask_the_bindings_about_a_key_action(PlannedStmt *action, RowbranchKeyStatement kind);
+extern void rowbranch_note_start_of_a_key_statement(RowbranchKeyStatement starting);
 extern bool rowbranch_is_kept_by_the_extension(Oid relation_oid);
+extern void rowbranch_install_asking(void);
+extern void rowbranch_begin_asking(RowbranchAsked *asked, RowbranchAskedKind kind, PlannedStmt *statement);
+extern void rowbranch_end_asking(RowbranchAsked *asked);
+extern List *rowbranch_roles_asked(void);
+extern List *rowbranch_roles_asked_about_a_key_action(void);
+extern void rowbranch_note_who_is_asked(Oid role);
+extern void rowbranch_note_who_writes_by_a_rule(PlannedStmt *statement);
 extern const char *rowbranch_branch_planned_for(RangeTblEntry *reference);
 extern void rowbranch_note_planned_for_the_branch(RangeTblEntry *reference);
 extern const char *rowbranch_branch_of_the_session(void);

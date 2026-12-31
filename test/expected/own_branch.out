@@ -188,6 +188,8 @@ CREATE VIEW two_of_the_role AS SELECT * FROM stock;
 SET regress.next_branch = 'agent1';
 CREATE RULE two AS ON INSERT TO two_of_the_role DO INSTEAD (SELECT set_config('rowbranch.branch', current_setting('regress.next_branch'), true); INSERT INTO stock VALUES (new.id, new.n));
 ALTER VIEW two_of_the_role OWNER TO agent;
+CREATE FUNCTION look() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM count(*) FROM stock; RETURN NULL; END $$;
+CREATE TRIGGER "A look before the action" AFTER DELETE ON brand FOR EACH ROW EXECUTE FUNCTION look();
 \echo == ways to write elsewhere: on main with no binding, then bound, on main and on another branch
 == ways to write elsewhere: on main with no binding, then bound, on main and on another branch
 CREATE TABLE ways (nth serial, statement text);
@@ -317,6 +319,16 @@ EXECUTE raise_n(1);
 BEGIN;
 SET LOCAL rowbranch.branch = 'main';
 DECLARE locked CURSOR FOR SELECT id FROM stock FOR UPDATE;
+ERROR:  role "agent" can write on branch "agent1" only
+ROLLBACK;
+SET rowbranch.branch = 'main';
+BEGIN;
+INSERT INTO line VALUES (2, 2);
+SAVEPOINT s;
+\copy stock FROM /dev/null
+ERROR:  role "agent" can write on branch "agent1" only
+ROLLBACK TO s;
+DELETE FROM line WHERE id = 2;
 ERROR:  role "agent" can write on branch "agent1" only
 ROLLBACK;
 \c - :admin
@@ -493,17 +505,575 @@ SET ROLE agent;
 UPDATE wares SET n = 9 WHERE id = 1;
 ERROR:  role "agent" can write on branch "agent1" only
 RESET ROLE;
+\echo == a table that is not enabled: the action of its foreign key does not write an enabled one
+== a table that is not enabled: the action of its foreign key does not write an enabled one
+SELECT statement, tried('main', statement, false) AS not_bound, tried('main', statement) AS on_main, tried('agent1', statement) AS on_its_own FROM unnest(ARRAY[
+    $$DELETE FROM brand WHERE id = 1$$, $$UPDATE brand SET id = 7 WHERE id = 1$$, $$WITH gone AS (DELETE FROM brand WHERE id = 1 RETURNING id) SELECT * FROM gone$$,
+    $$DELETE FROM kind WHERE id = 1$$, $$DELETE FROM maker WHERE id = 1$$, $$DELETE FROM line$$, $$DELETE FROM line_1$$,
+    $$DELETE FROM plant WHERE id = 2$$, $$UPDATE plant SET id = 3 WHERE id = 2$$, $$DELETE FROM plant WHERE id = 1$$, $$DELETE FROM ONLY plant$$,
+    $$UPDATE maker SET id = 3 WHERE id = 1$$, $$DELETE FROM maker WHERE id = 2$$, $$UPDATE brand SET label = 'z'$$, $$INSERT INTO brand VALUES (3, 'c')$$]) statement;
+                                   statement                                   |    not_bound    | on_main | on_its_own 
+-------------------------------------------------------------------------------+-----------------+---------+------------
+ DELETE FROM brand WHERE id = 1                                                | 1 rows, changed | 42501   | 42501
+ UPDATE brand SET id = 7 WHERE id = 1                                          | 1 rows, changed | 42501   | 42501
+ WITH gone AS (DELETE FROM brand WHERE id = 1 RETURNING id) SELECT * FROM gone | 1 rows, changed | 42501   | 42501
+ DELETE FROM kind WHERE id = 1                                                 | 1 rows, changed | 42501   | 42501
+ DELETE FROM maker WHERE id = 1                                                | 1 rows, changed | 42501   | 42501
+ DELETE FROM line                                                              | 1 rows, changed | 42501   | 42501
+ DELETE FROM line_1                                                            | 1 rows, changed | 42501   | 42501
+ DELETE FROM plant WHERE id = 2                                                | 1 rows, changed | 42501   | 42501
+ UPDATE plant SET id = 3 WHERE id = 2                                          | 1 rows, changed | 42501   | 42501
+ DELETE FROM plant WHERE id = 1                                                | 1 rows          | 1 rows  | 1 rows
+ DELETE FROM ONLY plant                                                        | 1 rows          | 1 rows  | 1 rows
+ UPDATE maker SET id = 3 WHERE id = 1                                          | 1 rows          | 1 rows  | 1 rows
+ DELETE FROM maker WHERE id = 2                                                | 1 rows          | 1 rows  | 1 rows
+ UPDATE brand SET label = 'z'                                                  | 2 rows          | 2 rows  | 2 rows
+ INSERT INTO brand VALUES (3, 'c')                                             | 1 rows          | 1 rows  | 1 rows
+(15 rows)
+
+SET ROLE agent;
+DELETE FROM brand WHERE id = 1;
+ERROR:  role "agent" can write on branch "agent1" only
+RESET ROLE;
 \echo == a view and a function of another role: that role is asked
 == a view and a function of another role: that role is asked
 CREATE VIEW stock_of_the_owner AS SELECT * FROM stock;
 GRANT UPDATE, SELECT ON stock_of_the_owner TO agent;
+CREATE VIEW brand_of_the_owner AS SELECT * FROM brand;
+GRANT DELETE, SELECT ON brand_of_the_owner TO agent;
 CREATE FUNCTION write_as_the_owner() RETURNS integer LANGUAGE sql SECURITY DEFINER AS $$ UPDATE stock SET n = 9 WHERE id = 2 RETURNING 1 $$;
-SELECT statement, tried('main', statement) FROM unnest(ARRAY['UPDATE stock_of_the_owner SET n = 9 WHERE id = 2', 'SELECT write_as_the_owner()']) statement;
-                    statement                     |      tried      
---------------------------------------------------+-----------------
- UPDATE stock_of_the_owner SET n = 9 WHERE id = 2 | 1 rows, changed
- SELECT write_as_the_owner()                      | 1 rows, changed
+SELECT statement, tried('main', statement)
+  FROM unnest(ARRAY['UPDATE stock_of_the_owner SET n = 9 WHERE id = 2', 'DELETE FROM brand_of_the_owner WHERE id = 1', 'SELECT write_as_the_owner()',
+    'WITH gone AS (DELETE FROM brand WHERE id = 1 RETURNING id) SELECT s.id FROM stock_of_the_owner s, gone']) statement;
+                                               statement                                                |      tried      
+--------------------------------------------------------------------------------------------------------+-----------------
+ UPDATE stock_of_the_owner SET n = 9 WHERE id = 2                                                       | 1 rows, changed
+ DELETE FROM brand_of_the_owner WHERE id = 1                                                            | 1 rows, changed
+ SELECT write_as_the_owner()                                                                            | 1 rows, changed
+ WITH gone AS (DELETE FROM brand WHERE id = 1 RETURNING id) SELECT s.id FROM stock_of_the_owner s, gone | 42501
+(4 rows)
+
+ALTER TABLE goods OWNER TO agent;
+SELECT tried('main', 'DELETE FROM brand_of_the_owner WHERE id = 1') AS the_role_has_the_table_of_the_key;
+ the_role_has_the_table_of_the_key 
+-----------------------------------
+ 1 rows, changed
+(1 row)
+
+ALTER TABLE goods OWNER TO CURRENT_USER;
+CREATE TABLE ruled (id integer);
+CREATE RULE delete_too AS ON INSERT TO ruled DO ALSO DELETE FROM brand WHERE id = 1;
+GRANT INSERT ON ruled TO agent;
+SELECT statement, tried('main', statement, false) AS not_bound, tried('main', statement) AS bound
+  FROM unnest(ARRAY['INSERT INTO ruled VALUES (1)', 'WITH gone AS (DELETE FROM brand_of_the_owner WHERE id = 1 RETURNING id) INSERT INTO notes SELECT id FROM gone']) statement;
+                                                   statement                                                   |    not_bound    | bound 
+---------------------------------------------------------------------------------------------------------------+-----------------+-------
+ INSERT INTO ruled VALUES (1)                                                                                  | 1 rows, changed | 42501
+ WITH gone AS (DELETE FROM brand_of_the_owner WHERE id = 1 RETURNING id) INSERT INTO notes SELECT id FROM gone | 1 rows, changed | 42501
 (2 rows)
+
+SELECT tried('main', 'DELETE FROM brand USING stock_of_the_role s WHERE brand.id = 1 AND s.id = 1', true, current_user) AS another_role_reads_as_the_bound_one;
+ another_role_reads_as_the_bound_one 
+-------------------------------------
+ 1 rows, changed
+(1 row)
+
+\echo == what a foreign key action sets off is asked of the role of the statement, whoever owns the tables: the row deleted by the action, then by the role itself, then with no binding
+== what a foreign key action sets off is asked of the role of the statement, whoever owns the tables: the row deleted by the action, then by the role itself, then with no binding
+CREATE ROLE regress_rb_keeper;
+CREATE TABLE stand (id integer PRIMARY KEY);
+CREATE TABLE book (id integer PRIMARY KEY, stand_id integer REFERENCES stand ON DELETE CASCADE);
+CREATE TABLE page (id integer PRIMARY KEY, book_id integer REFERENCES book ON DELETE CASCADE);
+CREATE TABLE tally (id integer PRIMARY KEY, book_id integer REFERENCES book ON DELETE SET NULL);
+INSERT INTO stand VALUES (1), (2);
+INSERT INTO book VALUES (1, 1), (2, 2);
+INSERT INTO page VALUES (1, 1);
+INSERT INTO tally VALUES (1, 1);
+CREATE FUNCTION run_it() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN EXECUTE TG_ARGV[0]; RETURN coalesce(NEW, OLD); END $$;
+CREATE FUNCTION run_it_in_a_schema() RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$ BEGIN EXECUTE TG_ARGV[0]; RETURN coalesce(NEW, OLD); END $$;
+CREATE FUNCTION run_it_as_the_keeper() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN EXECUTE TG_ARGV[0]; RETURN coalesce(NEW, OLD); END $$;
+CREATE FUNCTION delete_as_the_keeper(book integer) RETURNS void LANGUAGE sql SECURITY DEFINER AS $$ DELETE FROM stand WHERE id = book $$;
+CREATE FUNCTION fire_as_the_keeper() RETURNS void LANGUAGE sql SECURITY DEFINER AS $$ SET CONSTRAINTS ALL IMMEDIATE $$;
+CREATE FUNCTION lock_stock() RETURNS SETOF integer LANGUAGE sql AS $$ SELECT id FROM stock FOR UPDATE $$;
+CREATE FUNCTION fail_as_the_owner() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN RETURN 1 / 0; END $$;
+ALTER FUNCTION run_it_as_the_keeper OWNER TO regress_rb_keeper;
+ALTER FUNCTION delete_as_the_keeper OWNER TO regress_rb_keeper;
+ALTER FUNCTION fire_as_the_keeper OWNER TO regress_rb_keeper;
+ALTER TABLE stand OWNER TO regress_rb_keeper;
+ALTER TABLE book OWNER TO regress_rb_keeper;
+ALTER TABLE page OWNER TO regress_rb_keeper;
+ALTER TABLE tally OWNER TO regress_rb_keeper;
+GRANT SELECT, UPDATE, TRUNCATE ON stock, parcel TO regress_rb_keeper;
+GRANT SELECT, UPDATE ON stock_of_the_owner TO regress_rb_keeper;
+GRANT SELECT, DELETE ON brand TO regress_rb_keeper;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_keeper;
+GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text) TO regress_rb_keeper;
+GRANT SELECT, DELETE ON stand, book TO agent;
+CREATE FUNCTION set_off(function_name text, trigger_of text, command text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    answers text;
+BEGIN
+    EXECUTE format('CREATE TRIGGER set_off %s FOR EACH ROW EXECUTE FUNCTION %I(%L)', trigger_of, function_name, command);
+    answers := concat_ws(' / ', tried('main', 'DELETE FROM stand WHERE id = 1'), tried('main', 'DELETE FROM book WHERE id = 1'), tried('main', 'DELETE FROM stand WHERE id = 1', false));
+    EXECUTE format('DROP TRIGGER set_off ON %I', split_part(trigger_of, ' ON ', 2));
+    RETURN answers;
+END
+$$;
+SELECT f AS function, t AS trigger, c AS command, set_off(f, t, c) FROM (VALUES
+    ('run_it', 'AFTER DELETE ON book', 'UPDATE stock SET n = 9'), ('run_it', 'BEFORE DELETE ON book', 'UPDATE stock SET n = 9'),
+    ('run_it', 'AFTER DELETE ON page', 'UPDATE stock SET n = 9'), ('run_it', 'AFTER UPDATE ON tally', 'UPDATE stock SET n = 9'),
+    ('run_it_in_a_schema', 'AFTER DELETE ON book', 'UPDATE stock SET n = 9'),
+    ('run_it_as_the_keeper', 'AFTER DELETE ON book', 'UPDATE stock SET n = 9'), ('run_it_as_the_keeper', 'BEFORE DELETE ON book', 'UPDATE stock SET n = 9'),
+    ('run_it', 'BEFORE DELETE ON book', 'UPDATE stock_of_the_owner SET n = 9'), ('run_it', 'BEFORE DELETE ON book', 'SELECT 1 FROM stock FOR UPDATE'),
+    ('run_it', 'AFTER DELETE ON book', 'DELETE FROM brand WHERE id = 1'), ('run_it', 'AFTER DELETE ON book', 'TRUNCATE stock, parcel'),
+    ('run_it', 'AFTER DELETE ON book', $$SELECT rowbranch.create_branch('more')$$), ('run_it', 'BEFORE DELETE ON book', 'SELECT lock_stock()'),
+    ('run_it', 'AFTER DELETE ON book', $$DO 'DECLARE x int; BEGIN x := fail_as_the_owner(); EXCEPTION WHEN division_by_zero THEN NULL; END'; UPDATE stock SET n = 9$$)) v(f, t, c);
+       function       |        trigger        |                                                          command                                                           |                       set_off                       
+----------------------+-----------------------+----------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------
+ run_it               | AFTER DELETE ON book  | UPDATE stock SET n = 9                                                                                                     | 42501 / 42501 / 1 rows, changed
+ run_it               | BEFORE DELETE ON book | UPDATE stock SET n = 9                                                                                                     | 42501 / 42501 / 1 rows, changed
+ run_it               | AFTER DELETE ON page  | UPDATE stock SET n = 9                                                                                                     | 42501 / 42501 / 1 rows, changed
+ run_it               | AFTER UPDATE ON tally | UPDATE stock SET n = 9                                                                                                     | 42501 / 42501 / 1 rows, changed
+ run_it_in_a_schema   | AFTER DELETE ON book  | UPDATE stock SET n = 9                                                                                                     | 42501 / 42501 / 1 rows, changed
+ run_it_as_the_keeper | AFTER DELETE ON book  | UPDATE stock SET n = 9                                                                                                     | 1 rows, changed / 1 rows, changed / 1 rows, changed
+ run_it_as_the_keeper | BEFORE DELETE ON book | UPDATE stock SET n = 9                                                                                                     | 1 rows, changed / 1 rows, changed / 1 rows, changed
+ run_it               | BEFORE DELETE ON book | UPDATE stock_of_the_owner SET n = 9                                                                                        | 1 rows, changed / 1 rows, changed / 1 rows, changed
+ run_it               | BEFORE DELETE ON book | SELECT 1 FROM stock FOR UPDATE                                                                                             | 42501 / 42501 / 1 rows
+ run_it               | AFTER DELETE ON book  | DELETE FROM brand WHERE id = 1                                                                                             | 42501 / 42501 / 1 rows, changed
+ run_it               | AFTER DELETE ON book  | TRUNCATE stock, parcel                                                                                                     | 42501 / 42501 / 1 rows, changed
+ run_it               | AFTER DELETE ON book  | SELECT rowbranch.create_branch('more')                                                                                     | 42501 / 42501 / 1 rows
+ run_it               | BEFORE DELETE ON book | SELECT lock_stock()                                                                                                        | 42501 / 42501 / 1 rows
+ run_it               | AFTER DELETE ON book  | DO 'DECLARE x int; BEGIN x := fail_as_the_owner(); EXCEPTION WHEN division_by_zero THEN NULL; END'; UPDATE stock SET n = 9 | 42501 / 42501 / 1 rows, changed
+(14 rows)
+
+CREATE FUNCTION write_as(taken name) RETURNS void LANGUAGE plpgsql AS $$ BEGIN PERFORM set_config('role', taken, true); UPDATE stock SET n = 9 WHERE id = 2; END $$;
+SELECT tried('main', $$SELECT write_as('regress_rb_keeper')$$) AS a_role_the_bound_one_takes, tried('main', $$SELECT write_as('agent')$$, true, 'regress_rb_keeper') AS the_bound_one_taken;
+ a_role_the_bound_one_takes | the_bound_one_taken 
+----------------------------+---------------------
+ 1 rows, changed            | 42501
+(1 row)
+
+\echo == a statement of a key that fails as it starts, and a transaction that is prepared, leave nothing to what comes next
+== a statement of a key that fails as it starts, and a transaction that is prepared, leave nothing to what comes next
+CREATE TRIGGER "A read only" AFTER DELETE ON stand FOR EACH STATEMENT EXECUTE FUNCTION run_it('SET LOCAL transaction_read_only = on');
+SET ROLE agent;
+DELETE FROM stand WHERE id = 1;
+ERROR:  cannot execute DELETE in a read-only transaction
+\copy stock FROM /dev/null
+ERROR:  role "agent" can write on branch "agent1" only
+RESET ROLE;
+DROP TRIGGER "A read only" ON stand;
+SET ROLE agent;
+BEGIN;
+DELETE FROM stand WHERE id = 1;
+PREPARE TRANSACTION 'regress_rb_key_action';
+BEGIN;
+DELETE FROM stand WHERE id = 2 RETURNING id;
+ id 
+----
+  2
+(1 row)
+
+ROLLBACK;
+ROLLBACK PREPARED 'regress_rb_key_action';
+RESET ROLE;
+\echo == the same at the end of the transaction, for a trigger that waits until then
+== the same at the end of the transaction, for a trigger that waits until then
+CREATE CONSTRAINT TRIGGER set_off AFTER DELETE ON book INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION run_it('UPDATE stock SET n = n + 1 WHERE id = 3');
+SET ROLE agent;
+BEGIN;
+SAVEPOINT s;
+DELETE FROM stand WHERE id = 1;
+RELEASE s;
+COMMIT;
+ERROR:  role "agent" can write on branch "agent1" only
+BEGIN;
+DELETE FROM maker WHERE id = 2;
+SELECT delete_as_the_keeper(2);
+ delete_as_the_keeper 
+----------------------
+ 
+(1 row)
+
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT n FROM stock WHERE id = 3;
+ n 
+---
+ 4
+(1 row)
+
+ROLLBACK;
+BEGIN;
+DELETE FROM stand WHERE id = 1;
+SAVEPOINT s;
+ROLLBACK TO s;
+COMMIT;
+ERROR:  role "agent" can write on branch "agent1" only
+BEGIN;
+DELETE FROM stand WHERE id = 1;
+SELECT fire_as_the_keeper();
+ERROR:  role "agent" can write on branch "agent1" only
+ROLLBACK;
+BEGIN;
+SAVEPOINT s;
+DELETE FROM stand WHERE id = 1;
+ROLLBACK TO s;
+SELECT delete_as_the_keeper(2);
+ delete_as_the_keeper 
+----------------------
+ 
+(1 row)
+
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+BEGIN;
+DELETE FROM stand WHERE id = 1;
+SELECT delete_as_the_keeper(2);
+ delete_as_the_keeper 
+----------------------
+ 
+(1 row)
+
+SET CONSTRAINTS ALL IMMEDIATE;
+ERROR:  role "agent" can write on branch "agent1" only
+ROLLBACK;
+RESET ROLE;
+BEGIN;
+SET LOCAL ROLE agent;
+DELETE FROM stand WHERE id = 1;
+SET LOCAL ROLE regress_rb_keeper;
+UPDATE stock SET n = n WHERE id = 3 RETURNING n;
+ n 
+---
+ 3
+(1 row)
+
+ROLLBACK;
+BEGIN;
+DROP TRIGGER set_off ON book;
+CREATE CONSTRAINT TRIGGER set_off AFTER DELETE ON book INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION run_it('INSERT INTO page VALUES (9, 2)');
+CREATE TRIGGER write_too AFTER INSERT ON page FOR EACH ROW EXECUTE FUNCTION run_it('UPDATE stock SET n = n + 1 WHERE id = 3');
+SET LOCAL ROLE agent;
+DELETE FROM stand WHERE id = 1;
+SET LOCAL ROLE regress_rb_keeper;
+SET CONSTRAINTS ALL IMMEDIATE;
+ERROR:  role "agent" can write on branch "agent1" only
+ROLLBACK;
+CREATE VIEW page_of_the_keeper AS SELECT * FROM page;
+ALTER VIEW page_of_the_keeper OWNER TO regress_rb_keeper;
+GRANT SELECT, DELETE ON page_of_the_keeper TO agent;
+SELECT tried('main', $$DO 'BEGIN WITH gone AS (DELETE FROM page_of_the_keeper WHERE id = 1 RETURNING id) DELETE FROM stand WHERE id = 2; SET CONSTRAINTS ALL IMMEDIATE; END'$$) AS beside_a_write_of_the_owner;
+ beside_a_write_of_the_owner 
+-----------------------------
+ 42501
+(1 row)
+
+BEGIN;
+SELECT rowbranch.unbind_role('agent');
+ unbind_role 
+-------------
+ 
+(1 row)
+
+SET LOCAL ROLE agent;
+DELETE FROM stand WHERE id = 1;
+RESET ROLE;
+SELECT rowbranch.bind_role('agent', 'agent1');
+ bind_role 
+-----------
+ 
+(1 row)
+
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT n FROM stock WHERE id = 3;
+ n 
+---
+ 4
+(1 row)
+
+ROLLBACK;
+BEGIN;
+GRANT SELECT, DELETE ON stand TO regress_rb_second;
+SET LOCAL rowbranch.branch = 'agent1';
+SET LOCAL ROLE agent;
+DELETE FROM stand WHERE id = 1;
+SAVEPOINT of_one_role;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK TO of_one_role;
+SET LOCAL ROLE regress_rb_second;
+DELETE FROM stand WHERE id = 2;
+RESET ROLE;
+SET CONSTRAINTS ALL IMMEDIATE;
+ERROR:  role "regress_rb_second" can write on branch "other" only
+ROLLBACK;
+DROP TRIGGER set_off ON book;
+CREATE CONSTRAINT TRIGGER set_off AFTER DELETE ON parcel INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION run_it('SET rowbranch.branch = main; UPDATE stock SET n = n + 1 WHERE id = 3');
+SET ROLE agent;
+SET rowbranch.branch = 'agent1';
+BEGIN;
+DELETE FROM stock WHERE id = 2;
+COMMIT;
+ERROR:  role "agent" can write on branch "agent1" only
+RESET rowbranch.branch;
+RESET ROLE;
+DROP TRIGGER set_off ON parcel;
+\echo == a trigger that runs with the rights of the role is held whoever set it off
+== a trigger that runs with the rights of the role is held whoever set it off
+CREATE TABLE of_the_role (id integer PRIMARY KEY, stand_id integer REFERENCES stand ON DELETE CASCADE);
+INSERT INTO of_the_role VALUES (1, 1);
+CREATE VIEW stand_of_the_keeper AS SELECT * FROM stand;
+ALTER VIEW stand_of_the_keeper OWNER TO regress_rb_keeper;
+GRANT SELECT, DELETE ON stand_of_the_keeper TO agent;
+CREATE TRIGGER before_it BEFORE DELETE ON of_the_role FOR EACH ROW WHEN (current_setting('regress.time') = 'before') EXECUTE FUNCTION run_it('UPDATE stock SET n = 9');
+CREATE TRIGGER after_it AFTER DELETE ON of_the_role FOR EACH ROW WHEN (current_setting('regress.time') = 'after') EXECUTE FUNCTION run_it('UPDATE stock SET n = 9');
+ALTER TABLE of_the_role OWNER TO agent;
+CREATE FUNCTION tried_at(time_of_the_trigger text, session text, statement text, is_bound boolean, writer name) RETURNS text LANGUAGE sql AS $$
+    SELECT set_config('regress.time', time_of_the_trigger, true);
+    SELECT tried(session, statement, is_bound, writer);
+$$;
+SELECT time_of_the_trigger, coalesce(writer, 'superuser') AS writer, statement, tried_at(time_of_the_trigger, 'main', statement, false, coalesce(writer, current_user)) AS not_bound,
+       tried_at(time_of_the_trigger, 'main', statement, true, coalesce(writer, current_user)) AS on_main, tried_at(time_of_the_trigger, 'other', statement, true, coalesce(writer, current_user)) AS on_other
+  FROM unnest(ARRAY['before', 'after']) time_of_the_trigger,
+       (VALUES (1, 'regress_rb_keeper', 'DELETE FROM stand WHERE id = 1'), (2, NULL, 'DELETE FROM stand WHERE id = 1'),
+               (3, 'agent', 'SELECT delete_as_the_keeper(1)'), (4, 'agent', 'DELETE FROM stand_of_the_keeper WHERE id = 1')) v(nth, writer, statement)
+ ORDER BY time_of_the_trigger DESC, nth;
+ time_of_the_trigger |      writer       |                  statement                   |    not_bound    | on_main | on_other 
+---------------------+-------------------+----------------------------------------------+-----------------+---------+----------
+ before              | regress_rb_keeper | DELETE FROM stand WHERE id = 1               | 1 rows, changed | 42501   | 0A000
+ before              | superuser         | DELETE FROM stand WHERE id = 1               | 1 rows, changed | 42501   | 0A000
+ before              | agent             | SELECT delete_as_the_keeper(1)               | 1 rows, changed | 42501   | 0A000
+ before              | agent             | DELETE FROM stand_of_the_keeper WHERE id = 1 | 1 rows, changed | 42501   | 0A000
+ after               | regress_rb_keeper | DELETE FROM stand WHERE id = 1               | 1 rows, changed | 42501   | 42501
+ after               | superuser         | DELETE FROM stand WHERE id = 1               | 1 rows, changed | 42501   | 42501
+ after               | agent             | SELECT delete_as_the_keeper(1)               | 1 rows, changed | 42501   | 42501
+ after               | agent             | DELETE FROM stand_of_the_keeper WHERE id = 1 | 1 rows, changed | 42501   | 42501
+(8 rows)
+
+\echo == a role that is not bound is not held for its own trigger, also when it deletes through a view of the bound one, nor for a bound one between its delete and the enabled table
+== a role that is not bound is not held for its own trigger, also when it deletes through a view of the bound one, nor for a bound one between its delete and the enabled table
+CREATE VIEW stand_of_the_role AS SELECT * FROM stand;
+ALTER VIEW stand_of_the_role OWNER TO agent;
+GRANT SELECT, DELETE ON stand_of_the_role TO regress_rb_keeper;
+CREATE TRIGGER before_it BEFORE DELETE ON book FOR EACH ROW WHEN (current_setting('regress.time') = 'before') EXECUTE FUNCTION run_it('UPDATE stock SET n = 9');
+CREATE TRIGGER after_it AFTER DELETE ON book FOR EACH ROW WHEN (current_setting('regress.time') = 'after') EXECUTE FUNCTION run_it('UPDATE stock SET n = 9');
+CREATE CONSTRAINT TRIGGER at_the_end AFTER DELETE ON book INITIALLY DEFERRED FOR EACH ROW WHEN (current_setting('regress.time') = 'late') EXECUTE FUNCTION run_it('UPDATE stock SET n = 9');
+SELECT time_of_the_trigger, tried_at(time_of_the_trigger, 'main', $$DO 'BEGIN DELETE FROM stand_of_the_role WHERE id = 2; SET CONSTRAINTS ALL IMMEDIATE; END'$$, true, 'regress_rb_keeper') AS as_the_keeper
+  FROM unnest(ARRAY['late', 'before', 'after']) time_of_the_trigger;
+ time_of_the_trigger |  as_the_keeper  
+---------------------+-----------------
+ late                | 0 rows, changed
+ before              | 0 rows, changed
+ after               | 0 rows, changed
+(3 rows)
+
+ALTER TABLE line OWNER TO agent;
+SELECT tried('main', 'DELETE FROM maker WHERE id = 1', true, current_user) AS as_a_superuser, tried('main', 'DELETE FROM maker WHERE id = 1') AS as_the_role;
+ as_a_superuser  | as_the_role 
+-----------------+-------------
+ 1 rows, changed | 42501
+(1 row)
+
+ALTER TABLE line OWNER TO CURRENT_USER;
+\echo == what fires in the same transaction after a key action: triggers of the role are held, and those of the owner of the table are not where COPY, TRUNCATE or INSERT fires them
+== what fires in the same transaction after a key action: triggers of the role are held, and those of the owner of the table are not where COPY, TRUNCATE or INSERT fires them
+CREATE TABLE jotted (id integer);
+CREATE TABLE filed (id integer);
+CREATE CONSTRAINT TRIGGER write_late AFTER INSERT ON jotted INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION run_it('UPDATE stock SET n = 9');
+CREATE TRIGGER write_now AFTER INSERT OR TRUNCATE ON filed FOR EACH STATEMENT EXECUTE FUNCTION run_it('UPDATE stock SET n = 9');
+CREATE TABLE filed_by_the_keeper (id integer);
+CREATE TRIGGER write_now AFTER INSERT OR TRUNCATE ON filed_by_the_keeper FOR EACH STATEMENT EXECUTE FUNCTION run_it('UPDATE stock SET n = 9');
+ALTER TABLE jotted OWNER TO agent;
+ALTER TABLE filed OWNER TO agent;
+ALTER TABLE filed_by_the_keeper OWNER TO regress_rb_keeper;
+GRANT pg_read_server_files TO agent, regress_rb_keeper;
+SELECT set_config('regress.time', 'never', false);
+ set_config 
+------------
+ never
+(1 row)
+
+SELECT statement, tried('main', format('DO %L', format('BEGIN DELETE FROM stand_of_the_keeper WHERE id = 1; %s; SET CONSTRAINTS ALL IMMEDIATE; END', statement))) AS on_main,
+       tried('other', format('DO %L', format('BEGIN DELETE FROM stand_of_the_keeper WHERE id = 1; %s; SET CONSTRAINTS ALL IMMEDIATE; END', statement))) AS on_other
+  FROM unnest(ARRAY['INSERT INTO jotted VALUES (1)', $$COPY filed FROM '/dev/null'$$, 'TRUNCATE filed']) statement;
+           statement           | on_main | on_other 
+-------------------------------+---------+----------
+ INSERT INTO jotted VALUES (1) | 42501   | 42501
+ COPY filed FROM '/dev/null'   | 42501   | 42501
+ TRUNCATE filed                | 42501   | 42501
+(3 rows)
+
+BEGIN;
+SET LOCAL ROLE agent;
+DELETE FROM stand WHERE id = 1;
+SET LOCAL ROLE regress_rb_keeper;
+INSERT INTO filed_by_the_keeper VALUES (1);
+COPY filed_by_the_keeper FROM '/dev/null';
+TRUNCATE filed_by_the_keeper;
+SELECT DISTINCT n FROM stock;
+ n 
+---
+ 9
+(1 row)
+
+ROLLBACK;
+\echo == a rule of a table that a key action writes: asked as its owner and as the role of the statement, whether or not it finds a row. A rule of the role under a delete by another, one of another under a delete by the role, and one under a delete by its owner
+== a rule of a table that a key action writes: asked as its owner and as the role of the statement, whether or not it finds a row. A rule of the role under a delete by another, one of another under a delete by the role, and one under a delete by its owner
+GRANT SELECT, INSERT, DELETE ON notes TO regress_rb_keeper;
+CREATE FUNCTION ruled(action text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    of_the_role text;
+    of_the_keeper text;
+BEGIN
+    EXECUTE 'CREATE RULE set_off AS ON DELETE TO of_the_role DO ' || action;
+    of_the_role := tried('main', 'DELETE FROM stand WHERE id = 1', true, 'regress_rb_keeper');
+    DROP RULE set_off ON of_the_role;
+    EXECUTE 'CREATE RULE set_off AS ON DELETE TO book DO ' || action;
+    of_the_keeper := concat_ws(' / ', tried('main', 'DELETE FROM stand WHERE id = 1'), tried('main', 'DELETE FROM stand WHERE id = 1', true, 'regress_rb_keeper'));
+    DROP RULE set_off ON book;
+    RETURN of_the_role || ' / ' || of_the_keeper;
+END
+$$;
+SELECT action, ruled(action) FROM unnest(ARRAY[
+    'UPDATE stock SET n = 9', 'UPDATE stock SET n = 9 WHERE id = 99', 'WITH written AS (UPDATE stock SET n = 9 RETURNING id) SELECT * FROM written',
+    'SELECT id FROM stock FOR UPDATE', 'UPDATE stock_of_the_owner SET n = 9', 'DELETE FROM brand WHERE id = 1',
+    'WITH gone AS (DELETE FROM brand WHERE id = 1 RETURNING id) SELECT * FROM gone', 'INSERT INTO notes VALUES (old.id)']) action;
+                                    action                                     |                        ruled                        
+-------------------------------------------------------------------------------+-----------------------------------------------------
+ UPDATE stock SET n = 9                                                        | 42501 / 42501 / 1 rows, changed
+ UPDATE stock SET n = 9 WHERE id = 99                                          | 42501 / 42501 / 1 rows
+ WITH written AS (UPDATE stock SET n = 9 RETURNING id) SELECT * FROM written   | 42501 / 42501 / 1 rows, changed
+ SELECT id FROM stock FOR UPDATE                                               | 42501 / 42501 / 1 rows
+ UPDATE stock_of_the_owner SET n = 9                                           | 1 rows, changed / 1 rows, changed / 1 rows, changed
+ DELETE FROM brand WHERE id = 1                                                | 42501 / 42501 / 1 rows, changed
+ WITH gone AS (DELETE FROM brand WHERE id = 1 RETURNING id) SELECT * FROM gone | 42501 / 42501 / 1 rows, changed
+ INSERT INTO notes VALUES (old.id)                                             | 1 rows / 1 rows / 1 rows
+(8 rows)
+
+SELECT action, tried('main', 'CREATE TEMP TABLE own_stand (id integer PRIMARY KEY); CREATE TEMP TABLE own_book (stand_id integer REFERENCES own_stand ON DELETE CASCADE);
+    INSERT INTO own_stand VALUES (1); INSERT INTO own_book VALUES (1); CREATE RULE set_off AS ON DELETE TO own_book DO ' || action || '; DELETE FROM own_stand') AS in_temporary_tables_of_the_role
+  FROM unnest(ARRAY['WITH written AS (UPDATE stock SET n = 9 RETURNING id) SELECT * FROM written', 'SELECT id FROM stock FOR UPDATE']) action;
+                                   action                                    | in_temporary_tables_of_the_role 
+-----------------------------------------------------------------------------+---------------------------------
+ WITH written AS (UPDATE stock SET n = 9 RETURNING id) SELECT * FROM written | 42501
+ SELECT id FROM stock FOR UPDATE                                             | 42501
+(2 rows)
+
+GRANT DELETE ON rowbranch.role_bindings TO agent;
+CREATE RULE set_off AS ON DELETE TO of_the_role DO DELETE FROM rowbranch.role_bindings;
+SELECT tried('main', 'DELETE FROM stand WHERE id = 1', true, 'regress_rb_keeper') AS the_list;
+ the_list 
+----------
+ 42501
+(1 row)
+
+DROP RULE set_off ON of_the_role;
+REVOKE DELETE ON rowbranch.role_bindings FROM agent;
+BEGIN;
+CREATE TABLE signed (id integer PRIMARY KEY, stand_id integer REFERENCES stand ON DELETE CASCADE);
+SELECT rowbranch.enable('signed');
+ enable 
+--------
+ 
+(1 row)
+
+CREATE RULE set_off AS ON DELETE TO of_the_role DO INSERT INTO notes VALUES (old.id);
+SET LOCAL ROLE regress_rb_keeper;
+DELETE FROM stand WHERE id = 1 RETURNING id AS beside_a_rule_that_writes_no_parent;
+ beside_a_rule_that_writes_no_parent 
+-------------------------------------
+                                   1
+(1 row)
+
+ROLLBACK;
+BEGIN;
+CREATE TABLE crate (id integer PRIMARY KEY);
+CREATE TABLE tag_on_a_crate (crate_id integer REFERENCES crate ON DELETE CASCADE);
+INSERT INTO crate VALUES (1);
+INSERT INTO tag_on_a_crate VALUES (1);
+ALTER TABLE tag_on_a_crate OWNER TO regress_rb_keeper;
+GRANT SELECT, DELETE ON crate TO agent;
+CREATE TRIGGER set_off AFTER DELETE ON tag_on_a_crate FOR EACH ROW EXECUTE FUNCTION run_it('UPDATE stock SET n = 9');
+SELECT tried('main', 'DELETE FROM stand WHERE id = 1', true, current_user) AS before_the_rule_deletes_a_parent;
+ before_the_rule_deletes_a_parent 
+----------------------------------
+ 1 rows
+(1 row)
+
+CREATE RULE set_off AS ON DELETE TO of_the_role DO DELETE FROM crate WHERE id = 1;
+SELECT tried('main', 'DELETE FROM stand WHERE id = 1', true, current_user) AS the_next_action_fires_a_trigger_of_another;
+ the_next_action_fires_a_trigger_of_another 
+--------------------------------------------
+ 42501
+(1 row)
+
+DROP TRIGGER set_off ON tag_on_a_crate;
+CREATE RULE set_off AS ON DELETE TO tag_on_a_crate DO UPDATE stock SET n = 9;
+SELECT tried('main', 'DELETE FROM stand WHERE id = 1', true, current_user) AS the_next_action_runs_a_rule_of_another;
+ the_next_action_runs_a_rule_of_another 
+----------------------------------------
+ 42501
+(1 row)
+
+ROLLBACK;
+BEGIN;
+GRANT INSERT ON jotted TO regress_rb_keeper;
+CREATE RULE set_off AS ON DELETE TO book DO INSTEAD (INSERT INTO jotted VALUES (1); DELETE FROM notes WHERE id = old.id);
+SET LOCAL ROLE agent;
+DELETE FROM stand WHERE id = 1;
+SET CONSTRAINTS ALL IMMEDIATE;
+ERROR:  role "agent" can write on branch "agent1" only
+ROLLBACK;
+\echo == a function that writes with COPY as the statement of a rule starts, after it was called to plan that
+== a function that writes with COPY as the statement of a rule starts, after it was called to plan that
+CREATE TABLE drawer (id integer) PARTITION BY LIST (id);
+CREATE TABLE drawer_1 PARTITION OF drawer FOR VALUES IN (1);
+CREATE TABLE drawer_2 PARTITION OF drawer FOR VALUES IN (2);
+CREATE FUNCTION copy_if_it_can() RETURNS integer LANGUAGE plpgsql AS $$
+BEGIN
+    COPY stock FROM '/dev/null';
+    PERFORM set_config('regress.copied', 'yes', true);
+    RETURN 1;
+EXCEPTION WHEN insufficient_privilege THEN
+    RETURN 1;
+END
+$$;
+CREATE FUNCTION number_of_a_drawer() RETURNS integer LANGUAGE plpgsql STABLE AS $$ BEGIN RETURN copy_if_it_can(); END $$;
+GRANT INSERT ON stock TO regress_rb_keeper;
+GRANT SELECT ON drawer TO regress_rb_keeper;
+CREATE RULE set_off AS ON DELETE TO book DO SELECT * FROM drawer WHERE id = number_of_a_drawer();
+BEGIN;
+SET LOCAL regress.copied = 'no';
+SET LOCAL ROLE agent;
+DELETE FROM stand WHERE id = 1;
+SHOW regress.copied;
+ regress.copied 
+----------------
+ no
+(1 row)
+
+ROLLBACK;
+DROP RULE set_off ON book;
+REVOKE pg_read_server_files FROM agent, regress_rb_keeper;
+\echo == a materialized view that is refreshed is read as its owner, also from a function of the role
+== a materialized view that is refreshed is read as its owner, also from a function of the role
+CREATE FUNCTION write_and_count() RETURNS bigint LANGUAGE sql AS $$ UPDATE public.stock SET n = 9 WHERE id = 2; SELECT count(*) FROM public.stock $$;
+CREATE MATERIALIZED VIEW counted AS SELECT write_and_count() AS n WITH NO DATA;
+ALTER MATERIALIZED VIEW counted OWNER TO regress_rb_keeper;
+GRANT MAINTAIN ON counted TO agent;
+CREATE FUNCTION refresh_counted() RETURNS void LANGUAGE sql AS $$ REFRESH MATERIALIZED VIEW counted $$;
+SELECT tried('main', 'SELECT refresh_counted()') AS in_a_function, tried('main', 'REFRESH MATERIALIZED VIEW counted') AS alone;
+  in_a_function  |      alone      
+-----------------+-----------------
+ 1 rows, changed | 0 rows, changed
+(1 row)
+
+ALTER MATERIALIZED VIEW counted OWNER TO CURRENT_USER;
+GRANT MAINTAIN ON counted TO regress_rb_keeper;
+SELECT set_off('run_it', 'AFTER DELETE ON book', 'REFRESH MATERIALIZED VIEW counted') AS in_a_trigger;
+                    in_a_trigger                     
+-----------------------------------------------------
+ 1 rows, changed / 1 rows, changed / 1 rows, changed
+(1 row)
 
 \echo == nothing of all this was kept
 == nothing of all this was kept
@@ -519,8 +1089,8 @@ SELECT rows_of('agent1');
  (1,4) (2,2) (3,3) / (1,1) (2,2) / (1,1,,,) (2,,1,,) (3,,,1,) (4,,,,2)
 (1 row)
 
-\echo == the owner of the tables is bound: its own writes are held
-== the owner of the tables is bound: its own writes are held
+\echo == the owner of the tables is bound: its own writes are held, and not the keys that others write
+== the owner of the tables is bound: its own writes are held, and not the keys that others write
 CREATE FUNCTION write_for_a_row_of_the_branch(id integer) RETURNS boolean LANGUAGE plpgsql AS $$
 BEGIN
     IF id = 6 THEN
@@ -554,7 +1124,25 @@ BEGIN;
 ALTER TABLE parcel ADD CONSTRAINT looked CHECK (write_for_a_row_of_the_branch(stock_id));
 ERROR:  role "regress_rb_owner" can write on branch "agent1" only
 ROLLBACK;
+CREATE TRIGGER write_on_main BEFORE DELETE ON parcel FOR EACH ROW WHEN (old.id = 2) EXECUTE FUNCTION run_it('SET LOCAL rowbranch.branch = main; UPDATE stock SET n = 9');
 SET ROLE regress_rb_clerk;
+INSERT INTO parcel VALUES (3, 3);
+DELETE FROM stock WHERE id = 1;
+SET rowbranch.branch = 'other';
+INSERT INTO parcel VALUES (4, 3);
+DELETE FROM stock WHERE id = 2;
+ERROR:  role "regress_rb_owner" can write on branch "agent1" only
+RESET ROLE;
+DROP TRIGGER write_on_main ON parcel;
+SET ROLE regress_rb_clerk;
+DELETE FROM stock WHERE id = 2;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('other');
+ merge 
+-------
+     3
+(1 row)
+
 SET rowbranch.branch = 'untouched';
 TRUNCATE stock, parcel;
 SELECT count(*) FROM stock;
@@ -568,6 +1156,23 @@ BEGIN;
 TRUNCATE stock, parcel;
 ROLLBACK;
 RESET ROLE;
+BEGIN;
+CREATE TABLE label (id integer PRIMARY KEY, stock_id integer REFERENCES stock);
+GRANT INSERT ON label TO agent;
+SET LOCAL ROLE agent;
+INSERT INTO label VALUES (1, 3);
+ROLLBACK;
+CREATE TABLE rack (id integer PRIMARY KEY);
+CREATE TABLE racked (id integer PRIMARY KEY, rack_id integer REFERENCES rack ON DELETE CASCADE);
+INSERT INTO rack VALUES (1);
+INSERT INTO racked VALUES (1, 1);
+ALTER TABLE racked OWNER TO regress_rb_owner;
+CREATE FUNCTION write_as_the_one_of_the_key() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE stock SET n = 9; RETURN OLD; END $$;
+CREATE TRIGGER write_elsewhere BEFORE DELETE ON racked FOR EACH ROW EXECUTE FUNCTION write_as_the_one_of_the_key();
+BEGIN;
+DELETE FROM rack;
+ERROR:  role "regress_rb_owner" can write on branch "agent1" only
+ROLLBACK;
 \echo == the binding stays with the role and with the name of the branch
 == the binding stays with the role and with the name of the branch
 SELECT rowbranch.drop_branch('agent1');
@@ -979,10 +1584,11 @@ SELECT rowbranch.drop_branch('agent1'), rowbranch.drop_branch('other'), rowbranc
              |             |             |             | 
 (1 row)
 
-DROP VIEW wares_of_the_role, stock_of_the_role, two_of_the_role, stock_of_the_owner;
-DROP TABLE accounts, at_first, ways, notes, goods, plant_abroad, plant, line, maker, kind, brand, parcel, stock, wares_on_hand, wares;
+DROP VIEW wares_of_the_role, stock_of_the_role, two_of_the_role, stock_of_the_owner, brand_of_the_owner, page_of_the_keeper, stand_of_the_keeper, stand_of_the_role;
+DROP MATERIALIZED VIEW counted;
+DROP TABLE accounts, at_first, jotted, filed, filed_by_the_keeper, of_the_role, page, tally, book, stand, ways, notes, ruled, goods, plant_abroad, plant, line, maker, kind, brand, parcel, stock, wares_on_hand, wares, racked, rack, drawer;
 DROP FUNCTION writes_on, rows_of, rows_elsewhere, tried, to_own, to_own_by_set, to_own_by_execute, to_own_by_the_view, to_own_and_read, to_branch, write_after_leaving, to_own_in_a_trigger,
-    write_as_the_owner, write_for_a_row_of_the_branch;
+    write_as_the_owner, write_as_the_one_of_the_key, look, set_off, run_it, run_it_in_a_schema, run_it_as_the_keeper, delete_as_the_keeper, fire_as_the_keeper, lock_stock, fail_as_the_owner, ruled, copy_if_it_can, number_of_a_drawer, tried_at, write_as, write_and_count, refresh_counted, write_for_a_row_of_the_branch;
 \echo == a role that is dropped stays listed, and is carried by pg_dump, which any role can run
 == a role that is dropped stays listed, and is carried by pg_dump, which any role can run
 DROP ROLE regress_rb_second;
@@ -1170,6 +1776,6 @@ RESET ROLE;
 DROP DATABASE regress_rb_restored;
 DROP DATABASE regress_rb_dumped;
 DROP ROLE regress_rb_renamed, regress_rb_of_now, regress_rb_missing;
-DROP OWNED BY agent, regress_rb_clerk, regress_rb_pool;
-DROP ROLE agent, regress_rb_pool, regress_rb_mate, regress_rb_owner, regress_rb_clerk, regress_rb_super;
+DROP OWNED BY agent, regress_rb_clerk, regress_rb_pool, regress_rb_keeper;
+DROP ROLE agent, regress_rb_keeper, regress_rb_pool, regress_rb_mate, regress_rb_owner, regress_rb_clerk, regress_rb_super;
 DELETE FROM rowbranch.role_bindings;

@@ -13,6 +13,7 @@
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "parser/parse_relation.h"
+#include "parser/parsetree.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
 #include "utils/inval.h"
@@ -53,6 +54,7 @@ static Oid	bindings_read_from = InvalidOid;
 static bool bindings_are_current = false;
 static uint64 bindings_generation = 0;
 static bool is_told_of_changes = false;
+static RowbranchKeyStatement key_statement = NO_KEY_STATEMENT;
 
 static const char *const calls_kept_from_bound_roles[] = {"merge", "drop_branch", "create_branch", "create_tag", "drop_tag", "prune", "bind_role", "unbind_role", "unbind_role_by_name"};
 static const char *const calls_that_write_the_session_branch[] = {"merge_from", "resolve"};
@@ -63,6 +65,7 @@ static bool is_the_extension_at_work(Oid user, Oid written_oid);
 static const RoleBinding *binding_broken_by(RangeTblEntry *reference, RTEPermissionInfo *permission, Oid asked_role, Oid *written_oid);
 static Oid	enabled_table_under(Oid table_oid);
 static const RoleBinding *binding_broken_on(Oid asked_role, Oid written_oid, const char *branch);
+static bool is_referenced_by_a_key(Oid table_oid);
 static const RoleBinding *binding_that_keeps(Oid asked_role, const char *branch);
 static void bring_bindings_up_to_date(void);
 static bool is_of_the_extension(Oid relation_oid);
@@ -72,7 +75,7 @@ static Oid	role_bound_by(const BoundRole *bound);
 static bool goes_by_name(const BoundRole *bound);
 static void forget_bindings(Datum argument, Oid relation_oid);
 static bool is_one_of(const char *name, const char *const *names, int count);
-static void refuse_the_write(const RoleBinding *binding, Oid asked_role, Oid written_oid, const char *branch);
+static void refuse_the_write(const RoleBinding *binding, Oid asked_role, Oid written_oid, const char *branch, bool is_by_a_key);
 static void refuse_the_call(const RoleBinding *binding, Oid asked_role, const char *function_name, bool writes_the_session_branch);
 static char *why_it_is_held(Oid asked_role, bool *is_by_a_name);
 static int	hint_at_a_binding_by_name(void);
@@ -88,17 +91,18 @@ static bool
 ask_the_bindings(List *range_table, List *permissions, bool raises)
 {
 	bool		is_a_role_bound = false;
+	RowbranchKeyStatement asked_about = key_statement;
 
+	key_statement = NO_KEY_STATEMENT;
 	if (previous_check_permissions_hook && !previous_check_permissions_hook(range_table, permissions, raises))
 		return false;
-	if (rowbranch_rows_are_truncated)
+	if (asked_about == STATEMENT_OF_THE_KEY || rowbranch_rows_are_truncated)
 		return true;
 	foreach_node(RangeTblEntry, reference, range_table)
 	{
 		RTEPermissionInfo *permission;
-		Oid			asked_role;
-		Oid			written_oid;
-		const RoleBinding *binding;
+		bool		has_the_rights_of_the_rule;
+		List	   *asked_roles;
 
 		if (reference->perminfoindex == 0)
 			continue;
@@ -108,14 +112,20 @@ ask_the_bindings(List *range_table, List *permissions, bool raises)
 		if (!is_a_role_bound && !is_any_role_bound())
 			return true;
 		is_a_role_bound = true;
-		asked_role = OidIsValid(permission->checkAsUser) ? permission->checkAsUser : GetUserId();
-		if (is_the_extension_at_work(asked_role, permission->relid))
+		if (is_the_extension_at_work(OidIsValid(permission->checkAsUser) ? permission->checkAsUser : GetUserId(), permission->relid))
 			continue;
-		binding = binding_broken_by(reference, permission, asked_role, &written_oid);
-		if (binding != NULL && raises)
-			refuse_the_write(binding, asked_role, written_oid, rowbranch_branch_planned_for(reference));
-		if (binding != NULL)
-			return false;
+		has_the_rights_of_the_rule = asked_about == STATEMENT_OF_A_RULE && permission->checkAsUser == GetUserId();
+		asked_roles = OidIsValid(permission->checkAsUser) && !has_the_rights_of_the_rule ? list_make1_oid(permission->checkAsUser) : rowbranch_roles_asked();
+		foreach_oid(asked_role, asked_roles)
+		{
+			Oid			written_oid;
+			const RoleBinding *binding = binding_broken_by(reference, permission, asked_role, &written_oid);
+
+			if (binding != NULL && raises)
+				refuse_the_write(binding, asked_role, written_oid, rowbranch_branch_planned_for(reference), false);
+			if (binding != NULL)
+				return false;
+		}
 	}
 	return true;
 }
@@ -177,13 +187,15 @@ rowbranch_is_kept_by_the_extension(Oid relation_oid)
 void
 rowbranch_ask_the_bindings_about_a_truncate(Oid table_oid, const char *branch)
 {
-	const RoleBinding *binding;
-
 	if (!is_any_role_bound() || is_the_extension_at_work(GetUserId(), table_oid))
 		return;
-	binding = binding_broken_on(GetUserId(), table_oid, branch);
-	if (binding != NULL)
-		refuse_the_write(binding, GetUserId(), table_oid, branch);
+	foreach_oid(asked_role, rowbranch_roles_asked())
+	{
+		const RoleBinding *binding = binding_broken_on(asked_role, table_oid, branch);
+
+		if (binding != NULL)
+			refuse_the_write(binding, asked_role, table_oid, branch, false);
+	}
 }
 
 void
@@ -191,15 +203,74 @@ rowbranch_ask_the_bindings_about_a_call(const char *function_name)
 {
 	const char *branch = rowbranch_branch_of_the_session();
 	bool		writes_the_session_branch = is_one_of(function_name, calls_that_write_the_session_branch, lengthof(calls_that_write_the_session_branch));
-	const RoleBinding *binding;
 
 	if (!writes_the_session_branch && !is_one_of(function_name, calls_kept_from_bound_roles, lengthof(calls_kept_from_bound_roles)))
 		return;
 	if (!is_any_role_bound())
 		return;
-	binding = binding_that_keeps(GetUserId(), !writes_the_session_branch ? NULL : branch != NULL ? branch : "main");
-	if (binding != NULL)
-		refuse_the_call(binding, GetUserId(), function_name, writes_the_session_branch);
+	foreach_oid(asked_role, rowbranch_roles_asked())
+	{
+		const RoleBinding *binding = binding_that_keeps(asked_role, !writes_the_session_branch ? NULL : branch != NULL ? branch : "main");
+
+		if (binding != NULL)
+			refuse_the_call(binding, asked_role, function_name, writes_the_session_branch);
+	}
+}
+
+void
+rowbranch_note_start_of_a_key_statement(RowbranchKeyStatement starting)
+{
+	key_statement = starting;
+}
+
+RowbranchKeyStatement
+rowbranch_kind_of_key_statement(PlannedStmt *statement)
+{
+	foreach_node(RTEPermissionInfo, permission, statement->permInfos)
+	{
+		if (OidIsValid(permission->checkAsUser) && (permission->requiredPerms & RIGHTS_TO_WRITE) != 0 && !is_the_extension_at_work(permission->checkAsUser, permission->relid))
+			return STATEMENT_OF_A_RULE;
+	}
+	return STATEMENT_OF_THE_KEY;
+}
+
+void
+rowbranch_ask_the_bindings_about_a_key_action(PlannedStmt *action, RowbranchKeyStatement kind)
+{
+	if (bindings == NIL)
+		return;
+	foreach_oid(asked_role, rowbranch_roles_asked_about_a_key_action())
+	{
+		const RoleBinding *binding = binding_that_keeps(asked_role, "main");
+
+		if (binding_that_keeps(asked_role, NULL) != NULL)
+			rowbranch_note_who_is_asked(asked_role);
+		foreach_int(written_index, action->resultRelations)
+		{
+			Oid			written_oid = rt_fetch(written_index, action->rtable)->relid;
+
+			if (binding != NULL && kind == STATEMENT_OF_THE_KEY && rowbranch_is_enabled_table(written_oid))
+				refuse_the_write(binding, asked_role, written_oid, "main", true);
+		}
+	}
+	foreach_int(written_index, action->resultRelations)
+	{
+		if (kind == STATEMENT_OF_A_RULE && is_referenced_by_a_key(rt_fetch(written_index, action->rtable)->relid))
+			rowbranch_note_who_writes_by_a_rule(action);
+	}
+}
+
+static bool
+is_referenced_by_a_key(Oid table_oid)
+{
+	Relation	table = table_open(table_oid, NoLock);
+	TriggerDesc *triggers = table->trigdesc;
+	bool		is_referenced = false;
+
+	for (int nth = 0; triggers != NULL && nth < triggers->numtriggers; nth++)
+		is_referenced |= RI_FKey_trigger_type(triggers->triggers[nth].tgfoid) == RI_TRIGGER_PK;
+	table_close(table, NoLock);
+	return is_referenced;
 }
 
 static const RoleBinding *
@@ -381,13 +452,13 @@ is_one_of(const char *name, const char *const *names, int count)
 }
 
 static void
-refuse_the_write(const RoleBinding *binding, Oid asked_role, Oid written_oid, const char *branch)
+refuse_the_write(const RoleBinding *binding, Oid asked_role, Oid written_oid, const char *branch, bool is_by_a_key)
 {
 	char	   *asked = GetUserNameFromId(asked_role, false);
 	char	   *kept_to = pstrdup(binding->branch);
 	char	   *written = get_rel_name(written_oid);
 	char	   *would_write = rowbranch_is_kept_by_the_extension(written_oid) ? psprintf("The statement would write \"%s\", which the extension keeps.", written) :
-		psprintf("The statement would write \"%s\" on \"%s\".", written, branch);
+		psprintf("The %s would write \"%s\" on \"%s\".", is_by_a_key ? "action of a foreign key" : "statement", written, branch);
 	bool		is_by_a_name;
 	char	   *why = why_it_is_held(asked_role, &is_by_a_name);
 

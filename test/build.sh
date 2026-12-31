@@ -1907,8 +1907,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/^\tif (is_on_branch() \&\& !is_key_statement_of_postgres(query_desc, eflags))$/\tif (is_on_branch())/' src/routing.c
     echo $((1 - $(grep -c 'if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))$' src/routing.c))) ;;
   lazy_function_reads_taken_for_key_statements)
-    sed -i 's/^\treturn InNoForceRLSOperation() \&\& !rowbranch_relay_is_under_way() \&\& (eflags \& EXEC_FLAG_SKIP_TRIGGERS) != 0 \&\&$/\treturn InNoForceRLSOperation() \&\& !rowbranch_relay_is_under_way() \&\& (eflags \& EXEC_FLAG_SKIP_TRIGGERS) != 0;/; /^\t\t(query_desc->dest == NULL || query_desc->dest->mydest != DestSQLFunction);$/d' src/routing.c
-    echo $(($(grep -c 'way() && (eflags & EXEC_FLAG_SKIP_TRIGGERS) != 0;$' src/routing.c) - $(grep -c 'mydest != DestSQLFunction' src/routing.c))) ;;
+    OLD='return !rowbranch_relay_is_under_way() && is_started_by_a_key(query_desc, eflags);' NEW='return !rowbranch_relay_is_under_way() && InNoForceRLSOperation() && (eflags & EXEC_FLAG_SKIP_TRIGGERS) != 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   refused_plans_kept)
     sed -i '/^refuse_reference_left_on_main(/,/^}$/{/^\tResetPlanCache();$/d}' src/routing.c
     echo $((3 - $(grep -c 'ResetPlanCache();$' src/routing.c))) ;;
@@ -2563,7 +2562,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   privileges_of_a_lock_not_checked)
     OLD='permission_holder_of(locked->relid, locked->perminfoindex)' NEW='permission_holder_of(locked->relid, 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claims_of_a_cursor_run_at_its_first_fetch)
-    OLD='claims_as_it_starts = query_desc->operation == CMD_SELECT &&' NEW='claims_as_it_starts = false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='claims_as_it_starts = only_reads &&' NEW='claims_as_it_starts = false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claim_of_a_lock_reads_merge_action)
     OLD='if (merge_support_walker((Node *) reach, NULL))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_moved_beside_a_lock_of_its_rows)
@@ -4687,11 +4686,13 @@ BEGIN
     OLD='	}
 	PG_FINALLY();
 	{
+		rowbranch_end_asking(&asked);
 		rowbranch_recordings = recordings.outer;
 ' NEW='		rowbranch_recordings = recordings.outer;
 	}
 	PG_FINALLY();
 	{
+		rowbranch_end_asking(&asked);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   history_taken_as_open_after_a_cursor_failed)
     OLD='	}
@@ -6132,7 +6133,7 @@ BEGIN
     OLD='	rowbranch_note_planned_for_the_branch(table_item->p_rte);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   bound_role_asked_as_the_caller_of_a_view)
-    OLD='asked_role = OidIsValid(permission->checkAsUser) ? permission->checkAsUser : GetUserId();' NEW='asked_role = GetUserId();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+    OLD='asked_roles = OidIsValid(permission->checkAsUser) && !has_the_rights_of_the_rule ?' NEW='asked_roles = false ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   bound_role_kept_from_tables_not_enabled)
     OLD='return rowbranch_is_enabled_table(written_oid) ? binding_that_keeps(asked_role, branch) : NULL;' NEW='return binding_that_keeps(asked_role, branch);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   bound_role_writes_what_the_extension_keeps)
@@ -6163,9 +6164,137 @@ BEGIN
   bound_role_truncates_main)
     OLD='	if (access == OAT_TRUNCATE && class_oid == RelationRelationId)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   bound_role_truncates_what_the_extension_keeps)
-    OLD='binding = binding_broken_on(GetUserId(), table_oid, branch);' NEW='binding = rowbranch_is_enabled_table(table_oid) ? binding_that_keeps(GetUserId(), branch) : NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+    OLD='binding = binding_broken_on(asked_role, table_oid, branch);' NEW='binding = rowbranch_is_enabled_table(table_oid) ? binding_that_keeps(asked_role, branch) : NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   truncate_asked_as_the_bound_owner)
-    OLD='if (rowbranch_rows_are_truncated)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+    OLD='if (asked_about == STATEMENT_OF_THE_KEY || rowbranch_rows_are_truncated)' NEW='if (asked_about == STATEMENT_OF_THE_KEY)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  foreign_key_asked_as_the_bound_owner)
+    OLD='if (asked_about == STATEMENT_OF_THE_KEY || rowbranch_rows_are_truncated)' NEW='if (rowbranch_rows_are_truncated)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  row_locked_under_a_key_action_not_asked)
+    OLD='starting = is_started_by_a_key(query_desc, eflags) ?' NEW='starting = is_started_by_a_key(query_desc, eflags) || (InNoForceRLSOperation() && only_reads) ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  trigger_under_a_foreign_key_not_asked)
+    OLD='starting = is_started_by_a_key(query_desc, eflags) ?' NEW='starting = InNoForceRLSOperation() ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  function_in_sql_taken_for_a_key_action)
+    OLD='starting = is_started_by_a_key(query_desc, eflags) ?' NEW='starting = InNoForceRLSOperation() && (eflags & EXEC_FLAG_SKIP_TRIGGERS) != 0 ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_statement_that_did_not_start_still_noted)
+    OLD='		rowbranch_note_start_of_a_key_statement(NO_KEY_STATEMENT);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  bound_role_reaches_main_through_a_foreign_key)
+    OLD='if (starting != NO_KEY_STATEMENT && !only_reads)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rule_that_returns_rows_taken_for_a_read)
+    OLD='if (starting != NO_KEY_STATEMENT && !only_reads)' NEW='if (starting != NO_KEY_STATEMENT && query_desc->operation != CMD_SELECT)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  role_behind_a_rule_not_noted)
+    OLD='if (binding_that_keeps(asked_role, NULL) != NULL)
+			rowbranch_note' NEW='if (kind == STATEMENT_OF_THE_KEY && binding_that_keeps(asked_role, NULL) != NULL)
+			rowbranch_note' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_writes_under_a_key_by_its_own_rule)
+    OLD='			return STATEMENT_OF_A_RULE;' NEW='			return STATEMENT_OF_THE_KEY;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_writes_what_the_extension_keeps_by_a_rule)
+    OLD='!is_the_extension_at_work(permission->checkAsUser, permission->relid))' NEW='!rowbranch_is_kept_by_the_extension(permission->relid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  condition_of_a_rule_taken_for_its_statement)
+    OLD='(permission->requiredPerms & RIGHTS_TO_WRITE) != 0 && !is_the_extension_at_work(permission->checkAsUser' NEW='!is_the_extension_at_work(permission->checkAsUser' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  rule_asked_as_its_owner_alone)
+    OLD='has_the_rights_of_the_rule = asked_about == STATEMENT_OF_A_RULE && permission->checkAsUser == GetUserId();' NEW='has_the_rights_of_the_rule = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  rule_asked_as_the_caller_of_a_view)
+    OLD='asked_about == STATEMENT_OF_A_RULE && permission->checkAsUser == GetUserId();' NEW='asked_about == STATEMENT_OF_A_RULE;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  rule_asked_as_the_action_of_the_key)
+    OLD='binding != NULL && kind == STATEMENT_OF_THE_KEY && rowbranch' NEW='binding != NULL && rowbranch' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  key_action_behind_a_rule_not_asked_as_its_owner)
+    OLD='			rowbranch_note_who_writes_by_a_rule(action);' NEW='			(void) action;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  trigger_behind_a_rule_not_asked_as_its_owner)
+    OLD='		roles = roles_that_write(outer);' NEW='		roles = list_difference_oid(roles_that_write(outer), outer->writers_by_rules);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_beside_any_rule_asked_as_its_owner)
+    OLD='kind == STATEMENT_OF_A_RULE && is_referenced_by_a_key(rt_fetch(written_index, action->rtable)->relid)' NEW='kind == STATEMENT_OF_A_RULE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  key_statement_noted_while_it_starts)
+    OLD='	key_statement = NO_KEY_STATEMENT;
+	if (previous' NEW='	if (previous' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  key_action_asked_of_the_last_statement_that_ended)
+    OLD='	innermost = asked->outer;
+}' NEW='	innermost = asked->kind == A_STATEMENT ? NULL : asked->outer;
+}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_refused_in_a_table_not_enabled)
+    OLD='kind == STATEMENT_OF_THE_KEY && rowbranch_is_enabled_table(written_oid)' NEW='kind == STATEMENT_OF_THE_KEY' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  key_action_asked_as_the_caller_of_a_view)
+    OLD='OidIsValid(permission->checkAsUser) ? list_make1_oid(permission->checkAsUser) : roles_behind(asked)' NEW='roles_behind(asked)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_asked_as_any_other_statement)
+    OLD='acting != NULL ? roles_that_write(acting) : rowbranch_roles_asked()' NEW='rowbranch_roles_asked()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_asked_about_the_view_itself)
+    OLD=' || get_rel_relkind(permission->relid) == RELKIND_VIEW' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_not_asked_of_an_insert)
+    OLD='if ((permission->requiredPerms & RIGHTS_TO_WRITE) == 0 || get_rel_relkind' NEW='if ((permission->requiredPerms & (ACL_UPDATE | ACL_DELETE)) == 0 || get_rel_relkind' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_asked_about_what_is_read)
+    OLD='if ((permission->requiredPerms & RIGHTS_TO_WRITE) == 0 || get_rel_relkind' NEW='if (get_rel_relkind' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_asked_about_the_first_table_of_a_statement)
+    OLD='			continue;
+		roles = list_concat' NEW='			return NIL;
+		roles = list_concat' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_on_a_branch_asked_of_the_extension_too)
+    OLD=' || rowbranch_is_kept_by_the_extension(permission->relid))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  trigger_after_a_key_action_asked_as_the_owner_of_the_table)
+    OLD='		roles = roles_that_write(outer);' NEW='		roles = NIL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  trigger_before_a_key_action_asked_as_the_owner_of_the_table)
+    OLD='		roles = roles_behind(outer);' NEW='		roles = NIL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  definer_function_asked_as_its_caller_under_a_key_action)
+    OLD='	lends = ((Form_pg_proc) GETSTRUCT(function_tuple))->prosecdef;' NEW='	lends = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  function_with_settings_taken_for_a_definer_function)
+    OLD='	lends = ((Form_pg_proc) GETSTRUCT(function_tuple))->prosecdef;' NEW='	lends = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  role_taken_by_a_function_asked_as_the_role_before)
+    OLD='if ((asked->security_context & SECURITY_LOCAL_USERID_CHANGE) == 0)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  refresh_asked_as_the_role_that_calls_it)
+    OLD='if ((asked->security_context & ~outer->security_context & SECURITY_RESTRICTED_OPERATION) == 0)' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  trigger_not_asked_about_the_rights_it_has)
+    OLD='return list_append_unique_oid(roles, asked->user);' NEW='return roles != NIL ? roles : list_append_unique_oid(roles, asked->user);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  trigger_of_the_role_that_fires_it_asked_as_that_role)
+    OLD='else if (asked->user == outer->user)' NEW='else if (asked->user == outer->user && (asked->security_context & SECURITY_LOCAL_USERID_CHANGE) != 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  copy_not_noted_for_its_triggers)
+    OLD=' && !IsA(utility, CopyStmt)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  truncate_not_noted_for_its_triggers)
+    OLD=' && !IsA(utility, TruncateStmt)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  second_role_behind_a_key_action_not_noted)
+    OLD='role == user || list_member_oid(roles_noted_for(user), role)' NEW='role == user || roles_noted_for(user) != NIL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_of_the_same_role_noted)
+    OLD='acting == NULL || acting->user == user || role == user' NEW='role == user' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  role_noted_before_it_is_bound)
+    OLD='if (binding_that_keeps(asked_role, NULL) != NULL)
+			rowbranch_note' NEW='if (true)
+			rowbranch_note' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  trigger_that_waited_asked_as_the_owner_of_the_table)
+    OLD='asked->is_inside_a_trigger ? roles_noted_for(asked->user)' NEW='false ? roles_noted_for(asked->user)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  statement_after_a_key_action_asked_as_a_trigger_that_waited)
+    OLD='asked->is_inside_a_trigger ? roles_noted_for(asked->user)' NEW='true ? roles_noted_for(asked->user)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  trigger_that_waited_asked_as_the_one_who_fires_it)
+    OLD='fires_what_waited ? TRIGGERS_THAT_WAITED : A_STATEMENT' NEW='A_STATEMENT' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_rolled_back_still_asked_about)
+    OLD='	if (event != SUBXACT_EVENT_ABORT_SUB)' NEW='	if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_before_a_savepoint_forgotten_with_it)
+    OLD='		if (stand_in->noted_in >= ended)' NEW='		if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  end_of_a_function_that_loaded_the_library_taken_for_noted)
+    OLD='	if (asked == NULL)
+		return;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_in_a_released_savepoint_forgotten)
+    OLD='	if (event != SUBXACT_EVENT_ABORT_SUB)' NEW='	if (event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_of_a_prepared_transaction_still_asked_about)
+    OLD=' || event == XACT_EVENT_PREPARE' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_asked_about_by_triggers_of_every_owner)
+    OLD='		if (stand_in->user == user)' NEW='		if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  function_that_failed_still_taken_for_running)
+    OLD='	if (asked == NULL)
+		return;' NEW='	if (asked == NULL || event == FHET_ABORT)
+		return;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  key_action_of_an_earlier_transaction_still_asked_about)
+    OLD='		stand_ins = NIL;' NEW='		(void) stand_ins;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/asked.c ;;
+  truncate_under_a_key_action_asked_as_the_owner_of_the_table)
+    OLD='table_oid))
+		return;
+	foreach_oid(asked_role, rowbranch_roles_asked())' NEW='table_oid))
+		return;
+	foreach_oid(asked_role, list_make1_oid(GetUserId()))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  call_under_a_key_action_asked_as_the_owner_of_the_table)
+    OLD='	if (!is_any_role_bound())
+		return;
+	foreach_oid(asked_role, rowbranch_roles_asked())' NEW='	if (!is_any_role_bound())
+		return;
+	foreach_oid(asked_role, list_make1_oid(GetUserId()))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   role_held_to_two_branches_told_of_one)
     OLD='binding_that_keeps(asked_role, kept_to) == NULL ? errmsg(' NEW='true ? errmsg(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   role_held_to_two_branches_told_where_to_call)
@@ -6206,9 +6335,9 @@ BEGIN
   binding_not_seen_by_a_call_in_an_open_transaction)
     OLD='	if (!is_any_role_bound())
 		return;
-	binding = binding_that_keeps' NEW='	if (bindings == NIL)
+	foreach_oid(asked_role, rowbranch_roles_asked())' NEW='	if (bindings == NIL)
 		return;
-	binding = binding_that_keeps' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+	foreach_oid(asked_role, rowbranch_roles_asked())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   binding_not_told_to_sessions)
     OLD='	CacheInvalidateRelcache(((TriggerData *) fcinfo->context)->tg_relation);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;

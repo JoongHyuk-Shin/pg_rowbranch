@@ -398,6 +398,7 @@ static void refuse_reads_of_key_statement(PlannedStmt *key_statement);
 static void note_writes_of_key_statement(PlannedStmt *key_statement);
 static void refuse_reference_left_on_main(RangeTblEntry *reference, bool is_written);
 static bool is_key_statement_of_postgres(QueryDesc *query_desc, int eflags);
+static bool is_started_by_a_key(QueryDesc *query_desc, int eflags);
 static bool is_table_arm(RangeTblEntry *reference, int64 *planned_pin);
 static bool snapshot_shows_pin(Snapshot snapshot, int64 pin);
 static bool read_listed_branch(Snapshot snapshot, int64 *listed_pin, int32 *listed_layer, bool *is_tag);
@@ -3573,9 +3574,10 @@ keeps_sql_function_whole(Oid function_oid)
 static void
 refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 {
-	bool		claims_as_it_starts = query_desc->operation == CMD_SELECT && !query_desc->plannedstmt->hasModifyingCTE &&
-		query_desc->plannedstmt->resultRelations != NIL && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0;
+	bool		only_reads = query_desc->operation == CMD_SELECT && !query_desc->plannedstmt->hasModifyingCTE;
+	bool		claims_as_it_starts = only_reads && query_desc->plannedstmt->resultRelations != NIL && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0;
 	bool		is_asked_as_of_now = rowbranch_follows_what_is_there_now && IsolationUsesXactSnapshot() && !IsInParallelMode();
+	RowbranchKeyStatement starting = is_started_by_a_key(query_desc, eflags) ? rowbranch_kind_of_key_statement(query_desc->plannedstmt) : NO_KEY_STATEMENT;
 
 	if (moves_under_way != NIL)
 		refuse_rows_of_branches_under_a_move(query_desc->plannedstmt);
@@ -3626,6 +3628,8 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 		refuse_reads_of_key_statement(query_desc->plannedstmt);
 		note_writes_of_key_statement(query_desc->plannedstmt);
 	}
+	if (starting != NO_KEY_STATEMENT && !only_reads)
+		rowbranch_ask_the_bindings_about_a_key_action(query_desc->plannedstmt, starting);
 	if (claims_as_it_starts)
 		AfterTriggerBeginQuery();
 	if (is_asked_as_of_now)
@@ -3634,10 +3638,19 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 		query_desc->snapshot = RegisterSnapshot(GetLatestSnapshot());
 		PushActiveSnapshot(query_desc->snapshot);
 	}
-	if (previous_executor_start_hook)
-		previous_executor_start_hook(query_desc, eflags);
-	else
-		standard_ExecutorStart(query_desc, eflags);
+	rowbranch_note_start_of_a_key_statement(starting);
+	PG_TRY();
+	{
+		if (previous_executor_start_hook)
+			previous_executor_start_hook(query_desc, eflags);
+		else
+			standard_ExecutorStart(query_desc, eflags);
+	}
+	PG_FINALLY();
+	{
+		rowbranch_note_start_of_a_key_statement(NO_KEY_STATEMENT);
+	}
+	PG_END_TRY();
 	if (is_asked_as_of_now)
 		PopActiveSnapshot();
 	if (is_of_a_merge(query_desc))
@@ -3781,8 +3794,13 @@ refuse_rows_of_branches_under_a_move(PlannedStmt *statement)
 static bool
 is_key_statement_of_postgres(QueryDesc *query_desc, int eflags)
 {
-	return InNoForceRLSOperation() && !rowbranch_relay_is_under_way() && (eflags & EXEC_FLAG_SKIP_TRIGGERS) != 0 &&
-		(query_desc->dest == NULL || query_desc->dest->mydest != DestSQLFunction);
+	return !rowbranch_relay_is_under_way() && is_started_by_a_key(query_desc, eflags);
+}
+
+static bool
+is_started_by_a_key(QueryDesc *query_desc, int eflags)
+{
+	return InNoForceRLSOperation() && (eflags & EXEC_FLAG_SKIP_TRIGGERS) != 0 && (query_desc->dest == NULL || query_desc->dest->mydest != DestSQLFunction);
 }
 
 static bool
@@ -3909,11 +3927,13 @@ static void
 run_with_the_statement_noted(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 {
 	RowbranchStatement statement_of_the_caller = rowbranch_statement;
+	RowbranchAsked asked;
 	int			security_context;
 	bool		is_relayed = rowbranch_run_as_nested_in_the_relay(&security_context);
 	bool		is_asked_as_of_now = GetActiveSnapshot() != query_desc->snapshot;
 
 	rowbranch_statement = statement_of(query_desc, &statement_of_the_caller);
+	rowbranch_begin_asking(&asked, A_STATEMENT, query_desc->plannedstmt);
 	PG_TRY();
 	{
 		if (is_asked_as_of_now)
@@ -3925,6 +3945,7 @@ run_with_the_statement_noted(QueryDesc *query_desc, ScanDirection direction, uin
 	}
 	PG_FINALLY();
 	{
+		rowbranch_end_asking(&asked);
 		rowbranch_statement = statement_of_the_caller;
 		rowbranch_go_on_with_the_relay(is_relayed, security_context);
 	}
@@ -3936,11 +3957,13 @@ finish_with_the_statement_noted(QueryDesc *query_desc)
 {
 	RowbranchStatement statement_of_the_caller = rowbranch_statement;
 	RowbranchRecordings recordings = {.lasting = query_desc->estate->es_query_cxt,.outer = rowbranch_recordings};
+	RowbranchAsked asked;
 	int			security_context;
 	bool		is_relayed = rowbranch_run_as_nested_in_the_relay(&security_context);
 
 	rowbranch_statement = statement_of(query_desc, &statement_of_the_caller);
 	rowbranch_recordings = &recordings;
+	rowbranch_begin_asking(&asked, A_STATEMENT, query_desc->plannedstmt);
 	PG_TRY();
 	{
 		finish_with_the_errors_of_the_table(query_desc);
@@ -3949,6 +3972,7 @@ finish_with_the_statement_noted(QueryDesc *query_desc)
 	}
 	PG_FINALLY();
 	{
+		rowbranch_end_asking(&asked);
 		rowbranch_recordings = recordings.outer;
 		rowbranch_statement = statement_of_the_caller;
 		rowbranch_go_on_with_the_relay(is_relayed, security_context);
