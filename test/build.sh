@@ -215,7 +215,7 @@ case "$mutation" in
     sed -i 's/^\t\treturn (Node \*) choose_by_tombstone(tombstone_flag_of(context->target_index, context->sublevels_up, context->side),$/\t\treturn (Node *) choose_by_tombstone((Var *) makeBoolConst(false, false),/' src/routing.c
     grep -c 'return (Node \*) choose_by_tombstone((Var \*) makeBoolConst(false, false),' src/routing.c ;;
   conflicts_of_any_target_routed)
-    OLD=' || !assigns_key(write->onConflict->onConflictSet, write->resultRelation, table);' NEW=' || true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='(write->onConflict != NULL && assigns_key(write->onConflict->onConflictSet, write->resultRelation, table))' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   small_layer_planned_at_its_size)
     sed -i '/^\tget_relation_info_hook = plan_small_layer_as_ten_pages;$/d' src/routing.c
     echo $((1 - $(grep -c 'get_relation_info_hook = plan_small_layer_as_ten_pages;' src/routing.c))) ;;
@@ -3306,10 +3306,11 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='			continue;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merges_move_keys)
-    OLD='			return !merge_assigns_key(write, table) && policies' NEW='			return policies' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD=' ||
+		merge_assigns_key(write, table);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merges_under_policies_that_differ)
-    OLD='			return !merge_assigns_key(write, table) && policies_do_not_tell_actions_apart(write);
-' NEW='			return !merge_assigns_key(write, table);
+    OLD='			return policies_do_not_tell_actions_apart(write);
+' NEW='			return true;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merges_told_to_no_statement_trigger)
     OLD='	mark_target(merge, psprintf("%s%d", MERGE_MARK, commands));

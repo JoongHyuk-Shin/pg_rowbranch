@@ -283,6 +283,7 @@ static List *every_index_that_holds(Oid layer_oid);
 static const char *copies_met_by(RangeTblEntry *target, bool *rows_meet_each_other);
 static Query *route_write(Query *write, RouteContext *context, CmdType *reported_command);
 static bool branch_row_lock_walker(Node *node, void *context);
+static void refuse_to_move_a_key_that_is_met(Oid table_oid);
 static void refuse_to_move_keys_an_action_follows(Oid table_oid);
 static void route_writes_in_with(Query *statement, RouteContext *context);
 static void leave_keys_where_none_can_move(Query *write, Relation table);
@@ -290,6 +291,7 @@ static void leave_keys_assigned_in(List *assignments, Index target_index, Relati
 static bool is_refused_to_move_keys(Relation table);
 static bool is_followed_by_an_action(Trigger *trigger);
 static bool is_routable_write(Query *write, Relation table);
+static bool moves_a_key_that_is_met(Query *write, Relation table);
 static bool merge_assigns_key(Query *merge, Relation table);
 static bool has_action(Query *merge, CmdType command);
 static bool policies_do_not_tell_actions_apart(Query *merge);
@@ -997,6 +999,8 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 						RelationGetRelationName(table), session_branch)));
 	lock_mode = moves_keys ? ShareRowExclusiveLock : RowExclusiveLock;
 	branch_lock = lock_branch_for_write(lock_mode);
+	if (moves_a_key_that_is_met(write, table))
+		refuse_to_move_a_key_that_is_met(RelationGetRelid(table));
 	layer_write = template_of(RelationGetRelid(table), moves_keys ? LAYER_MOVE : LAYER_WRITE);
 	if (write->commandType != CMD_INSERT)
 	{
@@ -1113,14 +1117,20 @@ rowbranch_kept_key(PG_FUNCTION_ARGS)
 	if (!datum_image_eq(PG_GETARG_DATUM(1), PG_GETARG_DATUM(2), type->typbyval, type->typlen))
 	{
 		rowbranch_require_relation(table_oid);
-		refuse_to_move_keys_an_action_follows(table_oid);
-		rowbranch_refuse_to_move_keys_under_triggers(table_oid);
-		ereport(ERROR,
-				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-				 errmsg("a key of \"%s\" cannot be updated from a session on branch \"%s\" by INSERT ... ON CONFLICT or MERGE",
-						get_rel_name(table_oid), session_branch)));
+		refuse_to_move_a_key_that_is_met(table_oid);
 	}
 	PG_RETURN_DATUM(PG_GETARG_DATUM(2));
+}
+
+static void
+refuse_to_move_a_key_that_is_met(Oid table_oid)
+{
+	refuse_to_move_keys_an_action_follows(table_oid);
+	rowbranch_refuse_to_move_keys_under_triggers(table_oid);
+	ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg("a key of \"%s\" cannot be updated from a session on branch \"%s\" by INSERT ... ON CONFLICT or MERGE",
+					get_rel_name(table_oid), session_branch)));
 }
 
 static void
@@ -1241,17 +1251,24 @@ is_routable_write(Query *write, Relation table)
 	switch (write->commandType)
 	{
 		case CMD_INSERT:
-			return write->onConflict == NULL || !assigns_key(write->onConflict->onConflictSet, write->resultRelation, table);
+			return true;
 		case CMD_UPDATE:
 			return !current_of_walker(write->jointree->quals, NULL) &&
 				!(assigns_key(write->targetList, write->resultRelation, table) && assigns_from_one_subquery(write));
 		case CMD_DELETE:
 			return !current_of_walker(write->jointree->quals, NULL);
 		case CMD_MERGE:
-			return !merge_assigns_key(write, table) && policies_do_not_tell_actions_apart(write);
+			return policies_do_not_tell_actions_apart(write);
 		default:
 			return false;
 	}
+}
+
+static bool
+moves_a_key_that_is_met(Query *write, Relation table)
+{
+	return (write->onConflict != NULL && assigns_key(write->onConflict->onConflictSet, write->resultRelation, table)) ||
+		merge_assigns_key(write, table);
 }
 
 static bool

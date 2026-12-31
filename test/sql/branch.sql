@@ -901,6 +901,7 @@ SET rowbranch.branch = 'doubles';
 UPDATE doubled SET a = 2 WHERE id = 6;
 UPDATE doubled SET a = 7 WHERE id = 6 RETURNING old.id AS old_id, id, old.note;
 INSERT INTO doubled (a, note) VALUES (1, 'again') ON CONFLICT (id) DO UPDATE SET a = 5;
+MERGE INTO doubled USING (VALUES (2)) AS found(id) ON doubled.id = found.id WHEN MATCHED THEN UPDATE SET a = 5;
 INSERT INTO doubled (a, note) VALUES (1, 'taken'), (4, 'new') ON CONFLICT (id) DO UPDATE SET note = excluded.note;
 INSERT INTO doubled (a, note) VALUES (2, 'skipped'), (5, 'new'), (5, 'twice') ON CONFLICT DO NOTHING;
 SELECT * FROM doubled ORDER BY id;
