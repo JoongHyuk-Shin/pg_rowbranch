@@ -165,6 +165,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 			rowbranch_do_what_event_triggers_do(statement->utilityStmt);
 		if (alters_a_table)
 		{
+			rowbranch_refuse_what_outgrew_its_copy();
 			rowbranch_follow_what_is_drawn();
 			rowbranch_note_the_rows_rewritten();
 			rowbranch_renew_the_decisions();

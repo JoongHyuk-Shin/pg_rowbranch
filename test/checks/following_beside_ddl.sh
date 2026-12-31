@@ -171,6 +171,18 @@ PGAPPNAME=third q -c "begin" -c "lock table naming in share update exclusive mod
 q -c "$(until_it_is_so "exists (select from pg_locks where relation = 'naming'::regclass and mode = 'ShareUpdateExclusiveLock' and granted)")"
 beside "a key is followed above READ COMMITTED while the table it references is disabled" "select rowbranch.disable('named')" "$the_second_waits" "begin isolation level repeatable read; comment on table plain is 'beside a key'; commit"
 wait
+q > /dev/null <<SQL
+create domain bag as int[];
+create table top_parent (v16 bag);
+create table middle () inherits (top_parent);
+select format('create table joined (id int primary key, %s, v16 bag, unique nulls not distinct (%s, v16) deferrable)', string_agg(format('v%s int[]', n), ', '), string_agg(format('v%s', n), ', ')) from generate_series(1, 15) n \\gexec
+select rowbranch.enable('joined'), rowbranch.create_branch('j');
+SQL
+beside "the type of a column is changed through a parent that another session gives a child" "alter table joined inherit middle" "$the_second_waits" "do \$\$ begin
+  alter table top_parent alter v16 type int[];
+  raise exception 'the change was not refused';
+exception when feature_not_supported then if sqlerrm !~ 'under .joined_' then raise; end if;
+end \$\$"
 dropdb "$db"
 echo "following_beside_ddl: DDL that brings another table in step beside a second session: wrong=$wrong names=$names left_out_of_step_by_a_disable=$left written_after_the_column=$written kept_for_a_branch=$kept left_out_of_step_by_a_rewrite=$remade changed_on_a_branch_made_beside_a_rewrite=${checked//$'\n'/ }"
 if [ "$wrong" = 0 ] && [ "$names" = two,three ] && [ "$left" = 0 ] && [ "$written" = '1|2' ] && [ "$kept" = a1,b1 ] && [ "$remade" = "checks 0, not null 0, triggers 0" ] && [ "$checked" = $'1\nERROR:  23514' ]; then echo "following_beside_ddl: PASS"; else echo "following_beside_ddl: FAIL"; exit 1; fi

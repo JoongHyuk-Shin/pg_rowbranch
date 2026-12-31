@@ -265,6 +265,8 @@ RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('slots');
 
 CREATE DOMAIN bag AS integer[];
+CREATE TABLE sack (id integer PRIMARY KEY, v16 bag);
+SELECT rowbranch.enable('sack');
 SELECT format('CREATE TABLE %I (id integer PRIMARY KEY, place integer, %s, CONSTRAINT %s UNIQUE (place) DEFERRABLE, CONSTRAINT %s UNIQUE NULLS NOT DISTINCT (%s%s) DEFERRABLE);', named,
               string_agg(format('v%s %s', n, CASE n WHEN 15 THEN 'text' WHEN 16 THEN 'bag' ELSE 'integer[]' END), ', '), named || '_place', named || '_values', string_agg(format('v%s', n), ', ') FILTER (WHERE n < 17), last_one),
        format('INSERT INTO %I (id, place) VALUES (1, 1);', named), format('SELECT rowbranch.enable(%L);', named)
@@ -284,7 +286,12 @@ UPDATE wider SET v17 = '{1}' WHERE id = 2;
 RESET rowbranch.branch;
 SELECT rowbranch.merge('widths');
 SELECT id, place, v17 FROM wider ORDER BY id;
+CREATE SEQUENCE drawn_from;
+ALTER TABLE wide ADD COLUMN drawn double precision DEFAULT random(), ALTER COLUMN v16 TYPE integer[];
+ALTER TABLE wide ALTER COLUMN v16 TYPE integer[], ALTER COLUMN v15 TYPE bpchar COLLATE "C", ADD COLUMN drawn bigint DEFAULT nextval('drawn_from');
+ALTER TABLE wide ALTER COLUMN v15 TYPE text[] USING string_to_array(v15, ','), ALTER COLUMN v16 TYPE integer[];
 CREATE TABLE bags (v16 bag);
+ALTER TABLE sack INHERIT bags;
 ALTER TABLE wide INHERIT bags;
 SELECT format('CREATE TYPE row_of_bags AS (id integer, %s)', string_agg(format('v%s %s', n, CASE n WHEN 16 THEN 'bag' ELSE 'integer[]' END), ', ')),
        format('CREATE TABLE typed OF row_of_bags (PRIMARY KEY (id), CONSTRAINT typed_values UNIQUE NULLS NOT DISTINCT (%s) DEFERRABLE)', string_agg(format('v%s', n), ', ')) FROM generate_series(1, 16) AS n \gexec
@@ -293,6 +300,13 @@ SELECT rowbranch.enable('typed');
 ALTER TABLE wide ALTER COLUMN v15 TYPE text[] USING string_to_array(v15, ',');
 ALTER TABLE bags ALTER COLUMN v16 TYPE integer[];
 ALTER TYPE row_of_bags ALTER ATTRIBUTE v16 TYPE integer[] CASCADE;
+ALTER TABLE wider ADD CONSTRAINT wider_beside UNIQUE (v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17) DEFERRABLE;
+ALTER TABLE wider ADD COLUMN extra integer;
+ALTER TABLE wider ALTER COLUMN v15 TYPE text[] USING string_to_array(v15, ',');
+ALTER TABLE wider ALTER COLUMN v16 TYPE integer[];
+SELECT format('CREATE TABLE many (id integer PRIMARY KEY, %s, CONSTRAINT many_beside UNIQUE (%s) DEFERRABLE)', string_agg(format('v%s %s', n, CASE n WHEN 31 THEN 'bag' ELSE 'integer' END), ', '), string_agg(format('v%s', n), ', ')),
+       'SELECT rowbranch.enable(''many'')',
+       format('ALTER TABLE many ALTER COLUMN v31 TYPE integer[], ADD CONSTRAINT many_values UNIQUE NULLS NOT DISTINCT (%s) DEFERRABLE', string_agg(format('v%s', n), ', ')) FROM generate_series(1, 31) AS n \gexec
 SET rowbranch.branch = 'widths';
 INSERT INTO wide (id, place) VALUES (3, 3);
 INSERT INTO typed (id) VALUES (2);
@@ -340,6 +354,22 @@ INSERT INTO wide (id, place) VALUES (3, 3);
 INSERT INTO typed (id) VALUES (2);
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('widths');
+
+CREATE TABLE beside_them (id integer PRIMARY KEY, v integer);
+CREATE FUNCTION pg_temp.tables_asked() RETURNS bigint LANGUAGE sql AS $$
+    SELECT coalesce(sum(calls), 0) FROM pg_stat_xact_user_functions WHERE funcname = 'refuse_to_outgrow_a_copy'
+$$;
+SET track_functions = 'all';
+BEGIN;
+SELECT pg_temp.tables_asked() AS tables_asked \gset
+ALTER TABLE beside_them ALTER COLUMN v TYPE bigint;
+SELECT pg_temp.tables_asked() - :tables_asked AS tables_asked;
+SELECT pg_temp.tables_asked() AS tables_asked \gset
+ALTER TABLE bags ALTER COLUMN v16 TYPE text[] USING v16::text[];
+SELECT pg_temp.tables_asked() - :tables_asked AS tables_asked_through_a_parent;
+ROLLBACK;
+RESET track_functions;
+DROP TABLE beside_them;
 
 \setenv PGDATABASE :DBNAME
 CREATE TABLE public.enabled_since (id integer PRIMARY KEY, place integer UNIQUE DEFERRABLE INITIALLY DEFERRED);

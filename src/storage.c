@@ -81,6 +81,7 @@ PG_FUNCTION_INFO_V1(rowbranch_copy_check);
 PG_FUNCTION_INFO_V1(rowbranch_check_is_copied);
 PG_FUNCTION_INFO_V1(rowbranch_copy_index);
 PG_FUNCTION_INFO_V1(rowbranch_method_that_excludes);
+PG_FUNCTION_INFO_V1(rowbranch_class_of_a_constraint);
 PG_FUNCTION_INFO_V1(rowbranch_is_kept_by_known_code);
 PG_FUNCTION_INFO_V1(rowbranch_drop_copy);
 PG_FUNCTION_INFO_V1(rowbranch_hold_to_follow);
@@ -1227,6 +1228,12 @@ every_operator_is_of(ArrayType *operators, oidvector *classes, Oid access_method
 			return false;
 	}
 	return true;
+}
+
+Datum
+rowbranch_class_of_a_constraint(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_OID(GetDefaultOpClass(PG_GETARG_OID(0), BTREE_AM_OID));
 }
 
 Datum

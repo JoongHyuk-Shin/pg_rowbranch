@@ -1179,8 +1179,7 @@ case "$mutation" in
     sed -i "s/i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,\$/i.indoption, i.indexprs::text,/" pg_rowbranch--0.2.sql
     grep -c "concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption, i.indexprs::text,\$" pg_rowbranch--0.2.sql ;;
   oid_of_the_index_in_the_name_of_a_copy)
-    sed -i "s/concat_ws('\/', i.indkey, /concat_ws('\/', i.indexrelid, i.indkey, /" pg_rowbranch--0.2.sql
-    grep -c "concat_ws('/', i.indexrelid, i.indkey, " pg_rowbranch--0.2.sql ;;
+    in_function copies_wanted "concat_ws('/', i.indkey, " "concat_ws('/', i.indexrelid, i.indkey, " ;;
   copies_wanted_for_an_index_that_is_not_valid)
     sed -i 's/^     WHERE i.indrelid = tbl AND NOT i.indisprimary AND i.indisvalid$/     WHERE i.indrelid = tbl AND NOT i.indisprimary/' pg_rowbranch--0.2.sql
     grep -c '^     WHERE i.indrelid = tbl AND NOT i.indisprimary$' pg_rowbranch--0.2.sql ;;
@@ -1731,15 +1730,33 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   copy_of_a_deferrable_constraint_counts_included_arrays_twice)
     in_function columns_of_a_copy '(held_by.indkey::smallint[])[0:held_by.indnkeyatts - 1]' 'held_by.indkey::smallint[]' ;;
   constraint_outgrows_its_copy_beside_a_branch)
-    sed -i 's/^\tif (OidIsValid(outgrown) \&\& is_a_branch_there())$/\tif (false)/' src/rewrite.c
-    grep -c '^	if (false)$' src/rewrite.c ;;
+    in_function bring_in_step 'PERFORM rowbranch.refuse_to_outgrow_a_copy(e.relid) FROM unnest(out_of_step) e;' '' ;;
+  constraint_outgrows_its_copy_beside_a_default_that_differs_by_row)
+    in_function follow_columns_of 'PERFORM rowbranch.refuse_to_outgrow_a_copy(tbl);' '' ;;
+  constraint_outgrows_its_copy_when_its_rows_are_written_again)
+    OLD='rowbranch_refuse_what_outgrew_its_copy();' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   constraint_outgrows_its_copy_refused_without_a_branch)
-    sed -i 's/^\tif (OidIsValid(outgrown) \&\& is_a_branch_there())$/\tif (OidIsValid(outgrown))/' src/rewrite.c
-    grep -c '^	if (OidIsValid(outgrown))$' src/rewrite.c ;;
-  constraint_outgrows_its_copy_through_a_parent)
-    in_function constraint_that_outgrows_its_copy 'WHERE inhrelid = followed.oid' 'WHERE false' ;;
-  constraint_outgrows_its_copy_through_a_type)
-    in_function constraint_that_outgrows_its_copy 'WHERE c.oid = followed.oid' 'WHERE false' ;;
+    OLD='OidIsValid(outgrown) && is_a_branch_there()' NEW='OidIsValid(outgrown)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  constraint_outgrows_its_copy_by_one_column)
+    in_function constraint_that_outgrows_its_copy 'columns_of_a_copy(i, tbl, 0) >=' 'columns_of_a_copy(i, tbl, 0) >' ;;
+  constraint_outgrows_its_copy_by_one_column_when_its_rows_are_written_again)
+    in_function constraint_that_outgrows_its_copy 'columns_of_a_copy(i, layer, 2) >=' 'columns_of_a_copy(i, layer, 2) >' ;;
+  constraint_no_branch_keeps_taken_for_one_outgrown)
+    in_function constraint_that_outgrows_its_copy 'AND copy.conname = rowbranch.name_of_a_copy(' 'OR copy.conname = rowbranch.name_of_a_copy(' ;;
+  constraint_told_from_another_by_the_columns_of_its_copy)
+    in_function constraint_that_outgrows_its_copy 'AND copy.conname = rowbranch.name_of_a_copy(' 'AND copy.condeferrable AND (SELECT made.indnatts FROM pg_index made WHERE made.indexrelid = copy.conindid) = rowbranch.columns_of_a_copy(i, layer, 2) + 1 OR copy.conname = rowbranch.name_of_a_copy(' ;;
+  constraint_that_outgrows_its_copy_looked_for_by_its_new_types)
+    in_function constraint_that_outgrows_its_copy "kept_until_now.classes, kept_until_now.collations," "i.indclass, kept_until_now.collations," ;;
+  constraint_that_outgrows_its_copy_looked_for_by_its_new_collations)
+    in_function constraint_that_outgrows_its_copy "kept_until_now.classes, kept_until_now.collations," "kept_until_now.classes, i.indcollation," ;;
+  constraint_no_branch_keeps_taken_for_one_outgrown_by_its_rows)
+    in_function constraint_that_outgrows_its_copy 'w.indexrelid = i.indexrelid AND w.unique_among_live_rows)' 'w.indexrelid = i.indexrelid)' ;;
+  constraint_outgrows_its_copy_asked_of_the_first_table_alone)
+    in_function bring_in_step 'refuse_to_outgrow_a_copy(e.relid) FROM unnest(out_of_step) e' 'refuse_to_outgrow_a_copy(e.relid) FROM unnest(out_of_step[1:1]) e' ;;
+  constraint_outgrows_its_copy_noted_where_the_type_alone_changes)
+    OLD='			note_what_outgrows_its_copy(rewrite.table_oid);' NEW='			if (list_length(alter->cmds) == 1) note_what_outgrows_its_copy(rewrite.table_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  constraint_outgrows_its_copy_asked_of_every_table)
+    in_function bring_in_step 'refuse_to_outgrow_a_copy(e.relid) FROM unnest(out_of_step) e' 'refuse_to_outgrow_a_copy(e.relid) FROM unnest(tables) e' ;;
   older_snapshot_asks_about_an_index_it_does_not_show)
     sed -i 's/^\t\tif (!shows_the_index(GetActiveSnapshot(), question->index_oid))$/\t\tif (false)/' src/deferred.c
     grep -c '^		if (false)$' src/deferred.c ;;

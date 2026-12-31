@@ -107,7 +107,11 @@ static const Beside relations_beside[RELATIONS_BESIDE] = {
 
 RowbranchRewrite rowbranch_rewrite = {0};
 
-static void refuse_to_outgrow_a_copy(AlterTableStmt *alter);
+PG_FUNCTION_INFO_V1(rowbranch_refuse_to_outgrow_a_copy);
+
+static void note_what_outgrows_its_copy(Oid table_oid);
+static Oid	constraint_that_outgrows_its_copy(Oid table_oid, Oid layer_oid, bool is_ahead_of_the_table);
+static void refuse_to_outgrow(Oid table_oid, char *constraint_name);
 static void keep_the_decisions(Rewrite *rewrite);
 static void note_drawing(Oid table_oid);
 static void draw_for(RowbranchDrawing *drawing);
@@ -160,7 +164,6 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 	bool		passed;
 
 	rowbranch_rewrite = (RowbranchRewrite) {.watch = rowbranch_rewrite.watch,.drawing = rowbranch_rewrite.drawing};
-	refuse_to_outgrow_a_copy(alter);
 	if (alter->objtype != OBJECT_TABLE || !may_rewrite(alter))
 		return;
 	rewrite.table_oid = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));
@@ -205,7 +208,10 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 		if (raised != NULL && is_of_the_server(raised))
 			ReThrowError(raised);
 		if (raised == NULL)
+		{
 			follow(rewrite.table_oid);
+			note_what_outgrows_its_copy(rewrite.table_oid);
+		}
 		else if (run_apart(&rewrite, NIL, false) == NULL)
 			raise_for_the_reader(&rewrite, raised, readers);
 	}
@@ -228,38 +234,46 @@ rowbranch_note_the_rows_rewritten(void)
 }
 
 static void
-refuse_to_outgrow_a_copy(AlterTableStmt *alter)
+note_what_outgrows_its_copy(Oid table_oid)
 {
-	Oid			argument_types[3] = {REGCLASSOID, TEXTARRAYOID, OIDARRAYOID};
-	Datum		arguments[3];
-	Datum	   *retyped = palloc(sizeof(Datum) * list_length(alter->cmds));
-	Datum	   *new_types = palloc(sizeof(Datum) * list_length(alter->cmds));
-	int			columns = 0;
-	Oid			altered;
-	Oid			outgrown;
+	Oid			outgrown = constraint_that_outgrows_its_copy(table_oid, relation_beside(&relations_beside[1], table_oid), true);
 
-	foreach_node(AlterTableCmd, command, alter->cmds)
-	{
-		Type		new_type = command->subtype == AT_AlterColumnType ? LookupTypeName(NULL, castNode(ColumnDef, command->def)->typeName, NULL, true) : NULL;
+	if (OidIsValid(outgrown))
+		namestrcpy(&rowbranch_rewrite.outgrown, get_rel_name(outgrown));
+}
 
-		if (new_type == NULL)
-			continue;
-		retyped[columns] = CStringGetTextDatum(command->name);
-		new_types[columns++] = ObjectIdGetDatum(typeTypeId(new_type));
-		ReleaseSysCache(new_type);
-	}
-	if (columns == 0)
-		return;
-	altered = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));
-	if (!OidIsValid(altered))
-		return;
-	arguments[0] = ObjectIdGetDatum(altered);
-	arguments[1] = PointerGetDatum(construct_array_builtin(retyped, columns, TEXTOID));
-	arguments[2] = PointerGetDatum(construct_array_builtin(new_types, columns, OIDOID));
-	outgrown = DatumGetObjectId(rowbranch_call_as_the_owner_of_the_schema("constraint_that_outgrows_its_copy", 3, argument_types, arguments));
+void
+rowbranch_refuse_what_outgrew_its_copy(void)
+{
+	if (NameStr(rowbranch_rewrite.outgrown)[0] != '\0')
+		refuse_to_outgrow(rowbranch_rewrite.followed, NameStr(rowbranch_rewrite.outgrown));
+}
+
+Datum
+rowbranch_refuse_to_outgrow_a_copy(PG_FUNCTION_ARGS)
+{
+	Oid			table_oid = PG_GETARG_OID(0);
+	Oid			outgrown = constraint_that_outgrows_its_copy(table_oid, relation_beside(&relations_beside[1], table_oid), false);
+
 	if (OidIsValid(outgrown) && is_a_branch_there())
-		rowbranch_refuse_beside_a_branch(IndexGetRelation(outgrown, false), psprintf("change the type of a column under \"%s\" to an array", get_rel_name(outgrown)),
-										 "A DEFERRABLE UNIQUE NULLS NOT DISTINCT constraint cannot hold on a branch where it has 32 columns or more, each key column of an array type counted twice. To give it up, drop it first in a statement of its own.");
+		refuse_to_outgrow(table_oid, get_rel_name(outgrown));
+	PG_RETURN_VOID();
+}
+
+static Oid
+constraint_that_outgrows_its_copy(Oid table_oid, Oid layer_oid, bool is_ahead_of_the_table)
+{
+	Oid			argument_types[3] = {REGCLASSOID, REGCLASSOID, BOOLOID};
+	Datum		arguments[3] = {ObjectIdGetDatum(table_oid), ObjectIdGetDatum(layer_oid), BoolGetDatum(is_ahead_of_the_table)};
+
+	return DatumGetObjectId(rowbranch_call_as_the_owner_of_the_schema("constraint_that_outgrows_its_copy", 3, argument_types, arguments));
+}
+
+static void
+refuse_to_outgrow(Oid table_oid, char *constraint_name)
+{
+	rowbranch_refuse_beside_a_branch(table_oid, psprintf("change the type of a column under \"%s\" to an array", constraint_name),
+									 "A DEFERRABLE UNIQUE NULLS NOT DISTINCT constraint cannot hold on a branch where it has 32 columns or more, each key column of an array type counted twice. To give it up, drop it first in a statement of its own.");
 }
 
 static void

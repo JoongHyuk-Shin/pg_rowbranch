@@ -110,6 +110,7 @@ typedef struct RowbranchRewrite
 	bool		is_beside_the_table;
 	RelFileNumber stored_in;
 	const char *hint;
+	NameData	outgrown;
 	uint64		rows_kept_before;
 	char	   *decisions_kept;
 	RowbranchWatch *watch;
@@ -214,6 +215,7 @@ extern void rowbranch_note_rewritten(Oid relation_oid, CommandId before);
 extern bool rowbranch_is_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber stamp_seq, AttrNumber stamp_xid, const RowbranchPin *pin);
 extern bool rowbranch_pass_the_gate(bool passes);
 extern void rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_string);
+extern void rowbranch_refuse_what_outgrew_its_copy(void);
 extern void rowbranch_note_the_rows_rewritten(void);
 extern void rowbranch_run_utility(const RowbranchUtilityCall *call);
 extern void rowbranch_renew_the_decisions(void);

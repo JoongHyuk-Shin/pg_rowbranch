@@ -347,6 +347,9 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_copy_index';
 CREATE FUNCTION rowbranch.method_that_excludes(operators oid[], classes oidvector, access_method oid) RETURNS name
 LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_method_that_excludes';
 
+CREATE FUNCTION rowbranch.class_of_a_constraint(over_type oid) RETURNS oid
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_class_of_a_constraint';
+
 CREATE FUNCTION rowbranch.is_kept_by_known_code(held_by regclass) RETURNS boolean
 LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_is_kept_by_known_code';
 
@@ -362,24 +365,28 @@ LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_hold_if_free';
 CREATE FUNCTION rowbranch.table_is_held(tbl regclass) RETURNS boolean
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_table_is_held';
 
-CREATE FUNCTION rowbranch.columns_of_a_copy(held_by pg_index, retyped text[], new_types oid[]) RETURNS bigint
+CREATE FUNCTION rowbranch.columns_of_a_copy(held_by pg_index, typed regclass, fixed integer) RETURNS bigint
 LANGUAGE sql STABLE AS $$
     SELECT held_by.indnatts + CASE WHEN held_by.indnullsnotdistinct AND NOT held_by.indimmediate
-                                   THEN (SELECT count(*) FROM pg_attribute a JOIN pg_type t ON t.oid = coalesce(new_types[array_position(retyped, a.attname::text)], a.atttypid)
-                                          WHERE a.attrelid = held_by.indrelid AND a.attnum = ANY ((held_by.indkey::smallint[])[0:held_by.indnkeyatts - 1]) AND t.typarray = 0)
+                                   THEN (SELECT count(*) FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
+                                          WHERE a.attrelid = typed AND a.attnum - fixed = ANY ((held_by.indkey::smallint[])[0:held_by.indnkeyatts - 1]) AND t.typarray = 0)
                                    ELSE 0 END
+$$;
+
+CREATE FUNCTION rowbranch.name_of_a_copy(relation_beside name, copied text) RETURNS name
+LANGUAGE sql STABLE AS $$
+    SELECT (relation_beside || '_copy_' || substr(encode(sha256(convert_to(copied, 'UTF8')), 'hex'), 1, 32))::name
 $$;
 
 CREATE FUNCTION rowbranch.copies_wanted(tbl regclass, history regclass, layer regclass, layer_history regclass)
 RETURNS TABLE (indexrelid oid, beside oid, named name, unique_among_live_rows boolean, excludes_by name)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     SELECT i.indexrelid, relation_beside.oid,
-           (relation_beside.relname || '_copy_' ||
-            substr(encode(sha256(convert_to(concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,
-                                                      CASE WHEN held.on_a_branch AND relation_beside.oid = layer
-                                                           THEN concat_ws('/', coalesce(held.excludes_by, 'unique'), i.indnullsnotdistinct, i.indpred::text, held.operators) END,
-                                                      CASE WHEN held.on_a_branch AND relation_beside.oid = layer AND NOT i.indimmediate THEN 'deferrable' END),
-                                            'UTF8')), 'hex'), 1, 32))::name,
+           rowbranch.name_of_a_copy(relation_beside.relname,
+               concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption, CASE WHEN NOT (held.on_a_branch AND relation_beside.oid = layer) THEN c.reloptions END, i.indexprs::text,
+                         CASE WHEN held.on_a_branch AND relation_beside.oid = layer
+                              THEN concat_ws('/', coalesce(held.excludes_by, 'unique'), i.indnullsnotdistinct, i.indpred::text, held.operators) END,
+                         CASE WHEN held.on_a_branch AND relation_beside.oid = layer AND NOT i.indimmediate THEN 'deferrable' END)),
            held.on_a_branch AND relation_beside.oid = layer,
            CASE WHEN held.on_a_branch AND relation_beside.oid = layer THEN held.excludes_by END
       FROM pg_index i
@@ -388,7 +395,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       LEFT JOIN LATERAL (SELECT rowbranch.method_that_excludes(k.conexclop, i.indclass, c.relam), k.conexclop::text
                            FROM pg_constraint k WHERE k.conrelid = tbl AND k.conindid = i.indexrelid AND k.contype = 'x') AS excluding(excludes_by, operators) ON i.indisexclusion
      CROSS JOIN LATERAL (SELECT (i.indisunique AND NOT i.indisexclusion OR excluding.excludes_by IS NOT NULL)
-                                AND rowbranch.columns_of_a_copy(i, '{}', '{}') < current_setting('max_index_keys')::integer
+                                AND rowbranch.columns_of_a_copy(i, tbl, 0) < current_setting('max_index_keys')::integer
                                 AND concat(i.indexprs::text, i.indpred::text) !~ ':varattno 0 ',
                                 CASE WHEN i.indimmediate OR i.indisexclusion THEN excluding.excludes_by ELSE 'btree' END, excluding.operators) AS held(on_a_branch, excludes_by, operators)
      WHERE i.indrelid = tbl AND NOT i.indisprimary AND i.indisvalid
@@ -487,6 +494,7 @@ $$;
 CREATE FUNCTION rowbranch.follow_columns_of(tbl regclass) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
+    PERFORM rowbranch.refuse_to_outgrow_a_copy(tbl);
     PERFORM rowbranch.follow_columns(e) FROM rowbranch.enabled e WHERE e.relid = tbl;
 END
 $$;
@@ -1039,23 +1047,27 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.constraint_that_outgrows_its_copy(altered regclass, retyped text[], new_types oid[]) RETURNS oid
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+CREATE FUNCTION rowbranch.constraint_that_outgrows_its_copy(tbl regclass, layer regclass, is_ahead_of_the_table boolean) RETURNS oid
+LANGUAGE sql SET search_path = pg_catalog, pg_temp AS $$
     SELECT coalesce(min(i.indexrelid), 0)
-      FROM rowbranch.enabled e
-     CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
-      JOIN pg_index i ON i.indexrelid = w.indexrelid
-     WHERE altered IN (WITH RECURSIVE followed(oid) AS (
-                           SELECT e.relid::oid
-                           UNION
-                           SELECT above.oid
-                             FROM followed
-                            CROSS JOIN LATERAL (SELECT inhparent FROM pg_inherits WHERE inhrelid = followed.oid
-                                                UNION ALL
-                                                SELECT t.typrelid FROM pg_class c JOIN pg_type t ON t.oid = c.reloftype WHERE c.oid = followed.oid) AS above(oid))
-                       SELECT followed.oid FROM followed)
-       AND w.unique_among_live_rows AND rowbranch.columns_of_a_copy(i, retyped, new_types) >= current_setting('max_index_keys')::integer
+      FROM pg_index i
+     WHERE i.indrelid = tbl AND i.indnullsnotdistinct AND NOT i.indimmediate
+       AND CASE WHEN is_ahead_of_the_table
+                THEN rowbranch.columns_of_a_copy(i, layer, 2) >= current_setting('max_index_keys')::integer
+                     AND EXISTS (SELECT 1 FROM rowbranch.copies_wanted(tbl, NULL, layer, NULL) w WHERE w.indexrelid = i.indexrelid AND w.unique_among_live_rows)
+                ELSE rowbranch.columns_of_a_copy(i, tbl, 0) >= current_setting('max_index_keys')::integer
+                     AND EXISTS (SELECT 1
+                                   FROM pg_class beside
+                                  CROSS JOIN LATERAL (SELECT string_agg(rowbranch.class_of_a_constraint(a.atttypid)::text, ' ' ORDER BY key.place), string_agg(a.attcollation::text, ' ' ORDER BY key.place)
+                                                        FROM unnest((i.indkey::smallint[])[0:i.indnkeyatts - 1]) WITH ORDINALITY AS key(attnum, place)
+                                                        JOIN pg_attribute a ON a.attrelid = layer AND a.attnum = key.attnum + 2) AS kept_until_now(classes, collations)
+                                   JOIN pg_constraint copy ON copy.conrelid = layer
+                                    AND copy.conname = rowbranch.name_of_a_copy(beside.relname, concat_ws('/', i.indkey, kept_until_now.classes, kept_until_now.collations, i.indoption, 'btree', true, 'deferrable'))
+                                  WHERE beside.oid = layer) END
 $$;
+
+CREATE FUNCTION rowbranch.refuse_to_outgrow_a_copy(tbl regclass) RETURNS void
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_refuse_to_outgrow_a_copy';
 
 CREATE FUNCTION rowbranch.pins_read(tbl regclass) RETURNS TABLE (name text, is_tag boolean, layer integer, layer_read integer, seq bigint, xid xid8, snapshot pg_snapshot)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -1249,6 +1261,7 @@ BEGIN
     out_of_step := ARRAY(SELECT e FROM rowbranch.tables_to_look_at(tables) e);
     IF cardinality(out_of_step) > 0 THEN
         out_of_step := ARRAY(SELECT e FROM unnest(out_of_step) e WHERE rowbranch.is_out_of_step(e) ORDER BY e.relid::oid);
+        PERFORM rowbranch.refuse_to_outgrow_a_copy(e.relid) FROM unnest(out_of_step) e;
         IF NOT ahead_of_a_branch AND EXISTS (SELECT 1 FROM unnest(out_of_step) e WHERE rowbranch.is_asked_of_the_branches(e, may_add_a_key)) THEN
             LOCK TABLE rowbranch.branch_list IN SHARE MODE;
         END IF;
@@ -3637,11 +3650,11 @@ REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean
 REVOKE EXECUTE ON FUNCTION rowbranch.answered_changes_sql(regclass, text, text, text, oid, boolean), rowbranch.computes_from_rows(regclass), rowbranch.copy_rows(regclass, tid[], integer, oid, text), rowbranch.changes_of_the_source_sql(regclass, text, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text), rowbranch.image_of(record) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_rows_of(regclass, integer, boolean), rowbranch.alter_as_the_owner(regclass, text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.constraint_that_outgrows_its_copy(regclass, text[], oid[]), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.constraint_that_outgrows_its_copy(regclass, regclass, boolean), rowbranch.refuse_to_outgrow_a_copy(regclass), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, text, text, regclass[]), rowbranch.record_history(), rowbranch.record_truncate(),rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.take_pin_of_a_tag(), rowbranch.oids_of_enabled_tables(), rowbranch.next_layer(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text), rowbranch.refuse_values_left_to_the_commit(text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[], oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(rowbranch.enabled[], boolean), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid), rowbranch.branches_near_main(rowbranch.enabled, boolean) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.is_cast_on_assignment(oid, oid), rowbranch.keys_out_of_step(rowbranch.enabled[]), rowbranch.expressions_are_copied(pg_node_tree, pg_node_tree, pg_node_tree, pg_node_tree), rowbranch.expressions_out_of_step(rowbranch.enabled[]), rowbranch.tables_to_look_at(rowbranch.enabled[]), rowbranch.is_out_of_step(rowbranch.enabled), rowbranch.is_asked_of_the_branches(rowbranch.enabled, boolean), rowbranch.keys_not_asked_yet(rowbranch.enabled), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_columns_of(regclass), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(oid[], oidvector, oid), rowbranch.is_kept_by_known_code(regclass), rowbranch.drop_copy(regclass, regclass), rowbranch.hold_to_follow(regclass), rowbranch.hold_if_free(regclass, regclass), rowbranch.table_is_held(regclass), rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.leave_applied_row_out(), rowbranch.leave_applied_rows_out(), rowbranch.session_branch(), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.is_cast_on_assignment(oid, oid), rowbranch.keys_out_of_step(rowbranch.enabled[]), rowbranch.expressions_are_copied(pg_node_tree, pg_node_tree, pg_node_tree, pg_node_tree), rowbranch.expressions_out_of_step(rowbranch.enabled[]), rowbranch.tables_to_look_at(rowbranch.enabled[]), rowbranch.is_out_of_step(rowbranch.enabled), rowbranch.is_asked_of_the_branches(rowbranch.enabled, boolean), rowbranch.keys_not_asked_yet(rowbranch.enabled), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_columns_of(regclass), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(oid[], oidvector, oid), rowbranch.class_of_a_constraint(oid), rowbranch.is_kept_by_known_code(regclass), rowbranch.drop_copy(regclass, regclass), rowbranch.hold_to_follow(regclass), rowbranch.hold_if_free(regclass, regclass), rowbranch.table_is_held(regclass), rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.leave_applied_row_out(), rowbranch.leave_applied_rows_out(), rowbranch.session_branch(), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer) FROM PUBLIC;
 
 CREATE EVENT TRIGGER rowbranch_keep_in_step ON ddl_command_end
     EXECUTE FUNCTION rowbranch.keep_in_step();
