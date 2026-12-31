@@ -1337,6 +1337,35 @@ SELECT rowbranch.drop_branch('room'), rowbranch.drop_branch('office');
              | 
 (1 row)
 
+ALTER TABLE desks ADD COLUMN note text;
+INSERT INTO desks VALUES (11, 110), (12, 120);
+SELECT rowbranch.create_branch('office');
+ create_branch 
+---------------
+ 
+(1 row)
+
+DELETE FROM desks WHERE id = 11;
+UPDATE desks SET seat = 110 WHERE id = 12;
+INSERT INTO papers VALUES (12, 110);
+SET rowbranch.branch = 'office';
+UPDATE desks SET note = 'kept' WHERE id = 11;
+UPDATE desks SET seat = 125 WHERE id = 12;
+SELECT count(rowbranch.resolve('main', tbl, pk, 'mine')) AS decided FROM rowbranch.conflicts_from('main');
+ decided 
+---------
+       2
+(1 row)
+
+SELECT rowbranch.merge_from('main');
+ERROR:  update or delete on table "desks" violates foreign key constraint "papers_seat_fkey" on table "papers"
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('office');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 CREATE TABLE boxes (id integer PRIMARY KEY, number integer UNIQUE, note text);
 CREATE TABLE labels (id integer PRIMARY KEY, number integer REFERENCES boxes (number));
 INSERT INTO boxes SELECT n, n FROM generate_series(1, 20000) AS n;

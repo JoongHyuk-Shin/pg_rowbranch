@@ -3394,7 +3394,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   every_parent_locked_by_a_merge_into_a_branch)
     in_function parents_before_merging 'changed_parents, held.confrelid::regclass::text)' "changed_parents, format('(SELECT * FROM %s)', held.confrelid::regclass))" ;;
   parents_that_kept_their_value_looked_up)
-    in_function parents_giving_way_sql 'WHERE NOT x.rb_gone AND %s' 'WHERE NOT x.rb_gone AND (true OR %s)' ;;
+    in_function parents_giving_way_sql 'WHERE NOT x.rb_gone AND (' 'WHERE NOT x.rb_gone AND (true OR ' ;;
+  child_of_a_deleted_parent_taken_by_the_kept_one)
+    in_function take_from_source ", or_where => 'x.rb_parent IS NOT DISTINCT FROM NULL'" '' ;;
   parents_compared_with_every_other_one)
     in_function parents_giving_way_sql 'rowbranch.same_key((x.rb_now)' 'rowbranch.same_value((x.rb_now)' ;;
   child_taken_along_to_another_parent)

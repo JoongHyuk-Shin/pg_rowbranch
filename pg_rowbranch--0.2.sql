@@ -3245,11 +3245,11 @@ LANGUAGE sql STABLE STRICT AS $$
                   rowbranch.key_list(held.conrelid, 'rowbranch.same_key(o.%1$I, fk.%1$I)', ' AND '), rowbranch.differs_in_columns_sql(held.conrelid, held.conkey, 'o.%I', 'fk.%I')) END
 $$;
 
-CREATE FUNCTION rowbranch.parents_giving_way_sql(held pg_constraint, kept_changes text, parents text) RETURNS text
+CREATE FUNCTION rowbranch.parents_giving_way_sql(held pg_constraint, kept_changes text, parents text, or_where text DEFAULT 'false') RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT format('SELECT pk.* FROM %I x JOIN %s pk ON %s WHERE NOT x.rb_gone AND %s AND NOT (%s)', kept_changes, parents,
+    SELECT format('SELECT pk.* FROM %I x JOIN %s pk ON %s WHERE NOT x.rb_gone AND (%s OR %s) AND NOT (%s)', kept_changes, parents,
                   (SELECT string_agg(format('rowbranch.same_key((x.rb_now).%1$I, pk.%1$I)', a.attname), ' AND ') FROM pg_attribute a WHERE a.attrelid = held.confrelid AND a.attnum = ANY (held.confkey)),
-                  rowbranch.differs_in_columns_sql(held.confrelid, held.confkey, '(x.rb_was).%I', '(x.rb_now).%I'),
+                  or_where, rowbranch.differs_in_columns_sql(held.confrelid, held.confkey, '(x.rb_was).%I', '(x.rb_now).%I'),
                   rowbranch.key_list(held.confrelid, 'rowbranch.same_key(pk.%1$I, (x.rb_now).%1$I)', ' AND '))
 $$;
 
@@ -3630,7 +3630,7 @@ BEGIN
             giver_of := giver_of || taker.source::text;
             children_of := children_of || rowbranch.keep_parents(held, rowbranch.children_and_parents_sql(
                 held, given.children_of_the_source, rowbranch.keep_parents(held, rowbranch.parents_giving_way_sql(
-                    held, kept_of[array_position(changed_by_the_taker, held.confrelid)], '(' || given.parents_of_the_source || ')')), given.children));
+                    held, kept_of[array_position(changed_by_the_taker, held.confrelid)], '(' || given.parents_of_the_source || ')', or_where => 'x.rb_parent IS NOT DISTINCT FROM NULL')), given.children));
         END IF;
     END LOOP;
     IF EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE taker.layer = ANY (b.layers_under)) THEN
