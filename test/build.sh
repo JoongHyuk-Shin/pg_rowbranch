@@ -1731,34 +1731,24 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function columns_of_a_copy ' AND t.typarray = 0)' ' AND false)' ;;
   copy_of_a_deferrable_constraint_counts_included_arrays_twice)
     in_function columns_of_a_copy '(held_by.indkey::smallint[])[0:held_by.indnkeyatts - 1]' 'held_by.indkey::smallint[]' ;;
-  constraint_outgrows_its_copy_beside_a_branch)
-    in_function bring_in_step 'PERFORM rowbranch.refuse_to_outgrow_a_copy(e.relid) FROM unnest(out_of_step) e;' '' ;;
-  constraint_outgrows_its_copy_beside_a_default_that_differs_by_row)
-    in_function follow_columns_of 'PERFORM rowbranch.refuse_to_outgrow_a_copy(tbl);' '' ;;
-  constraint_outgrows_its_copy_when_its_rows_are_written_again)
-    OLD='rowbranch_refuse_what_outgrew_its_copy();' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
-  constraint_outgrows_its_copy_refused_without_a_branch)
-    OLD='OidIsValid(outgrown) && is_a_branch_there()' NEW='OidIsValid(outgrown)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  constraint_loses_its_copy_beside_a_branch)
+    OLD='		rowbranch_note_a_copy_lost(object_oid);' NEW='		(void) object_oid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  constraint_dropped_by_the_statement_taken_for_one_that_loses_its_copy)
+    OLD='(((ObjectAccessDrop *) argument)->dropflags & PERFORM_DELETION_INTERNAL) != 0' NEW='argument != NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  constraint_loses_its_copy_when_its_rows_are_written_again)
+    OLD='		note_a_copy_dropped(copy.objectId);' NEW='		(void) note_a_copy_dropped;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  constraint_loses_its_copy_refused_without_a_branch)
+    OLD='constraint_lost == NULL || !is_a_branch_there()' NEW='constraint_lost == NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  constraint_no_branch_keeps_taken_for_one_that_loses_its_copy)
+    OLD='!OidIsValid(get_relname_relid(copy_name, get_namespace_oid("rowbranch_storage", false)))' NEW='copy_name[0] == 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  constraint_loses_its_copy_to_the_class_of_its_last_column_alone)
+    OLD='is_of_another |= GetDefaultOpClass(' NEW='is_of_another = GetDefaultOpClass(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  exclusion_constraint_asked_for_the_default_classes_of_its_columns)
+    OLD=' || get_constraint_type(constraint_oid) != CONSTRAINT_UNIQUE' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   constraint_outgrows_its_copy_by_one_column)
-    in_function constraint_that_outgrows_its_copy 'columns_of_a_copy(i, tbl, 0) >=' 'columns_of_a_copy(i, tbl, 0) >' ;;
-  constraint_outgrows_its_copy_by_one_column_when_its_rows_are_written_again)
-    in_function constraint_that_outgrows_its_copy 'columns_of_a_copy(i, layer, 2) >=' 'columns_of_a_copy(i, layer, 2) >' ;;
-  constraint_no_branch_keeps_taken_for_one_outgrown)
-    in_function constraint_that_outgrows_its_copy 'AND copy.conname = rowbranch.name_of_a_copy(' 'OR copy.conname = rowbranch.name_of_a_copy(' ;;
-  constraint_told_from_another_by_the_columns_of_its_copy)
-    in_function constraint_that_outgrows_its_copy 'AND copy.conname = rowbranch.name_of_a_copy(' 'AND copy.condeferrable AND (SELECT made.indnatts FROM pg_index made WHERE made.indexrelid = copy.conindid) = rowbranch.columns_of_a_copy(i, layer, 2) + 1 OR copy.conname = rowbranch.name_of_a_copy(' ;;
-  constraint_that_outgrows_its_copy_looked_for_by_its_new_types)
-    in_function constraint_that_outgrows_its_copy "kept_until_now.classes, kept_until_now.collations," "i.indclass, kept_until_now.collations," ;;
-  constraint_that_outgrows_its_copy_looked_for_by_its_new_collations)
-    in_function constraint_that_outgrows_its_copy "kept_until_now.classes, kept_until_now.collations," "kept_until_now.classes, i.indcollation," ;;
-  constraint_no_branch_keeps_taken_for_one_outgrown_by_its_rows)
-    in_function constraint_that_outgrows_its_copy 'w.indexrelid = i.indexrelid AND w.unique_among_live_rows)' 'w.indexrelid = i.indexrelid)' ;;
-  constraint_outgrows_its_copy_asked_of_the_first_table_alone)
-    in_function bring_in_step 'refuse_to_outgrow_a_copy(e.relid) FROM unnest(out_of_step) e' 'refuse_to_outgrow_a_copy(e.relid) FROM unnest(out_of_step[1:1]) e' ;;
-  constraint_outgrows_its_copy_noted_where_the_type_alone_changes)
-    OLD='			note_what_outgrows_its_copy(rewrite.table_oid);' NEW='			if (list_length(alter->cmds) == 1) note_what_outgrows_its_copy(rewrite.table_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
-  constraint_outgrows_its_copy_asked_of_every_table)
-    in_function bring_in_step 'refuse_to_outgrow_a_copy(e.relid) FROM unnest(out_of_step) e' 'refuse_to_outgrow_a_copy(e.relid) FROM unnest(tables) e' ;;
+    in_function copy_lost_with 'columns_of_a_copy(i, i.indrelid, 0) >=' 'columns_of_a_copy(i, i.indrelid, 0) >' ;;
+  constraint_outgrows_its_copy_by_the_types_it_had_ahead_of_the_statement)
+    in_function copy_lost_with 'LANGUAGE sql SET' 'LANGUAGE sql STABLE SET' ;;
   enabled_tables_joined_one_by_one)
     in_function bring_in_step 'FROM rowbranch.enabled_tables())' 'FROM rowbranch.enabled)' ;;
   enabled_tables_found_by_a_scan_of_pg_class)
@@ -5165,9 +5155,6 @@ BEGIN
   cast_to_a_type_that_is_not_there)
     OLD='	rowbranch_require_type(to_type);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
-  class_of_a_type_that_is_not_there)
-    OLD='	rowbranch_require_type(PG_GETARG_OID(0));
-	PG_RETURN_OID' NEW='	PG_RETURN_OID' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   type_that_is_not_there_compared_by_names)
     OLD='	rowbranch_require_type(PG_GETARG_OID(0));
 	PG_RETURN_BOOL' NEW='	PG_RETURN_BOOL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/keys.c ;;

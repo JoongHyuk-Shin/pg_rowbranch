@@ -119,7 +119,10 @@ typedef struct RowbranchRewrite
 	bool		is_beside_the_table;
 	RelFileNumber stored_in;
 	const char *hint;
-	NameData	outgrown;
+	List	   *copies_dropped;
+	char	   *constraint_lost;
+	Oid			loses_it_in;
+	bool		is_lost_to_a_class;
 	uint64		rows_kept_before;
 	char	   *decisions_kept;
 	RowbranchWatch *watch;
@@ -233,7 +236,8 @@ extern Snapshot rowbranch_snapshot_ahead_of_the_pins(bool waits, TransactionId *
 extern uint64 rowbranch_delete_what_is_not_read(Oid table_oid, Snapshot ahead_of_the_pins, TransactionId seen_by_every_pin, bool waits);
 extern bool rowbranch_pass_the_gate(bool passes);
 extern void rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_string);
-extern void rowbranch_refuse_what_outgrew_its_copy(void);
+extern void rowbranch_note_a_copy_lost(Oid index_oid);
+extern void rowbranch_refuse_to_lose_a_copy(void);
 extern void rowbranch_note_the_rows_rewritten(void);
 extern void rowbranch_run_utility(const RowbranchUtilityCall *call);
 extern void rowbranch_renew_the_decisions(void);

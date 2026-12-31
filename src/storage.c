@@ -87,7 +87,6 @@ PG_FUNCTION_INFO_V1(rowbranch_copy_check);
 PG_FUNCTION_INFO_V1(rowbranch_check_is_copied);
 PG_FUNCTION_INFO_V1(rowbranch_copy_index);
 PG_FUNCTION_INFO_V1(rowbranch_method_that_excludes);
-PG_FUNCTION_INFO_V1(rowbranch_class_of_a_constraint);
 PG_FUNCTION_INFO_V1(rowbranch_is_kept_by_known_code);
 PG_FUNCTION_INFO_V1(rowbranch_drop_copy);
 PG_FUNCTION_INFO_V1(rowbranch_hold_to_follow);
@@ -166,6 +165,7 @@ static bool every_class_is_known(HeapTuple index);
 static bool every_type_is_known(HeapTuple index);
 static bool is_known_type(Oid type_oid, bool of_an_extension_too);
 static bool is_known_object(Oid catalog, Oid object, bool of_an_extension_too);
+static void note_a_copy_dropped(Oid copy_oid);
 static AttrMap *places_beside(Relation table, Relation index, Oid beside_oid);
 static void add_columns_read_by(HeapTuple index, AttrNumber stored_as, Bitmapset **columns_read);
 static void require_columns_beside(Relation table, Bitmapset *columns_read, Relation beside, int fixed);
@@ -499,6 +499,8 @@ follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, in
 	if (previous_object_access_hook)
 		previous_object_access_hook(access, class_oid, object_oid, sub_id, argument);
 	rowbranch_note_what_is_done(access, class_oid, object_oid, argument);
+	if (access == OAT_DROP && class_oid == RelationRelationId && sub_id == 0 && (((ObjectAccessDrop *) argument)->dropflags & PERFORM_DELETION_INTERNAL) != 0)
+		rowbranch_note_a_copy_lost(object_oid);
 	if (access == OAT_POST_CREATE && class_oid == AttrDefaultRelationId)
 		refuse_stored_expression_that_reads_tableoid(object_oid, sub_id);
 	if (access == OAT_POST_ALTER && class_oid == TriggerRelationId)
@@ -1136,11 +1138,22 @@ rowbranch_drop_copy(PG_FUNCTION_ARGS)
 		PG_RETURN_VOID();
 	rowbranch_require_own_storage_table(beside_oid, table_oid, NO_FIXED_COLUMN);
 	LockRelationOid(beside_oid, AccessExclusiveLock);
+	if (rowbranch_rewrite.is_beside_the_table)
+		note_a_copy_dropped(copy.objectId);
 	if (OidIsValid(constraint_oid))
 		ObjectAddressSet(copy, ConstraintRelationId, constraint_oid);
 	if (OidIsValid(constraint_oid) || SearchSysCacheExists1(RELOID, ObjectIdGetDatum(copy.objectId)))
 		performDeletion(&copy, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
 	PG_RETURN_VOID();
+}
+
+static void
+note_a_copy_dropped(Oid copy_oid)
+{
+	MemoryContext caller_context = MemoryContextSwitchTo(TopTransactionContext);
+
+	rowbranch_rewrite.copies_dropped = lappend(rowbranch_rewrite.copies_dropped, makeString(get_rel_name(copy_oid)));
+	MemoryContextSwitchTo(caller_context);
 }
 
 void
@@ -1527,14 +1540,6 @@ every_operator_is_of(ArrayType *operators, oidvector *classes, Oid access_method
 			return false;
 	}
 	return true;
-}
-
-Datum
-rowbranch_class_of_a_constraint(PG_FUNCTION_ARGS)
-{
-	rowbranch_only_the_extension_body("class_of_a_constraint");
-	rowbranch_require_type(PG_GETARG_OID(0));
-	PG_RETURN_OID(GetDefaultOpClass(PG_GETARG_OID(0), BTREE_AM_OID));
 }
 
 Datum

@@ -342,6 +342,21 @@ INSERT INTO pass VALUES (6, 'b', NULL);
 INSERT INTO pass VALUES (6, 'b', '{}');
 RESET rowbranch.branch;
 
+CREATE TYPE tint AS ENUM ('red');
+CREATE DOMAIN shelf AS integer;
+CREATE TABLE paint (id integer PRIMARY KEY, tint tint, shelf integer, CONSTRAINT paint_held UNIQUE (tint, shelf), CONSTRAINT paint_apart EXCLUDE ((shelf + 0) WITH =));
+CREATE TABLE stain (id integer PRIMARY KEY, tint tint, shelf integer, CONSTRAINT stain_held UNIQUE (tint, shelf));
+SELECT rowbranch.enable('paint'), rowbranch.enable('stain');
+CREATE FUNCTION is_same_tint(a tint, b tint) RETURNS boolean LANGUAGE internal IMMUTABLE STRICT AS 'enum_eq';
+CREATE FUNCTION order_of_tints(a tint, b tint) RETURNS integer LANGUAGE internal IMMUTABLE STRICT AS 'enum_cmp';
+CREATE OPERATOR = (LEFTARG = tint, RIGHTARG = tint, FUNCTION = is_same_tint);
+CREATE OPERATOR CLASS tints DEFAULT FOR TYPE tint USING btree AS OPERATOR 3 =, FUNCTION 1 order_of_tints(tint, tint);
+ALTER TABLE paint ADD CONSTRAINT paint_not_held UNIQUE (tint, shelf);
+ALTER TABLE paint ALTER COLUMN shelf TYPE shelf;
+ALTER TABLE paint ALTER COLUMN shelf TYPE bigint;
+ALTER TABLE paint DROP CONSTRAINT paint_held, ADD CONSTRAINT paint_held UNIQUE (tint, shelf);
+ALTER TABLE paint ALTER COLUMN shelf TYPE bigint;
+
 SELECT rowbranch.drop_branch('under'), rowbranch.drop_branch('b'), rowbranch.drop_branch('at_once'), rowbranch.drop_branch('taker');
 
 BEGIN ISOLATION LEVEL REPEATABLE READ;
@@ -354,22 +369,7 @@ INSERT INTO wide (id, place) VALUES (3, 3);
 INSERT INTO typed (id) VALUES (2);
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('widths');
-
-CREATE TABLE beside_them (id integer PRIMARY KEY, v integer);
-CREATE FUNCTION pg_temp.tables_asked() RETURNS bigint LANGUAGE sql AS $$
-    SELECT coalesce(sum(calls), 0) FROM pg_stat_xact_user_functions WHERE funcname = 'refuse_to_outgrow_a_copy'
-$$;
-SET track_functions = 'all';
-BEGIN;
-SELECT pg_temp.tables_asked() AS tables_asked \gset
-ALTER TABLE beside_them ALTER COLUMN v TYPE bigint;
-SELECT pg_temp.tables_asked() - :tables_asked AS tables_asked;
-SELECT pg_temp.tables_asked() AS tables_asked \gset
-ALTER TABLE bags ALTER COLUMN v16 TYPE text[] USING v16::text[];
-SELECT pg_temp.tables_asked() - :tables_asked AS tables_asked_through_a_parent;
-ROLLBACK;
-RESET track_functions;
-DROP TABLE beside_them;
+ALTER TABLE stain ALTER COLUMN shelf TYPE bigint;
 
 \setenv PGDATABASE :DBNAME
 CREATE TABLE public.enabled_since (id integer PRIMARY KEY, place integer UNIQUE DEFERRABLE INITIALLY DEFERRED);

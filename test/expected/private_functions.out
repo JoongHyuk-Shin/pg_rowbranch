@@ -33,7 +33,7 @@ GRANT SELECT ON private_functions, not_refused TO regress_rb_guard;
 SELECT count(*) FROM private_functions;
  count 
 -------
-    56
+    54
 (1 row)
 
 BEGIN;
@@ -150,7 +150,6 @@ SELECT listed.proname, listed.args, kind.kind
   ('change_layer_trigger',        'extension body only'),
   ('changed_columns_noted',       'open to every role'),
   ('check_is_copied',             'extension body only'),
-  ('class_of_a_constraint',       'extension body only'),
   ('conflicts',                   'documented call'),
   ('conflicts_from',              'documented call'),
   ('copy_check',                  'extension body only'),
@@ -224,7 +223,6 @@ SELECT listed.proname, listed.args, kind.kind
   ('refuse_left_behind',          'reads the branch list'),
   ('refuse_rows_newer_than_the_snapshot', 'extension body only'),
   ('refuse_rows_under_a_lock',    'extension body only'),
-  ('refuse_to_outgrow_a_copy',    'extension body only'),
   ('relay_before',                'trigger'),
   ('relay_moved_key',             'trigger'),
   ('relay_row',                   'trigger'),
@@ -257,7 +255,6 @@ SELECT listed.proname, listed.args, kind.kind
  change_layer_trigger                | layer regclass, layer_trigger oid, named name, is_deferred boolean, arguments bytea                                                   | extension body only
  changed_columns_noted               | internal                                                                                                                              | open to every role
  check_is_copied                     | held_by oid, layer_check oid                                                                                                          | extension body only
- class_of_a_constraint               | over_type oid                                                                                                                         | extension body only
  conflicts                           | branch text                                                                                                                           | documented call
  conflicts_from                      | branch text                                                                                                                           | documented call
  copy_check                          | held_by oid, layer regclass                                                                                                           | extension body only
@@ -332,7 +329,6 @@ SELECT listed.proname, listed.args, kind.kind
  refuse_left_behind                  | branch text                                                                                                                           | reads the branch list
  refuse_rows_newer_than_the_snapshot | branch text, layer_id integer                                                                                                         | extension body only
  refuse_rows_under_a_lock            | layer integer                                                                                                                         | extension body only
- refuse_to_outgrow_a_copy            | tbl regclass                                                                                                                          | extension body only
  relay_before                        |                                                                                                                                       | trigger
  relay_moved_key                     |                                                                                                                                       | trigger
  relay_row                           |                                                                                                                                       | trigger
@@ -354,7 +350,7 @@ SELECT listed.proname, listed.args, kind.kind
  take_pin                            |                                                                                                                                       | extension body only
  take_pin_of_a_tag                   | OUT pin bigint, OUT tables_enabled oid[]                                                                                              | extension body only
  unbind_from_table                   | beside regclass                                                                                                                       | extension body only
-(105 rows)
+(103 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

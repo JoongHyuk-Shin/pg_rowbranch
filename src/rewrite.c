@@ -10,6 +10,8 @@
 #include "access/xact.h"
 #include "catalog/heap.h"
 #include "catalog/index.h"
+#include "catalog/pg_am.h"
+#include "catalog/pg_constraint.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_attribute.h"
 #include "catalog/pg_collation_d.h"
@@ -128,11 +130,7 @@ static const Beside relations_beside[RELATIONS_BESIDE] = {
 
 RowbranchRewrite rowbranch_rewrite = {0};
 
-PG_FUNCTION_INFO_V1(rowbranch_refuse_to_outgrow_a_copy);
-
-static void note_what_outgrows_its_copy(Oid table_oid);
-static Oid	constraint_that_outgrows_its_copy(Oid table_oid, Oid layer_oid, bool is_ahead_of_the_table);
-static void refuse_to_outgrow(Oid table_oid, char *constraint_name);
+static bool takes_a_class_of_another(Oid table_oid, Oid index_oid);
 static void keep_the_decisions(Rewrite *rewrite);
 static void note_drawing(Oid table_oid);
 static void draw_for(RowbranchDrawing *drawing);
@@ -238,10 +236,7 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 		if (raised != NULL && is_of_the_server(raised))
 			ReThrowError(raised);
 		if (raised == NULL)
-		{
 			follow(rewrite.table_oid);
-			note_what_outgrows_its_copy(rewrite.table_oid);
-		}
 		else if (run_apart(&rewrite, NIL, false) == NULL)
 			raise_for_the_reader(&rewrite, raised, readers);
 	}
@@ -263,49 +258,52 @@ rowbranch_note_the_rows_rewritten(void)
 	rowbranch_mark_as_replaced(rowbranch_rewrite.followed, "ALTER TABLE");
 }
 
-static void
-note_what_outgrows_its_copy(Oid table_oid)
+void
+rowbranch_note_a_copy_lost(Oid index_oid)
 {
-	Oid			outgrown = constraint_that_outgrows_its_copy(table_oid, relation_beside(&relations_beside[1], table_oid), true);
+	Oid			argument_types[2] = {REGCLASSOID, BOOLOID};
+	Oid			table_oid = IndexGetRelation(index_oid, true);
+	Datum		arguments[2] = {ObjectIdGetDatum(index_oid)};
+	Oid			constraint_oid = get_index_constraint(index_oid);
+	bool		is_of_another;
+	char	   *copy_name;
 
-	if (OidIsValid(outgrown))
-		namestrcpy(&rowbranch_rewrite.outgrown, get_rel_name(outgrown));
+	if (rowbranch_rewrite.constraint_lost != NULL || !OidIsValid(constraint_oid) || get_constraint_type(constraint_oid) != CONSTRAINT_UNIQUE || !rowbranch_is_enabled_table(table_oid))
+		return;
+	is_of_another = takes_a_class_of_another(table_oid, index_oid);
+	arguments[1] = BoolGetDatum(is_of_another);
+	copy_name = TextDatumGetCString(rowbranch_call_as_the_owner_of_the_schema("copy_lost_with", 2, argument_types, arguments));
+	if (!OidIsValid(get_relname_relid(copy_name, get_namespace_oid("rowbranch_storage", false))) &&
+		!list_member(rowbranch_rewrite.copies_dropped, makeString(copy_name)))
+		return;
+	rowbranch_rewrite.constraint_lost = MemoryContextStrdup(TopTransactionContext, get_rel_name(index_oid));
+	rowbranch_rewrite.loses_it_in = table_oid;
+	rowbranch_rewrite.is_lost_to_a_class = is_of_another;
 }
 
 void
-rowbranch_refuse_what_outgrew_its_copy(void)
+rowbranch_refuse_to_lose_a_copy(void)
 {
-	if (NameStr(rowbranch_rewrite.outgrown)[0] != '\0')
-		refuse_to_outgrow(rowbranch_rewrite.followed, NameStr(rowbranch_rewrite.outgrown));
-}
-
-Datum
-rowbranch_refuse_to_outgrow_a_copy(PG_FUNCTION_ARGS)
-{
-	Oid			table_oid = PG_GETARG_OID(0);
-	Oid			outgrown;
-
-	rowbranch_only_the_extension_body("refuse_to_outgrow_a_copy");
-	outgrown = constraint_that_outgrows_its_copy(table_oid, relation_beside(&relations_beside[1], table_oid), false);
-	if (OidIsValid(outgrown) && is_a_branch_there())
-		refuse_to_outgrow(table_oid, get_rel_name(outgrown));
-	PG_RETURN_VOID();
-}
-
-static Oid
-constraint_that_outgrows_its_copy(Oid table_oid, Oid layer_oid, bool is_ahead_of_the_table)
-{
-	Oid			argument_types[3] = {REGCLASSOID, REGCLASSOID, BOOLOID};
-	Datum		arguments[3] = {ObjectIdGetDatum(table_oid), ObjectIdGetDatum(layer_oid), BoolGetDatum(is_ahead_of_the_table)};
-
-	return DatumGetObjectId(rowbranch_call_as_the_owner_of_the_schema("constraint_that_outgrows_its_copy", 3, argument_types, arguments));
-}
-
-static void
-refuse_to_outgrow(Oid table_oid, char *constraint_name)
-{
-	rowbranch_refuse_beside_a_branch(table_oid, psprintf("change the type of a column under \"%s\" to an array", constraint_name),
+	if (rowbranch_rewrite.constraint_lost == NULL || !is_a_branch_there())
+		return;
+	if (rowbranch_rewrite.is_lost_to_a_class)
+		rowbranch_refuse_beside_a_branch(rowbranch_rewrite.loses_it_in, psprintf("change a column under \"%s\" where its index takes an operator class that is not PostgreSQL's own", rowbranch_rewrite.constraint_lost),
+										 "No branch could hold the constraint afterwards. To give it up, drop it first in a statement of its own.");
+	rowbranch_refuse_beside_a_branch(rowbranch_rewrite.loses_it_in, psprintf("change the type of a column under \"%s\" to an array", rowbranch_rewrite.constraint_lost),
 									 "A DEFERRABLE UNIQUE NULLS NOT DISTINCT constraint cannot hold on a branch where it has 32 columns or more, each key column of an array type counted twice. To give it up, drop it first in a statement of its own.");
+}
+
+static bool
+takes_a_class_of_another(Oid table_oid, Oid index_oid)
+{
+	HeapTuple	index = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(index_oid));
+	Form_pg_index held = (Form_pg_index) GETSTRUCT(index);
+	bool		is_of_another = false;
+
+	for (int place = 0; place < held->indnkeyatts; place++)
+		is_of_another |= GetDefaultOpClass(get_atttype(table_oid, held->indkey.values[place]), BTREE_AM_OID) >= FirstNormalObjectId;
+	ReleaseSysCache(index);
+	return is_of_another;
 }
 
 static void
