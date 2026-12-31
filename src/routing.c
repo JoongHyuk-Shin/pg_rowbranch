@@ -1440,7 +1440,10 @@ branch_lock_holder_of(Oid lock_oid, LOCKMODE mode)
 {
 	RangeTblEntry *holder = makeNode(RangeTblEntry);
 
-	holder->rtekind = RTE_RELATION;
+	holder->rtekind = RTE_SUBQUERY;
+	holder->subquery = makeNode(Query);
+	holder->subquery->commandType = CMD_SELECT;
+	holder->subquery->jointree = makeFromExpr(NIL, NULL);
 	holder->relid = lock_oid;
 	holder->relkind = RELKIND_VIEW;
 	holder->rellockmode = mode;

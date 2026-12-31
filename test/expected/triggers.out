@@ -2167,4 +2167,31 @@ DROP TABLE slot, plain_slot;
 DROP TYPE tide CASCADE;
 NOTICE:  drop cascades to type known_tide
 DROP FUNCTION become(), tried(text), on_both(text);
+\echo == a trigger drops the branch that its statement wrote, and the plan of the statement is shown after it
+== a trigger drops the branch that its statement wrote, and the plan of the statement is shown after it
+CREATE TABLE visit (id integer PRIMARY KEY);
+SELECT rowbranch.enable('visit'), rowbranch.create_branch('visited');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+CREATE FUNCTION drop_visited() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', 'main', false), rowbranch.drop_branch('visited');
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER drop_visited AFTER INSERT ON visit FOR EACH STATEMENT EXECUTE FUNCTION drop_visited();
+SET rowbranch.branch = 'visited';
+DO $$ BEGIN EXECUTE 'EXPLAIN (ANALYZE) INSERT INTO visit VALUES (1)'; END $$;
+SELECT current_setting('rowbranch.branch') AS branch, count(*) FILTER (WHERE name = 'visited') AS left_of_it FROM rowbranch.branches();
+ branch | left_of_it 
+--------+------------
+ main   |          0
+(1 row)
+
+RESET rowbranch.branch;
+DROP TABLE visit;
+DROP FUNCTION drop_visited();
 \set VERBOSITY default

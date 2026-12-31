@@ -7307,6 +7307,8 @@ BEGIN
     OLD='rel->tuples = Max(rel->tuples, rint((double)' NEW='rel->tuples = rel->pages > 0 ? rel->tuples : (rint((double)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   refused_drop_naming_the_storage)
     OLD='if (strstr(line, "rowbranch_storage.") == NULL)' NEW='if (line != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  lock_of_a_branch_held_as_a_table_that_is_read)
+    OLD='holder->rtekind = RTE_SUBQUERY;' NEW='holder->rtekind = RTE_RELATION;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
