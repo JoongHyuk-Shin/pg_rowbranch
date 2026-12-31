@@ -87,7 +87,7 @@ static bool raw_lock_walker(Node *node, LockSearch *search);
 static bool may_write_enabled_table(Node *query);
 static bool may_reach_enabled_table(Oid relation_oid);
 static List *enabled_tables_reached(TruncateStmt *truncate, bool *reaches_plain_table, List **cascaded_to);
-static void delete_rows_of_the_branch(Oid table_oid);
+static void delete_rows_of_the_branch(Oid table_oid, const char *branch);
 static void refuse_rules(Relation table, CmdType command, const char *statement);
 static Oid	relation_named(RangeVar *name);
 static uint64 copy_into_the_branch(CopyStmt *copy, const char *query_string);
@@ -514,6 +514,7 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 		return false;
 	if (branch == NULL)
 		rowbranch_refuse_a_write_on_main_for_a_statement(linitial_oid(enabled));
+	branch = pstrdup(branch);
 	PreventCommandIfReadOnly("TRUNCATE TABLE");
 	foreach(cell, enabled)
 	{
@@ -555,7 +556,7 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 	PG_TRY();
 	{
 		foreach(cell, enabled)
-			delete_rows_of_the_branch(lfirst_oid(cell));
+			delete_rows_of_the_branch(lfirst_oid(cell), branch);
 	}
 	PG_FINALLY();
 	{
@@ -607,7 +608,7 @@ enabled_tables_reached(TruncateStmt *truncate, bool *reaches_plain_table, List *
 }
 
 static void
-delete_rows_of_the_branch(Oid table_oid)
+delete_rows_of_the_branch(Oid table_oid, const char *branch)
 {
 	char	   *delete_every_row = psprintf("DELETE FROM ONLY %s",
 											quote_qualified_identifier(get_namespace_name(get_rel_namespace(table_oid)), get_rel_name(table_oid)));
@@ -623,6 +624,7 @@ delete_rows_of_the_branch(Oid table_oid)
 	GetUserIdAndSecContext(&caller, &caller_context);
 	SetUserIdAndSecContext(owner, caller_context | SECURITY_LOCAL_USERID_CHANGE);
 	RestrictSearchPath();
+	(void) set_config_option("rowbranch.branch", branch, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 	(void) set_config_option("row_security", "off", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 	if (SPI_connect() != SPI_OK_CONNECT)
 		elog(ERROR, "SPI_connect failed");

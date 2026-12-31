@@ -574,6 +574,12 @@ case "$mutation" in
   truncate_skips_a_missing_table_on_a_branch)
     sed -i '/^\t\tif (!OidIsValid(named))$/{n;s/return NIL;/continue;/}' src/copy.c
     sed -n '/^\t\tif (!OidIsValid(named))$/{n;p}' src/copy.c | grep -c 'continue;' ;;
+  truncate_empties_the_branch_its_trigger_went_to)
+    OLD='	(void) set_config_option("rowbranch.branch", branch, PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  truncate_empties_the_branch_the_session_is_on_by_then)
+    OLD='	branch = pstrdup(branch);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   truncate_restarts_a_sequence)
     sed -i 's/^\t\tif (truncate->restart_seqs \&\& getOwnedSequences(lfirst_oid(cell)) != NIL)$/\t\tif (false)/' src/copy.c
     grep -c 'if (false)' src/copy.c ;;
