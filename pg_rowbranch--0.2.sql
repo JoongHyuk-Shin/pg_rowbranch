@@ -3532,10 +3532,10 @@ DECLARE
     shows_values boolean;
     one_by_one text;
 BEGIN
-    FOR held IN SELECT * FROM pg_constraint c WHERE c.contype = 'f' AND NOT c.conperiod
+    FOR held IN SELECT * FROM pg_constraint c WHERE c.contype = 'f' AND c.conenforced AND NOT c.conperiod
                    AND (c.conrelid = ANY (changed_by_the_taker) AND (c.confrelid = ANY (changed_by_the_source)
                                                                      OR cardinality(c.conkey) > 1 AND c.conrelid = ANY (changed_by_the_source))
-                        OR c.confrelid = ANY (changed_by_the_taker) AND c.conrelid = ANY (changed_by_the_source)) ORDER BY c.oid LOOP
+                        OR c.confrelid = ANY (changed_by_the_taker) AND (c.conrelid = ANY (changed_by_the_source) OR c.confrelid = ANY (changed_by_the_source))) ORDER BY c.oid LOOP
         referencing_rows := rowbranch.read_of_a_key_table_sql(held.conrelid, pin, layer_id, layers_under, pins_under);
         referenced_rows := rowbranch.read_of_a_key_table_sql(held.confrelid, pin, layer_id, layers_under, pins_under);
         has_index_beside := NOT EXISTS (SELECT 1 FROM rowbranch.enabled e JOIN pg_index i ON i.indrelid = e.relid

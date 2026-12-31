@@ -3426,8 +3426,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   extension_not_made_by_a_session_on_a_branch)
     OLD=' && !creating_extension' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   unproven_key_not_asked_when_taking)
-    OLD='WHERE c.contype = '\''f'\'' AND NOT c.conperiod
-                   AND (c.conrelid = ANY (changed_by_the_taker)' NEW='WHERE c.contype = '\''f'\'' AND c.convalidated AND NOT c.conperiod
+    OLD='WHERE c.contype = '\''f'\'' AND c.conenforced AND NOT c.conperiod
+                   AND (c.conrelid = ANY (changed_by_the_taker)' NEW='WHERE c.contype = '\''f'\'' AND c.conenforced AND c.convalidated AND NOT c.conperiod
                    AND (c.conrelid = ANY (changed_by_the_taker)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   row_broken_before_the_taking_refused)
     OLD='IF NOT held.convalidated THEN' NEW='IF false THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
@@ -5843,6 +5843,10 @@ BEGIN
     in_function parents_before_resolving 'WHERE %s AND NOT %s OFFSET 0)' 'WHERE %s AND (true OR NOT %s) OFFSET 0)' ;;
   child_taken_that_keeps_its_reference_refused)
     in_function refuse_children_that_lost_their_reference 'WHERE %s AND %s OFFSET 0)' 'WHERE %s AND (true OR %s) OFFSET 0)' ;;
+  child_without_a_parent_left_on_the_branch)
+    in_function refuse_keys_broken_by_taking ' OR c.confrelid = ANY (changed_by_the_source)))' '))' ;;
+  key_not_enforced_asked_about_by_merge_from_the_source)
+    in_function refuse_keys_broken_by_taking ' AND c.conenforced' '' ;;
   checks_waiting_before_a_merge_looked_for_where_they_start_deferred)
     in_function merge_body "WHERE c.contype = 'f' AND c.condeferrable" "WHERE c.contype = 'f' AND c.condeferred" ;;
   keys_of_a_merged_table_to_itself_not_looked_for)

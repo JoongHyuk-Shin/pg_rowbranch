@@ -312,6 +312,23 @@ resolve('main', 'sailor', '{"id": 1}', 'theirs') -> 1 of ann of here, 2 of bob
 resolve('main', 'berth', '{"id": 1}', 'theirs') -> 23503 update or delete on table "berth" violates foreign key constraint "sailor_berth_fkey" on table "sailor"
 merge_from('main') -> RB409 branch "port" changed rows that its parent changed differently
 ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) DEFERRABLE INITIALLY DEFERRED;
+\echo == a branch is not left with a child without a parent
+== a branch is not left with a child without a parent
+\set bob_gives_way 'DELETE FROM berth WHERE id = 2; UPDATE berth SET number = 20 WHERE id = 3'
+SELECT * FROM tried(:'bob_gives_way', 'DELETE FROM berth WHERE id = 3', 'port', 'resolve(''main'', ''berth'', ''{"id": 3}'', ''mine'')', 'merge_from(''main'')', 'UPDATE sailor SET berth = 90 WHERE id = 2', 'merge_from(''main'')');
+resolve('main', 'berth', '{"id": 3}', 'mine') -> 1 of ann, 2 of bob
+merge_from('main') -> 23503 insert or update on table "sailor" violates foreign key constraint "sailor_berth_fkey"
+UPDATE sailor SET berth = 90 WHERE id = 2 -> 1 of ann, 2 of zoe
+merge_from('main') -> 1 of ann, 2 of zoe
+SELECT * FROM tried(:'bob_gives_way', 'UPDATE berth SET number = 31 WHERE id = 3', 'port', 'resolve(''main'', ''berth'', ''{"id": 3}'', ''mine'')', 'merge_from(''main'')');
+resolve('main', 'berth', '{"id": 3}', 'mine') -> 1 of ann, 2 of bob
+merge_from('main') -> 23503 insert or update on table "sailor" violates foreign key constraint "sailor_berth_fkey"
+SELECT * FROM tried(:'bob_gives_way', 'UPDATE berth SET boat = ''cy of port'' WHERE id = 3', 'port', 'merge_from(''main'')');
+merge_from('main') -> 1 of ann, 2 of cy of port
+ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) NOT ENFORCED;
+SELECT * FROM tried(:'bob_gives_way', 'UPDATE berth SET number = 31 WHERE id = 3', 'port', 'resolve(''main'', ''berth'', ''{"id": 3}'', ''mine'')', 'merge_from(''main'')');
+resolve('main', 'berth', '{"id": 3}', 'mine') -> 1 of ann, 2 of bob
+merge_from('main') -> 1 of ann, 2 at 20
 \pset format aligned
 \pset tuples_only off
 \pset fieldsep '|'

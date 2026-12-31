@@ -164,6 +164,14 @@ ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_bert
 SELECT * FROM tried(:'gives_it_to_cy', :'keeps_ann', 'port', :'sailor_of_main', 'resolve(''main'', ''berth'', ''{"id": 1}'', ''theirs'')', 'merge_from(''main'')');
 ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) DEFERRABLE INITIALLY DEFERRED;
 
+\echo == a branch is not left with a child without a parent
+\set bob_gives_way 'DELETE FROM berth WHERE id = 2; UPDATE berth SET number = 20 WHERE id = 3'
+SELECT * FROM tried(:'bob_gives_way', 'DELETE FROM berth WHERE id = 3', 'port', 'resolve(''main'', ''berth'', ''{"id": 3}'', ''mine'')', 'merge_from(''main'')', 'UPDATE sailor SET berth = 90 WHERE id = 2', 'merge_from(''main'')');
+SELECT * FROM tried(:'bob_gives_way', 'UPDATE berth SET number = 31 WHERE id = 3', 'port', 'resolve(''main'', ''berth'', ''{"id": 3}'', ''mine'')', 'merge_from(''main'')');
+SELECT * FROM tried(:'bob_gives_way', 'UPDATE berth SET boat = ''cy of port'' WHERE id = 3', 'port', 'merge_from(''main'')');
+ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) NOT ENFORCED;
+SELECT * FROM tried(:'bob_gives_way', 'UPDATE berth SET number = 31 WHERE id = 3', 'port', 'resolve(''main'', ''berth'', ''{"id": 3}'', ''mine'')', 'merge_from(''main'')');
+
 \pset format aligned
 \pset tuples_only off
 \pset fieldsep '|'
