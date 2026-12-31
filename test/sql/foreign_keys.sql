@@ -574,6 +574,23 @@ RESET rowbranch.branch;
 DROP INDEX bookcase_spot;
 SELECT rowbranch.drop_branch('reading_room');
 
+CREATE TABLE wagon (id integer PRIMARY KEY, colour text);
+CREATE TABLE cargo (id integer PRIMARY KEY, wagon_id integer REFERENCES wagon);
+INSERT INTO wagon VALUES (1, 'red');
+SELECT rowbranch.enable('wagon'), rowbranch.enable('cargo'), rowbranch.create_branch('siding');
+SET rowbranch.branch = 'siding';
+UPDATE wagon SET colour = 'blue';
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT 'the snapshot of the first statement' AS taken;
+\! psql -X -q -c "SET search_path = keys" -c "SET rowbranch.branch = 'siding'" -c "UPDATE wagon SET id = 2"
+SAVEPOINT before_the_cargo;
+INSERT INTO cargo VALUES (1, 1);
+ROLLBACK TO before_the_cargo;
+SELECT id FROM wagon FOR KEY SHARE;
+ROLLBACK;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('siding');
+
 CREATE TABLE unproven_child (id integer PRIMARY KEY, pid integer, note text);
 INSERT INTO unproven_child VALUES (1, 99), (2, 99);
 ALTER TABLE unproven_child ADD CONSTRAINT unproven FOREIGN KEY (pid) REFERENCES left_parent DEFERRABLE INITIALLY DEFERRED NOT VALID;

@@ -427,6 +427,7 @@ static bool may_change_a_key(ModifyTableState *writer, EState *estate);
 static bool takes_keys(ResultRelInfo *written);
 static bool takes_keys_of_the_rows_of(ModifyTableState *claim, EState *estate);
 static void take_the_key_of(TupleTableSlot *row, PlanState *rows);
+static ModifyTableState *writer_of(PlanState *rows);
 static TupleTableSlot *each_row_once_its_key_is_taken(PlanState *rows);
 static void copy_rows_as_they_are_stored(ModifyTableState *claim);
 static TupleTableSlot *each_row_to_claim(PlanState *rows);
@@ -4124,7 +4125,7 @@ may_change_a_key(ModifyTableState *writer, EState *estate)
 	Relation	table;
 	bool		is_of_a_key;
 
-	if (commands & 1 << CMD_DELETE)
+	if (commands & 1 << CMD_DELETE || is_write_marked(&writer->ps, estate, CMD_UPDATE, MOVED_MARK))
 		return true;
 	if (!(commands & 1 << CMD_UPDATE))
 		return false;
@@ -4166,7 +4167,7 @@ static void
 take_the_key_of(TupleTableSlot *row, PlanState *rows)
 {
 	EState	   *estate = rows->state;
-	ModifyTableState *writer = rowbranch_statement.writer;
+	ModifyTableState *writer = writer_of(rows);
 	ResultRelInfo *written;
 	TupleTableSlot *locked;
 	TM_FailureData unused;
@@ -4174,7 +4175,7 @@ take_the_key_of(TupleTableSlot *row, PlanState *rows)
 	Datum		found_at;
 	bool		is_not_matched;
 
-	if (writer == NULL || outerPlanState(writer) != rows || !takes_keys(writer->resultRelInfo))
+	if (writer == NULL || !takes_keys(writer->resultRelInfo))
 		return;
 	written = writer->resultRelInfo;
 	found_at = ExecGetJunkAttribute(row, written->ri_RowIdAttNo, &is_not_matched);
@@ -4185,6 +4186,21 @@ take_the_key_of(TupleTableSlot *row, PlanState *rows)
 	(void) table_tuple_lock(written->ri_RelationDesc, &place, estate->es_snapshot, locked, estate->es_output_cid,
 							LockTupleExclusive, LockWaitBlock, TUPLE_LOCK_FLAG_FIND_LAST_VERSION, &unused);
 	ExecClearTuple(locked);
+}
+
+static ModifyTableState *
+writer_of(PlanState *rows)
+{
+	ModifyTableState *writer = rowbranch_statement.writer;
+
+	if (writer != NULL && outerPlanState(writer) == rows)
+		return writer;
+	foreach_node(ModifyTableState, of_a_with_query, rows->state->es_auxmodifytables)
+	{
+		if (outerPlanState(of_a_with_query) == rows)
+			return of_a_with_query;
+	}
+	return NULL;
 }
 
 static TupleTableSlot *

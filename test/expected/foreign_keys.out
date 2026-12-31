@@ -999,6 +999,39 @@ SELECT rowbranch.drop_branch('reading_room');
  
 (1 row)
 
+CREATE TABLE wagon (id integer PRIMARY KEY, colour text);
+CREATE TABLE cargo (id integer PRIMARY KEY, wagon_id integer REFERENCES wagon);
+INSERT INTO wagon VALUES (1, 'red');
+SELECT rowbranch.enable('wagon'), rowbranch.enable('cargo'), rowbranch.create_branch('siding');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
+(1 row)
+
+SET rowbranch.branch = 'siding';
+UPDATE wagon SET colour = 'blue';
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT 'the snapshot of the first statement' AS taken;
+                taken                
+-------------------------------------
+ the snapshot of the first statement
+(1 row)
+
+\! psql -X -q -c "SET search_path = keys" -c "SET rowbranch.branch = 'siding'" -c "UPDATE wagon SET id = 2"
+SAVEPOINT before_the_cargo;
+INSERT INTO cargo VALUES (1, 1);
+ERROR:  could not serialize access due to concurrent update
+ROLLBACK TO before_the_cargo;
+SELECT id FROM wagon FOR KEY SHARE;
+ERROR:  could not serialize access due to concurrent update
+ROLLBACK;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('siding');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 CREATE TABLE unproven_child (id integer PRIMARY KEY, pid integer, note text);
 INSERT INTO unproven_child VALUES (1, 99), (2, 99);
 ALTER TABLE unproven_child ADD CONSTRAINT unproven FOREIGN KEY (pid) REFERENCES left_parent DEFERRABLE INITIALLY DEFERRED NOT VALID;
@@ -2252,7 +2285,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    71
+    73
 (1 row)
 
 RESET search_path;

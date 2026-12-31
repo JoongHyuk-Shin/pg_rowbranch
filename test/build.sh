@@ -4568,6 +4568,10 @@ BEGIN
     OLD='if (contain_volatile_functions(action->qual) || read_again_walker(action->qual, NULL))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_shared_until_the_rows_are_written)
     OLD='if (takes_keys_of_the_rows_of(claim, estate))' NEW='if (false && takes_keys_of_the_rows_of(claim, estate))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_shared_where_a_row_leaves_its_key)
+    OLD=' || is_write_marked(&writer->ps, estate, CMD_UPDATE, MOVED_MARK)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_taken_for_the_write_of_the_statement_alone)
+    OLD='if (outerPlanState(of_a_with_query) == rows)' NEW='if (false && of_a_with_query != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_not_taken_by_a_merge_that_adds)
     OLD='	estate->es_output_cid = estate->es_snapshot->curcid;
 	take_the_key_of(row, rows);' NEW='	estate->es_output_cid = estate->es_snapshot->curcid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
