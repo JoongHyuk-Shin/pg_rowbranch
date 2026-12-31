@@ -106,6 +106,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('create_branch',               'documented call'),
   ('create_tag',                  'documented call'),
   ('delete_rows_of',              'extension body only'),
+  ('delete_versions_not_read',    'extension body only'),
   ('diff',                        'documented call'),
   ('disable',                     'owns the argument'),
   ('drop_beside',                 'extension body only'),

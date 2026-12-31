@@ -33,7 +33,7 @@ GRANT SELECT ON private_functions, not_refused TO regress_rb_guard;
 SELECT count(*) FROM private_functions;
  count 
 -------
-    55
+    56
 (1 row)
 
 BEGIN;
@@ -161,6 +161,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('create_branch',               'documented call'),
   ('create_tag',                  'documented call'),
   ('delete_rows_of',              'extension body only'),
+  ('delete_versions_not_read',    'extension body only'),
   ('diff',                        'documented call'),
   ('disable',                     'owns the argument'),
   ('drop_beside',                 'extension body only'),
@@ -267,6 +268,7 @@ SELECT listed.proname, listed.args, kind.kind
  create_branch                       | branch text, source text                                                                                                              | documented call
  create_tag                          | tag text                                                                                                                              | documented call
  delete_rows_of                      | beside regclass, layer_id integer, but_those_that_died_now boolean                                                                    | extension body only
+ delete_versions_not_read            |                                                                                                                                       | extension body only
  diff                                | branch text                                                                                                                           | documented call
  disable                             | tbl regclass                                                                                                                          | owns the argument
  drop_beside                         | layer regclass, history regclass, layer_history regclass                                                                              | extension body only
@@ -352,7 +354,7 @@ SELECT listed.proname, listed.args, kind.kind
  take_pin                            |                                                                                                                                       | extension body only
  take_pin_of_a_tag                   | OUT pin bigint, OUT tables_enabled oid[]                                                                                              | extension body only
  unbind_from_table                   | beside regclass                                                                                                                       | extension body only
-(104 rows)
+(105 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

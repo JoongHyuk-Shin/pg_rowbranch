@@ -649,7 +649,7 @@ case "$mutation" in
     OLD='	rewrite.has_others |= rewrite.draws ?' NEW='	rewrite.has_others |= rewrite.has_stable_default;
 	rewrite.has_others |= rewrite.draws ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   rewrite_converts_what_no_branch_reads)
-    OLD='is_left = is_read(beside, row, columns, readers);' NEW='is_left = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+    OLD='is_left = is_read(beside, row, columns, readers, order);' NEW='is_left = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   rewrite_asks_a_tag_older_than_the_table)
     OLD='     WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
@@ -658,7 +658,7 @@ case "$mutation" in
   rewrite_converts_the_values_of_a_row_that_was_not_there)
     OLD='if (is_left && tells_of_no_row(' NEW='if (false && tells_of_no_row(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   rows_a_branch_deleted_left_out_of_a_rewrite)
-    OLD='if (!beside->keeps_the_past && reader->layer == layer)' NEW='if (!beside->keeps_the_past && reader->layer == layer && !DatumGetBool(heap_getattr(row, beside->dead_attnum, columns, &is_null)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+    OLD='return is_layer_read(layer, readers);' NEW='return is_layer_read(layer, readers) && !DatumGetBool(heap_getattr(row, beside->dead_attnum, columns, &is_null));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   rewritten_rows_of_a_table_taken_for_recorded)
     OLD='		rowbranch_note_rewritten(table_oid, InvalidCommandId);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
@@ -2033,7 +2033,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   common_point_not_moved_when_the_source_takes)
     in_function merge_between 'UPDATE rowbranch.branch_list b SET common_pin = rowbranch.take_pin() WHERE b.name = giver;' 'PERFORM rowbranch.take_pin();' ;;
   common_point_before_the_last_kept)
-    in_function merge_between 'PERFORM rowbranch.drop_what_no_branch_reads('"'"'{}'"'"', ARRAY[given.common_pin]);' 'PERFORM 1;' ;;
+    in_function merge_between 'PERFORM rowbranch.drop_what_no_branch_reads('"'"'{}'"'"', array_remove(ARRAY[given.common_pin], NULL));' 'PERFORM 1;' ;;
   common_point_kept_when_the_branch_takes)
     in_function take_from_source ', common_pin = NULL' '' ;;
   pin_kept_when_the_branch_takes)
@@ -3358,7 +3358,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_of_every_layer_looked_at)
     OLD='in_the_layer != NULL ? 1 : 0, in_the_layer' NEW='0, in_the_layer' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   every_death_taken_for_a_later_one)
-    OLD='is_found = died_after == NULL || rowbranch_is_after_the_pin(row, RelationGetDescr(relation), died_seq, died_xid, died_after);' NEW='is_found = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+    OLD='is_found = died_after == NULL || is_after_the_pin(row, RelationGetDescr(relation), died_seq, died_xid, died_after);' NEW='is_found = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   death_ahead_of_the_pin_by_its_transaction_counted)
     OLD='	return !FullTransactionIdEquals(DatumGetFullTransactionId(xid), pin->xid) &&
 		!Datum' NEW='	return !Datum' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
@@ -4725,46 +4725,36 @@ BEGIN
   function_without_the_body_check_kept_from_public)
     OLD='rowbranch.image_of(record) FROM PUBLIC;' NEW='rowbranch.image_of(record), rowbranch.refuse_a_written_image(cstring) FROM PUBLIC;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   prune_deletes_versions_that_are_read)
-    OLD='if (is_read(beside, row, columns, readers))' NEW='static int spared = 0; if (is_read(beside, row, columns, readers) && ++spared % 500 != 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+    OLD='if (is_read(beside, row, columns, readers, order))' NEW='static int spared = 0; if (is_read(beside, row, columns, readers, order) && ++spared % 500 != 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   prune_beside_a_pin_that_is_not_committed)
     OLD='	WaitForLockers(whoever_takes_a_pin, ShareLock, false);' NEW='	(void) whoever_takes_a_pin;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
-  prune_deletes_what_died_while_it_waited)
-    OLD='	WaitForLockers(whoever_takes_a_pin, ShareLock, false);' NEW='	WaitForLockers(whoever_takes_a_pin, ShareLock, false);
-	UnregisterSnapshot(ahead_of_the_pins);
-	ahead_of_the_pins = RegisterSnapshot(GetLatestSnapshot());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   prune_holds_the_table_as_it_waits)
     OLD='get_rel_name(table_oid));
-	ahead_of_the_pins = rowbranch_snapshot_ahead_of_the_pins(' NEW='get_rel_name(table_oid));
+	ahead_of_the_pins = rowbranch_snapshot_ahead_of_the_pins(true,' NEW='get_rel_name(table_oid));
 	LockRelationOid(table_oid, RowExclusiveLock);
-	ahead_of_the_pins = rowbranch_snapshot_ahead_of_the_pins(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/prune.c ;;
+	ahead_of_the_pins = rowbranch_snapshot_ahead_of_the_pins(true,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/prune.c ;;
   prune_of_every_table_holds_them_as_it_waits)
     OLD='	PreventCommandIfReadOnly("rowbranch.prune()");
 	ahead_of_the_pins =' NEW='	PreventCommandIfReadOnly("rowbranch.prune()");
 	foreach_oid(table_oid, enabled_tables())
 		LockRelationOid(table_oid, RowExclusiveLock);
 	ahead_of_the_pins =' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/prune.c ;;
+  prune_deletes_what_died_while_it_waited)
+    OLD='		WaitForLockers(whoever_takes_a_pin, ShareLock, false);' NEW='	{
+		WaitForLockers(whoever_takes_a_pin, ShareLock, false);
+		UnregisterSnapshot(ahead_of_the_pins);
+		ahead_of_the_pins = RegisterSnapshot(GetLatestSnapshot());
+	}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   prune_takes_no_notice_of_a_reserved_pin)
     OLD='seen_by_every_pin = rowbranch_is_a_pin_reserved() ? GetOldestNonRemovableTransactionId(NULL) : InvalidTransactionId;' NEW='seen_by_every_pin = InvalidTransactionId;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   prune_deletes_versions_of_its_own_transaction)
     OLD='columns, &is_null)), of_this_transaction))' NEW='columns, &is_null)), InvalidFullTransactionId))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   prune_leaves_versions_of_branches)
-    OLD='		if (!beside->keeps_the_past)
-			continue;' NEW='		if (nth != 0)
-			continue;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+    OLD='if (!beside->keeps_the_past || !holds(' NEW='if (nth != 0 || !holds(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   prune_counts_versions_it_left)
-    OLD='			if (rowbranch_delete_record(relation, &row->t_self, ahead_of_the_pins))
-				deleted++;' NEW='			(void) rowbranch_delete_record(relation, &row->t_self, ahead_of_the_pins);
-			deleted++;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
-  version_deleted_that_a_dropped_pin_reads)
-    OLD='	readers = lappend(readers, reader_of_the_pins_that_are_gone());' NEW='	(void) reader_of_the_pins_that_are_gone;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
-  pin_gone_as_soon_as_this_transaction_does_not_see_it)
-    OLD='	TransactionId seen_by_all = GetOldestNonRemovableTransactionId(pins);' NEW='	TransactionId seen_by_all = TransactionXmin;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
-  pin_gone_one_transaction_too_early)
-    OLD='TransactionIdPrecedes(HeapTupleHeaderGetUpdateXid(pin->t_data), seen_by_all))' NEW='TransactionIdPrecedesOrEquals(HeapTupleHeaderGetUpdateXid(pin->t_data), seen_by_all))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
-  dropped_pin_reads_no_version_of_a_branch)
-    OLD='(place->layer == layer || place->layer == ANY_LAYER)' NEW='(place->layer == layer || (place->layer == ANY_LAYER && layer == 0))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
-  dropped_pin_reads_no_version_of_main)
-    OLD='(place->layer == layer || place->layer == ANY_LAYER)' NEW='(place->layer == layer || (place->layer == ANY_LAYER && layer != 0))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+    OLD='		if (rowbranch_delete_record(history, &row->t_self, now))
+			deleted++;' NEW='		(void) rowbranch_delete_record(history, &row->t_self, now);
+		deleted++;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   prune_waits_for_a_write)
     OLD='InvalidSnapshot, false, &unused, false) == TM_Ok;' NEW='InvalidSnapshot, true, &unused, false) == TM_Ok;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   write_waits_for_a_prune)
@@ -4788,13 +4778,120 @@ BEGIN
   prune_asks_who_owns_a_table_that_is_gone)
     OLD='		if (is_there_and_owned(table_oid))' NEW='		(void) is_there_and_owned;
 		if (object_ownercheck(RelationRelationId, table_oid, GetUserId()))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/prune.c ;;
+  drop_tag_leaves_the_versions)
+    in_function drop_tag 'PERFORM rowbranch.delete_versions_not_read()' 'PERFORM true' ;;
+  drop_branch_leaves_the_versions)
+    in_function drop_what_no_branch_reads 'PERFORM rowbranch.delete_versions_not_read()' 'PERFORM true' ;;
+  first_merge_from_leaves_the_versions)
+    in_function merge_between 'array_remove(ARRAY[given.common_pin], NULL));' 'array_remove(ARRAY[given.common_pin], NULL)) WHERE given.common_pin IS NOT NULL;' ;;
+  version_deleted_that_a_dropped_pin_reads)
+    OLD='	readers = lappend(readers, reader_of_the_pins_that_are_gone());' NEW='	(void) reader_of_the_pins_that_are_gone;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  pin_gone_as_soon_as_this_transaction_does_not_see_it)
+    OLD='	TransactionId seen_by_all = GetOldestNonRemovableTransactionId(pins);' NEW='	TransactionId seen_by_all = TransactionXmin;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  pin_gone_one_transaction_too_early)
+    OLD='TransactionIdPrecedes(HeapTupleHeaderGetUpdateXid(pin->t_data), seen_by_all))' NEW='TransactionIdPrecedesOrEquals(HeapTupleHeaderGetUpdateXid(pin->t_data), seen_by_all))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  dropped_pin_reads_no_version_of_a_branch)
+    OLD='is_version_read(&stamps, ANY_LAYER, order)' NEW='(layer == 0 && is_version_read(&stamps, ANY_LAYER, order))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  dropped_pin_reads_no_version_of_main)
+    OLD='is_version_read(&stamps, ANY_LAYER, order)' NEW='(layer != 0 && is_version_read(&stamps, ANY_LAYER, order))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  dropped_tags_looked_for_ahead_of_the_readers)
+    OLD='	List	   *readers = readers_of_the_branches(table_oid);
+	uint64		deleted = 0;
+
+	readers = lappend(readers, reader_of_the_pins_that_are_gone());' NEW='	Reader	   *gone = reader_of_the_pins_that_are_gone();
+	List	   *readers = lappend(readers_of_the_branches(table_oid), gone);
+	uint64		deleted = 0;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  drop_deletes_what_died_after_it_asked_for_open_tags)
+    OLD='		if (!ConditionalLockRelationOid(table_oid, RowExclusiveLock))
+			continue;' NEW='		if (!ConditionalLockRelationOid(table_oid, RowExclusiveLock))
+			continue;
+		UnregisterSnapshot(ahead_of_the_pins);
+		ahead_of_the_pins = RegisterSnapshot(GetLatestSnapshot());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/prune.c ;;
+  drop_beside_a_pin_that_is_not_committed)
+    OLD='	return others > 0;' NEW='	return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  drop_waits_for_a_lock)
+    OLD='	if (!waits)
+		return ConditionalLockRelationOid(relation_oid, RowExclusiveLock);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  drop_waits_for_a_lock_on_the_table)
+    OLD='		if (!ConditionalLockRelationOid(table_oid, RowExclusiveLock))
+			continue;' NEW='		LockRelationOid(table_oid, RowExclusiveLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/prune.c ;;
+  drop_locks_the_history_before_the_table)
+    perl -0pi -e '$places++ if s/ConditionalLockRelationOid\(table_oid, RowExclusiveLock\)/ConditionalLockRelationOid(table_oid, AccessShareLock)/ && s/UnlockRelationOid\(table_oid, RowExclusiveLock\)/UnlockRelationOid(table_oid, AccessShareLock)/; print STDOUT $places + 0, "\n" if eof' src/prune.c ;;
+  drop_goes_on_holding_tables_it_deleted_nothing_of)
+    OLD='ahead_of_the_pins, seen_by_every_pin, false) == 0)' NEW='ahead_of_the_pins, seen_by_every_pin, false) == PG_UINT64_MAX)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/prune.c ;;
+  drop_goes_on_holding_a_history_it_deleted_nothing_of)
+    OLD='		if (deleted_here == 0 && !waits)' NEW='				if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  drop_lets_go_of_a_history_it_deleted_of)
+    OLD='		if (deleted_here == 0 && !waits)' NEW='		if (!waits)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  prune_lets_go_of_a_history_it_deleted_of)
+    OLD='		if (deleted_here == 0 && !waits)' NEW='		if (deleted_here == 0 || waits)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  drop_reads_a_history_twice)
+    OLD='	scan = table_beginscan(history, now, 0, NULL);' NEW='	scan = table_beginscan(history, now, 0, NULL);
+	while (heap_getnext(scan, ForwardScanDirection) != NULL);
+	table_rescan(scan, NULL);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  drop_reads_a_history_as_far_as_a_vacuum_saw_it)
+    OLD='	while ((row = heap_getnext(scan, ForwardScanDirection)) != NULL)
+	{
+		TupleDesc	columns = RelationGetDescr(history);' NEW='	if (history->rd_rel->relpages > 0)
+		heap_setscanlimits(scan, 0, Min((BlockNumber) history->rd_rel->relpages, RelationGetNumberOfBlocks(history)));
+	while ((row = heap_getnext(scan, ForwardScanDirection)) != NULL)
+	{
+		TupleDesc	columns = RelationGetDescr(history);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  drop_leaves_the_records_of_inserted_rows)
+    OLD='		if (rowbranch_delete_record(history,' NEW='		if (DatumGetBool(heap_getattr(row, COL_ABSENT + 1, columns, &is_null)))
+			continue;
+		if (rowbranch_delete_record(history,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   horizon_taken_after_the_readers)
-    OLD='scan = table_beginscan(relation, ahead_of_the_pins, 0, NULL);' NEW='seen_by_every_pin = TransactionIdIsValid(seen_by_every_pin) ? GetOldestNonRemovableTransactionId(relation) : seen_by_every_pin;
-	scan = table_beginscan(relation, ahead_of_the_pins, 0, NULL);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+    OLD='scan = table_beginscan(history, now, 0, NULL);' NEW='seen_by_every_pin = TransactionIdIsValid(seen_by_every_pin) ? GetOldestNonRemovableTransactionId(history) : seen_by_every_pin;
+	scan = table_beginscan(history, now, 0, NULL);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   gone_pin_with_the_snapshot_of_now)
     OLD='PointerGetDatum(PG_DETOAST_DATUM_COPY(heap_getattr(pin, 2, columns, &is_null)));' NEW='DirectFunctionCall1(pg_current_snapshot, (Datum) 0);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   write_does_not_wait_over_a_version)
     OLD='InvalidSnapshot, true, &unused, &lock_mode, update_indexes);' NEW='InvalidSnapshot, false, &unused, &lock_mode, update_indexes);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  reserved_pin_not_asked_for_by_a_drop)
+    OLD='ahead_of_the_pins, seen_by_every_pin, false) == 0)' NEW='ahead_of_the_pins, InvalidTransactionId, false) == 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/prune.c ;;
+  layer_left_out_of_what_tells_versions_apart)
+    OLD='	stamps.layer = layer;' NEW='	stamps.layer = 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  number_of_the_start_left_out_of_what_tells_versions_apart)
+    OLD='	if (memcmp(&stamps,' NEW='	order->settled_last.born_seq = stamps.born_seq;
+	if (memcmp(&stamps,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  number_of_the_end_left_out_of_what_tells_versions_apart)
+    OLD='	if (memcmp(&stamps,' NEW='	order->settled_last.died_seq = stamps.died_seq;
+	if (memcmp(&stamps,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  transaction_of_the_start_left_out_of_what_tells_versions_apart)
+    OLD='	if (memcmp(&stamps,' NEW='	order->settled_last.born_xid = stamps.born_xid;
+	if (memcmp(&stamps,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  transaction_of_the_end_left_out_of_what_tells_versions_apart)
+    OLD='	if (memcmp(&stamps,' NEW='	order->settled_last.died_xid = stamps.died_xid;
+	if (memcmp(&stamps,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  versions_looked_for_from_the_first_pin)
+    OLD='(place->layer == layer && place->pin.seq < stamps->born_seq)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  gone_pin_kept_for_a_reader_of_another_database)
+    OLD='GetOldestNonRemovableTransactionId(pins)' NEW='GetOldestNonRemovableTransactionId(NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  versions_kept_as_if_a_pin_were_reserved)
+    OLD='rowbranch_is_a_pin_reserved() ? Get' NEW='true ? Get' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  undone_drop_taken_for_a_drop)
+    OLD='(infomask & HEAP_XMAX_INVALID) || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  pins_in_no_order)
+    OLD='	qsort(order->places, order->count, sizeof(PlaceRead), by_layer_and_seq);' NEW='	(void) by_layer_and_seq;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  later_pin_taken_to_see_what_an_earlier_one_sees)
+    OLD='		if (nth + 1 < order->count &&' NEW='		if (false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  transaction_open_at_a_pin_taken_for_seen)
+    OLD='FullTransactionIdPrecedes(stamps->died_xid, place->all_seen_before)' NEW='FullTransactionIdPrecedesOrEquals(stamps->died_xid, place->all_seen_before)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  version_read_by_a_pin_from_before_it_was_made)
+    OLD='if (sees(&place->pin, stamps->born_xid) && !(' NEW='if (!(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  version_not_read_by_a_pin_that_missed_its_end)
+    OLD='!(died_ahead && sees(&place->pin, stamps->died_xid))' NEW='!died_ahead' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  pin_does_not_see_its_own_transaction)
+    OLD='	return FullTransactionIdEquals(xid, pin->xid) ||
+' NEW='	return
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  tag_from_before_the_enable_keeps_versions)
+    in_function pins_read 'tbl = ANY (b.tables_at_the_tag) IS NOT false' 'true' ;;
+  branch_from_before_the_enable_keeps_no_versions)
+    in_function pins_read 'IS NOT false' "IS NOT false AND (b.is_tag OR EXISTS (SELECT 1 FROM rowbranch.enabled e JOIN pg_class c ON c.oid = e.history WHERE e.relid = tbl AND pg_visible_in_snapshot(c.xmin::text::xid8, p.snapshot)))" ;;
   empty_history_planned_as_empty)
     OLD=' || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))' NEW=' || !is_layer(relation_oid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;

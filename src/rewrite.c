@@ -19,6 +19,7 @@
 #include "commands/event_trigger.h"
 #include "commands/tablecmds.h"
 #include "commands/trigger.h"
+#include "common/int.h"
 #include "executor/executor.h"
 #include "executor/spi.h"
 #include "miscadmin.h"
@@ -59,7 +60,25 @@ typedef struct PlaceRead
 {
 	int32		layer;
 	RowbranchPin pin;
+	FullTransactionId all_seen_before;
 } PlaceRead;
+
+typedef struct Stamps
+{
+	int64		layer;
+	int64		born_seq;
+	int64		died_seq;
+	FullTransactionId born_xid;
+	FullTransactionId died_xid;
+} Stamps;
+
+typedef struct PlacesInOrder
+{
+	PlaceRead  *places;
+	int			count;
+	Stamps		settled_last;
+	bool		was_read;
+} PlacesInOrder;
 
 typedef struct Reader
 {
@@ -149,13 +168,21 @@ static void rewrite_for(Rewrite *rewrite, List *readers);
 static void make_way(Rewrite *rewrite);
 static Tuplestorestate *leave_what_is_read(Rewrite *rewrite, const Beside *beside, Relation relation, List *readers, TupleDesc *columns_aside);
 static bool tells_of_no_row(const Beside *beside, HeapTuple row, TupleDesc columns);
-static bool is_read(const Beside *beside, HeapTuple row, TupleDesc columns, List *readers);
+static PlacesInOrder *places_in_order(List *readers);
+static int	by_layer_and_seq(const void *one, const void *other);
+static bool is_read(const Beside *beside, HeapTuple row, TupleDesc columns, List *readers, PlacesInOrder *order);
+static bool is_layer_read(int32 layer, List *readers);
+static bool is_version_read(const Stamps *stamps, int32 layer, const PlacesInOrder *order);
+static bool sees(const RowbranchPin *pin, FullTransactionId xid);
 static HeapTuple key_alone(HeapTuple row, TupleDesc columns, int fixed_columns, Bitmapset *key);
 static void put_back(Rewrite *rewrite, const Beside *beside, Relation relation, Tuplestorestate *aside, TupleDesc columns_aside);
 static void assume_that_keys_differ(Oid table_oid);
 static void alter_beside(Rewrite *rewrite, Oid beside_oid, const char *name, List *commands);
 static Oid	relation_beside(const Beside *beside, Oid table_oid);
+static bool is_locked_by_others(LOCKTAG *whoever_takes_a_pin);
 static Reader *reader_of_the_pins_that_are_gone(void);
+static bool holds(Oid relation_oid, bool waits);
+static uint64 delete_versions(const Beside *beside, Oid history_oid, List *readers, Snapshot now, TransactionId seen_by_every_pin);
 
 void
 rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_string)
@@ -451,7 +478,7 @@ name_whoever_reads_the_key(RowbranchDrawing *drawing, ErrorData *raised, List *r
 				continue;
 			foreach_ptr(Reader, reader, readers)
 			{
-				if (whose == NULL && is_read(beside, row, RelationGetDescr(relation), list_make1(reader)))
+				if (whose == NULL && is_read(beside, row, RelationGetDescr(relation), list_make1(reader), places_in_order(list_make1(reader))))
 					whose = reader;
 			}
 		}
@@ -1074,6 +1101,7 @@ leave_what_is_read(Rewrite *rewrite, const Beside *beside, Relation relation, Li
 	TupleDesc	columns = RelationGetDescr(relation);
 	Tuplestorestate *aside = NULL;
 	Relation	table;
+	PlacesInOrder *order = places_in_order(readers);
 	Bitmapset  *key;
 	Snapshot	now;
 	TableScanDesc scan;
@@ -1087,7 +1115,7 @@ leave_what_is_read(Rewrite *rewrite, const Beside *beside, Relation relation, Li
 	scan = table_beginscan(relation, now, 0, NULL);
 	while ((row = heap_getnext(scan, ForwardScanDirection)) != NULL)
 	{
-		bool		is_left = is_read(beside, row, columns, readers);
+		bool		is_left = is_read(beside, row, columns, readers, order);
 		bool		is_null;
 		HeapTuple	alone;
 
@@ -1117,7 +1145,7 @@ leave_what_is_read(Rewrite *rewrite, const Beside *beside, Relation relation, Li
 }
 
 Snapshot
-rowbranch_snapshot_ahead_of_the_pins(TransactionId *seen_by_every_pin)
+rowbranch_snapshot_ahead_of_the_pins(bool waits, TransactionId *seen_by_every_pin)
 {
 	LOCKTAG		whoever_takes_a_pin;
 	Snapshot	ahead_of_the_pins;
@@ -1126,14 +1154,28 @@ rowbranch_snapshot_ahead_of_the_pins(TransactionId *seen_by_every_pin)
 	ahead_of_the_pins = RegisterSnapshot(GetLatestSnapshot());
 	*seen_by_every_pin = rowbranch_is_a_pin_reserved() ? GetOldestNonRemovableTransactionId(NULL) : InvalidTransactionId;
 	SET_LOCKTAG_RELATION(whoever_takes_a_pin, MyDatabaseId, get_relname_relid("branch_list", get_namespace_oid("rowbranch", false)));
-	WaitForLockers(whoever_takes_a_pin, ShareLock, false);
+	if (waits)
+		WaitForLockers(whoever_takes_a_pin, ShareLock, false);
+	else if (is_locked_by_others(&whoever_takes_a_pin))
+	{
+		UnregisterSnapshot(ahead_of_the_pins);
+		return NULL;
+	}
 	return ahead_of_the_pins;
 }
 
-uint64
-rowbranch_delete_what_is_not_read(Oid table_oid, Snapshot ahead_of_the_pins, TransactionId seen_by_every_pin)
+static bool
+is_locked_by_others(LOCKTAG *whoever_takes_a_pin)
 {
-	FullTransactionId of_this_transaction = GetTopFullTransactionIdIfAny();
+	int			others = 0;
+
+	(void) GetLockConflicts(whoever_takes_a_pin, ShareLock, &others);
+	return others > 0;
+}
+
+uint64
+rowbranch_delete_what_is_not_read(Oid table_oid, Snapshot ahead_of_the_pins, TransactionId seen_by_every_pin, bool waits)
+{
 	List	   *readers = readers_of_the_branches(table_oid);
 	uint64		deleted = 0;
 
@@ -1141,34 +1183,15 @@ rowbranch_delete_what_is_not_read(Oid table_oid, Snapshot ahead_of_the_pins, Tra
 	for (int nth = 0; nth < lengthof(relations_beside); nth++)
 	{
 		const Beside *beside = &relations_beside[nth];
-		Relation	relation;
-		TableScanDesc scan;
-		HeapTuple	row;
+		Oid			history_oid = relation_beside(beside, table_oid);
+		uint64		deleted_here;
 
-		if (!beside->keeps_the_past)
+		if (!beside->keeps_the_past || !holds(history_oid, waits))
 			continue;
-		relation = table_open(relation_beside(beside, table_oid), RowExclusiveLock);
-		scan = table_beginscan(relation, ahead_of_the_pins, 0, NULL);
-		while ((row = heap_getnext(scan, ForwardScanDirection)) != NULL)
-		{
-			TupleDesc	columns = RelationGetDescr(relation);
-			bool		is_null;
-
-			CHECK_FOR_INTERRUPTS();
-			if (is_read(beside, row, columns, readers))
-			{
-				Assert(!rowbranch_no_pin_can_need(DatumGetInt64(heap_getattr(row, COL_BORN_SEQ + 1, columns, &is_null))));
-				continue;
-			}
-			if (TransactionIdIsValid(seen_by_every_pin) && !TransactionIdPrecedes(HeapTupleHeaderGetXmin(row->t_data), seen_by_every_pin))
-				continue;
-			if (FullTransactionIdEquals(DatumGetFullTransactionId(heap_getattr(row, COL_DIED_XID + 1, columns, &is_null)), of_this_transaction))
-				continue;
-			if (rowbranch_delete_record(relation, &row->t_self, ahead_of_the_pins))
-				deleted++;
-		}
-		table_endscan(scan);
-		table_close(relation, NoLock);
+		deleted_here = delete_versions(beside, history_oid, readers, ahead_of_the_pins, seen_by_every_pin);
+		if (deleted_here == 0 && !waits)
+			UnlockRelationOid(history_oid, RowExclusiveLock);
+		deleted += deleted_here;
 	}
 	return deleted;
 }
@@ -1206,6 +1229,49 @@ reader_of_the_pins_that_are_gone(void)
 }
 
 static bool
+holds(Oid relation_oid, bool waits)
+{
+	if (!waits)
+		return ConditionalLockRelationOid(relation_oid, RowExclusiveLock);
+	LockRelationOid(relation_oid, RowExclusiveLock);
+	return true;
+}
+
+static uint64
+delete_versions(const Beside *beside, Oid history_oid, List *readers, Snapshot now, TransactionId seen_by_every_pin)
+{
+	Relation	history = table_open(history_oid, NoLock);
+	PlacesInOrder *order = places_in_order(readers);
+	FullTransactionId of_this_transaction = GetTopFullTransactionIdIfAny();
+	TableScanDesc scan;
+	HeapTuple	row;
+	uint64		deleted = 0;
+
+	scan = table_beginscan(history, now, 0, NULL);
+	while ((row = heap_getnext(scan, ForwardScanDirection)) != NULL)
+	{
+		TupleDesc	columns = RelationGetDescr(history);
+		bool		is_null;
+
+		CHECK_FOR_INTERRUPTS();
+		if (is_read(beside, row, columns, readers, order))
+		{
+			Assert(!rowbranch_no_pin_can_need(DatumGetInt64(heap_getattr(row, COL_BORN_SEQ + 1, columns, &is_null))));
+			continue;
+		}
+		if (TransactionIdIsValid(seen_by_every_pin) && !TransactionIdPrecedes(HeapTupleHeaderGetXmin(row->t_data), seen_by_every_pin))
+			continue;
+		if (FullTransactionIdEquals(DatumGetFullTransactionId(heap_getattr(row, COL_DIED_XID + 1, columns, &is_null)), of_this_transaction))
+			continue;
+		if (rowbranch_delete_record(history, &row->t_self, now))
+			deleted++;
+	}
+	table_endscan(scan);
+	table_close(history, NoLock);
+	return deleted;
+}
+
+static bool
 tells_of_no_row(const Beside *beside, HeapTuple row, TupleDesc columns)
 {
 	bool		is_null;
@@ -1215,26 +1281,116 @@ tells_of_no_row(const Beside *beside, HeapTuple row, TupleDesc columns)
 		 (beside->dead_attnum != InvalidAttrNumber && DatumGetBool(heap_getattr(row, beside->dead_attnum, columns, &is_null))));
 }
 
+static PlacesInOrder *
+places_in_order(List *readers)
+{
+	PlacesInOrder *order = palloc0(sizeof(PlacesInOrder));
+	int			places = 0;
+
+	foreach_ptr(Reader, reader, readers)
+		places += list_length(reader->places);
+	order->places = palloc_array(PlaceRead, places);
+	foreach_ptr(Reader, reader, readers)
+	{
+		foreach_ptr(PlaceRead, place, reader->places)
+			order->places[order->count++] = *place;
+	}
+	qsort(order->places, order->count, sizeof(PlaceRead), by_layer_and_seq);
+	for (int nth = order->count - 1; nth >= 0; nth--)
+	{
+		PlaceRead  *place = &order->places[nth];
+
+		place->all_seen_before = DatumGetFullTransactionId(DirectFunctionCall1(pg_snapshot_xmin, place->pin.snapshot));
+		if (nth + 1 < order->count && place[1].layer == place->layer && FullTransactionIdPrecedes(place[1].all_seen_before, place->all_seen_before))
+			place->all_seen_before = place[1].all_seen_before;
+	}
+	order->settled_last.layer = ANY_LAYER;
+	return order;
+}
+
+static int
+by_layer_and_seq(const void *one, const void *other)
+{
+	const PlaceRead *place = one;
+	const PlaceRead *other_place = other;
+
+	if (place->layer != other_place->layer)
+		return pg_cmp_s32(place->layer, other_place->layer);
+	return pg_cmp_s64(place->pin.seq, other_place->pin.seq);
+}
+
 static bool
-is_read(const Beside *beside, HeapTuple row, TupleDesc columns, List *readers)
+is_read(const Beside *beside, HeapTuple row, TupleDesc columns, List *readers, PlacesInOrder *order)
 {
 	bool		is_null;
 	int32		layer = beside->layer_attnum == InvalidAttrNumber ? 0 : DatumGetInt32(heap_getattr(row, beside->layer_attnum, columns, &is_null));
+	Stamps		stamps;
 
+	if (!beside->keeps_the_past)
+		return is_layer_read(layer, readers);
+	stamps.layer = layer;
+	stamps.born_xid = DatumGetFullTransactionId(heap_getattr(row, COL_BORN_XID + 1, columns, &is_null));
+	stamps.born_seq = DatumGetInt64(heap_getattr(row, COL_BORN_SEQ + 1, columns, &is_null));
+	stamps.died_xid = DatumGetFullTransactionId(heap_getattr(row, COL_DIED_XID + 1, columns, &is_null));
+	stamps.died_seq = DatumGetInt64(heap_getattr(row, COL_DIED_SEQ + 1, columns, &is_null));
+	if (memcmp(&stamps, &order->settled_last, sizeof(Stamps)) != 0)
+	{
+		order->was_read = is_version_read(&stamps, layer, order) || is_version_read(&stamps, ANY_LAYER, order);
+		order->settled_last = stamps;
+	}
+	return order->was_read;
+}
+
+static bool
+is_layer_read(int32 layer, List *readers)
+{
 	foreach_ptr(Reader, reader, readers)
 	{
-		if (!beside->keeps_the_past && reader->layer == layer)
+		if (reader->layer == layer)
 			return true;
 		foreach_ptr(PlaceRead, place, reader->places)
 		{
-			if ((place->layer == layer || place->layer == ANY_LAYER) &&
-				(!beside->keeps_the_past ||
-				 (rowbranch_is_after_the_pin(row, columns, COL_DIED_SEQ + 1, COL_DIED_XID + 1, &place->pin) &&
-				  !rowbranch_is_after_the_pin(row, columns, COL_BORN_SEQ + 1, COL_BORN_XID + 1, &place->pin))))
+			if (place->layer == layer)
 				return true;
 		}
 	}
 	return false;
+}
+
+static bool
+is_version_read(const Stamps *stamps, int32 layer, const PlacesInOrder *order)
+{
+	int			first = 0;
+	int			after_the_last = order->count;
+
+	while (first < after_the_last)
+	{
+		int			middle = (first + after_the_last) / 2;
+		const PlaceRead *place = &order->places[middle];
+
+		if (place->layer < layer || (place->layer == layer && place->pin.seq < stamps->born_seq))
+			first = middle + 1;
+		else
+			after_the_last = middle;
+	}
+	for (int nth = first; nth < order->count && order->places[nth].layer == layer; nth++)
+	{
+		const PlaceRead *place = &order->places[nth];
+		bool		died_ahead = stamps->died_seq <= place->pin.seq;
+
+		if (FullTransactionIdPrecedes(stamps->died_xid, place->all_seen_before))
+			return false;
+		if (sees(&place->pin, stamps->born_xid) && !(died_ahead && sees(&place->pin, stamps->died_xid)))
+			return true;
+	}
+	return false;
+}
+
+static bool
+sees(const RowbranchPin *pin, FullTransactionId xid)
+{
+	return FullTransactionIdEquals(xid, pin->xid) ||
+		DatumGetBool(DirectFunctionCall2(pg_visible_in_snapshot, FullTransactionIdGetDatum(xid), pin->snapshot));
 }
 
 static HeapTuple

@@ -78,6 +78,7 @@ static bool wait_for_the_lock(Oid relation_oid, LOCKMODE mode);
 static bool is_altered_since(Snapshot snapshot, Oid relation_oid);
 static bool has_rows(Oid relation_oid, int32 layer_id, const RowbranchPin *died_after);
 static bool finds_a_row(Relation relation, Snapshot snapshot, Oid index_by_layer, ScanKey in_the_layer, const RowbranchPin *died_after);
+static bool is_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber stamp_seq, AttrNumber stamp_xid, const RowbranchPin *pin);
 static Oid	index_by_layer_of(Relation relation);
 static void refuse_other_columns(TupleDesc returned, TupleDesc named);
 static KeptRows *new_kept_rows(void);
@@ -463,7 +464,7 @@ finds_a_row(Relation relation, Snapshot snapshot, Oid index_by_layer, ScanKey in
 	while (!is_found && HeapTupleIsValid(row = systable_getnext(scan)))
 	{
 		CHECK_FOR_INTERRUPTS();
-		is_found = died_after == NULL || rowbranch_is_after_the_pin(row, RelationGetDescr(relation), died_seq, died_xid, died_after);
+		is_found = died_after == NULL || is_after_the_pin(row, RelationGetDescr(relation), died_seq, died_xid, died_after);
 	}
 	systable_endscan(scan);
 	PopActiveSnapshot();
@@ -480,8 +481,8 @@ index_by_layer_of(Relation relation)
 	return get_relname_relid(psprintf("%s_key", RelationGetRelationName(relation)), RelationGetNamespace(relation));
 }
 
-bool
-rowbranch_is_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber stamp_seq, AttrNumber stamp_xid, const RowbranchPin *pin)
+static bool
+is_after_the_pin(HeapTuple record, TupleDesc columns, AttrNumber stamp_seq, AttrNumber stamp_xid, const RowbranchPin *pin)
 {
 	bool		is_null;
 	Datum		xid;
