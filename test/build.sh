@@ -2611,6 +2611,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='c.convalidated AND (c.conrelid = joined.relid' NEW='true AND (c.conrelid = joined.relid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_added_later_not_followed)
     in_function is_out_of_step 'OR EXISTS (SELECT 1 FROM rowbranch.layer_triggers_out_of_step(ARRAY[storage]))' '' ;;
+  key_beside_no_rows_of_a_branch_not_let_through)
+    in_function refuse_rows_that_break_a_key "IF NOT has_rows THEN" "IF false THEN" ;;
   keys_asked_under_an_old_snapshot)
     in_function refuse_rows_that_break_a_key "IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN" "IF false THEN" ;;
   taken_rows_not_asked_for_their_parents)
@@ -5318,7 +5320,9 @@ BEGIN
   branch_named_for_a_write_refused_while_its_row_is_drawn)
     OLD=' && !rowbranch_is_of_a_write_on_main_for_a_statement(raised)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   table_of_a_key_not_locked_for_a_partition_taken_off)
-    in_function refuse_to_take_a_partition_off "EXECUTE format('LOCK TABLE %s IN SHARE MODE', held.conrelid::regclass);" "PERFORM 1;" ;;
+    in_function refuse_to_take_a_partition_off "PERFORM rowbranch.lock_against_writers(held.conrelid);" "PERFORM 1;" ;;
+  lock_against_writers_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("lock_against_writers");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   new_branches_not_waited_for_by_a_partition_taken_off)
     in_function refuse_to_take_a_partition_off "    LOCK TABLE rowbranch.branch_list IN SHARE MODE;
 " "" ;;
@@ -5330,7 +5334,26 @@ BEGIN
     OLD='	altered_by_the_statement = ((BranchSetting *) extra)->altered_oid;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_to_a_partitioned_table_checked_at_an_old_snapshot)
-    OLD='if (IsolationUsesXactSnapshot() && get_rel_relkind(key->form->confrelid) == RELKIND_PARTITIONED_TABLE)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='is_partitioned ? GetLatestSnapshot() : InvalidSnapshot' NEW='InvalidSnapshot' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  key_to_a_table_without_partitions_checked_at_a_new_snapshot)
+    OLD='is_partitioned ? GetLatestSnapshot() : InvalidSnapshot' NEW='GetLatestSnapshot()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  enabled_tables_picked_ahead_of_the_lock_of_a_partition_taken_off)
+    in_function refuse_to_take_a_partition_off "ORDER BY c.oid" "AND EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = c.conrelid) ORDER BY c.oid" ;;
+  tables_not_enabled_asked_about_a_partition_taken_off)
+    in_function refuse_to_take_a_partition_off "        CONTINUE WHEN NOT FOUND;
+" "" ;;
+  new_branches_waited_for_by_a_partition_no_enabled_table_references)
+    in_function refuse_to_take_a_partition_off "IF NOT EXISTS (SELECT 1 FROM unnest(keys) k JOIN rowbranch.enabled e ON e.relid = k.conrelid) THEN" "IF false THEN" ;;
+  new_branches_locked_out_ahead_of_the_tables_of_a_partition_taken_off)
+    in_function refuse_to_take_a_partition_off "BEGIN
+    FOREACH held" "BEGIN
+    LOCK TABLE rowbranch.branch_list IN SHARE MODE;
+    FOREACH held" ;;
+  concurrent_detach_in_a_transaction_asks_the_branches_first)
+    OLD='	rowbranch_refuse_a_concurrent_detach_in_a_transaction(statement->utilityStmt, context == PROCESS_UTILITY_TOPLEVEL);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  table_not_enabled_called_enabled_where_a_key_is_refused)
+    in_function refuse_rows_that_break_a_key "CASE WHEN EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = held.conrelid) THEN" "CASE WHEN true THEN" ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

@@ -92,6 +92,7 @@ PG_FUNCTION_INFO_V1(rowbranch_drop_copy);
 PG_FUNCTION_INFO_V1(rowbranch_hold_to_follow);
 PG_FUNCTION_INFO_V1(rowbranch_hold_if_free);
 PG_FUNCTION_INFO_V1(rowbranch_table_is_held);
+PG_FUNCTION_INFO_V1(rowbranch_lock_against_writers);
 PG_FUNCTION_INFO_V1(rowbranch_has_column_made_from_tableoid);
 
 typedef struct CopyOutOfStep
@@ -1124,6 +1125,14 @@ rowbranch_table_is_held(PG_FUNCTION_ARGS)
 {
 	rowbranch_only_the_extension_body("table_is_held");
 	PG_RETURN_BOOL(CheckRelationOidLockedByMe(PG_GETARG_OID(0), ShareLock, true));
+}
+
+Datum
+rowbranch_lock_against_writers(PG_FUNCTION_ARGS)
+{
+	rowbranch_only_the_extension_body("lock_against_writers");
+	LockRelationOid(PG_GETARG_OID(0), ShareLock);
+	PG_RETURN_VOID();
 }
 
 Datum

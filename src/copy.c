@@ -129,6 +129,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	rowbranch_close_every_recording();
 	if (rowbranch_rewrite.drawing != NULL && context != PROCESS_UTILITY_SUBCOMMAND && GetCommandLogLevel(statement->utilityStmt) == LOGSTMT_DDL)
 		rowbranch_follow_what_is_drawn();
+	rowbranch_refuse_a_concurrent_detach_in_a_transaction(statement->utilityStmt, context == PROCESS_UTILITY_TOPLEVEL);
 	refuse_while_checks_wait(statement->utilityStmt);
 	if (IsA(statement->utilityStmt, TruncateStmt) && route_truncate((TruncateStmt *) statement->utilityStmt, branch))
 	{

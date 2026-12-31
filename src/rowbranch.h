@@ -275,6 +275,7 @@ extern bool rowbranch_is_of_the_key_sought(RowbranchKeyFinder *finder, TupleTabl
 extern void rowbranch_end_finding(RowbranchKeyFinder *finder);
 extern void rowbranch_give_what_was_drawn(RowbranchDrawing *noted, const RowbranchBesides *beside);
 extern void rowbranch_follow_what_is_drawn(void);
+extern void rowbranch_refuse_a_concurrent_detach_in_a_transaction(Node *statement, bool is_top_level);
 extern RowbranchPartitionPutOn rowbranch_ask_ahead_of_a_change_of_partitions(AlterTableStmt *alter);
 extern void rowbranch_ask_behind_a_partition_put_on(RowbranchPartitionPutOn put_on);
 extern void rowbranch_ask_every_key_to_stay(Relation relation, List *changes, int fixed_columns);

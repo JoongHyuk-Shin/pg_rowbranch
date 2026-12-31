@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "access/xact.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_type.h"
 #include "commands/tablecmds.h"
@@ -8,6 +9,18 @@
 
 static void ask_ahead_of_a_partition_taken_off(AlterTableStmt *alter, RangeVar *named);
 static RowbranchPartitionPutOn note_partition_put_on(RangeVar *named);
+
+void
+rowbranch_refuse_a_concurrent_detach_in_a_transaction(Node *statement, bool is_top_level)
+{
+	AlterTableCmd *command;
+
+	if (!IsA(statement, AlterTableStmt))
+		return;
+	command = linitial_node(AlterTableCmd, ((AlterTableStmt *) statement)->cmds);
+	if (command->subtype == AT_DetachPartition && castNode(PartitionCmd, command->def)->concurrent)
+		PreventInTransactionBlock(is_top_level, "ALTER TABLE ... DETACH CONCURRENTLY");
+}
 
 RowbranchPartitionPutOn
 rowbranch_ask_ahead_of_a_change_of_partitions(AlterTableStmt *alter)

@@ -148,6 +148,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('key_under_fixed_settings',    'open to every role'),
   ('leave_applied_row_out',       'trigger'),
   ('leave_layer_behind',          'extension body only'),
+  ('lock_against_writers',        'extension body only'),
   ('look_at_columns',             'extension body only'),
   ('make_view_of_a_branch',       'extension body only'),
   ('merge',                       'documented call'),

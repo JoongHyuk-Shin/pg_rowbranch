@@ -426,6 +426,10 @@ BEGIN ISOLATION LEVEL REPEATABLE READ;
 ALTER TABLE town DETACH PARTITION town_2;
 ERROR:  partition alter_on_a_branch.town_2 cannot be detached in a transaction above READ COMMITTED, as table alter_on_a_branch.trip, enabled for branching, references it
 ROLLBACK;
+BEGIN;
+ALTER TABLE town DETACH PARTITION town_2 CONCURRENTLY;
+ERROR:  ALTER TABLE ... DETACH CONCURRENTLY cannot run inside a transaction block
+ROLLBACK;
 ALTER TABLE place DETACH PARTITION town_2;
 ERROR:  relation "town_2" is not a partition of relation "place"
 \set VERBOSITY terse
@@ -509,6 +513,10 @@ DELETE FROM land WHERE id = 2;
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
 ERROR:  table alter_on_a_branch.shire, which references table alter_on_a_branch.land, enabled for branching, cannot be attached as a partition in a transaction above READ COMMITTED
+ROLLBACK;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE shire ADD CONSTRAINT to_land FOREIGN KEY (land_id) REFERENCES land;
+ERROR:  table alter_on_a_branch.shire, which references table alter_on_a_branch.land, enabled for branching, cannot have a foreign key added or validated in a transaction above READ COMMITTED
 ROLLBACK;
 ALTER TABLE plain_county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
 ERROR:  insert or update on table "shire" violates foreign key constraint "plain_county_land_id_fkey"
