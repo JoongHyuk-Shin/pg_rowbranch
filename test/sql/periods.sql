@@ -178,7 +178,8 @@ ALTER EXTENSION plpgsql ADD OPERATOR CLASS enum_ops USING gist;
 SELECT format('CREATE TABLE %1$sberth (id integer PRIMARY KEY, water known_tide, during int4range, CONSTRAINT %1$sberth_apart UNIQUE (water, during WITHOUT OVERLAPS)); INSERT INTO %1$sberth VALUES (1, ''low'', ''[1,5)'');'
               ' CREATE TABLE %1$smooring (id integer PRIMARY KEY, water tide, during int4range, CONSTRAINT %1$smooring_apart UNIQUE NULLS NOT DISTINCT (water, during WITHOUT OVERLAPS)); INSERT INTO %1$smooring VALUES (1, ''low'', ''[1,5)''), (9, NULL, ''[1,5)'')', prefix)
   FROM unnest(ARRAY['', 'plain_']) AS prefix \gexec
-SELECT rowbranch.enable('berth'), rowbranch.enable('mooring'), rowbranch.create_branch('afloat');
+CREATE TABLE pier (water tide, during int4range, PRIMARY KEY (water, during WITHOUT OVERLAPS));
+SELECT rowbranch.enable('berth'), rowbranch.enable('mooring'), rowbranch.enable('pier'), rowbranch.create_branch('afloat');
 SET rowbranch.branch = 'afloat';
 SELECT * FROM on_both($$INSERT INTO #berth VALUES (2, 'low', '[4,9)')$$);
 SELECT * FROM on_both($$INSERT INTO #berth VALUES (2, 'low', '[5,9)'), (3, 'high', '[4,9)')$$);
@@ -209,10 +210,12 @@ DROP TABLE ebb, plain_ebb;
 DROP FUNCTION turn_the_tide;
 DROP CAST (tide AS integer);
 DROP FUNCTION height(tide);
+SELECT tried('ALTER TABLE pier ALTER COLUMN water TYPE known_tide');
 
 SELECT count(rowbranch.drop_branch(name)) FROM unnest(ARRAY['afloat', 'under', 'beside', 'booking', 'latest', 'sitting', 'hosting', 'moving']) AS name;
+SELECT tried('ALTER TABLE pier ALTER COLUMN water TYPE known_tide');
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN ('watch'::regclass, 'relief'::regclass);
-DROP TABLE berth, plain_berth, mooring, plain_mooring, watch, relief, swap, guest, plain_guest, bed, plain_bed, desk, plain_desk, late, shift, plain_shift, room, plain_room;
+DROP TABLE pier, berth, plain_berth, mooring, plain_mooring, watch, relief, swap, guest, plain_guest, bed, plain_bed, desk, plain_desk, late, shift, plain_shift, room, plain_room;
 DROP ROLE regress_desk_writer;
 ALTER EXTENSION plpgsql DROP OPERATOR CLASS turn_ops USING gist;
 ALTER EXTENSION plpgsql DROP OPERATOR CLASS enum_ops USING gist;

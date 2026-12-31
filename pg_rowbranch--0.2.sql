@@ -1228,8 +1228,9 @@ CREATE FUNCTION rowbranch.refuse_to_let_go_of_values(tbl regclass, retyped integ
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     held_by name;
+    is_period_key boolean;
 BEGIN
-    SELECT held.relname INTO held_by
+    SELECT held.relname, coalesce(k.conperiod, false) INTO held_by, is_period_key
       FROM rowbranch.enabled e
      CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
       JOIN pg_class held ON held.oid = w.indexrelid
@@ -1241,7 +1242,8 @@ BEGIN
      ORDER BY held.relname LIMIT 1;
     IF held_by IS NOT NULL THEN
         PERFORM rowbranch.refuse_beside_a_branch(tbl, format('change the type of a column under "%s" to one that is not PostgreSQL''s own', held_by),
-                                                 'A unique index or an exclusion constraint does not hold on a branch for every type that is not PostgreSQL''s own.');
+                                                 CASE WHEN is_period_key THEN 'This is refused only while a branch or a tag exists.'
+                                                      ELSE 'A unique index or an exclusion constraint does not hold on a branch for every type that is not PostgreSQL''s own.' END);
     END IF;
 END
 $$;

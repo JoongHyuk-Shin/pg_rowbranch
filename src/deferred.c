@@ -59,7 +59,6 @@ static bool meets_another(Relation layer, Relation copy, IndexInfo *shape, EStat
 static bool is_same_value(IndexInfo *shape, Relation copy, Datum *values, Datum *held, bool *held_nulls);
 static void refuse_the_value(QuestionAboutValues *question, HeapTuple found, TupleDesc columns);
 static QuestionAboutValues *question_about(Relation table, Oid index_oid);
-static bool is_for_now(SPIPlanPtr plan);
 static void ask_for_the_question(QuestionAboutValues *question, Relation table);
 static bool shows_the_index(Snapshot snapshot, Oid index_oid);
 static SPIPlanPtr prepare_question(const char *text, Relation table, const char *path_of_the_caller, Oid running_role);
@@ -281,7 +280,7 @@ question_about(Relation table, Oid index_oid)
 	if (!is_kept)
 		question->plan = NULL;
 	AcceptInvalidationMessages();
-	if (question->plan != NULL && !is_for_now(question->plan))
+	if (question->plan != NULL && !rowbranch_is_plan_for_now(question->plan))
 	{
 		SPIPlanPtr	outdated = question->plan;
 
@@ -291,15 +290,6 @@ question_about(Relation table, Oid index_oid)
 	if (question->plan == NULL)
 		ask_for_the_question(question, table);
 	return question;
-}
-
-static bool
-is_for_now(SPIPlanPtr plan)
-{
-	CachedPlanSource *source = linitial(SPI_plan_get_plan_sources(plan));
-
-	return SPI_plan_is_valid(plan) && SearchPathMatchesCurrentEnvironment(source->search_path) &&
-		(!source->dependsOnRLS || (source->rewriteRoleId == GetUserId() && source->rewriteRowSecurity == row_security));
 }
 
 static void

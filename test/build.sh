@@ -1860,11 +1860,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/SPI_execute_snapshot(question->plan, &row, NULL, GetLatestSnapshot()/SPI_execute_snapshot(question->plan, \&row, NULL, GetTransactionSnapshot()/' src/deferred.c
     grep -c 'question->plan, &row, NULL, GetTransactionSnapshot()' src/deferred.c ;;
   question_about_a_value_kept_for_another_role)
-    sed -i 's/^\t\t(!source->dependsOnRLS || .*$/\t\ttrue;/' src/deferred.c
-    grep -c '^		true;$' src/deferred.c ;;
-  question_about_a_value_kept_under_another_search_path)
-    sed -i 's/ \&\& SearchPathMatchesCurrentEnvironment(source->search_path) / /' src/deferred.c
-    grep -c '^	return SPI_plan_is_valid(plan) &&$' src/deferred.c ;;
+    sed -i 's/^\t\t(!source->dependsOnRLS || .*$/\t\ttrue;/' src/actions.c
+    grep -c '^		true;$' src/actions.c ;;
   deferrable_value_asked_about_in_a_layer_left_behind)
     sed -i 's/if (event->is_of_a_layer_left_behind || !table_tuple/if (!table_tuple/' src/deferred.c
     grep -c '^	if (!table_tuple_satisfies_snapshot(event->layer, event->new_layer_row' src/deferred.c ;;
@@ -1954,6 +1951,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function follow_columns "k.conrelid = beside.relid AND k.contype = 'x'" 'k.conrelid = beside.relid AND false' ;;
   copy_over_periods_kept_when_an_enum_becomes_its_domain)
     in_function follow_columns "k.conrelid = beside.relid AND k.contype = 'x'" 'k.conrelid = beside.relid AND k.condeferrable' ;;
+  type_of_a_period_key_refused_as_one_no_branch_holds)
+    in_function refuse_to_let_go_of_values 'coalesce(k.conperiod, false)' 'false' ;;
   copy_of_a_deferrable_constraint_made_again_as_a_new_one)
     in_function follow_columns "IF made_again <> '{}' THEN" 'IF false THEN' ;;
   constraint_that_can_be_deferred_asked_about_without_a_copy)
@@ -1965,8 +1964,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/^\tpull_varattnos((Node \*) RelationGetIndexExpressions(held_by), 1, &watched->columns);$/\t(void) RelationGetIndexExpressions(held_by);/' src/deferred.c
     grep -c '^	(void) RelationGetIndexExpressions(held_by);$' src/deferred.c ;;
   question_about_a_value_kept_when_it_is_outdated)
-    sed -i 's/^\treturn SPI_plan_is_valid(plan) \&\& SearchPath/\treturn SearchPath/' src/deferred.c
-    grep -c '^	return SearchPathMatchesCurrentEnvironment(source->search_path) &&$' src/deferred.c ;;
+    sed -i 's/^\treturn SPI_plan_is_valid(plan) \&\& SearchPath/\treturn SearchPath/' src/actions.c
+    grep -c '^	return SearchPathMatchesCurrentEnvironment(source->search_path) &&$' src/actions.c ;;
   copy_of_an_index_on_the_whole_row)
     OLD='                                AND concat(i.indexprs::text, i.indpred::text) !~ '\'':varattno 0 '\'',
 ' NEW='                                AND true,
