@@ -730,6 +730,62 @@ SELECT rowbranch.drop_branch('gate');
  
 (1 row)
 
+SELECT format('CREATE TABLE apart_%s (id integer PRIMARY KEY, v integer UNIQUE CHECK (v > 0))', n) FROM generate_series(1, 4) n \gexec
+CREATE TABLE apart_1 (id integer PRIMARY KEY, v integer UNIQUE CHECK (v > 0))
+CREATE TABLE apart_2 (id integer PRIMARY KEY, v integer UNIQUE CHECK (v > 0))
+CREATE TABLE apart_3 (id integer PRIMARY KEY, v integer UNIQUE CHECK (v > 0))
+CREATE TABLE apart_4 (id integer PRIMARY KEY, v integer UNIQUE CHECK (v > 0))
+CREATE FUNCTION pg_temp.catalog_scans() RETURNS bigint LANGUAGE sql AS $$
+    SELECT sum(seq_scan) FROM pg_stat_xact_sys_tables WHERE relid IN ('pg_class'::regclass, 'pg_attribute'::regclass, 'pg_depend'::regclass)
+$$;
+CREATE FUNCTION pg_temp.catalog_rows_scanned() RETURNS bigint LANGUAGE sql AS $$
+    SELECT sum(seq_tup_read) FROM pg_stat_xact_sys_tables WHERE relid IN ('pg_class'::regclass, 'pg_attribute'::regclass, 'pg_depend'::regclass)
+$$;
+SELECT rowbranch.enable('apart_1');
+ enable 
+--------
+ 
+(1 row)
+
+DISCARD PLANS;
+BEGIN;
+SELECT pg_temp.catalog_rows_scanned() AS scanned \gset
+COMMENT ON TABLE apart_4 IS 'the catalogs are read by their indexes';
+SELECT pg_temp.catalog_rows_scanned() - :scanned < 100 AS reads_by_index;
+ reads_by_index 
+----------------
+ t
+(1 row)
+
+COMMIT;
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
+DISCARD PLANS;
+BEGIN;
+SELECT pg_temp.catalog_scans() AS scans \gset
+COMMENT ON TABLE apart_4 IS 'no index is read';
+SELECT pg_temp.catalog_scans() - :scans AS scans_beside_one \gset
+COMMIT;
+SELECT rowbranch.enable('apart_2'), rowbranch.enable('apart_3');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+DISCARD PLANS;
+BEGIN;
+SELECT pg_temp.catalog_scans() AS scans \gset
+COMMENT ON TABLE apart_4 IS 'the same beside two more enabled tables';
+SELECT :scans_beside_one > 0 AS scanned, pg_temp.catalog_scans() - :scans - :scans_beside_one AS more_scans;
+ scanned | more_scans 
+---------+------------
+ t       |          0
+(1 row)
+
+COMMIT;
+RESET enable_bitmapscan;
+RESET enable_indexscan;
+DROP TABLE apart_1, apart_2, apart_3, apart_4;
 DROP TABLE bound, plain_bound, gains, owned, gated, plain_gated;
 DROP FUNCTION is_let_in(integer), tried(text), on_both(text), checks_beside(regclass), is_wide(cidr), names_the_role(integer);
 DROP ROLE regress_rb_bound, regress_rb_checker, regress_rb_outside;

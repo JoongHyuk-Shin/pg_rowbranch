@@ -150,6 +150,8 @@ SELECT rowbranch.enable('alone');
  
 (1 row)
 
+ALTER TABLE alone SET UNLOGGED;
+ERROR:  table public.alone, enabled for branching, cannot be made unlogged
 UPDATE alone SET n = '20' WHERE id = 2;
 DELETE FROM alone WHERE id = 3;
 ALTER TABLE alone ALTER COLUMN n TYPE integer USING n::integer;

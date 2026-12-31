@@ -112,6 +112,8 @@ alter table loose add late int;
 alter event trigger rowbranch_keep_in_step enable always;
 SQL
 after_the_snapshot "a table out of step is disabled meanwhile" "select rowbranch.disable('loose')" "" "comment on table plain is 'after a disable'"
+q -c "create table listed (id int primary key)" -c "select rowbranch.enable('listed')" > /dev/null
+after_the_snapshot "a table is disabled meanwhile and the enabled tables are listed" "select rowbranch.disable('listed')" "1" "select count(*) from rowbranch.enabled_tables() where relid = 'listed'::regclass"
 after_the_snapshot "a table enabled meanwhile gets a column" "select rowbranch.enable('enabled_late')" "" "alter table enabled_late add late int"
 written=$(q -c "insert into enabled_late values (1, 2) returning id, late" 2>&1) || true
 after_the_snapshot "a table enabled meanwhile is dropped" "select rowbranch.enable('dropped_late')" "" "drop table dropped_late"

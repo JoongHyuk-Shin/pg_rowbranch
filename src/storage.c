@@ -10,6 +10,7 @@
 #include "catalog/dependency.h"
 #include "catalog/pg_namespace.h"
 #include "catalog/pg_attrdef.h"
+#include "catalog/pg_attribute.h"
 #include "catalog/pg_collation.h"
 #include "catalog/pg_depend.h"
 #include "catalog/pg_inherits.h"
@@ -38,8 +39,10 @@
 #include "commands/event_trigger.h"
 #include "commands/tablecmds.h"
 #include "commands/trigger.h"
+#include "common/hashfn.h"
 #include "executor/spi.h"
 #include "fmgr.h"
+#include "funcapi.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -68,6 +71,9 @@ PG_FUNCTION_INFO_V1(rowbranch_enable);
 PG_FUNCTION_INFO_V1(rowbranch_disable);
 PG_FUNCTION_INFO_V1(rowbranch_bind_to_table);
 PG_FUNCTION_INFO_V1(rowbranch_unbind_from_table);
+PG_FUNCTION_INFO_V1(rowbranch_enabled_tables);
+PG_FUNCTION_INFO_V1(rowbranch_has_another_owner);
+PG_FUNCTION_INFO_V1(rowbranch_look_at_columns);
 PG_FUNCTION_INFO_V1(rowbranch_drop_beside);
 PG_FUNCTION_INFO_V1(rowbranch_add_system_triggers);
 PG_FUNCTION_INFO_V1(rowbranch_leave_applied_row_out);
@@ -100,6 +106,24 @@ typedef struct CopyOutOfStep
 	char	   *excludes_by;
 } CopyOutOfStep;
 
+typedef struct LookOfColumn
+{
+	int32		number;
+	NameData	name;
+	Oid			type;
+	int32		type_modifier;
+	Oid			collation;
+	int32		generated;
+} LookOfColumn;
+
+typedef struct EnabledTable
+{
+	Oid			table_oid;
+	Oid			history_oid;
+	Oid			layer_oid;
+	Oid			layer_history_oid;
+} EnabledTable;
+
 typedef struct EnabledHere
 {
 	Oid			table_oid;
@@ -110,6 +134,9 @@ typedef struct EnabledHere
 static HTAB *tables_enabled_here = NULL;
 
 static void make_storage(Oid table_oid);
+static bool is_bound_in(Snapshot snapshot, Oid beside_oid, Oid table_oid);
+static void find_beside(HTAB *tables, const char *prefix, size_t place, Oid storage_schema);
+static Oid	owner_of(Oid relation_oid);
 static void call_body_for_the_owner_of(Oid table_oid, char *body_name);
 static void require_table_of_the_caller(Oid table_oid);
 static CreateTrigStmt *trigger_calling(char *trigger_name, char *function_name);
@@ -183,6 +210,12 @@ rowbranch_bind_to_table(PG_FUNCTION_ARGS)
 bool
 rowbranch_is_bound_to_table(Oid beside_oid, Oid table_oid)
 {
+	return is_bound_in(NULL, beside_oid, table_oid);
+}
+
+static bool
+is_bound_in(Snapshot snapshot, Oid beside_oid, Oid table_oid)
+{
 	static HTAB *bound = NULL;
 	ScanKeyData beside_is[2];
 	Relation	dependencies;
@@ -202,7 +235,7 @@ rowbranch_is_bound_to_table(Oid beside_oid, Oid table_oid)
 	dependencies = table_open(DependRelationId, AccessShareLock);
 	ScanKeyInit(&beside_is[0], Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
 	ScanKeyInit(&beside_is[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(beside_oid));
-	scan = systable_beginscan(dependencies, DependDependerIndexId, true, NULL, 2, beside_is);
+	scan = systable_beginscan(dependencies, DependDependerIndexId, true, snapshot, 2, beside_is);
 	while (HeapTupleIsValid(dependency = systable_getnext(scan)))
 	{
 		Form_pg_depend named = (Form_pg_depend) GETSTRUCT(dependency);
@@ -213,6 +246,149 @@ rowbranch_is_bound_to_table(Oid beside_oid, Oid table_oid)
 	systable_endscan(scan);
 	table_close(dependencies, AccessShareLock);
 	return hash_search(bound, &beside_oid, HASH_FIND, NULL) != NULL;
+}
+
+Datum
+rowbranch_enabled_tables(PG_FUNCTION_ARGS)
+{
+	ReturnSetInfo *returned = (ReturnSetInfo *) fcinfo->resultinfo;
+	HASHCTL		control = {.keysize = sizeof(Oid), .entrysize = sizeof(EnabledTable), .hcxt = CurrentMemoryContext};
+	Oid			storage_schema = get_namespace_oid("rowbranch_storage", false);
+	HTAB	   *tables = hash_create("pg_rowbranch enabled tables", 64, &control, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	HASH_SEQ_STATUS every_table;
+	EnabledTable *table;
+	List	   *enabled = NIL;
+
+	InitMaterializedSRF(fcinfo, 0);
+	find_beside(tables, "hist_", offsetof(EnabledTable, history_oid), storage_schema);
+	find_beside(tables, "layer_", offsetof(EnabledTable, layer_oid), storage_schema);
+	find_beside(tables, "lhist_", offsetof(EnabledTable, layer_history_oid), storage_schema);
+	hash_seq_init(&every_table, tables);
+	while ((table = hash_seq_search(&every_table)) != NULL)
+	{
+		if (OidIsValid(table->history_oid) && OidIsValid(table->layer_history_oid) && is_bound_in(GetActiveSnapshot(), table->layer_oid, table->table_oid))
+			enabled = lappend_oid(enabled, table->table_oid);
+	}
+	list_sort(enabled, list_oid_cmp);
+	foreach_oid(table_oid, enabled)
+	{
+		bool		nulls[4] = {false};
+		Datum		row[4];
+
+		table = hash_search(tables, &table_oid, HASH_FIND, NULL);
+		row[0] = ObjectIdGetDatum(table->table_oid);
+		row[1] = ObjectIdGetDatum(table->history_oid);
+		row[2] = ObjectIdGetDatum(table->layer_oid);
+		row[3] = ObjectIdGetDatum(table->layer_history_oid);
+		tuplestore_putvalues(returned->setResult, returned->setDesc, row, nulls);
+	}
+	hash_destroy(tables);
+	return (Datum) 0;
+}
+
+static void
+find_beside(HTAB *tables, const char *prefix, size_t place, Oid storage_schema)
+{
+	Relation	classes = table_open(RelationRelationId, AccessShareLock);
+	char	   *behind_the_prefix = pstrdup(prefix);
+	NameData	from;
+	NameData	before;
+	ScanKeyData named[2];
+	SysScanDesc scan;
+	HeapTuple	class_tuple;
+
+	behind_the_prefix[strlen(prefix) - 1]++;
+	namestrcpy(&from, prefix);
+	namestrcpy(&before, behind_the_prefix);
+	ScanKeyInit(&named[0], Anum_pg_class_relname, BTGreaterEqualStrategyNumber, F_NAMEGE, NameGetDatum(&from));
+	ScanKeyInit(&named[1], Anum_pg_class_relname, BTLessStrategyNumber, F_NAMELT, NameGetDatum(&before));
+	scan = systable_beginscan(classes, ClassNameNspIndexId, true, GetActiveSnapshot(), 2, named);
+	while (HeapTupleIsValid(class_tuple = systable_getnext(scan)))
+	{
+		Form_pg_class beside = (Form_pg_class) GETSTRUCT(class_tuple);
+		Oid			table_oid = strtoul(NameStr(beside->relname) + strlen(prefix), NULL, 10);
+		EnabledTable *table;
+		bool		is_known;
+
+		if (beside->relnamespace != storage_schema || strcmp(NameStr(beside->relname), psprintf("%s%u", prefix, table_oid)) != 0)
+			continue;
+		table = hash_search(tables, &table_oid, HASH_ENTER, &is_known);
+		if (!is_known)
+			*table = (EnabledTable) {.table_oid = table_oid};
+		*(Oid *) ((char *) table + place) = beside->oid;
+	}
+	systable_endscan(scan);
+	table_close(classes, AccessShareLock);
+}
+
+Datum
+rowbranch_look_at_columns(PG_FUNCTION_ARGS)
+{
+	int32		fixed = PG_GETARG_INT32(1);
+	Relation	attributes = table_open(AttributeRelationId, AccessShareLock);
+	uint64		columns = 0;
+	uint64		not_null = 0;
+	bool		has_generated = false;
+	TupleDesc	returned;
+	Datum		seen[3];
+	bool		nulls[3] = {false};
+	ScanKeyData of_the_relation[2];
+	SysScanDesc scan;
+	HeapTuple	attribute_tuple;
+
+	if (get_call_result_type(fcinfo, NULL, &returned) != TYPEFUNC_COMPOSITE)
+		elog(ERROR, "rowbranch.look_at_columns() returns a row");
+	ScanKeyInit(&of_the_relation[0], Anum_pg_attribute_attrelid, BTEqualStrategyNumber, F_OIDEQ, PG_GETARG_DATUM(0));
+	ScanKeyInit(&of_the_relation[1], Anum_pg_attribute_attnum, BTGreaterStrategyNumber, F_INT2GT, Int16GetDatum(fixed));
+	scan = systable_beginscan(attributes, AttributeRelidNumIndexId, true, GetActiveSnapshot(), 2, of_the_relation);
+	while (HeapTupleIsValid(attribute_tuple = systable_getnext(scan)))
+	{
+		Form_pg_attribute attribute = (Form_pg_attribute) GETSTRUCT(attribute_tuple);
+		LookOfColumn look = {.number = attribute->attnum - fixed};
+
+		if (attribute->attisdropped)
+			columns ^= hash_bytes_uint32_extended(look.number, 1);
+		else
+		{
+			look.name = attribute->attname;
+			look.type = attribute->atttypid;
+			look.type_modifier = attribute->atttypmod;
+			look.collation = attribute->attcollation;
+			look.generated = attribute->attgenerated;
+			columns ^= hash_bytes_extended((const unsigned char *) &look, sizeof(look), 0);
+		}
+		if (attribute->attnotnull)
+			not_null ^= hash_bytes_uint32_extended(look.number, 0);
+		has_generated |= attribute->attgenerated != '\0';
+	}
+	systable_endscan(scan);
+	table_close(attributes, AccessShareLock);
+	seen[0] = Int64GetDatum((int64) columns);
+	seen[1] = Int64GetDatum((int64) not_null);
+	seen[2] = BoolGetDatum(has_generated);
+	return HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(returned), seen, nulls));
+}
+
+Datum
+rowbranch_has_another_owner(PG_FUNCTION_ARGS)
+{
+	Oid			owner_beside = owner_of(PG_GETARG_OID(0));
+	Oid			owner = owner_of(PG_GETARG_OID(1));
+
+	PG_RETURN_BOOL(OidIsValid(owner_beside) && OidIsValid(owner) && owner_beside != owner);
+}
+
+static Oid
+owner_of(Oid relation_oid)
+{
+	HeapTuple	relation = SearchSysCache1(RELOID, ObjectIdGetDatum(relation_oid));
+	Oid			owner;
+
+	if (!HeapTupleIsValid(relation))
+		return InvalidOid;
+	owner = ((Form_pg_class) GETSTRUCT(relation))->relowner;
+	ReleaseSysCache(relation);
+	return owner;
 }
 
 Datum

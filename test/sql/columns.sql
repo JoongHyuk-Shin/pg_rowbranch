@@ -87,6 +87,7 @@ CREATE CAST (integer AS date) WITHOUT FUNCTION;
 CREATE TABLE alone (id integer PRIMARY KEY, n text, tone text, page xml, day integer);
 INSERT INTO alone VALUES (1, '10', 'dark', NULL, 1), (2, 'none', 'light', NULL, 2), (3, 'none', 'red', NULL, 3);
 SELECT rowbranch.enable('alone');
+ALTER TABLE alone SET UNLOGGED;
 UPDATE alone SET n = '20' WHERE id = 2;
 DELETE FROM alone WHERE id = 3;
 ALTER TABLE alone ALTER COLUMN n TYPE integer USING n::integer;
