@@ -2641,6 +2641,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   storage_named_by_a_refused_alteration)
     OLD='	rowbranch_refuse_while_checks_wait(beside_oid, "ALTER TABLE");
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_named_by_a_refused_change_of_the_owner)
+    OLD='    IF rowbranch.has_pending_trigger_events(beside) THEN' NEW='    IF false THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   statements_inside_an_action_taken_for_the_action)
     OLD='	relay_under_way = false;
 	return is_relayed;' NEW='	return is_relayed;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;

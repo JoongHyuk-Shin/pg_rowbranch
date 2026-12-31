@@ -829,6 +829,8 @@ ALTER TABLE volume DROP CONSTRAINT volume_shelf_id_fkey;
 ROLLBACK TO a_check_waits;
 ALTER TABLE volume RENAME CONSTRAINT titled TO named;
 ROLLBACK TO a_check_waits;
+ALTER TABLE volume OWNER TO regress_key_child_owner;
+ROLLBACK TO a_check_waits;
 DROP TABLE volume;
 ROLLBACK TO a_check_waits;
 SET LOCAL ROLE regress_key_writer;

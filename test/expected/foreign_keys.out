@@ -1545,6 +1545,9 @@ ROLLBACK TO a_check_waits;
 ALTER TABLE volume RENAME CONSTRAINT titled TO named;
 ERROR:  cannot ALTER TABLE "volume" because it has pending trigger events
 ROLLBACK TO a_check_waits;
+ALTER TABLE volume OWNER TO regress_key_child_owner;
+ERROR:  cannot ALTER TABLE "volume" because it has pending trigger events
+ROLLBACK TO a_check_waits;
 DROP TABLE volume;
 ERROR:  cannot DROP TABLE "volume" because it has pending trigger events
 ROLLBACK TO a_check_waits;

@@ -216,6 +216,9 @@ $$;
 CREATE FUNCTION rowbranch.give_to_the_owner_of(tbl regclass, beside regclass) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
+    IF rowbranch.has_pending_trigger_events(beside) THEN
+        RAISE EXCEPTION 'cannot ALTER TABLE "%" because it has pending trigger events', (SELECT c.relname FROM pg_class c WHERE c.oid = tbl) USING ERRCODE = '55006';
+    END IF;
     EXECUTE format('ALTER TABLE %s OWNER TO %s', beside, (SELECT c.relowner::regrole FROM pg_class c WHERE c.oid = tbl));
     EXECUTE format('GRANT ALL ON TABLE %s TO %s', beside, (SELECT n.nspowner::regrole FROM pg_namespace n WHERE n.nspname = 'rowbranch'));
 END
