@@ -434,7 +434,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     )
     SELECT NULL::regclass, made.beside::regclass, NULL::name, made.oid::regclass, NULL::boolean, NULL::name
       FROM made
-     WHERE NOT made.indisvalid OR NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)
+     WHERE NOT made.indisvalid OR NOT EXISTS (SELECT 1 FROM wanted JOIN made AS copy ON copy.relname = wanted.named AND copy.indisvalid WHERE made.relname IN (wanted.named, wanted.named || '_rest'))
     UNION ALL
     SELECT wanted.indexrelid::regclass, wanted.beside::regclass, wanted.named, NULL::regclass, wanted.unique_among_live_rows, wanted.excludes_by
       FROM wanted
@@ -499,7 +499,7 @@ BEGIN
                                              JOIN pg_attribute s ON s.attrelid = beside.relid AND s.attnum = o.attnum + beside.fixed
                                             WHERE o.kind = 'retyped' AND s.attnum = ANY (i.indkey::smallint[])
                                               AND (SELECT typtype = 'e' FROM pg_type WHERE oid = s.atttypid) AND (SELECT typtype = 'd' FROM pg_type WHERE oid = a.atttypid)));
-        PERFORM rowbranch.drop_copy(storage.relid, format('rowbranch_storage.%I', named)::regclass) FROM unnest(made_again) AS named;
+        PERFORM rowbranch.drop_copy(storage.relid, beside_it.oid) FROM unnest(made_again) AS named JOIN pg_class beside_it ON beside_it.relname IN (named, named || '_rest') AND beside_it.relnamespace = 'rowbranch_storage'::regnamespace;
         FOR change IN SELECT o.*, a.atttypid, a.atttypmod, a.attcollation
                         FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
                         JOIN pg_attribute a ON a.attrelid = storage.relid AND a.attnum = o.attnum
@@ -1080,6 +1080,32 @@ BEGIN
                       DETAIL = format('Key (%s)=(%s) is duplicated in the rows that branch "%s" reads or changed.', held.shown_names, twice, branch.name);
         END IF;
     END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.layers_left_out_of_a_copy(layer regclass, held_by regclass) RETURNS integer[]
+LANGUAGE plpgsql SET rowbranch.branch = 'main' SET row_security = off SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    inherited_from integer[] := ARRAY(SELECT unnest(b.layers_under) FROM rowbranch.branch_list b EXCEPT SELECT b.layer FROM rowbranch.branch_list b);
+    held record;
+    rows_held text;
+BEGIN
+    IF cardinality(inherited_from) = 0 THEN
+        RETURN inherited_from;
+    END IF;
+    SELECT t.relowner AS table_owner, i.indisexclusion AS excludes, i.indnullsnotdistinct AS nulls_are_one_value,
+           (SELECT string_agg(format('rb_v%s', k), ', ') FROM generate_series(1, i.indnkeyatts) AS k) AS value_names
+      INTO held FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid WHERE i.indexrelid = held_by;
+    rows_held := format('(SELECT * FROM (SELECT rb_all.rb_layer, rb_all.ctid AS rb_place, %s FROM %s AS rb_all WHERE rb_all.rb_layer = ANY (%L) AND NOT rb_all.rb_dead) AS rb_kept WHERE rb_in)',
+                        rowbranch.held_values_sql(held_by, true), layer, inherited_from);
+    RETURN (SELECT coalesce(found.layers, '{}')
+              FROM rowbranch.rows_as(held.table_owner,
+                                     CASE WHEN held.excludes
+                                          THEN format('SELECT array_agg(DISTINCT rb_new.rb_layer) FROM %1$s AS rb_new JOIN %1$s AS rb_inherited'
+                                                      ' ON rb_inherited.rb_layer = rb_new.rb_layer AND rb_inherited.rb_place <> rb_new.rb_place AND %2$s', rows_held, rowbranch.same_values_sql(held_by))
+                                          ELSE format('SELECT array_agg(DISTINCT rb_layer) FROM (SELECT rb_layer FROM %1$s AS rb_read WHERE %3$L OR num_nulls(%2$s) = 0 GROUP BY rb_layer, %2$s HAVING count(*) > 1) AS rb_twice',
+                                                      rows_held, held.value_names, held.nulls_are_one_value) END,
+                                     'pg_catalog, pg_temp', true) AS found(layers integer[]));
 END
 $$;
 
@@ -4701,7 +4727,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_le
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, text, text, regclass[]), rowbranch.record_history(), rowbranch.record_truncate(), rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.take_pin_of_a_tag(), rowbranch.oids_of_enabled_tables(), rowbranch.next_layer(), rowbranch.delete_versions_not_read(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid, text), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text, boolean), rowbranch.refuse_to_take_a_partition_off(oid, oid), rowbranch.valid_keys_of(oid), rowbranch.refuse_rows_of_a_partition(oid, oid[], boolean), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text), rowbranch.refuse_values_left_to_the_commit(text), rowbranch.keys_left_to_the_commit(), rowbranch.has_run_an_action(), rowbranch.refuse_keys_broken_by_merging(rowbranch.branch_list, regclass[], text[], oid), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[], text[], oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(rowbranch.enabled[], boolean), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid), rowbranch.branches_near_main(rowbranch.enabled, boolean) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.has_another_owner(regclass, regclass), rowbranch.enabled_tables(), rowbranch.look_at_columns(regclass, integer), rowbranch.is_cast_on_assignment(oid, oid), rowbranch.keys_out_of_step(rowbranch.enabled[]), rowbranch.expressions_are_copied(pg_node_tree, pg_node_tree, pg_node_tree, pg_node_tree), rowbranch.expressions_out_of_step(rowbranch.enabled[]), rowbranch.tables_to_look_at(rowbranch.enabled[]), rowbranch.is_out_of_step(rowbranch.enabled), rowbranch.is_asked_of_the_branches(rowbranch.enabled, boolean), rowbranch.keys_not_asked_yet(rowbranch.enabled), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_columns_of(regclass), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(oid[], oidvector, oid), rowbranch.is_kept_by_known_code(regclass), rowbranch.drop_copy(regclass, regclass), rowbranch.wait_for_a_validation(oid), rowbranch.wait_for_validations(regclass, text), rowbranch.hold_to_follow(regclass), rowbranch.hold_if_free(regclass, regclass), rowbranch.table_is_held(regclass), rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.leave_applied_row_out(), rowbranch.leave_applied_rows_out(), rowbranch.session_branch(), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.note_a_partition_taken_off(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer), rowbranch.rename_the_key_of_rows_written_back(rowbranch.enabled), rowbranch.keep_the_rows_written_back(regclass, oid), rowbranch.renew_the_rows_written_back(regclass, text, text, oid) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.has_another_owner(regclass, regclass), rowbranch.enabled_tables(), rowbranch.look_at_columns(regclass, integer), rowbranch.is_cast_on_assignment(oid, oid), rowbranch.keys_out_of_step(rowbranch.enabled[]), rowbranch.expressions_are_copied(pg_node_tree, pg_node_tree, pg_node_tree, pg_node_tree), rowbranch.expressions_out_of_step(rowbranch.enabled[]), rowbranch.tables_to_look_at(rowbranch.enabled[]), rowbranch.is_out_of_step(rowbranch.enabled), rowbranch.is_asked_of_the_branches(rowbranch.enabled, boolean), rowbranch.keys_not_asked_yet(rowbranch.enabled), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_columns_of(regclass), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(oid[], oidvector, oid), rowbranch.is_kept_by_known_code(regclass), rowbranch.drop_copy(regclass, regclass), rowbranch.wait_for_a_validation(oid), rowbranch.wait_for_validations(regclass, text), rowbranch.hold_to_follow(regclass), rowbranch.hold_if_free(regclass, regclass), rowbranch.table_is_held(regclass), rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass), rowbranch.layers_left_out_of_a_copy(regclass, regclass), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.leave_applied_row_out(), rowbranch.leave_applied_rows_out(), rowbranch.session_branch(), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.note_a_partition_taken_off(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer), rowbranch.rename_the_key_of_rows_written_back(rowbranch.enabled), rowbranch.keep_the_rows_written_back(regclass, oid), rowbranch.renew_the_rows_written_back(regclass, text, text, oid) FROM PUBLIC;
 
 CREATE EVENT TRIGGER rowbranch_note_a_partition_taken_off ON ddl_command_start WHEN TAG IN ('ALTER TABLE')
     EXECUTE FUNCTION rowbranch.note_a_partition_taken_off();

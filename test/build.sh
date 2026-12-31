@@ -1279,8 +1279,7 @@ case "$mutation" in
     sed -i 's/^     WHERE i.indrelid = tbl AND NOT i.indisprimary AND i.indisvalid$/     WHERE i.indrelid = tbl AND NOT i.indisprimary/' pg_rowbranch--0.2.sql
     grep -c '^     WHERE i.indrelid = tbl AND NOT i.indisprimary$' pg_rowbranch--0.2.sql ;;
   copy_that_is_not_valid_kept)
-    sed -i 's/^     WHERE NOT made.indisvalid OR NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)$/     WHERE NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)/' pg_rowbranch--0.2.sql
-    grep -c '^     WHERE NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.named = made.relname)$' pg_rowbranch--0.2.sql ;;
+    in_function copies_out_of_step 'WHERE NOT made.indisvalid OR NOT EXISTS' 'WHERE NOT EXISTS' ;;
   copy_that_is_not_valid_counted_as_made)
     sed -i 's/ WHERE made.relname = wanted.named AND made.indisvalid)$/ WHERE made.relname = wanted.named)/' pg_rowbranch--0.2.sql
     grep -c ' WHERE made.relname = wanted.named)$' pg_rowbranch--0.2.sql ;;
@@ -1599,11 +1598,11 @@ case "$mutation" in
     sed -i 's/^\tif (unique_among_live_rows)$/\tif (false)/' src/storage.c
     grep -c '^	if (false)$' src/storage.c ;;
   dead_rows_hold_their_values)
-    sed -i 's/^\t\tcopy->whereClause = copy->whereClause == NULL ? is_live : .*$/\t\t(void) is_live;/' src/storage.c
-    grep -c '^		(void) is_live;$' src/storage.c ;;
+    sed -i 's/^\t\tList	   \*conditions = list_make1(makeBoolExpr(NOT_EXPR, .*$/\t\tList	   *conditions = NIL;/' src/storage.c
+    grep -c '^		List	   \*conditions = NIL;$' src/storage.c ;;
   copy_of_a_unique_index_without_its_predicate)
-    sed -i 's/^\t\tcopy->whereClause = copy->whereClause == NULL ? is_live : .*$/\t\tcopy->whereClause = is_live;/' src/storage.c
-    grep -c '^		copy->whereClause = is_live;$' src/storage.c ;;
+    sed -i 's/^\t\t\tconditions = lappend(conditions, copy->whereClause);$/\t\t\t(void) conditions;/' src/storage.c
+    grep -c '^			(void) conditions;$' src/storage.c ;;
   copy_of_a_unique_index_that_tells_nulls_apart)
     sed -i 's/^\tcopy->iswithoutoverlaps = false;$/\tcopy->iswithoutoverlaps = copy->nulls_not_distinct = false;/' src/storage.c
     grep -c '^	copy->iswithoutoverlaps = copy->nulls_not_distinct = false;$' src/storage.c ;;
@@ -1929,6 +1928,39 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
   unique_index_asks_the_branches_of_a_table_just_enabled)
     in_function refuse_values_held_twice 'IF pg_relation_size(storage.layer) = 0 AND pg_relation_size(storage.history) = 0 THEN' 'IF false THEN' ;;
+  inherited_layer_that_holds_a_value_twice_indexed)
+    OLD='if (ARR_NDIM(DatumGetArrayTypeP(left_out)) == 0)' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  inherited_layer_left_out_read_whole)
+    OLD='if (has_layers_left_out)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  inherited_layer_left_out_held_to_one_value)
+    OLD='	of_the_rest->unique = false;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  inherited_layer_left_out_held_to_an_exclusion)
+    OLD='	of_the_rest->isconstraint = false;
+	of_the_rest->deferrable = false;
+	of_the_rest->initdeferred = false;
+	of_the_rest->excludeOpNames = NIL;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  index_of_an_inherited_layer_dropped_by_the_next_statement)
+    in_function copies_out_of_step "made.relname IN (wanted.named, wanted.named || '_rest')" 'made.relname = wanted.named' ;;
+  index_of_an_inherited_layer_kept_without_the_constraint)
+    in_function copies_out_of_step "made.relname IN (wanted.named, wanted.named || '_rest'))" "made.relname IN (wanted.named, wanted.named || '_rest')) AND made.relname NOT LIKE '%\\_rest'" ;;
+  inherited_layer_asked_with_the_rights_of_the_schema)
+    in_function layers_left_out_of_a_copy 'rows_as(held.table_owner,' "rows_as((SELECT nspowner FROM pg_namespace WHERE nspname = 'rowbranch')," ;;
+  inherited_layer_left_out_for_its_nulls)
+    in_function layers_left_out_of_a_copy ' WHERE %3$L OR num_nulls(%2$s) = 0' '' ;;
+  inherited_layer_with_two_nulls_that_are_one_value_indexed)
+    in_function layers_left_out_of_a_copy '%3$L OR num_nulls(' 'num_nulls(' ;;
+  inherited_layer_left_out_for_rows_deleted)
+    in_function layers_left_out_of_a_copy ' AND NOT rb_all.rb_dead' '' ;;
+  inherited_layer_left_out_for_rows_outside_the_predicate)
+    in_function layers_left_out_of_a_copy ' WHERE rb_in)' ')' ;;
+  inherited_layer_asked_for_equal_values_alone)
+    in_function layers_left_out_of_a_copy 'CASE WHEN held.excludes' 'CASE WHEN false' ;;
+  inherited_layer_left_out_for_a_row_beside_itself)
+    in_function layers_left_out_of_a_copy ' AND rb_inherited.rb_place <> rb_new.rb_place' '' ;;
+  inherited_layer_left_out_for_a_row_of_another)
+    in_function layers_left_out_of_a_copy 'rb_inherited.rb_layer = rb_new.rb_layer AND ' '' ;;
   unique_index_asks_the_branches_while_they_write)
     sed -i "s/^    EXECUTE format('LOCK TABLE %s IN SHARE MODE', storage.layer);\$/    PERFORM 1;/" pg_rowbranch--0.2.sql
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
@@ -5220,7 +5252,7 @@ BEGIN
   branch_from_before_the_enable_keeps_no_versions)
     in_function pins_read 'IS NOT false' "IS NOT false AND (b.is_tag OR EXISTS (SELECT 1 FROM rowbranch.enabled e JOIN pg_class c ON c.oid = e.history WHERE e.relid = tbl AND pg_visible_in_snapshot(c.xmin::text::xid8, p.snapshot)))" ;;
   empty_history_planned_as_empty)
-    OLD=' || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))' NEW=' || !is_layer(relation_oid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD=' || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))' NEW=' || !rowbranch_is_layer(relation_oid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_compared_whatever_their_columns)
     OLD='!are_of_one_row_type(one, other) && !is_laid_out_as(other, columns)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
   rows_of_two_row_types_never_compared)
@@ -5881,7 +5913,7 @@ BEGIN
 ' NEW='		standard_ExecutorStart(query_desc, eflags);
 	foreach_node(ModifyTableState, writer, query_desc->estate->es_auxmodifytables)
 	{
-		if (rowbranch_writes_are_copies && is_layer(RelationGetRelid(writer->resultRelInfo->ri_RelationDesc)))
+		if (rowbranch_writes_are_copies && rowbranch_is_layer(RelationGetRelid(writer->resultRelInfo->ri_RelationDesc)))
 			rowbranch_ask_no_check(writer);
 	}
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;

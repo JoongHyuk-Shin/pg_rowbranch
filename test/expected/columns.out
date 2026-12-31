@@ -1633,7 +1633,7 @@ SELECT rowbranch.drop_branch('of_one'), rowbranch.drop_branch('one'), rowbranch.
 DROP TABLE followed;
 CREATE VIEW copies AS
 SELECT e.relid AS of_table, i.indisvalid AS valid,
-       regexp_replace(regexp_replace(pg_get_indexdef(i.indexrelid), '_copy_[0-9a-f]{32} ', '_copy '), '[0-9]+', 'N', 'g') AS made_as
+       regexp_replace(regexp_replace(pg_get_indexdef(i.indexrelid), '_copy_[0-9a-f]{32}', '_copy'), '[0-9]+', 'N', 'g') AS made_as
   FROM rowbranch.enabled e
  CROSS JOIN LATERAL unnest(ARRAY[e.history, e.layer, e.layer_history]) AS beside(relid)
   JOIN pg_index i ON i.indrelid = beside.relid;
@@ -1913,12 +1913,27 @@ SELECT rowbranch.create_branch('beside_cased');
 (1 row)
 
 UPDATE cased SET email = 'B2' WHERE id = 2;
+SET rowbranch.branch = 'beside_cased';
+UPDATE cased SET email = 'A2' WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('under_cased', 'beside_cased');
+ create_branch 
+---------------
+ 
+(1 row)
+
 CREATE UNIQUE INDEX cased_folded ON cased (folded(email));
 ALTER TABLE cased ENABLE ROW LEVEL SECURITY;
 ALTER TABLE cased FORCE ROW LEVEL SECURITY;
 CREATE POLICY no_row ON cased USING (false);
 CREATE UNIQUE INDEX cased_email ON cased (email);
 ERROR:  query would be affected by row-level security policy for table "cased"
+SELECT rowbranch.drop_branch('under_cased');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 SELECT rowbranch.drop_branch('beside_cased');
  drop_branch 
 -------------
@@ -2003,6 +2018,200 @@ SELECT rowbranch.drop_tag('before_singled');
 DROP FUNCTION note_of(singled) CASCADE;
 NOTICE:  drop cascades to index singled_row
 DROP TABLE singled;
+CREATE TABLE parted (id integer PRIMARY KEY, code text, note text);
+INSERT INTO parted VALUES (1, 'p', 'n1'), (2, 'q', 'n2'), (3, 'r', 'n3'), (6, 's', 'n6'), (7, 't', 'n7');
+SELECT rowbranch.enable('parted');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('wrote_twice');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'wrote_twice';
+UPDATE parted SET code = 'a' WHERE id IN (1, 2);
+DELETE FROM parted WHERE id = 7;
+UPDATE parted SET note = 'n7' WHERE id = 6;
+SELECT rowbranch.create_branch('from_it', 'wrote_twice');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'from_it';
+UPDATE parted SET code = 'z' WHERE id = 1;
+SELECT rowbranch.create_branch('last', 'from_it');
+ create_branch 
+---------------
+ 
+(1 row)
+
+RESET rowbranch.branch;
+UPDATE parted SET note = 'n4' WHERE id = 3;
+SET rowbranch.branch = 'wrote_twice';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          1
+(1 row)
+
+UPDATE parted SET code = 'y' WHERE id = 1;
+RESET rowbranch.branch;
+ALTER TABLE parted ADD CONSTRAINT parted_code UNIQUE (code);
+CREATE UNIQUE INDEX parted_note ON parted (note);
+CREATE UNIQUE INDEX parted_no_value ON parted (nullif(code, 'a'));
+CREATE UNIQUE INDEX parted_one_null ON parted (nullif(code, 'a')) NULLS NOT DISTINCT;
+CREATE UNIQUE INDEX parted_inside ON parted (note) NULLS NOT DISTINCT WHERE id > 5;
+ALTER TABLE parted ADD CONSTRAINT parted_apart EXCLUDE USING gist (int4range(ascii(code) * 10, ascii(code) * 10 + id) WITH &&);
+ALTER TABLE parted ADD CONSTRAINT parted_notes EXCLUDE (note WITH =);
+ALTER TABLE parted ADD CONSTRAINT parted_later UNIQUE (code) DEFERRABLE;
+SELECT regexp_replace(made_as, '^.* USING ', '') AS made_as FROM copies WHERE of_table = 'parted'::regclass AND made_as LIKE '%rb_dead%' ORDER BY made_as COLLATE "C";
+                                                                                 made_as                                                                                 
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ btree (rb_layer, code) WHERE ((NOT rb_dead) AND (rb_layer <> ALL ('{N}'::integer[])))
+ btree (rb_layer, note) WHERE (NOT rb_dead)
+ gist (intNrange(rb_layer, rb_layer, '[]'::text), intNrange((ascii(code) * N), ((ascii(code) * N) + id))) WHERE ((NOT rb_dead) AND (rb_layer <> ALL ('{N}'::integer[])))
+ btree (rb_layer, NULLIF(code, 'a'::text)) NULLS NOT DISTINCT WHERE ((NOT rb_dead) AND (rb_layer = ANY ('{N}'::integer[])))
+ btree (rb_layer, code) WHERE ((NOT rb_dead) AND (rb_layer = ANY ('{N}'::integer[])))
+ btree (rb_layer, code) WHERE ((NOT rb_dead) AND (rb_layer = ANY ('{N}'::integer[])))
+ gist (intNrange(rb_layer, rb_layer, '[]'::text), intNrange((ascii(code) * N), ((ascii(code) * N) + id))) WHERE ((NOT rb_dead) AND (rb_layer = ANY ('{N}'::integer[])))
+ btree (rb_layer, NULLIF(code, 'a'::text)) NULLS NOT DISTINCT WHERE ((NOT rb_dead) AND (rb_layer <> ALL ('{N}'::integer[])))
+ btree (rb_layer, NULLIF(code, 'a'::text)) WHERE (NOT rb_dead)
+ btree (rb_layer, code) WHERE ((NOT rb_dead) AND (rb_layer <> ALL ('{N}'::integer[])))
+ btree (rb_layer, note) NULLS NOT DISTINCT WHERE ((NOT rb_dead) AND (id > N))
+ btree (rb_layer, note) WHERE (NOT rb_dead)
+(12 rows)
+
+SET rowbranch.branch = 'wrote_twice';
+INSERT INTO parted VALUES (4, 'y', 'n5');
+ERROR:  duplicate key value violates unique constraint "parted_code"
+SET rowbranch.branch = 'from_it';
+UPDATE parted SET code = 'a' WHERE id = 1;
+ERROR:  duplicate key value violates unique constraint "parted_code"
+INSERT INTO parted VALUES (4, 'z', 'n5');
+ERROR:  duplicate key value violates unique constraint "parted_code"
+INSERT INTO parted VALUES (4, 'y', 'n5');
+SELECT id, code FROM parted ORDER BY id;
+ id | code 
+----+------
+  1 | z
+  2 | a
+  3 | r
+  4 | y
+  6 | s
+(5 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('last');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('from_it');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('wrote_twice');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE parted;
+CREATE TABLE inherited (id integer PRIMARY KEY, code integer);
+INSERT INTO inherited SELECT n, n FROM generate_series(1, 1000) AS n;
+CREATE TYPE letter AS ENUM ('a', 'p', 'q', 'y', 'z');
+CREATE DOMAIN named_letter AS letter;
+CREATE TABLE lettered (id integer PRIMARY KEY, code letter);
+INSERT INTO lettered VALUES (1, 'p'), (2, 'q');
+SELECT rowbranch.enable('inherited');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.enable('lettered');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('source');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'source';
+UPDATE inherited SET code = CASE WHEN id > 2 THEN -id ELSE 0 END;
+UPDATE lettered SET code = 'a';
+SELECT rowbranch.create_branch('reader', 'source');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'reader';
+UPDATE inherited SET code = 1 WHERE id = 1;
+UPDATE lettered SET code = 'z' WHERE id = 1;
+RESET rowbranch.branch;
+INSERT INTO inherited VALUES (1001, 1001);
+SET rowbranch.branch = 'source';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          1
+(1 row)
+
+UPDATE inherited SET code = -1 WHERE id = 1;
+UPDATE lettered SET code = 'y' WHERE id = 1;
+RESET rowbranch.branch;
+ALTER TABLE inherited ADD CONSTRAINT inherited_code UNIQUE (code);
+ALTER TABLE lettered ADD CONSTRAINT lettered_code UNIQUE (code) DEFERRABLE;
+ALTER TABLE lettered ALTER COLUMN code TYPE named_letter;
+SET rowbranch.branch = 'reader';
+BEGIN;
+SELECT seq_tup_read + idx_tup_fetch AS read_before FROM pg_stat_xact_all_tables WHERE relid = ('rowbranch_storage.layer_' || 'inherited'::regclass::oid)::regclass \gset
+INSERT INTO inherited VALUES (1002, 1002);
+SELECT seq_tup_read + idx_tup_fetch - :read_before < 100 AS rows_of_the_source_are_not_read_whole FROM pg_stat_xact_all_tables WHERE relid = ('rowbranch_storage.layer_' || 'inherited'::regclass::oid)::regclass;
+ rows_of_the_source_are_not_read_whole 
+---------------------------------------
+ t
+(1 row)
+
+COMMIT;
+UPDATE lettered SET code = 'a' WHERE id = 1;
+ERROR:  duplicate key value violates unique constraint "lettered_code"
+RESET rowbranch.branch;
+ALTER TABLE inherited DROP CONSTRAINT inherited_code;
+SELECT count(*) AS copies_left FROM copies WHERE of_table = 'inherited'::regclass AND made_as LIKE '%\_copy%';
+ copies_left 
+-------------
+           0
+(1 row)
+
+SELECT rowbranch.drop_branch('reader');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('source');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE inherited, lettered;
+DROP DOMAIN named_letter;
+DROP TYPE letter;
 CREATE TABLE wide (id integer PRIMARY KEY, c1 integer, c2 integer, c3 integer, c4 integer, c5 integer, c6 integer, c7 integer, c8 integer, c9 integer, c10 integer, c11 integer, c12 integer, c13 integer, c14 integer, c15 integer, c16 integer, c17 integer, c18 integer, c19 integer, c20 integer, c21 integer, c22 integer, c23 integer, c24 integer, c25 integer, c26 integer, c27 integer, c28 integer, c29 integer, c30 integer, c31 integer, c32 integer);
 CREATE INDEX wide_all ON wide (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32);
 SELECT rowbranch.enable('wide');

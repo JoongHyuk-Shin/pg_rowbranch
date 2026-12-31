@@ -154,6 +154,8 @@ static List *copies_out_of_step(Oid table_oid, MemoryContext kept_in);
 static void start_the_next_transaction(MemoryContext of_the_portal);
 static void drop_concurrently(Oid copy_oid);
 static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool concurrently);
+static bool add_layers_left_out(List **conditions, Oid layer_oid, Oid index_oid);
+static IndexStmt *index_of_layers_left_out(IndexStmt *copy);
 static void define_copy(IndexStmt *copy, Oid beside_oid, Oid index_oid, Oid table_oid);
 static void exclude_the_same_values(IndexStmt *copy, Relation unique_index, Oid beside_oid);
 static IndexElem *is_null(Node *column);
@@ -1293,6 +1295,8 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	Relation	index_of_the_table;
 	IndexStmt  *copy;
 	bool		is_deferrable;
+	bool		has_layers_left_out = false;
+	IndexStmt  *of_the_rest = NULL;
 
 	if (table == NULL)
 		return;
@@ -1317,9 +1321,12 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	is_deferrable = unique_among_live_rows && !index_of_the_table->rd_index->indimmediate;
 	if (unique_among_live_rows)
 	{
-		Node	   *is_live = (Node *) makeBoolExpr(NOT_EXPR, list_make1(makeVar(1, get_attnum(beside_oid, "rb_dead"), BOOLOID, -1, InvalidOid, 0)), -1);
+		List	   *conditions = list_make1(makeBoolExpr(NOT_EXPR, list_make1(makeVar(1, get_attnum(beside_oid, "rb_dead"), BOOLOID, -1, InvalidOid, 0)), -1));
 
-		copy->whereClause = copy->whereClause == NULL ? is_live : (Node *) makeBoolExpr(AND_EXPR, list_make2(is_live, copy->whereClause), -1);
+		has_layers_left_out = add_layers_left_out(&conditions, beside_oid, index_oid);
+		if (copy->whereClause != NULL)
+			conditions = lappend(conditions, copy->whereClause);
+		copy->whereClause = (Node *) make_ands_explicit(conditions);
 	}
 	else
 	{
@@ -1356,12 +1363,52 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 		copy->indexParams = lcons(layer, copy->indexParams);
 	}
 	index_close(index_of_the_table, NoLock);
+	if (has_layers_left_out)
+		of_the_rest = index_of_layers_left_out(copy);
 	if (concurrently)
 		DefineIndex(beside_oid, copy, InvalidOid, InvalidOid, InvalidOid, -1, false, false, true, false, true);
 	else
 		define_copy(copy, beside_oid, index_oid, table_oid);
+	if (of_the_rest != NULL)
+		define_copy(of_the_rest, beside_oid, index_oid, table_oid);
 	if (is_deferrable)
 		rowbranch_leave_rechecks_to_the_relay(beside_oid);
+}
+
+static bool
+add_layers_left_out(List **conditions, Oid layer_oid, Oid index_oid)
+{
+	Oid			argument_types[2] = {REGCLASSOID, REGCLASSOID};
+	Datum		arguments[2] = {ObjectIdGetDatum(layer_oid), ObjectIdGetDatum(index_oid)};
+	Datum		left_out = rowbranch_call_as_the_owner_of_the_schema("layers_left_out_of_a_copy", 2, argument_types, arguments);
+	ScalarArrayOpExpr *is_of_another_layer;
+
+	if (ARR_NDIM(DatumGetArrayTypeP(left_out)) == 0)
+		return false;
+	is_of_another_layer = makeNode(ScalarArrayOpExpr);
+	is_of_another_layer->opno = get_negator(Int4EqualOperator);
+	is_of_another_layer->args = list_make2(makeVar(1, get_attnum(layer_oid, "rb_layer"), INT4OID, -1, InvalidOid, 0),
+										   makeConst(INT4ARRAYOID, -1, InvalidOid, -1, left_out, false, false));
+	is_of_another_layer->location = -1;
+	*conditions = lappend(*conditions, is_of_another_layer);
+	return true;
+}
+
+static IndexStmt *
+index_of_layers_left_out(IndexStmt *copy)
+{
+	IndexStmt  *of_the_rest = copyObject(copy);
+	ScalarArrayOpExpr *is_of_a_layer_left_out = lsecond_node(ScalarArrayOpExpr, castNode(BoolExpr, of_the_rest->whereClause)->args);
+
+	of_the_rest->idxname = psprintf("%s_rest", copy->idxname);
+	is_of_a_layer_left_out->opno = Int4EqualOperator;
+	is_of_a_layer_left_out->useOr = true;
+	of_the_rest->unique = false;
+	of_the_rest->isconstraint = false;
+	of_the_rest->deferrable = false;
+	of_the_rest->initdeferred = false;
+	of_the_rest->excludeOpNames = NIL;
+	return of_the_rest;
 }
 
 static void
