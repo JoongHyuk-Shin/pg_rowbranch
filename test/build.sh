@@ -5847,6 +5847,18 @@ BEGIN
     in_function refuse_keys_broken_by_taking ' OR c.confrelid = ANY (changed_by_the_source)))' '))' ;;
   key_not_enforced_asked_about_by_merge_from_the_source)
     in_function refuse_keys_broken_by_taking ' AND c.conenforced' '' ;;
+  reference_with_a_period_that_is_not_enforced_refused)
+    in_function refuse_a_reference_with_a_period ' AND c.conenforced' '' ;;
+  child_of_a_key_with_a_period_taken)
+    in_function decide_between 'PERFORM rowbranch.refuse_a_reference_with_a_period(tbl, met.inserts, met.updated);' '' ;;
+  reference_with_a_period_written_alone_taken)
+    in_function refuse_a_reference_with_a_period '(inserts OR rowbranch.is_made_of_one_of(tbl, c.conkey, updated))' 'inserts' ;;
+  reference_with_a_period_left_alone_refused)
+    in_function refuse_a_reference_with_a_period '(inserts OR rowbranch.is_made_of_one_of(tbl, c.conkey, updated))' 'true' ;;
+  reference_with_a_period_to_a_table_not_enabled_refused)
+    in_function refuse_a_reference_with_a_period 'JOIN rowbranch.enabled' 'LEFT JOIN rowbranch.enabled' ;;
+  row_referenced_with_a_period_refused)
+    in_function refuse_a_reference_with_a_period 'c.conrelid = tbl AND' '(c.conrelid = tbl OR c.confrelid = tbl) AND' ;;
   checks_waiting_before_a_merge_looked_for_where_they_start_deferred)
     in_function merge_body "WHERE c.contype = 'f' AND c.condeferrable" "WHERE c.contype = 'f' AND c.condeferred" ;;
   keys_of_a_merged_table_to_itself_not_looked_for)

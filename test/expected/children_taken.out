@@ -332,6 +332,77 @@ merge_from('main') -> 1 of ann, 2 at 20
 \pset format aligned
 \pset tuples_only off
 \pset fieldsep '|'
+\echo == a child of a key with a PERIOD is not taken
+== a child of a key with a PERIOD is not taken
+CREATE TABLE lease (id integer PRIMARY KEY, room int4range, days daterange, UNIQUE (room, days WITHOUT OVERLAPS));
+CREATE TABLE guest (id integer PRIMARY KEY, room int4range, days daterange, note text, FOREIGN KEY (room, PERIOD days) REFERENCES lease (room, PERIOD days));
+INSERT INTO lease VALUES (1, '[1,2)', '[2026-01-01,2026-03-01)'), (3, '[3,4)', '[2026-01-01,2026-03-01)');
+INSERT INTO guest VALUES (1, '[1,2)', '[2026-01-01,2026-02-01)', 'made'), (2, '[3,4)', '[2026-01-01,2026-02-01)', 'made'), (3, '[3,4)', '[2026-01-01,2026-02-01)', 'made');
+CREATE TABLE season (id integer PRIMARY KEY, room int4range, days daterange, UNIQUE (room, days WITHOUT OVERLAPS));
+CREATE TABLE visit (id integer PRIMARY KEY, room int4range, days daterange, note text, FOREIGN KEY (room, PERIOD days) REFERENCES season (room, PERIOD days), FOREIGN KEY (room, PERIOD days) REFERENCES lease (room, PERIOD days) NOT ENFORCED);
+INSERT INTO season VALUES (1, '[1,2)', '[2026-01-01,2026-03-01)');
+INSERT INTO visit VALUES (1, '[1,2)', '[2026-01-01,2026-02-01)', 'made');
+SELECT rowbranch.enable('lease'), rowbranch.enable('guest'), rowbranch.enable('visit'), rowbranch.create_branch('inn');
+ enable | enable | enable | create_branch 
+--------+--------+--------+---------------
+        |        |        | 
+(1 row)
+
+SET rowbranch.branch = 'inn';
+UPDATE guest SET note = 'inn';
+UPDATE guest SET days = '[2026-01-01,2026-01-10)' WHERE id = 3;
+UPDATE visit SET note = 'inn';
+UPDATE lease SET days = '[2026-01-01,2026-04-01)' WHERE id = 3;
+RESET rowbranch.branch;
+DELETE FROM guest WHERE id = 1;
+UPDATE guest SET note = 'main' WHERE id = 2;
+UPDATE guest SET days = '[2026-01-01,2026-01-20)' WHERE id = 3;
+DELETE FROM visit;
+UPDATE lease SET room = '[9,10)' WHERE id = 1;
+UPDATE lease SET days = '[2026-01-01,2026-05-01)' WHERE id = 3;
+\set VERBOSITY default
+SELECT rowbranch.resolve('inn', 'guest', '{"id": 1}', 'theirs');
+ERROR:  rowbranch.resolve() does not take a row of table "guest" from the other side yet: its foreign key "guest_room_days_fkey" has a PERIOD, and the row could belong to another row here than there
+HINT:  Decide it with 'mine', and write the row by hand afterwards.
+CONTEXT:  PL/pgSQL function rowbranch.refuse_a_reference_with_a_period(regclass,boolean,text[]) line 7 at RAISE
+SQL statement "SELECT rowbranch.refuse_a_reference_with_a_period(tbl, met.inserts, met.updated)"
+PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 107 at PERFORM
+SQL statement "SELECT rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, pk, keep, caller, caller_path)"
+PL/pgSQL function rowbranch.resolve_body(text,regclass,jsonb,text,oid,text) line 3 at PERFORM
+\set VERBOSITY terse
+SELECT rowbranch.resolve('inn', 'guest', '{"id": 3}', 'theirs');
+ERROR:  rowbranch.resolve() does not take a row of table "guest" from the other side yet: its foreign key "guest_room_days_fkey" has a PERIOD, and the row could belong to another row here than there
+SELECT rowbranch.resolve('inn', 'visit', '{"id": 1}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('inn', 'lease', '{"id": 3}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('inn', 'guest', '{"id": 1}', 'mine'), rowbranch.resolve('inn', 'guest', '{"id": 3}', 'mine'), rowbranch.resolve('inn', 'guest', '{"id": 2}', 'theirs');
+ resolve | resolve | resolve 
+---------+---------+---------
+         |         | 
+(1 row)
+
+SELECT rowbranch.merge('inn');
+ merge 
+-------
+     5
+(1 row)
+
+SELECT id, note FROM guest ORDER BY id;
+ id | note 
+----+------
+  2 | inn
+  3 | inn
+(2 rows)
+
 \echo == a key of a table to itself is asked about
 == a key of a table to itself is asked about
 CREATE TABLE root (id integer PRIMARY KEY, code integer UNIQUE, up integer REFERENCES root (code));
@@ -747,13 +818,13 @@ ERROR:  update or delete on table "dial" violates foreign key constraint "hand_s
 SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('port', 'inn', 'bay', 'tree', 'sea', 'creek', 'clock', 'strait', 'sound', 'gulf');
  count 
 -------
-     9
+    10
 (1 row)
 
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'quay'::regnamespace);
  count 
 -------
-    16
+    19
 (1 row)
 
 RESET search_path;

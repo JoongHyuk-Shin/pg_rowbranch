@@ -175,6 +175,38 @@ SELECT * FROM tried(:'bob_gives_way', 'UPDATE berth SET number = 31 WHERE id = 3
 \pset format aligned
 \pset tuples_only off
 \pset fieldsep '|'
+\echo == a child of a key with a PERIOD is not taken
+CREATE TABLE lease (id integer PRIMARY KEY, room int4range, days daterange, UNIQUE (room, days WITHOUT OVERLAPS));
+CREATE TABLE guest (id integer PRIMARY KEY, room int4range, days daterange, note text, FOREIGN KEY (room, PERIOD days) REFERENCES lease (room, PERIOD days));
+INSERT INTO lease VALUES (1, '[1,2)', '[2026-01-01,2026-03-01)'), (3, '[3,4)', '[2026-01-01,2026-03-01)');
+INSERT INTO guest VALUES (1, '[1,2)', '[2026-01-01,2026-02-01)', 'made'), (2, '[3,4)', '[2026-01-01,2026-02-01)', 'made'), (3, '[3,4)', '[2026-01-01,2026-02-01)', 'made');
+CREATE TABLE season (id integer PRIMARY KEY, room int4range, days daterange, UNIQUE (room, days WITHOUT OVERLAPS));
+CREATE TABLE visit (id integer PRIMARY KEY, room int4range, days daterange, note text, FOREIGN KEY (room, PERIOD days) REFERENCES season (room, PERIOD days), FOREIGN KEY (room, PERIOD days) REFERENCES lease (room, PERIOD days) NOT ENFORCED);
+INSERT INTO season VALUES (1, '[1,2)', '[2026-01-01,2026-03-01)');
+INSERT INTO visit VALUES (1, '[1,2)', '[2026-01-01,2026-02-01)', 'made');
+SELECT rowbranch.enable('lease'), rowbranch.enable('guest'), rowbranch.enable('visit'), rowbranch.create_branch('inn');
+SET rowbranch.branch = 'inn';
+UPDATE guest SET note = 'inn';
+UPDATE guest SET days = '[2026-01-01,2026-01-10)' WHERE id = 3;
+UPDATE visit SET note = 'inn';
+UPDATE lease SET days = '[2026-01-01,2026-04-01)' WHERE id = 3;
+RESET rowbranch.branch;
+DELETE FROM guest WHERE id = 1;
+UPDATE guest SET note = 'main' WHERE id = 2;
+UPDATE guest SET days = '[2026-01-01,2026-01-20)' WHERE id = 3;
+DELETE FROM visit;
+UPDATE lease SET room = '[9,10)' WHERE id = 1;
+UPDATE lease SET days = '[2026-01-01,2026-05-01)' WHERE id = 3;
+\set VERBOSITY default
+SELECT rowbranch.resolve('inn', 'guest', '{"id": 1}', 'theirs');
+\set VERBOSITY terse
+SELECT rowbranch.resolve('inn', 'guest', '{"id": 3}', 'theirs');
+SELECT rowbranch.resolve('inn', 'visit', '{"id": 1}', 'theirs');
+SELECT rowbranch.resolve('inn', 'lease', '{"id": 3}', 'theirs');
+SELECT rowbranch.resolve('inn', 'guest', '{"id": 1}', 'mine'), rowbranch.resolve('inn', 'guest', '{"id": 3}', 'mine'), rowbranch.resolve('inn', 'guest', '{"id": 2}', 'theirs');
+SELECT rowbranch.merge('inn');
+SELECT id, note FROM guest ORDER BY id;
+
 \echo == a key of a table to itself is asked about
 CREATE TABLE root (id integer PRIMARY KEY, code integer UNIQUE, up integer REFERENCES root (code));
 INSERT INTO root VALUES (1, 10), (3, 30), (5, 50);
