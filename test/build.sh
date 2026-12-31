@@ -5171,6 +5171,36 @@ BEGIN
 			elog(ERROR, "could not run \"%s\"", statement);
 		if (false)
 			ereport' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  table_altered_on_the_branch)
+    OLD='if (alters_a_table && branch != NULL)' NEW='if (false && alters_a_table && branch != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  rows_beside_rewritten_on_the_branch)
+    perl -0pi -e '
+      $places += s/(\tif \(alters_a_table && branch != NULL\)\n\t\tleft = leave_the_branch\([^\n]*\n)//;
+      my $leaves = $1;
+      $places += s/(rowbranch_rewrite_what_is_beside\(statement, query_string\);\n(?:\t\t\}\n)?)/$1$leaves/;
+      print STDOUT $places == 2 ? 1 : 0, "\n" if eof' src/copy.c ;;
+  session_left_on_main_by_an_alter_table)
+    OLD='	if (left.name != NULL)
+		return_to_the_branch(left);' NEW='	(void) return_to_the_branch;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  settings_ended_after_a_commit_on_the_way)
+    OLD='if (MyProc->vxid.lxid != left.transaction)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  branch_changed_for_the_session_inside_an_alter_table)
+    OLD='if (branch == NULL || strcmp(branch, left.name) != 0)' NEW='if (false && branch == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  main_written_inside_an_alter_table)
+    OLD='	if (is_on_main_for_a_statement)
+		refuse_writes_on_main' NEW='	if (false)
+		refuse_writes_on_main' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  main_copied_into_inside_an_alter_table)
+    OLD='if (rowbranch_is_on_main_for_a_statement() && copy->is_from' NEW='if (false && copy->is_from' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  main_truncated_inside_an_alter_table)
+    OLD='if (branch == NULL && !rowbranch_is_on_main_for_a_statement())' NEW='if (branch == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  main_merged_into_inside_an_alter_table)
+    OLD='	if (is_on_main_for_a_statement)
+		ereport(ERROR,' NEW='	if (false)
+		ereport(ERROR,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  main_that_a_function_names_refused)
+    OLD='	goes_to_main_for_a_statement = false;
+	if (setting == NULL)' NEW='	if (setting == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

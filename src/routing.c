@@ -223,6 +223,7 @@ typedef struct BranchSetting
 {
 	Oid			storage;
 	bool		is_set_by_a_statement;
+	bool		is_main_for_a_statement;
 } BranchSetting;
 
 static post_parse_analyze_hook_type previous_post_parse_analyze_hook = NULL;
@@ -238,6 +239,8 @@ static char *session_branch = NULL;
 static Oid	storage_last_seen = InvalidOid;
 static Oid *storage_the_branch_is_of = NULL;
 static bool branch_is_set_by_a_statement = false;
+static bool goes_to_main_for_a_statement = false;
+static bool is_on_main_for_a_statement = false;
 static HTAB *cached_reads = NULL;
 static MemoryContext cached_reads_context = NULL;
 static uint64 cached_reads_generation = 0;
@@ -384,6 +387,7 @@ static bool names_system_column(Query *query, Index range_table_index);
 static bool system_column_walker(Node *node, void *context_pointer);
 static bool keeps_sql_function_whole(Oid function_oid);
 static void refuse_what_is_not_routed(QueryDesc *query_desc, int eflags);
+static void refuse_writes_on_main_for_a_statement(PlannedStmt *statement);
 static void refuse_rule_statement_on_enabled_table(PlannedStmt *rule_statement);
 static void refuse_snapshot_older_than_the_rows(QueryDesc *query_desc);
 static void refuse_reads_of_key_statement(PlannedStmt *key_statement);
@@ -509,11 +513,14 @@ static bool
 note_the_extension(char **new_value, void **extra, GucSource source)
 {
 	BranchSetting *setting = guc_malloc(LOG, sizeof(BranchSetting));
+	bool		is_main_for_a_statement = goes_to_main_for_a_statement;
 
+	goes_to_main_for_a_statement = false;
 	if (setting == NULL)
 		return false;
 	setting->storage = InvalidOid;
 	setting->is_set_by_a_statement = source >= PGC_S_SESSION;
+	setting->is_main_for_a_statement = is_main_for_a_statement;
 	if (IsTransactionState() && OidIsValid(MyDatabaseId))
 	{
 		note_the_storage(get_namespace_oid("rowbranch_storage", true));
@@ -541,7 +548,31 @@ branch_changed(const char *new_value, void *extra)
 {
 	storage_the_branch_is_of = &((BranchSetting *) extra)->storage;
 	branch_is_set_by_a_statement = ((BranchSetting *) extra)->is_set_by_a_statement;
+	is_on_main_for_a_statement = ((BranchSetting *) extra)->is_main_for_a_statement;
 	ResetPlanCache();
+}
+
+void
+rowbranch_go_to_main_for_a_statement(void)
+{
+	goes_to_main_for_a_statement = true;
+	(void) set_config_option("rowbranch.branch", "main", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+}
+
+bool
+rowbranch_is_on_main_for_a_statement(void)
+{
+	return is_on_main_for_a_statement;
+}
+
+void
+rowbranch_refuse_a_write_on_main_for_a_statement(Oid table_oid)
+{
+	ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg("\"%s\" cannot be written inside an ALTER TABLE from a session on a branch", get_rel_name(table_oid)),
+			 errdetail("An ALTER TABLE runs on main, so the write would go there."),
+			 errhint("Run the ALTER TABLE from a session on main, or give the function that writes a SET clause for rowbranch.branch.")));
 }
 
 void
@@ -1001,6 +1032,12 @@ Datum
 rowbranch_session_branch(PG_FUNCTION_ARGS)
 {
 	rowbranch_only_the_extension_body("session_branch");
+	if (is_on_main_for_a_statement)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("a call about the branch of the session cannot be made inside an ALTER TABLE from a session on a branch"),
+				 errdetail("An ALTER TABLE runs on main, so the call would be about main."),
+				 errhint("Run the ALTER TABLE from a session on main, or give the function that makes the call a SET clause for rowbranch.branch.")));
 	PG_RETURN_TEXT_P(cstring_to_text(is_on_branch() ? session_branch : "main"));
 }
 
@@ -3512,6 +3549,8 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 	if (moves_under_way != NIL)
 		refuse_rows_of_branches_under_a_move(query_desc->plannedstmt);
 	refuse_snapshot_older_than_the_rows(query_desc);
+	if (is_on_main_for_a_statement)
+		refuse_writes_on_main_for_a_statement(query_desc->plannedstmt);
 	if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))
 	{
 		PlannedStmt *statement = query_desc->plannedstmt;
@@ -3577,6 +3616,18 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 	{
 		run_claims_of(query_desc);
 		AfterTriggerEndQuery(query_desc->estate);
+	}
+}
+
+static void
+refuse_writes_on_main_for_a_statement(PlannedStmt *statement)
+{
+	foreach_int(written, statement->resultRelations)
+	{
+		Oid			table_oid = rt_fetch(written, statement->rtable)->relid;
+
+		if (rowbranch_is_enabled_table(table_oid))
+			rowbranch_refuse_a_write_on_main_for_a_statement(table_oid);
 	}
 }
 

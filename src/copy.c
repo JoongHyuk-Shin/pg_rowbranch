@@ -31,6 +31,7 @@
 #include "parser/parsetree.h"
 #include "rewrite/prs2lock.h"
 #include "rewrite/rewriteDefine.h"
+#include "storage/proc.h"
 #include "tcop/utility.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
@@ -54,6 +55,13 @@ typedef struct LockSearch
 	bool		reaches_enabled_table;
 } LockSearch;
 
+typedef struct BranchLeft
+{
+	char	   *name;
+	int			settings_level;
+	LocalTransactionId transaction;
+} BranchLeft;
+
 static ProcessUtility_hook_type previous_process_utility_hook = NULL;
 static bool truncate_restarts_identity = false;
 bool		rowbranch_rows_are_truncated = false;
@@ -61,6 +69,8 @@ bool		rowbranch_rows_are_truncated = false;
 static void route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree,
 					   ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *query_environment,
 					   DestReceiver *dest, QueryCompletion *completion);
+static BranchLeft leave_the_branch(void);
+static void return_to_the_branch(BranchLeft left);
 static bool resets_the_branch(Node *statement);
 static Oid	table_named_by_a_concurrent_index_statement(Node *utility);
 static bool route_truncate(TruncateStmt *truncate, const char *branch);
@@ -101,6 +111,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 
 	bool		is_reset_of_the_branch = resets_the_branch(statement->utilityStmt);
 	bool		alters_a_table = IsA(statement->utilityStmt, AlterTableStmt);
+	BranchLeft	left = {NULL};
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
 	RowbranchRewrite rewrite_in_the_caller = rowbranch_rewrite;
 	bool		followed_in_the_caller = rowbranch_follows_what_is_there_now;
@@ -126,6 +137,8 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 
 		if (OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid) && copy->is_from)
 			refuse_to_freeze(copy);
+		if (rowbranch_is_on_main_for_a_statement() && copy->is_from && OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid))
+			rowbranch_refuse_a_write_on_main_for_a_statement(table_oid);
 		if (branch != NULL && OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid))
 		{
 			if (copy->is_from)
@@ -150,6 +163,8 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 			rowbranch_wait_for_whoever_holds_back_writers();
 		PushActiveSnapshot(GetTransactionSnapshot());
 	}
+	if (alters_a_table && branch != NULL)
+		left = leave_the_branch();
 	rowbranch_follows_what_is_there_now = false;
 	rowbranch_recordings = &recordings;
 	if (context != PROCESS_UTILITY_SUBCOMMAND)
@@ -181,6 +196,8 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		rowbranch_follows_what_is_there_now = followed_in_the_caller;
 	}
 	PG_END_TRY();
+	if (left.name != NULL)
+		return_to_the_branch(left);
 	if (is_reset_of_the_branch)
 		rowbranch_tie_the_branch_to_the_extension_there_is();
 	if (takes_its_snapshot_behind_the_lock)
@@ -188,6 +205,31 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	if (OidIsValid(table_of_a_concurrent_index_statement) &&
 		rowbranch_is_enabled_table(table_of_a_concurrent_index_statement))
 		rowbranch_bring_in_copies_behind_a_concurrent_statement(table_of_a_concurrent_index_statement);
+}
+
+static BranchLeft
+leave_the_branch(void)
+{
+	BranchLeft	left = {.name = pstrdup(rowbranch_branch_of_the_session()),.transaction = MyProc->vxid.lxid,.settings_level = NewGUCNestLevel()};
+
+	rowbranch_go_to_main_for_a_statement();
+	return left;
+}
+
+static void
+return_to_the_branch(BranchLeft left)
+{
+	const char *branch;
+
+	if (MyProc->vxid.lxid != left.transaction)
+		return;
+	AtEOXact_GUC(true, left.settings_level);
+	branch = rowbranch_branch_of_the_session();
+	if (branch == NULL || strcmp(branch, left.name) != 0)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("rowbranch.branch cannot be set for the session inside an ALTER TABLE from a session on branch \"%s\"", left.name),
+				 errhint("Use SET LOCAL, or a SET clause of the function.")));
 }
 
 static bool
@@ -391,11 +433,13 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 	List	   *enabled;
 	ListCell   *cell;
 
-	if (branch == NULL)
+	if (branch == NULL && !rowbranch_is_on_main_for_a_statement())
 		return false;
 	enabled = enabled_tables_reached(truncate, &reaches_plain_table, &cascaded_to);
 	if (enabled == NIL)
 		return false;
+	if (branch == NULL)
+		rowbranch_refuse_a_write_on_main_for_a_statement(linitial_oid(enabled));
 	foreach(cell, enabled)
 	{
 		if (truncate->restart_seqs && getOwnedSequences(lfirst_oid(cell)) != NIL)
