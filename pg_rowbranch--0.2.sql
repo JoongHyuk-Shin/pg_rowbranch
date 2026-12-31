@@ -314,17 +314,16 @@ CREATE FUNCTION rowbranch.columns_out_of_step(tbl regclass, beside regclass, fix
 RETURNS TABLE (attnum integer, table_name name, beside_name name, kind text)
 LANGUAGE sql STABLE AS $$
     SELECT t.attnum::integer, t.attname, s.attname,
-           CASE WHEN s.attnum IS NULL AND t.attgenerated = '' AND t.attname NOT LIKE 'rb\_%'
+           CASE WHEN s.attnum IS NULL AND t.attname NOT LIKE 'rb\_%'
                      AND (SELECT typtype <> 'd' FROM pg_type WHERE oid = t.atttypid) THEN 'added'
                 WHEN t.attisdropped AND NOT s.attisdropped THEN 'dropped'
                 WHEN t.attname NOT LIKE 'rb\_%'
                      AND (t.atttypid, t.atttypmod, t.attcollation, t.attgenerated) = (s.atttypid, s.atttypmod, s.attcollation, s.attgenerated)
                      AND table_expression.is_that_of_beside THEN 'renamed'
-                WHEN t.attname = s.attname AND t.attgenerated = '' AND s.attgenerated = ''
-                     AND rowbranch.is_cast_on_assignment(s.atttypid, t.atttypid)
-                     AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = t.attrelid AND i.indisprimary AND t.attnum = ANY (i.indkey::smallint[])) THEN 'retyped'
                 WHEN t.attname = s.attname AND t.attgenerated = 'v' AND s.attgenerated = 'v'
                      AND (t.atttypid, t.atttypmod, t.attcollation) = (s.atttypid, s.atttypmod, s.attcollation) THEN 'expression'
+                WHEN t.attname = s.attname AND rowbranch.is_cast_on_assignment(s.atttypid, t.atttypid)
+                     AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = t.attrelid AND i.indisprimary AND t.attnum = ANY (i.indkey::smallint[])) THEN 'retyped'
                 ELSE 'other' END
       FROM pg_attribute t
       LEFT JOIN pg_attribute s ON s.attrelid = beside AND s.attnum = t.attnum + fixed
@@ -500,14 +499,15 @@ BEGIN
             PERFORM rowbranch.copy_index(c.to_copy, c.beside, c.named, c.unique_among_live_rows, c.excludes_by)
                FROM rowbranch.copies_out_of_step(storage.relid, storage.history, storage.layer, storage.layer_history) AS c WHERE c.named = ANY (made_again);
         END IF;
-        FOR change IN SELECT o.*, a.atttypid, a.atttypmod, a.attcollation
+        FOR change IN SELECT o.*, format_type(a.atttypid, a.atttypmod) AS type_name, a.attcollation, a.attgenerated
                         FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
                         JOIN pg_attribute a ON a.attrelid = storage.relid AND a.attnum = o.attnum
                        WHERE o.beside_name IS NULL
                        ORDER BY o.attnum LOOP
             EXIT WHEN change.kind <> 'added';
-            PERFORM rowbranch.alter_as_the_owner(beside.relid, format('ADD COLUMN %I %s%s', change.table_name, format_type(change.atttypid, change.atttypmod),
-                                                                        CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END));
+            PERFORM rowbranch.alter_as_the_owner(beside.relid, format('ADD COLUMN %I %s%s%s', change.table_name, change.type_name,
+                                                                        CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END,
+                                                                        CASE WHEN change.attgenerated = 'v' THEN format(' GENERATED ALWAYS AS (NULL::%s) VIRTUAL', change.type_name) END));
             PERFORM rowbranch.copy_missing_value(storage.relid, change.attnum, beside.relid, change.attnum + beside.fixed);
         END LOOP;
         FOR change IN SELECT * FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o WHERE o.kind = 'expression' LOOP

@@ -61,13 +61,14 @@ COMMIT;
 SET rowbranch.branch = 'inside';
 SELECT id, v FROM lone ORDER BY id;
 RESET rowbranch.branch;
+CREATE DOMAIN positive AS bigint CHECK (VALUE > 0);
 BEGIN;
 UPDATE lone SET v = 50 WHERE id = 1;
-ALTER TABLE lone ADD COLUMN thrice bigint GENERATED ALWAYS AS (v * 3) VIRTUAL;
+ALTER TABLE lone ADD COLUMN thrice positive;
 ROLLBACK;
 BEGIN;
 UPDATE lone SET v = 50 WHERE id = 1;
-ALTER TABLE lone DROP COLUMN twice, ADD COLUMN thrice bigint GENERATED ALWAYS AS (v * 3) VIRTUAL;
+ALTER TABLE lone DROP COLUMN twice, ADD COLUMN thrice positive;
 SELECT rowbranch.create_branch('remade');
 UPDATE lone SET v = 99 WHERE id = 1;
 COMMIT;
@@ -170,10 +171,9 @@ ALTER TABLE named ALTER COLUMN code TYPE char(10);
 ALTER TABLE stock DROP COLUMN id;
 ALTER TABLE stock ADD COLUMN twice integer GENERATED ALWAYS AS (amount * 2) STORED;
 ALTER TABLE stock DROP COLUMN twice;
-ALTER TABLE stock ADD COLUMN thrice integer GENERATED ALWAYS AS (amount * 3) VIRTUAL NOT NULL;
 CREATE DOMAIN loose AS integer;
-ALTER TABLE stock ADD COLUMN held loose, ADD COLUMN beyond integer DEFAULT 1;
-ALTER TABLE stock ADD COLUMN rb_mine integer;
+ALTER TABLE stock ADD COLUMN held loose;
+ALTER TABLE stock ADD COLUMN rb_mine integer, ADD COLUMN beyond integer DEFAULT 1;
 ALTER TABLE stock RENAME COLUMN spare TO rb_spare;
 ALTER TABLE stock DROP CONSTRAINT stock_pkey;
 ALTER TABLE stock SET UNLOGGED;
@@ -394,7 +394,7 @@ UPDATE loosened SET x = NULL WHERE id = 3;
 \set VERBOSITY terse
 SELECT * FROM loosened ORDER BY id;
 RESET rowbranch.branch;
-ALTER TABLE loosened ADD COLUMN y integer GENERATED ALWAYS AS (x * 2) VIRTUAL, ALTER COLUMN v SET NOT NULL;
+ALTER TABLE loosened ADD COLUMN rb_y integer, ALTER COLUMN v SET NOT NULL;
 CREATE TABLE raced (id integer PRIMARY KEY, w integer);
 INSERT INTO raced VALUES (1, 0);
 SELECT rowbranch.enable('raced');
@@ -639,6 +639,111 @@ UPDATE caught_up SET extra = 5 WHERE id = 1;
 SELECT * FROM caught_up;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('second');
+
+CREATE TABLE followed (id integer PRIMARY KEY, gone text, a integer, b integer, note text, v integer GENERATED ALWAYS AS (a + 1) VIRTUAL, s varchar(10) GENERATED ALWAYS AS (note) STORED);
+INSERT INTO followed (id, a, b, note) SELECT n, n, 10 * n, 'n' || n FROM generate_series(1, 4) n;
+ALTER TABLE followed DROP COLUMN gone;
+SELECT rowbranch.enable('followed');
+SELECT rowbranch.create_tag('as_it_was');
+UPDATE followed SET note = 'main' WHERE id = 1;
+SELECT rowbranch.create_branch('one');
+SET rowbranch.branch = 'one';
+UPDATE followed SET a = 0, note = 'one' WHERE id = 2;
+DELETE FROM followed WHERE id = 3;
+INSERT INTO followed (id, a, note) VALUES (5, 100, 'five');
+SELECT rowbranch.create_branch('of_one', 'one');
+SET rowbranch.branch = 'of_one';
+UPDATE followed SET note = 'of one' WHERE id = 5;
+RESET rowbranch.branch;
+UPDATE followed SET note = 'main again' WHERE id = 4;
+UPDATE followed SET b = 21, note = 'main too' WHERE id = 2;
+CREATE FUNCTION answer_to(statement text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    EXECUTE statement;
+    RETURN 'done';
+EXCEPTION WHEN OTHERS THEN
+    RETURN SQLSTATE;
+END
+$$;
+CREATE FUNCTION cells_of(tbl regclass) RETURNS text[] LANGUAGE plpgsql AS $$
+DECLARE
+    place record;
+    cells text[];
+BEGIN
+    FOR place IN EXECUTE format('SELECT t.id, a.attname FROM %s t, pg_attribute a WHERE a.attrelid = %L::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY t.id, a.attnum', tbl, tbl) LOOP
+        BEGIN
+            EXECUTE format('SELECT $1 || concat_ws('' '', id, %2$L, pg_typeof(%2$I), %2$I) FROM %1$s WHERE id = %3$s', tbl, place.attname, place.id) INTO cells USING cells;
+        EXCEPTION WHEN OTHERS THEN
+            cells := cells || concat_ws(' ', place.id, place.attname, SQLSTATE);
+        END;
+    END LOOP;
+    RETURN cells;
+END
+$$;
+CREATE FUNCTION changes_found() RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    RETURN (SELECT string_agg(concat_ws(' ', side, pk, op), ', ' ORDER BY side, pk)
+              FROM (SELECT 'one', pk, op FROM rowbranch.diff('one') UNION ALL SELECT 'of one', pk, op FROM rowbranch.diff('of_one')
+                     UNION ALL SELECT 'both', pk, columns::text FROM rowbranch.conflicts('one')) AS found(side, pk, op));
+EXCEPTION WHEN OTHERS THEN
+    RETURN SQLSTATE;
+END
+$$;
+CREATE FUNCTION beside_plain_tables(statement text, written text DEFAULT 'UPDATE @ SET a = a + 1', OUT enabled text, OUT plain text, OUT same_cells bigint, OUT other_cells text, OUT changes text)
+LANGUAGE plpgsql AS $$
+DECLARE
+    readers constant text[] := ARRAY['main', 'one', 'of_one', 'as_it_was'];
+    changes_before constant text := changes_found();
+    reader text;
+    cell record;
+BEGIN
+    same_cells := 0;
+    FOREACH reader IN ARRAY readers LOOP
+        EXECUTE format('CREATE TABLE as_on_%s (LIKE followed INCLUDING ALL)', reader);
+        PERFORM set_config('rowbranch.branch', reader, true);
+        EXECUTE format('INSERT INTO as_on_%s (id, a, b, note) SELECT id, a, b, note FROM followed', reader);
+    END LOOP;
+    PERFORM set_config('rowbranch.branch', '', true);
+    enabled := answer_to(replace(statement, '@', 'followed'));
+    SELECT string_agg(DISTINCT nullif(answer, 'done'), ', ') INTO plain FROM unnest(readers) AS name, answer_to(replace(statement, '@', 'as_on_' || name)) AS answer;
+    plain := coalesce(plain, 'done');
+    changes := CASE changes_found() WHEN changes_before THEN 'as before' ELSE changes_found() END;
+    FOREACH reader IN ARRAY CASE WHEN enabled = 'done' AND plain = 'done' THEN readers ELSE '{}' END LOOP
+        PERFORM set_config('rowbranch.branch', reader, true);
+        FOR reading IN 1..2 LOOP
+            FOR cell IN SELECT * FROM unnest(cells_of('followed'), cells_of(('as_on_' || reader)::regclass)) AS cells(ours, theirs) LOOP
+                same_cells := same_cells + (cell.ours IS NOT DISTINCT FROM cell.theirs)::integer;
+                other_cells := nullif(concat_ws(', ', other_cells, CASE WHEN cell.ours IS DISTINCT FROM cell.theirs THEN format('%s: %s, not %s', reader, cell.ours, cell.theirs) END), '');
+            END LOOP;
+            EXIT WHEN reading = 2 OR reader = 'as_it_was';
+            other_cells := nullif(concat_ws(', ', other_cells, CASE WHEN answer_to(replace(written, '@', 'followed')) <> answer_to(replace(written, '@', 'as_on_' || reader)) THEN reader || ' answers the write otherwise' END), '');
+        END LOOP;
+    END LOOP;
+    RAISE SQLSTATE 'ZZ999';
+EXCEPTION WHEN SQLSTATE 'ZZ999' THEN
+    NULL;
+END
+$$;
+\pset format unaligned
+\pset null (none)
+SELECT statement, told.* FROM (VALUES
+    ('ALTER TABLE @ ADD COLUMN w bigint GENERATED ALWAYS AS (a * 2 + b) VIRTUAL'),
+    ('ALTER TABLE @ ADD COLUMN w text COLLATE "C" GENERATED ALWAYS AS (note || a) VIRTUAL'),
+    ('ALTER TABLE @ ADD COLUMN w integer GENERATED ALWAYS AS (b) VIRTUAL NOT NULL'),
+    ('ALTER TABLE @ ADD COLUMN w integer GENERATED ALWAYS AS (a) VIRTUAL CHECK (w > 0)'),
+    ('ALTER TABLE @ ADD COLUMN w integer GENERATED ALWAYS AS (a) VIRTUAL NOT NULL CHECK (w < 101)'),
+    ('ALTER TABLE @ ADD COLUMN x integer DEFAULT 4, ADD COLUMN w integer GENERATED ALWAYS AS (x + a) VIRTUAL, ADD COLUMN y text, DROP COLUMN b'),
+    ('ALTER TABLE @ ADD COLUMN w bigint GENERATED ALWAYS AS (b) VIRTUAL, ALTER COLUMN b TYPE bigint USING b + 1'),
+    ('ALTER TABLE @ ALTER COLUMN v TYPE bigint'),
+    ('ALTER TABLE @ ALTER COLUMN v TYPE text COLLATE "C", DROP COLUMN b'),
+    ('ALTER TABLE @ ALTER COLUMN v TYPE date'),
+    ('ALTER TABLE @ ALTER COLUMN v TYPE bigint, ALTER COLUMN v SET EXPRESSION AS (a::bigint * 3), ALTER COLUMN b TYPE bigint'),
+    ('ALTER TABLE @ ALTER COLUMN s TYPE varchar(20)')) AS asked(statement), beside_plain_tables(statement) AS told;
+SELECT * FROM beside_plain_tables('ALTER TABLE @ ADD COLUMN w integer GENERATED ALWAYS AS (100 / a) VIRTUAL', 'UPDATE @ SET a = 0 WHERE id = 1');
+\pset format aligned
+\pset null ''
+SELECT rowbranch.drop_branch('of_one'), rowbranch.drop_branch('one'), rowbranch.drop_tag('as_it_was');
+DROP TABLE followed;
 
 CREATE VIEW copies AS
 SELECT e.relid AS of_table, i.indisvalid AS valid,

@@ -212,8 +212,8 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 	if (rewrite.has_others)
 	{
 		rowbranch_rewrite.hint = rewrite.draws ?
-			"Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity, and others with a default or none, but no generated ones, and do nothing else." :
-			"Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.";
+			"Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity and others with a default or none, add and change VIRTUAL ones, and do nothing else." :
+			"Write the other actions as statements of their own: beside one that rewrites the table, only a new or changed VIRTUAL column and a new column with a constant default or none are taken.";
 		if (rewrite.has_generated || rewrite.key_changes != NIL || rewrite.draws)
 			rowbranch_refuse_beside_a_branch(rewrite.table_oid, "be rewritten", rowbranch_rewrite.hint);
 		return;
@@ -717,10 +717,7 @@ sort_change_of_type(Rewrite *rewrite, Relation table, AlterTableCmd *command)
 	bool		is_the_same_value;
 
 	if (attnum <= 0 || TupleDescAttr(RelationGetDescr(table), attnum - 1)->attgenerated == ATTRIBUTE_GENERATED_VIRTUAL)
-	{
-		rewrite->has_others = true;
 		return;
-	}
 	parse_state = parse_state_of(table, rewrite->query_string);
 	typenameTypeIdAndMod(parse_state, column->typeName, &type_oid, &type_modifier);
 	changed = column->raw_default != NULL ? transformExpr(parse_state, copyObject(column->raw_default), EXPR_KIND_ALTER_COL_TRANSFORM) :
@@ -800,6 +797,8 @@ sort_change_of_expression(Rewrite *rewrite, Relation table, AlterTableCmd *comma
 {
 	AttrNumber	attnum = get_attnum(rewrite->table_oid, command->name);
 
+	if (attnum > 0 && TupleDescAttr(RelationGetDescr(table), attnum - 1)->attgenerated == ATTRIBUTE_GENERATED_VIRTUAL)
+		return;
 	if (attnum <= 0 || is_of_the_key(table, attnum) || TupleDescAttr(RelationGetDescr(table), attnum - 1)->attgenerated != ATTRIBUTE_GENERATED_STORED)
 	{
 		rewrite->has_others = true;
@@ -835,7 +834,7 @@ sort_new_column(Rewrite *rewrite, Relation table, AlterTableCmd *command)
 	volatility = is_generated ? PROVOLATILE_IMMUTABLE : volatility_of(column, computed == NULL ? NULL : computed->raw_expr);
 	if (volatility != '\0' && computed != NULL && computed->contype == CONSTR_IDENTITY)
 		volatility = PROVOLATILE_VOLATILE;
-	if (strncmp(column->colname, "rb_", 3) == 0 || volatility == '\0' || (is_generated && computed->generated_kind != ATTRIBUTE_GENERATED_STORED))
+	if (strncmp(column->colname, "rb_", 3) == 0 || volatility == '\0')
 	{
 		rewrite->has_others = true;
 		return;
@@ -845,7 +844,7 @@ sort_new_column(Rewrite *rewrite, Relation table, AlterTableCmd *command)
 	column->constraints = computed == NULL ? NIL : list_make1(computed);
 	if (is_generated)
 	{
-		rewrite->has_generated = true;
+		rewrite->has_generated |= computed->generated_kind == ATTRIBUTE_GENERATED_STORED;
 		(void) name_columns_alone(computed->raw_expr, table);
 	}
 	else if (computed != NULL)

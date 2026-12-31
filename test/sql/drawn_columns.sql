@@ -117,7 +117,8 @@ SELECT rowbranch.create_branch('c', 'p');
 SELECT rowbranch.merge('p');
 DELETE FROM under WHERE id = 2;
 SELECT rowbranch.merge('p');
-ALTER TABLE under ADD COLUMN no serial;
+ALTER TABLE under ADD COLUMN no serial, ADD COLUMN twice integer GENERATED ALWAYS AS (no * 2) VIRTUAL;
+ALTER TABLE under ADD COLUMN more serial, ALTER COLUMN twice TYPE bigint;
 SELECT * FROM seen('under');
 SELECT rowbranch.drop_branch('c');
 SELECT rowbranch.drop_branch('p');
@@ -305,6 +306,7 @@ ALTER TABLE lot ADD COLUMN no serial CHECK (1 / (no - 3) < 1);
 ALTER TABLE own.vault ADD COLUMN held_by integer DEFAULT until_two() NOT NULL;
 ALTER TABLE step ADD COLUMN more serial, DROP COLUMN v;
 ALTER TABLE step ADD COLUMN more serial, ALTER COLUMN v TYPE varchar(40);
+ALTER TABLE step ADD COLUMN more serial, ALTER COLUMN nowhere TYPE integer;
 ALTER TABLE step ADD COLUMN more small DEFAULT random()::integer;
 \set VERBOSITY terse
 BEGIN ISOLATION LEVEL REPEATABLE READ;

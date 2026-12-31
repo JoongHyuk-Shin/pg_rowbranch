@@ -341,14 +341,15 @@ SELECT rowbranch.merge('p');
      0
 (1 row)
 
-ALTER TABLE under ADD COLUMN no serial;
+ALTER TABLE under ADD COLUMN no serial, ADD COLUMN twice integer GENERATED ALWAYS AS (no * 2) VIRTUAL;
+ALTER TABLE under ADD COLUMN more serial, ALTER COLUMN twice TYPE bigint;
 SELECT * FROM seen('under');
- read_on |    rows_seen    
----------+-----------------
- main    | (1,main,1)
- c       | (1,main,1)
- c       | (2,"c alone",2)
- p       | (1,main,1)
+ read_on |      rows_seen      
+---------+---------------------
+ main    | (1,main,1,2,1)
+ c       | (1,main,1,2,1)
+ c       | (2,"c alone",2,4,2)
+ p       | (1,main,1,2,1)
 (4 rows)
 
 SELECT rowbranch.drop_branch('c');
@@ -774,10 +775,12 @@ ALTER TABLE own.vault ADD COLUMN held_by integer DEFAULT until_two() NOT NULL;
 ERROR:  column "held_by" of table own.vault is null in a row that branch "b" reads or changed
 ALTER TABLE step ADD COLUMN more serial, DROP COLUMN v;
 ERROR:  table public.step, enabled for branching, cannot be rewritten while a branch exists
-HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity, and others with a default or none, but no generated ones, and do nothing else.
+HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity and others with a default or none, add and change VIRTUAL ones, and do nothing else.
 ALTER TABLE step ADD COLUMN more serial, ALTER COLUMN v TYPE varchar(40);
 ERROR:  table public.step, enabled for branching, cannot be rewritten while a branch exists
-HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity, and others with a default or none, but no generated ones, and do nothing else.
+HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity and others with a default or none, add and change VIRTUAL ones, and do nothing else.
+ALTER TABLE step ADD COLUMN more serial, ALTER COLUMN nowhere TYPE integer;
+ERROR:  column "nowhere" of relation "step" does not exist
 ALTER TABLE step ADD COLUMN more small DEFAULT random()::integer;
 ERROR:  table public.step, enabled for branching, cannot be rewritten while a branch exists
 \set VERBOSITY terse

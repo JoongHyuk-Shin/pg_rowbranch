@@ -714,6 +714,12 @@ case "$mutation" in
     OLD='		if (rewrite->defaults_to_drop != NIL)' NEW='		if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   rewrite_takes_a_virtual_column)
     OLD=' || TupleDescAttr(RelationGetDescr(table), attnum - 1)->attgenerated == ATTRIBUTE_GENERATED_VIRTUAL)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  expression_of_a_virtual_column_refused_beside_a_rewrite)
+    OLD=' && TupleDescAttr(RelationGetDescr(table), attnum - 1)->attgenerated == ATTRIBUTE_GENERATED_VIRTUAL)' NEW=' && false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  new_virtual_column_taken_for_a_rewrite)
+    OLD='rewrite->has_generated |= computed->generated_kind == ATTRIBUTE_GENERATED_STORED;' NEW='rewrite->has_generated = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  value_drawn_for_a_virtual_column)
+    OLD='stated_default != NULL && TupleDescAttr(RelationGetDescr(drawing->table), attnum - 1)->attgenerated == '"'\\0'" NEW='stated_default != NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/draw.c ;;
   new_constraints_put_on_a_layer_by_a_rewrite)
     OLD='	column->constraints = computed == NULL ? NIL : list_make1(computed);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
@@ -953,11 +959,13 @@ case "$mutation" in
     sed -i 's/^        IF NOT change.table_holds THEN$/        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name); IF NOT change.table_holds THEN/' pg_rowbranch--0.2.sql
     grep -c '^        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name); IF NOT change.table_holds THEN$' pg_rowbranch--0.2.sql ;;
   collation_of_a_new_column_not_followed)
-    sed -i "s/^ \{76\}CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END));\$/                                                                            ''));/" pg_rowbranch--0.2.sql
-    grep -c "^ \{76\}''));\$" pg_rowbranch--0.2.sql ;;
+    in_function follow_columns "CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END," "''," ;;
   columns_named_like_ours_followed)
-    sed -i "s/^\(           CASE WHEN s.attnum IS NULL AND t.attgenerated = ''\) AND t.attname NOT LIKE 'rb._%'\$/\1/" pg_rowbranch--0.2.sql
-    grep -c "^           CASE WHEN s.attnum IS NULL AND t.attgenerated = ''\$" pg_rowbranch--0.2.sql ;;
+    in_function columns_out_of_step "s.attnum IS NULL AND t.attname NOT LIKE 'rb\_%'" 's.attnum IS NULL' ;;
+  virtual_columns_not_added)
+    in_function columns_out_of_step 's.attnum IS NULL AND' "s.attnum IS NULL AND t.attgenerated = '' AND" ;;
+  virtual_columns_added_as_plain_ones)
+    in_function follow_columns "WHEN change.attgenerated = 'v' THEN" 'WHEN false THEN' ;;
   columns_of_a_domain_followed)
     sed -i "s/^                     AND (SELECT typtype <> 'd' FROM pg_type WHERE oid = t.atttypid) THEN 'added'\$/                     AND true THEN 'added'/" pg_rowbranch--0.2.sql
     grep -c "^                     AND true THEN 'added'\$" pg_rowbranch--0.2.sql ;;
@@ -1004,8 +1012,7 @@ case "$mutation" in
     sed -i "s/ = ANY (i.indkey::smallint\[\])) THEN 'retyped'\$/ = ANY (i.indkey::smallint[])) THEN 'other'/" pg_rowbranch--0.2.sql
     grep -c " = ANY (i.indkey::smallint\[\])) THEN 'other'\$" pg_rowbranch--0.2.sql ;;
   type_change_followed_without_its_using)
-    OLD='                     AND rowbranch.is_cast_on_assignment(s.atttypid, t.atttypid)
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    in_function columns_out_of_step ' AND rowbranch.is_cast_on_assignment(s.atttypid, t.atttypid)' '' ;;
   type_change_followed_by_a_cast_that_has_to_be_written)
     OLD='can_coerce_type(1, &from_type, &to_type, COERCION_ASSIGNMENT)' NEW='can_coerce_type(1, &from_type, &to_type, COERCION_EXPLICIT)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   type_change_followed_by_a_written_cast_without_a_function)
@@ -1015,15 +1022,14 @@ case "$mutation" in
   key_columns_retyped)
     sed -i "s/^                     AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = t.attrelid AND i.indisprimary AND t.attnum = ANY (i.indkey::smallint\[\])) THEN 'retyped'\$/                     AND true THEN 'retyped'/" pg_rowbranch--0.2.sql
     grep -c "^                     AND true THEN 'retyped'\$" pg_rowbranch--0.2.sql ;;
-  generated_columns_retyped)
-    sed -i "s/^                WHEN t.attname = s.attname AND t.attgenerated = '' AND s.attgenerated = ''\$/                WHEN t.attname = s.attname AND t.attgenerated = s.attgenerated/" pg_rowbranch--0.2.sql
-    grep -c '^                WHEN t.attname = s.attname AND t.attgenerated = s.attgenerated$' pg_rowbranch--0.2.sql ;;
+  types_of_generated_columns_not_followed)
+    in_function columns_out_of_step 't.attname = s.attname AND rowbranch.is_cast' "t.attname = s.attname AND t.attgenerated = '' AND rowbranch.is_cast" ;;
   virtual_expressions_not_followed)
     sed -i "s/ = (s.atttypid, s.atttypmod, s.attcollation) THEN 'expression'\$/ = (s.atttypid, s.atttypmod, s.attcollation) THEN 'other'/" pg_rowbranch--0.2.sql
     grep -c " = (s.atttypid, s.atttypmod, s.attcollation) THEN 'other'\$" pg_rowbranch--0.2.sql ;;
   collation_of_a_retyped_column_not_followed)
-    sed -i "s/^ \{72\}CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END));\$/                                                                        ''));/" pg_rowbranch--0.2.sql
-    grep -c "^ \{72\}''));\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/^ \{76\}CASE WHEN change.attcollation <> 0 THEN ' COLLATE ' || change.attcollation::regcollation ELSE '' END));\$/                                                                            ''));/" pg_rowbranch--0.2.sql
+    grep -c "^ \{76\}''));\$" pg_rowbranch--0.2.sql ;;
   refused_rewrite_of_a_relation_not_caught)
     sed -i "s/^            EXCEPTION WHEN SQLSTATE 'RB001' THEN\$/            EXCEPTION WHEN SQLSTATE 'RB002' THEN/" pg_rowbranch--0.2.sql
     grep -c "^            EXCEPTION WHEN SQLSTATE 'RB002' THEN\$" pg_rowbranch--0.2.sql ;;
@@ -4109,8 +4115,6 @@ BEGIN
     in_function is_asked_of_the_branches 'OR EXISTS (SELECT 1 FROM rowbranch.keys_out_of_step(ARRAY[storage]))' '' ;;
   branches_held_behind_the_storage_for_a_column_not_followed)
     in_function is_asked_of_the_branches 'OR EXISTS (SELECT 1 FROM rowbranch.columns_out_of_step(storage.relid, storage.layer, 2) o WHERE o.kind = '"'other'"')' '' ;;
-  generated_column_added_as_a_plain_one)
-    in_function columns_out_of_step "s.attnum IS NULL AND t.attgenerated = '' AND" 's.attnum IS NULL AND' ;;
   expressions_of_the_look_compared_where_they_are)
     OLD='		(void) move_columns_walker(expression, &places);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;

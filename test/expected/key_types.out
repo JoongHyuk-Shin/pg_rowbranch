@@ -974,10 +974,10 @@ ERROR:  column "on_day" cannot be cast automatically to type integer
 HINT:  You might need to specify "USING on_day::integer".
 ALTER TABLE seed ALTER COLUMN id TYPE bigint, DROP COLUMN v;
 ERROR:  table public.seed, enabled for branching, cannot be rewritten while a branch exists
-HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.
+HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only a new or changed VIRTUAL column and a new column with a constant default or none are taken.
 ALTER TABLE day ALTER COLUMN mark TYPE text, DROP COLUMN said;
 ERROR:  table public.day, enabled for branching, cannot be rewritten while a branch exists
-HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.
+HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only a new or changed VIRTUAL column and a new column with a constant default or none are taken.
 CREATE COLLATION letters_alone (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
 ALTER TABLE day ALTER COLUMN mark TYPE varchar(3) COLLATE letters_alone;
 ERROR:  table public.day, enabled for branching, cannot change its key column "mark" from character varying(3) to character varying(3) while a branch exists

@@ -109,9 +109,10 @@ draw_for_the_other_keys(Drawing *drawing)
 
 	for (int nth = 0; nth < drawing->new_columns; nth++)
 	{
-		Node	   *stated_default = build_column_default(drawing->table, drawing->columns_before + 1 + nth);
+		AttrNumber	attnum = drawing->columns_before + 1 + nth;
+		Node	   *stated_default = build_column_default(drawing->table, attnum);
 
-		if (stated_default != NULL)
+		if (stated_default != NULL && TupleDescAttr(RelationGetDescr(drawing->table), attnum - 1)->attgenerated == '\0')
 			defaults[nth] = ExecPrepareExpr((Expr *) stated_default, estate);
 	}
 	while (tuplesort_gettupleslot(by_key, true, true, row, NULL))

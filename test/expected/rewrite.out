@@ -845,13 +845,13 @@ DETAIL:  Branch "b" reads or changed such a row of table "seat".
 \set VERBOSITY default
 ALTER TABLE seat ALTER COLUMN spot TYPE bigint, DROP COLUMN side;
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
-HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.
+HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only a new or changed VIRTUAL column and a new column with a constant default or none are taken.
 ALTER TABLE seat ADD COLUMN held bigint GENERATED ALWAYS AS (spot) STORED, ADD COLUMN drawn double precision DEFAULT random();
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
-HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity, and others with a default or none, but no generated ones, and do nothing else.
+HINT:  Write the other actions as statements of their own: one statement can add several columns with a volatile default, serial or an identity and others with a default or none, add and change VIRTUAL ones, and do nothing else.
 ALTER TABLE seat ALTER COLUMN spot TYPE bigint, ALTER COLUMN side SET DEFAULT 'left';
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
-HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only ADD COLUMN with a constant default or none is taken.
+HINT:  Write the other actions as statements of their own: beside one that rewrites the table, only a new or changed VIRTUAL column and a new column with a constant default or none are taken.
 ALTER TABLE seat ALTER COLUMN side TYPE text USING seat::text;
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
 HINT:  A USING expression that reads the whole row or a system column is not taken.
@@ -862,8 +862,6 @@ ALTER TABLE seat ALTER COLUMN id TYPE bigint USING id;
 ERROR:  table public.seat, enabled for branching, cannot change its key column "id" with USING while a branch exists
 ALTER TABLE seat ADD COLUMN held small;
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
-ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot) VIRTUAL;
-ERROR:  table public.seat, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 ALTER TABLE seat ADD COLUMN rb_held integer GENERATED ALWAYS AS (spot) STORED;
 ERROR:  table public.seat, enabled for branching, cannot be rewritten while a branch exists
 ALTER TABLE seat SET UNLOGGED;
