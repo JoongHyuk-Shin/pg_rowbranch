@@ -598,6 +598,18 @@ INSERT INTO pass VALUES (6, 'b', NULL);
 ERROR:  duplicate key value violates unique constraint "pass_code"
 INSERT INTO pass VALUES (6, 'b', '{}');
 ERROR:  duplicate key value violates unique constraint "pass_code"
+BEGIN;
+SET CONSTRAINTS door_colour DEFERRED;
+INSERT INTO door VALUES (3, 'green');
+SAVEPOINT a_check_waits;
+ALTER TABLE door DROP CONSTRAINT door_colour;
+ERROR:  cannot ALTER TABLE "door" because it has pending trigger events
+ROLLBACK TO a_check_waits;
+TRUNCATE door;
+ERROR:  cannot TRUNCATE "door" because it has pending trigger events
+ROLLBACK TO a_check_waits;
+COMMIT;
+ERROR:  duplicate key value violates unique constraint "door_colour"
 RESET rowbranch.branch;
 CREATE TYPE tint AS ENUM ('red');
 CREATE DOMAIN shelf AS integer;

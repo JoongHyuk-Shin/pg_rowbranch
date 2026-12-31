@@ -340,6 +340,15 @@ ALTER TABLE pass ADD CONSTRAINT pass_code UNIQUE NULLS NOT DISTINCT (code, zones
 SET rowbranch.branch = 'taker';
 INSERT INTO pass VALUES (6, 'b', NULL);
 INSERT INTO pass VALUES (6, 'b', '{}');
+BEGIN;
+SET CONSTRAINTS door_colour DEFERRED;
+INSERT INTO door VALUES (3, 'green');
+SAVEPOINT a_check_waits;
+ALTER TABLE door DROP CONSTRAINT door_colour;
+ROLLBACK TO a_check_waits;
+TRUNCATE door;
+ROLLBACK TO a_check_waits;
+COMMIT;
 RESET rowbranch.branch;
 
 CREATE TYPE tint AS ENUM ('red');

@@ -2636,6 +2636,16 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   constraint_kept_ahead_of_a_read_only_transaction)
     OLD='	if (XactReadOnly || !IsA(utility, AlterTableStmt))' NEW='	if (!IsA(utility, AlterTableStmt))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  ddl_beside_a_waiting_check_refused_for_foreign_keys_alone)
+    OLD='if (OidIsValid(layer_oid) && AfterTriggerPendingOnRel(layer_oid))' NEW='if (OidIsValid(layer_oid) && AfterTriggerPendingOnRel(layer_oid) && (is_beside_a_table || ({
+		Relation	asked = table_open(relation_oid, AccessShareLock);
+		bool		has_a_key = false;
+
+		for (int nth = 0; asked->trigdesc != NULL && nth < asked->trigdesc->numtriggers; nth++)
+			has_a_key = has_a_key || RI_FKey_trigger_type(asked->trigdesc->triggers[nth].tgfoid) != RI_TRIGGER_NONE;
+		table_close(asked, NoLock);
+		has_a_key;
+	})))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   storage_named_by_a_refused_drop)
     OLD='if (access == OAT_DROP && class_oid == RelationRelationId && sub_id == 0)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   storage_named_by_a_refused_alteration)
