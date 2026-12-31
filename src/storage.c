@@ -448,7 +448,12 @@ Datum
 rowbranch_leave_applied_row_out(PG_FUNCTION_ARGS)
 {
 	TriggerData *call = rowbranch_fired_for_a_row(fcinfo, "leave_applied_row_out", true);
+	Oid			schema_oid = RelationGetNamespace(call->tg_relation);
 
+	if (schema_oid != get_namespace_oid("rowbranch", false) && schema_oid != get_namespace_oid("rowbranch_storage", false))
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("\"%s\" is not a table of pg_rowbranch", RelationGetRelationName(call->tg_relation))));
 	if (IsLogicalWorker() && rowbranch_statement.caller == NULL)
 		return PointerGetDatum(NULL);
 	return PointerGetDatum(TRIGGER_FIRED_BY_UPDATE(call->tg_event) ? call->tg_newtuple : call->tg_trigtuple);

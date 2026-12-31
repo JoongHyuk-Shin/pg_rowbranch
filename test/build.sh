@@ -5086,6 +5086,12 @@ BEGIN
     OLD='>= blocks_ahead_of_the_copies' NEW='> blocks_ahead_of_the_copies' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   row_copied_that_is_gone)
     OLD='place, SnapshotSelf, kept)' NEW='place, SnapshotAny, kept)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  applied_row_left_out_of_any_table)
+    OLD='if (schema_oid != get_namespace_oid("rowbranch", false) && schema_oid != get_namespace_oid("rowbranch_storage", false))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  applied_row_left_out_of_the_storage_alone)
+    OLD='schema_oid != get_namespace_oid("rowbranch", false) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  applied_row_left_out_of_the_schema_alone)
+    OLD=' && schema_oid != get_namespace_oid("rowbranch_storage", false)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   storage_table_of_another_table)
     OLD='(table_oid == ANY_TABLE || number_in_the_name_of(beside_oid) == table_oid)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   storage_table_named_by_the_number_alone)
