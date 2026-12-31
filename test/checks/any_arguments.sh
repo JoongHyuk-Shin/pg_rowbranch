@@ -423,6 +423,7 @@ insert into calls.refused values
     ('P0002', $$do $do$ declare place tid; begin begin insert into rowbranch_storage.:layer_name (rb_layer, rb_dead, id, span) values (1, false, 70, 'empty') returning ctid into place; raise division_by_zero; exception when division_by_zero then null; end; perform rowbranch.copy_rows(:layer, array[place], 1000, 10, ''); end $do$; $$),
     ('42804', $$select rowbranch.is_row_of_image(rowbranch.image_of(row(1, 'one'::text)), row(1, 'one'::text), '{}')$$),
     ('39P03', $$create event trigger x on ddl_command_start execute function rowbranch.keep_in_step(); set local event_triggers = on; create table made ()$$),
+    ('39P03', $$create event trigger x on ddl_command_end execute function rowbranch.note_a_partition_taken_off(); set local event_triggers = on; create table made ()$$),
     ('39P01', $$create trigger x after insert on written for each row execute function rowbranch.leave_applied_row_out(); insert into written values (5)$$),
     ('39P01', $$create trigger x before insert on written execute function rowbranch.leave_applied_row_out(); insert into written values (5)$$),
     ('42809', $$create trigger x before insert on written for each row execute function rowbranch.leave_applied_row_out(); insert into written values (5)$$),

@@ -47,6 +47,7 @@ rowbranch_keep_in_step(PG_FUNCTION_ARGS)
 				 errmsg("rowbranch.keep_in_step() must be fired as a ddl_command_end event trigger")));
 	rowbranch_refuse_tables_joined_ahead_of_the_library();
 	rowbranch_run_the_gate_behind(fired->parsetree);
+	rowbranch_return_to_the_branch_left_ahead_of_the_library();
 	PG_RETURN_NULL();
 }
 

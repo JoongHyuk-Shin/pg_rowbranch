@@ -288,6 +288,8 @@ extern bool rowbranch_is_of_the_key_sought(RowbranchKeyFinder *finder, TupleTabl
 extern void rowbranch_end_finding(RowbranchKeyFinder *finder);
 extern void rowbranch_give_what_was_drawn(RowbranchDrawing *noted, const RowbranchBesides *beside);
 extern void rowbranch_follow_what_is_drawn(void);
+extern void rowbranch_leave_the_branch_ahead_of_the_library(AlterTableStmt *alter);
+extern void rowbranch_return_to_the_branch_left_ahead_of_the_library(void);
 extern void rowbranch_refuse_a_concurrent_detach_in_a_transaction(Node *statement, bool is_top_level);
 extern Oid	rowbranch_partition_taken_off;
 extern RowbranchPartitionGainingKeys rowbranch_ask_ahead_of_a_change_of_partitions(AlterTableStmt *alter);

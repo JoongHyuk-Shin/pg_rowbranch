@@ -862,10 +862,13 @@ case "$mutation" in
     in_function bring_in_step 'PERFORM rowbranch.note_rows_without_history();' '' ;;
   rewrite_gate_off_in_replica)
     sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_rewrites_from_branches ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
-    echo $((3 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
+    echo $((4- $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
   column_gate_off_in_replica)
     sed -i '/^ALTER EVENT TRIGGER rowbranch_keep_in_step ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
-    echo $((3 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
+    echo $((4 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
+  partition_taken_off_ahead_of_the_library_not_asked_about_in_replica)
+    sed -i '/^ALTER EVENT TRIGGER rowbranch_note_a_partition_taken_off ENABLE ALWAYS;$/d' pg_rowbranch--0.2.sql
+    echo $((4 - $(grep -c '^ALTER EVENT TRIGGER .* ENABLE ALWAYS;$' pg_rowbranch--0.2.sql))) ;;
   columns_followed_as_the_caller)
     sed -i '/^rowbranch_call_as_the_owner_of_the_schema(/,/^}$/s/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\t(void) rowbranch_owner_of_the_extension_schema;/' src/columns.c
     grep -c '(void) rowbranch_owner_of_the_extension_schema;' src/columns.c ;;
@@ -5282,7 +5285,7 @@ BEGIN
     OLD='	if (left.name != NULL)
 		return_to_the_branch(left);' NEW='	(void) return_to_the_branch;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   settings_ended_after_a_commit_on_the_way)
-    OLD='if (MyProc->vxid.lxid != left.transaction)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+    OLD='MyProc->vxid.lxid != left.transaction || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   branch_changed_for_the_session_inside_an_alter_table)
     OLD='if (branch == NULL || strcmp(branch, left.name) != 0)' NEW='if (false && branch == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   plans_of_a_table_kept_for_another_branch)
@@ -5420,21 +5423,53 @@ BEGIN
   key_above_the_one_that_is_being_dropped_not_asked_about)
     in_function refuse_to_take_a_partition_off "WHERE a.held_by = 0" "WHERE a.held_by = 0 AND a.key = dropped" ;;
   partition_asked_about_once_the_keys_of_its_own_partitions_are_dropped)
-    OLD='	Oid			piece = rowbranch_partition_taken_off;
-
-	rowbranch_partition_taken_off = InvalidOid;' NEW='	Oid			piece = rowbranch_partition_taken_off;
-	HeapTuple	held = SearchSysCache1(CONSTROID, ObjectIdGetDatum(constraint_oid));
+    OLD='	if (!OidIsValid(piece) || get_constraint_type(constraint_oid) != CONSTRAINT_FOREIGN)
+		return;' NEW='	HeapTuple	held = SearchSysCache1(CONSTROID, ObjectIdGetDatum(constraint_oid));
 	bool		is_of_the_piece = ((Form_pg_constraint) GETSTRUCT(held))->confrelid == piece;
 
 	ReleaseSysCache(held);
-	if (!is_of_the_piece)
-		return;
-	rowbranch_partition_taken_off = InvalidOid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; s/#include "catalog\/pg_class.h"/#include "access\/htup_details.h"\n#include "catalog\/pg_class.h"\n#include "catalog\/pg_constraint.h"\n#include "utils\/syscache.h"/; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+	if (!OidIsValid(piece) || !is_of_the_piece)
+		return;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; s/#include "catalog\/pg_class.h"/#include "access\/htup_details.h"\n#include "catalog\/pg_class.h"\n#include "utils\/syscache.h"/; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
   partition_asked_about_at_each_key_that_is_dropped)
-    OLD='	Oid			piece = rowbranch_partition_taken_off;
+    OLD='	rowbranch_partition_taken_off = InvalidOid;
+	refuse_to_take_off(piece, constraint_oid);' NEW='	refuse_to_take_off(piece, constraint_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_asked_about_as_any_constraint_is_dropped)
+    OLD=' || get_constraint_type(constraint_oid) != CONSTRAINT_FOREIGN' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_taken_off_ahead_of_the_library_not_asked_about)
+    OLD='	rowbranch_ask_ahead_of_a_change_of_partitions(copyObject((AlterTableStmt *) fired->parsetree));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  branch_read_by_the_alter_table_that_loads_the_library)
+    OLD='	rowbranch_leave_the_branch_ahead_of_the_library((AlterTableStmt *) fired->parsetree);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  main_read_behind_the_alter_table_that_loads_the_library)
+    OLD='	rowbranch_return_to_the_branch_left_ahead_of_the_library();
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  branch_read_again_behind_a_statement_inside_the_one_that_loads_the_library)
+    OLD='	if (rowbranch_recordings != NULL)
+		return;
+	left_ahead_of_the_library' NEW='	left_ahead_of_the_library' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  branch_left_ahead_of_the_library_returned_to_twice)
+    OLD='	left_ahead_of_the_library = (BranchLeft) {NULL};
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  branch_left_ahead_of_the_library_returned_to_behind_a_failure)
+    OLD=' || GetCurrentSubTransactionId() != left.subtransaction' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  branch_left_ahead_of_the_library_named_only_while_it_is_left)
+    OLD='MemoryContextSwitchTo(TopTransactionContext);
 
-	rowbranch_partition_taken_off = InvalidOid;' NEW='	Oid			piece = rowbranch_partition_taken_off;
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+	if (rowbranch_branch_of_the_session() != NULL)' NEW='CurrentMemoryContext;
+
+	if (rowbranch_branch_of_the_session() != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  partition_taken_off_ahead_of_the_library_remembered_behind_the_transaction)
+    OLD='	rowbranch_partition_taken_off = InvalidOid;
+	asked_at_the_commit = InvalidOid;' NEW='	asked_at_the_commit = InvalidOid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  change_of_partitions_looked_at_twice_where_the_library_was_there)
+    OLD='rowbranch_recordings != NULL || !IsA(fired' NEW='!IsA(fired' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_noted_by_a_call_of_the_event_trigger_function)
+    OLD='!CALLED_AS_EVENT_TRIGGER(fcinfo) || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_noted_at_another_event)
+    OLD=' || strcmp(fired->event, "ddl_command_start") != 0' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  renamed_table_taken_for_one_that_an_alter_changes)
+    OLD=' || !IsA(fired->parsetree, AlterTableStmt))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
   partition_taken_off_asked_about_by_a_statement_inside)
     OLD='	rowbranch_partition_taken_off = InvalidOid;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;

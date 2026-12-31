@@ -155,6 +155,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('merge_rules',                 'documented call'),
   ('method_that_excludes',        'extension body only'),
   ('next_layer',                  'extension body only'),
+  ('note_a_partition_taken_off',  'trigger'),
   ('note_changed_columns',        'open to every role'),
   ('note_rows_without_history',   'extension body only'),
   ('pin_reserve',                 'extension body only'),

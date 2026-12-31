@@ -210,6 +210,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('merge_rules',                 'documented call'),
   ('method_that_excludes',        'extension body only'),
   ('next_layer',                  'extension body only'),
+  ('note_a_partition_taken_off',  'trigger'),
   ('note_changed_columns',        'open to every role'),
   ('note_rows_without_history',   'extension body only'),
   ('pin_reserve',                 'extension body only'),
@@ -316,6 +317,7 @@ SELECT listed.proname, listed.args, kind.kind
  merge_rules                         |                                                                                                                                       | documented call
  method_that_excludes                | operators oid[], classes oidvector, access_method oid                                                                                 | extension body only
  next_layer                          |                                                                                                                                       | extension body only
+ note_a_partition_taken_off          |                                                                                                                                       | trigger
  note_changed_columns                | internal, record, record                                                                                                              | open to every role
  note_rows_without_history           |                                                                                                                                       | extension body only
  pin_reserve                         |                                                                                                                                       | extension body only
@@ -352,7 +354,7 @@ SELECT listed.proname, listed.args, kind.kind
  take_pin_of_a_tag                   | OUT pin bigint, OUT tables_enabled oid[]                                                                                              | extension body only
  unbind_from_table                   | beside regclass                                                                                                                       | extension body only
  wait_for_a_validation               | tbl oid                                                                                                                               | extension body only
-(104 rows)
+(105 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

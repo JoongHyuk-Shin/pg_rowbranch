@@ -2074,12 +2074,13 @@ SELECT count(*) AS rows_beside_the_point FROM beside_the_point;
 (1 row)
 
 SELECT evtname, evtevent, evtenabled FROM pg_event_trigger WHERE evtname LIKE 'rowbranch%' ORDER BY evtname;
-                evtname                |    evtevent     | evtenabled 
----------------------------------------+-----------------+------------
- rowbranch_keep_in_step                | ddl_command_end | A
- rowbranch_keep_rewrites_from_branches | table_rewrite   | A
- rowbranch_keep_what_is_beside_a_table | sql_drop        | A
-(3 rows)
+                evtname                |     evtevent      | evtenabled 
+---------------------------------------+-------------------+------------
+ rowbranch_keep_in_step                | ddl_command_end   | A
+ rowbranch_keep_rewrites_from_branches | table_rewrite     | A
+ rowbranch_keep_what_is_beside_a_table | sql_drop          | A
+ rowbranch_note_a_partition_taken_off  | ddl_command_start | A
+(4 rows)
 
 \set VERBOSITY sqlstate
 DROP TABLE :shaped_layer;

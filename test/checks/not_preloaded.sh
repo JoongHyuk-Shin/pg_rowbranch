@@ -19,7 +19,25 @@ select run_without_catalog_hooks('create table kid_there () inherits (held)');
 create table part (id integer primary key, v integer);
 select rowbranch.enable('part');
 select run_without_catalog_hooks('alter table p attach partition part for values from (0) to (10)');
+create table town (id integer primary key) partition by range (id);
+create table town_1 partition of town for values from (0) to (10);
+create table town_2 partition of town for values from (10) to (20);
+insert into town values (1), (11);
+create table quay (id integer primary key) partition by range (id);
+create table quay_1 partition of quay for values from (0) to (10);
+create table trip (id integer primary key, town_id integer references town);
+select rowbranch.enable('trip');
 select rowbranch.create_branch('b');
+insert into trip values (2, 11);
+set rowbranch.branch = 'b';
+insert into trip values (1, 1);
+create function runs_inside() returns event_trigger language plpgsql as 'declare
+  inside text := current_setting(''inside.runs'', true);
+begin
+  perform set_config(''inside.runs'', '''', false);
+  if inside <> '''' then execute inside; end if;
+end';
+create event trigger then_runs_inside on ddl_command_start execute function runs_inside();
 SQL
   exit 0
 fi
@@ -38,9 +56,32 @@ for statement in 'alter table p attach partition t default' 'create table kid ()
 done
 written=$(psql -X -q -v VERBOSITY=sqlstate -d "$enabled" -c "set rowbranch.branch = 'b'" -c 'insert into part values (1, 1)' 2>&1 || true)
 links=$(psql -X -q -At -d "$enabled" -c 'select count(*) from pg_inherits')
+taken_off=
+for statement in 'alter table town detach partition town_1' 'alter table town detach partition town_1 concurrently' \
+  'set session_replication_role = replica; alter table town detach partition town_1' 'alter table town rename to city' 'alter table city rename to town' \
+  'do $$ begin perform rowbranch.note_a_partition_taken_off(); end $$'; do
+  answer=$(psql -X -q -At -v VERBOSITY=sqlstate -d "$enabled" -c "$statement" 2>&1 || true)
+  taken_off+="${answer:-done} "
+done
+on_the_branch=
+inside="set inside.runs = 'alter table apart set (fillfactor = 100)';"
+fails_inside="set inside.runs = 'do \$\$ begin alter table apart drop column gone; exception when undefined_column then null; end \$\$';"
+for statement in 'alter table town detach partition town_2' "$inside alter table town detach partition town_2" 'alter table held add column y integer; select id from trip' \
+  "$inside create table fresh (id integer); select id from trip" "$fails_inside create table fresher (id integer); select id from trip"; do
+  answer=$(psql -X -q -At -v VERBOSITY=sqlstate -d "$enabled" -c "set rowbranch.branch = 'b'; $statement" 2>&1 || true)
+  on_the_branch+="${answer:-done} "
+done
+asked=$(psql -X -q -At -d "$enabled" -c "set track_functions = 'all'" -c begin -c 'alter table quay detach partition quay_1' \
+  -c 'create temp table kept (id integer primary key) on commit drop' -c 'create temp table keeps (id integer references kept) on commit drop' -c commit \
+  -c 'select pg_stat_force_next_flush()' -c "select count(*) from pg_stat_user_functions where funcname = 'refuse_to_take_a_partition_off'" 2>&1 | tail -n 1)
+echo "not_preloaded: a partition that a branch references taken off in three ways, two renames and a call by hand, each the first of its session: said='$taken_off'"
+echo "not_preloaded: a partition that main references taken off from a session on a branch, alone and around another ALTER TABLE, and the row the session reads behind an ALTER TABLE, around one and around one that fails: said='$on_the_branch'"
+echo "not_preloaded: a partition with no key to it taken off and then temporary keys dropped with their transaction: asked=$asked"
 echo "not_preloaded: statements that join an enabled table, and three that join nothing, each the first of its session: said='$joined' links=$links"
 echo "not_preloaded: a row for an enabled partition from a session on a branch: said='$written'"
-if [ "$(head -n 1 <<< "$said")" != "$wanted" ] || [ "${joined//ERROR:  /}" != '42809 42809 42809 42809 42809 42809 done done done ' ] || [ "$links" != 2 ] || [ "$written" != 'ERROR:  55000' ]; then
+if [ "$(head -n 1 <<< "$said")" != "$wanted" ] || [ "${joined//ERROR:  /}" != '42809 42809 42809 42809 42809 42809 done done done ' ] || [ "$links" != 8 ] || [ "$written" != 'ERROR:  55000' ] || \
+  [ "$taken_off" != 'ERROR:  23503 ERROR:  23503 ERROR:  23503 done done ERROR:  39P03 ' ] || \
+  [ "$on_the_branch" != 'ERROR:  23503 ERROR:  23503 1 1 1 ' ] || [ "$asked" != 0 ]; then
   echo "not_preloaded: FAIL"
   exit 1
 fi

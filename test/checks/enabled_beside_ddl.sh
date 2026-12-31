@@ -232,11 +232,11 @@ end';
 create event trigger adds_the_key on ddl_command_start execute function adds_the_key()"
   then_answers "$off$way" "ERROR:  23503"
 done
-renew "$deleted alter table shire add constraint counted check (id > 0);
+renew "$deleted alter table shire add constraint to_land foreign key (id) references land not valid;
 create function lets_the_row_go() returns event_trigger language plpgsql as 'begin
   if current_setting(''beside.is_gone'', true) is null then
     set beside.is_gone = yes;
-    alter table shire drop constraint counted;
+    alter table shire drop constraint to_land;
     set rowbranch.branch = b;
     delete from trip where id = 1;
     set rowbranch.branch = main;
@@ -246,6 +246,20 @@ create event trigger lets_the_row_go on ddl_command_start execute function lets_
 then_answers "$off" ""
 renew "$deleted_on_b; alter table trip add foreign key (stop) references town not valid"
 then_answers "set track_functions = pl; begin; alter table town detach partition town_2; select calls from pg_stat_xact_user_functions where funcname = 'refuse_to_take_a_partition_off'; commit" "1"
+renew "$branched"
+then_answers "set track_functions = 'all'; begin; $on; select calls from pg_stat_xact_user_functions where funcname = 'valid_keys_of'; commit" "1"
+renew "$enabled select rowbranch.enable('elsewhere'); delete from trip where id = 1;
+create function gives_a_branch_the_row() returns event_trigger language plpgsql as 'begin
+  if current_setting(''beside.is_given'', true) is null then
+    set beside.is_given = yes;
+    perform rowbranch.disable(''elsewhere''), rowbranch.create_branch(''b'');
+    set rowbranch.branch = b;
+    insert into trip values (1, 11, 1);
+    set rowbranch.branch = main;
+  end if;
+end';
+create event trigger gives_a_branch_the_row on ddl_command_start execute function gives_a_branch_the_row()"
+then_answers "$off" "ERROR:  23503"
 
 dropdb "$db"
 dropdb "${db}_new"

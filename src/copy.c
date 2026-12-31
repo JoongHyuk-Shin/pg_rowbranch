@@ -61,11 +61,13 @@ typedef struct BranchLeft
 	char	   *name;
 	int			settings_level;
 	LocalTransactionId transaction;
+	SubTransactionId subtransaction;
 } BranchLeft;
 
 static ProcessUtility_hook_type previous_process_utility_hook = NULL;
 static bool truncate_restarts_identity = false;
 bool		rowbranch_rows_are_truncated = false;
+static BranchLeft left_ahead_of_the_library = {NULL};
 
 static void route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree,
 					   ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *query_environment,
@@ -221,10 +223,31 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		rowbranch_bring_in_copies_behind_a_concurrent_statement(table_of_a_concurrent_index_statement);
 }
 
+void
+rowbranch_leave_the_branch_ahead_of_the_library(AlterTableStmt *alter)
+{
+	MemoryContext caller_context = MemoryContextSwitchTo(TopTransactionContext);
+
+	if (rowbranch_branch_of_the_session() != NULL)
+		left_ahead_of_the_library = leave_the_branch(alter);
+	MemoryContextSwitchTo(caller_context);
+}
+
+void
+rowbranch_return_to_the_branch_left_ahead_of_the_library(void)
+{
+	BranchLeft	left = left_ahead_of_the_library;
+
+	if (rowbranch_recordings != NULL)
+		return;
+	left_ahead_of_the_library = (BranchLeft) {NULL};
+	return_to_the_branch(left);
+}
+
 static BranchLeft
 leave_the_branch(AlterTableStmt *alter)
 {
-	BranchLeft	left = {.name = pstrdup(rowbranch_branch_of_the_session()),.transaction = MyProc->vxid.lxid,.settings_level = NewGUCNestLevel()};
+	BranchLeft	left = {.name = pstrdup(rowbranch_branch_of_the_session()),.transaction = MyProc->vxid.lxid,.subtransaction = GetCurrentSubTransactionId(),.settings_level = NewGUCNestLevel()};
 
 	rowbranch_go_to_main_for_a_statement(RangeVarGetRelid(alter->relation, NoLock, true), true);
 	return left;
@@ -235,7 +258,7 @@ return_to_the_branch(BranchLeft left)
 {
 	const char *branch;
 
-	if (MyProc->vxid.lxid != left.transaction)
+	if (MyProc->vxid.lxid != left.transaction || GetCurrentSubTransactionId() != left.subtransaction)
 		return;
 	AtEOXact_GUC(true, left.settings_level);
 	branch = rowbranch_branch_of_the_session();
