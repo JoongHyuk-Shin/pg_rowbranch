@@ -5768,6 +5768,14 @@ BEGIN
     in_function refuse_the_row_for_another_parent 'PERFORM rowbranch.hold(held.confrelid, false);' '' ;;
   child_not_written_back_with_the_hint_of_a_merge)
     in_function refuse_children_of_another_parent 'HINT = coalesce(way_on, ' 'HINT = coalesce(NULL, ' ;;
+  checks_waiting_before_a_merge_looked_for_where_they_start_deferred)
+    in_function merge_body "WHERE c.contype = 'f' AND c.condeferrable" "WHERE c.contype = 'f' AND c.condeferred" ;;
+  keys_of_a_merged_table_to_itself_not_looked_for)
+    in_function take_from_branch 'OR c.confrelid = ANY (changed)))' 'OR c.confrelid = ANY (changed)) AND c.conrelid <> c.confrelid)' ;;
+  parent_of_a_child_written_back_read_where_the_branch_was_made)
+    in_function refuse_the_row_for_another_parent 'rowbranch.common_point_sql(held.confrelid, compared)' 'rowbranch.read_sql(held.confrelid, compared.pin, NULL, true, compared.layers_under, compared.pins_under)' ;;
+  generated_reference_written_back_not_asked_about)
+    in_function refuse_the_row_for_another_parent 'rowbranch.is_made_of_one_of(tbl, c.conkey, updated)' 'EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = tbl AND a.attname = ANY (updated) AND a.attnum = ANY (c.conkey))' ;;
   foreign_keys_looked_for_where_there_are_none)
     in_function take_from_branch 'with_keys := EXISTS (' 'with_keys := true OR EXISTS (' ;;
   keys_that_reference_a_merged_table_not_looked_for)
