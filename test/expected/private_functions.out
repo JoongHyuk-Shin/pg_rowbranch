@@ -33,7 +33,7 @@ GRANT SELECT ON private_functions, not_refused TO regress_rb_guard;
 SELECT count(*) FROM private_functions;
  count 
 -------
-    55
+    56
 (1 row)
 
 BEGIN;
@@ -243,7 +243,8 @@ SELECT listed.proname, listed.args, kind.kind
   ('tags',                        'documented call'),
   ('take_pin',                    'extension body only'),
   ('take_pin_of_a_tag',           'extension body only'),
-  ('unbind_from_table',           'extension body only')
+  ('unbind_from_table',           'extension body only'),
+  ('wait_for_a_validation',       'extension body only')
   ) AS kind(proname, kind) ON kind.proname = listed.proname
  ORDER BY listed.proname, listed.args;
                proname               |                                                                 args                                                                  |         kind          
@@ -352,7 +353,8 @@ SELECT listed.proname, listed.args, kind.kind
  take_pin                            |                                                                                                                                       | extension body only
  take_pin_of_a_tag                   | OUT pin bigint, OUT tables_enabled oid[]                                                                                              | extension body only
  unbind_from_table                   | beside regclass                                                                                                                       | extension body only
-(104 rows)
+ wait_for_a_validation               | tbl oid                                                                                                                               | extension body only
+(105 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

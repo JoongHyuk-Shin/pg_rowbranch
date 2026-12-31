@@ -8,7 +8,8 @@
 #include "rowbranch.h"
 
 static void ask_ahead_of_a_partition_taken_off(AlterTableStmt *alter, RangeVar *named);
-static RowbranchPartitionPutOn note_partition_put_on(RangeVar *named);
+static bool validates_a_constraint(AlterTableStmt *alter);
+static RowbranchPartitionGainingKeys note_valid_keys_of(RangeVar *named, bool is_put_on);
 
 void
 rowbranch_refuse_a_concurrent_detach_in_a_transaction(Node *statement, bool is_top_level)
@@ -22,28 +23,30 @@ rowbranch_refuse_a_concurrent_detach_in_a_transaction(Node *statement, bool is_t
 		PreventInTransactionBlock(is_top_level, "ALTER TABLE ... DETACH CONCURRENTLY");
 }
 
-RowbranchPartitionPutOn
+RowbranchPartitionGainingKeys
 rowbranch_ask_ahead_of_a_change_of_partitions(AlterTableStmt *alter)
 {
-	RowbranchPartitionPutOn put_on = {InvalidOid};
+	RowbranchPartitionGainingKeys partition = {InvalidOid};
 	AlterTableCmd *command = linitial_node(AlterTableCmd, alter->cmds);
 
 	if (command->subtype == AT_DetachPartition)
 		ask_ahead_of_a_partition_taken_off(alter, castNode(PartitionCmd, command->def)->name);
 	if (command->subtype == AT_AttachPartition)
-		put_on = note_partition_put_on(castNode(PartitionCmd, command->def)->name);
-	return put_on;
+		partition = note_valid_keys_of(castNode(PartitionCmd, command->def)->name, true);
+	if (validates_a_constraint(alter))
+		partition = note_valid_keys_of(alter->relation, false);
+	return partition;
 }
 
 void
-rowbranch_ask_behind_a_partition_put_on(RowbranchPartitionPutOn put_on)
+rowbranch_ask_behind_a_change_of_partitions(RowbranchPartitionGainingKeys partition)
 {
-	Oid			argument_types[2] = {OIDOID, OIDARRAYOID};
-	Datum		arguments[2] = {ObjectIdGetDatum(put_on.piece), put_on.keys_valid_before};
+	Oid			argument_types[3] = {OIDOID, OIDARRAYOID, BOOLOID};
+	Datum		arguments[3] = {ObjectIdGetDatum(partition.piece), partition.keys_valid_before, BoolGetDatum(partition.is_put_on)};
 
-	if (!OidIsValid(put_on.piece) || put_on.keys_valid_before == (Datum) 0)
+	if (!OidIsValid(partition.piece) || partition.keys_valid_before == (Datum) 0)
 		return;
-	rowbranch_call_as_the_owner_of_the_schema("refuse_rows_of_a_partition_put_on", 2, argument_types, arguments);
+	rowbranch_call_as_the_owner_of_the_schema("refuse_rows_of_a_partition", 3, argument_types, arguments);
 }
 
 static void
@@ -58,14 +61,25 @@ ask_ahead_of_a_partition_taken_off(AlterTableStmt *alter, RangeVar *named)
 		rowbranch_call_as_the_owner_of_the_schema("refuse_to_take_a_partition_off", 2, argument_types, arguments);
 }
 
-static RowbranchPartitionPutOn
-note_partition_put_on(RangeVar *named)
+static bool
+validates_a_constraint(AlterTableStmt *alter)
+{
+	foreach_node(AlterTableCmd, command, alter->cmds)
+	{
+		if (command->subtype == AT_ValidateConstraint)
+			return true;
+	}
+	return false;
+}
+
+static RowbranchPartitionGainingKeys
+note_valid_keys_of(RangeVar *named, bool is_put_on)
 {
 	Oid			argument_types[1] = {OIDOID};
-	RowbranchPartitionPutOn put_on = {RangeVarGetRelid(named, NoLock, true)};
-	Datum		arguments[1] = {ObjectIdGetDatum(put_on.piece)};
+	RowbranchPartitionGainingKeys partition = {.piece = RangeVarGetRelid(named, NoLock, true),.is_put_on = is_put_on};
+	Datum		arguments[1] = {ObjectIdGetDatum(partition.piece)};
 
-	if (OidIsValid(put_on.piece))
-		put_on.keys_valid_before = rowbranch_call_as_the_owner_of_the_schema("valid_keys_of", 1, argument_types, arguments);
-	return put_on;
+	if (OidIsValid(partition.piece))
+		partition.keys_valid_before = rowbranch_call_as_the_owner_of_the_schema("valid_keys_of", 1, argument_types, arguments);
+	return partition;
 }

@@ -151,11 +151,13 @@ typedef struct RowbranchRecordings
 } RowbranchRecordings;
 
 extern RowbranchRecordings *rowbranch_recordings;
-typedef struct RowbranchPartitionPutOn
+
+typedef struct RowbranchPartitionGainingKeys
 {
 	Oid			piece;
 	Datum		keys_valid_before;
-} RowbranchPartitionPutOn;
+	bool		is_put_on;
+} RowbranchPartitionGainingKeys;
 
 extern RowbranchRewrite rowbranch_rewrite;
 extern RowbranchStandIn *rowbranch_standing_in;
@@ -276,8 +278,8 @@ extern void rowbranch_end_finding(RowbranchKeyFinder *finder);
 extern void rowbranch_give_what_was_drawn(RowbranchDrawing *noted, const RowbranchBesides *beside);
 extern void rowbranch_follow_what_is_drawn(void);
 extern void rowbranch_refuse_a_concurrent_detach_in_a_transaction(Node *statement, bool is_top_level);
-extern RowbranchPartitionPutOn rowbranch_ask_ahead_of_a_change_of_partitions(AlterTableStmt *alter);
-extern void rowbranch_ask_behind_a_partition_put_on(RowbranchPartitionPutOn put_on);
+extern RowbranchPartitionGainingKeys rowbranch_ask_ahead_of_a_change_of_partitions(AlterTableStmt *alter);
+extern void rowbranch_ask_behind_a_change_of_partitions(RowbranchPartitionGainingKeys partition);
 extern void rowbranch_ask_every_key_to_stay(Relation relation, List *changes, int fixed_columns);
 extern void rowbranch_refuse_beside_a_branch(Oid table_oid, char *refused, const char *hint);
 extern void rowbranch_follow_catalog_changes(void);

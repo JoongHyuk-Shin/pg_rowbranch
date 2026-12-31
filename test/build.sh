@@ -5282,8 +5282,8 @@ BEGIN
   partition_put_on_without_asking_the_branches)
     OLD='if (command->subtype == AT_AttachPartition)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
   partition_changed_from_main_without_asking_the_branches)
-    OLD='put_on = rowbranch_ask_ahead_of_a_change_of_partitions(' NEW='if (branch != NULL)
-				put_on = rowbranch_ask_ahead_of_a_change_of_partitions(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+    OLD='partition = rowbranch_ask_ahead_of_a_change_of_partitions(' NEW='if (branch != NULL)
+				partition = rowbranch_ask_ahead_of_a_change_of_partitions(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   tags_asked_about_a_partition_taken_off)
     in_function refuse_to_take_a_partition_off "WHERE NOT b.is_tag" "WHERE true" ;;
   partition_main_reads_told_as_a_branch)
@@ -5301,11 +5301,11 @@ BEGIN
   partition_beside_no_rows_of_a_branch_not_taken_off)
     in_function refuse_to_take_a_partition_off "CONTINUE WHEN pg_relation_size(storage.layer) = 0 AND pg_relation_size(storage.history) = 0;" "" ;;
   partition_put_on_asked_about_a_key_that_held_before)
-    in_function refuse_rows_of_a_partition_put_on " AND c.oid <> ALL (valid_before)" "" ;;
+    in_function refuse_rows_of_a_partition " AND c.oid <> ALL (valid_before)" "" ;;
   partition_put_on_asked_about_a_key_not_validated)
-    in_function refuse_rows_of_a_partition_put_on " AND c.convalidated" "" ;;
+    in_function refuse_rows_of_a_partition " AND c.convalidated" "" ;;
   partition_with_a_period_asked_about_when_put_on)
-    in_function refuse_rows_of_a_partition_put_on " AND NOT c.conperiod" "" ;;
+    in_function refuse_rows_of_a_partition " AND NOT c.conperiod" "" ;;
   rows_of_the_branches_drawn_under_the_setting_of_an_event_trigger)
     OLD='	rowbranch_go_to_main_for_a_statement(drawing->table_oid, drawing->refuses_writes);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
@@ -5329,7 +5329,39 @@ BEGIN
   branches_of_branches_not_asked_about_a_partition_taken_off)
     in_function refuse_to_take_a_partition_off "WHERE NOT b.is_tag" "WHERE NOT b.is_tag AND cardinality(b.layers_under) = 0" ;;
   partition_put_on_at_an_old_snapshot_told_as_a_key_added)
-    in_function refuse_rows_of_a_partition_put_on "c.oid, format('table %s, which references table %s, enabled for branching, cannot be attached as a partition', piece::regclass, c.confrelid::regclass)" "c.oid" ;;
+    in_function refuse_rows_of_a_partition "CASE WHEN is_put_on THEN" "CASE WHEN false THEN" ;;
+  partition_with_a_key_validated_told_as_put_on)
+    in_function refuse_rows_of_a_partition "CASE WHEN is_put_on THEN" "CASE WHEN true THEN" ;;
+  key_of_one_partition_validated_without_asking_the_branches)
+    OLD='if (validates_a_constraint(alter))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  key_of_one_partition_validated_beside_another_not_asked_about)
+    OLD='	foreach_node(AlterTableCmd, command, alter->cmds)
+	{
+		if (command->subtype == AT_ValidateConstraint)
+			return true;
+	}
+	return false;' NEW='	return linitial_node(AlterTableCmd, alter->cmds)->subtype == AT_ValidateConstraint;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  key_of_a_table_validated_asked_of_the_branches_twice)
+    in_function refuse_rows_of_a_partition " AND c.conparentid <> 0" "" ;;
+  validation_not_waited_for_by_enable)
+    in_function wait_for_validations "PERFORM rowbranch.wait_for_a_validation(referencing);" "PERFORM 1;" ;;
+  validation_waited_for_only_once_the_table_is_locked)
+    OLD='	call_body_for_the_owner_of(table_oid, "wait_for_validations");
+	LockRelationOid(table_oid, ShareRowExclusiveLock);' NEW='	LockRelationOid(table_oid, ShareRowExclusiveLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  key_added_while_enable_waited_not_seen)
+    OLD='	LockRelationOid(table_oid, ShareRowExclusiveLock);
+	call_body_for_the_owner_of(table_oid, "wait_for_validations");' NEW='	LockRelationOid(table_oid, ShareRowExclusiveLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  table_with_a_valid_key_waited_for_by_enable)
+    in_function wait_for_validations " AND NOT c.convalidated" "" ;;
+  table_with_a_key_not_enforced_waited_for_by_enable)
+    in_function wait_for_validations " AND c.conenforced" "" ;;
+  table_that_references_itself_locked_twice_by_enable)
+    in_function wait_for_validations " AND c.conrelid <> tbl" "" ;;
+  validation_of_a_table_that_is_gone_refused)
+    OLD='	LockRelationOid(PG_GETARG_OID(0), ShareUpdateExclusiveLock);' NEW='	rowbranch_require_relation(PG_GETARG_OID(0));
+	LockRelationOid(PG_GETARG_OID(0), ShareUpdateExclusiveLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  wait_for_a_validation_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("wait_for_a_validation");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   altered_table_not_told_again_behind_one_inside)
     OLD='	altered_by_the_statement = ((BranchSetting *) extra)->altered_oid;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;

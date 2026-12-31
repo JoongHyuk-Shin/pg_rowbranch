@@ -226,10 +226,14 @@ INSERT INTO stay SELECT int4range(n, n + 1), int4range(n, n + 1), n FROM generat
 SELECT rowbranch.enable('stay');
 UPDATE stay SET bed = -bed WHERE bed <= 5;
 SELECT times_read('stay', 'ALTER TABLE stay ADD CONSTRAINT made CHECK (bed <> 0)') AS beside_a_key_without_overlaps;
+CREATE TABLE key_card (guest integer);
+INSERT INTO key_card VALUES (1);
+ALTER TABLE key_card ADD CONSTRAINT of_a_guest FOREIGN KEY (guest) REFERENCES guest NOT VALID;
+SELECT times_read('key_card', 'ALTER TABLE key_card VALIDATE CONSTRAINT of_a_guest') AS once_and_once_for_each_branch, (SELECT count(*) FROM rowbranch.branches()) AS branches;
 SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['under', 'early', 'late']) AS name;
 ALTER TABLE cot ADD CONSTRAINT made CHECK (id > 0);
 SELECT rowbranch.drop_branch('newest');
-DROP TABLE guest, cot, bunk, berth, stay;
+DROP TABLE key_card, guest, cot, bunk, berth, stay;
 DROP DOMAIN aged;
 DROP OPERATOR ?? (NONE, integer);
 DROP FUNCTION suits(integer), times_read(regclass, text), answer_to(regclass, text);

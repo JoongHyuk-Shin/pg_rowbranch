@@ -188,7 +188,8 @@ SELECT listed.proname, listed.args, kind.kind
   ('tags',                        'documented call'),
   ('take_pin',                    'extension body only'),
   ('take_pin_of_a_tag',           'extension body only'),
-  ('unbind_from_table',           'extension body only')
+  ('unbind_from_table',           'extension body only'),
+  ('wait_for_a_validation',       'extension body only')
   ) AS kind(proname, kind) ON kind.proname = listed.proname
  ORDER BY listed.proname, listed.args;
 

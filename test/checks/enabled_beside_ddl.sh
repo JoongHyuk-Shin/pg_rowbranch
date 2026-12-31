@@ -69,9 +69,10 @@ until_the_second_waits="do \$\$ begin
   end loop;
   raise exception 'the second statement did not wait';
 end \$\$"
+prepared=""
 beside() {
   local first=$1 second=$2 expected=$3 behind=${4:-select} answered
-  renew ""
+  renew "$prepared"
   PGAPPNAME=first psql -X -q -At -d "$db" -v ON_ERROR_STOP=1 -c "begin" -c "$first" -c "$until_the_second_waits" -c "$behind" -c "commit" > "$w/first" 2>&1 &
   for i in $(seq 600); do
     [ "$(q -c "select count(*) from pg_stat_activity where application_name = 'first' and wait_event = 'PgSleep'")" = 1 ] && break
@@ -88,6 +89,65 @@ beside "$deleted" "$off concurrently" "ERROR:  23503"
 beside "$deleted_on_b" "$on" "ERROR:  23503"
 beside "$deleted_on_b" "$key" "ERROR:  23503"
 beside "$enabled insert into trip values (3, 21, 3)" "$off" "ERROR:  23503" "select rowbranch.create_branch('b')"
+
+prepared="create table stay (id int primary key, trip_id int);
+create table tour (id int primary key, trip_id int) partition by range (id);
+create table tour_1 partition of tour for values from (0) to (10);
+alter table stay add constraint at_trip foreign key (trip_id) references trip not valid;
+alter table tour add constraint at_trip foreign key (trip_id) references trip not valid;"
+validated="alter table stay validate constraint at_trip"
+gone="$deleted_on_b set rowbranch.branch = 'main';"
+goes_on="alter table elsewhere add column later int; select from rowbranch.create_branch('after')"
+at_the_snapshot="begin isolation level repeatable read; select from elsewhere"
+then_answers() {
+  local statement=$1 expected=$2 answered
+  answered=$(q -v VERBOSITY=sqlstate -c "$statement" 2>&1 || true)
+  [ "$answered" = "$expected" ] || tell "and then '$statement' answered '$answered'"
+}
+key_holds() { then_answers "insert into stay values (2, 2); $goes_on; set rowbranch.branch = 'after'; delete from trip where id = 2" "ERROR:  23503"; }
+beside "$gone insert into stay values (1, 1)" "$validated" "ERROR:  23503"
+then_answers "$goes_on" ""
+beside "$gone insert into tour values (1, 1)" "alter table tour validate constraint at_trip" "ERROR:  23503"
+beside "$gone insert into tour values (1, 1)" "alter table tour_1 validate constraint at_trip" "ERROR:  23503"
+beside "$gone" "$at_the_snapshot; $validated" "$refused"
+beside "$branched" "$validated" ""
+key_holds
+beside "$gone insert into stay values (1, 1)" "$validated" "" "rollback"
+beside "$validated" "$enabled" ""
+key_holds
+beside "$validated" "$enabled" "" "rollback"
+key_holds
+beside "$validated" "$at_the_snapshot; $enabled commit" ""
+key_holds
+beside "$validated" "$enabled" "" "insert into trip values (5)"
+prepared="alter table trip add constraint next_stop foreign key (stop) references trip not valid"
+beside "insert into trip values (5)" "$enabled" "" "alter table trip add column later int"
+
+while_enable_is_open() {
+  local statement=$1 expected=$2 answered
+  answered=$(psql -X -q -At -d "$db" 2>&1 <<SQL || true
+begin;
+select from rowbranch.enable('trip');
+\! psql -X -q -At -v VERBOSITY=sqlstate -d $db -c "set lock_timeout = '1s'" -c "$statement" 2>&1
+commit;
+SQL
+)
+  [ "$answered" = "$expected" ] || tell "beside an open enable the statement '$statement' answered '$answered'"
+}
+renew "$prepared"
+while_enable_is_open "analyze county" ""
+renew "$key not enforced"
+while_enable_is_open "analyze shire" ""
+
+renew ""
+PGAPPNAME=first psql -X -q -At -d "$db" -v ON_ERROR_STOP=1 -c "begin" -c "$key not valid" -c "$until_the_second_waits" -c "commit" > "$w/first" 2>&1 &
+for i in $(seq 600); do
+  [ "$(q -c "select count(*) from pg_stat_activity where application_name = 'first' and wait_event = 'PgSleep'")" = 1 ] && break
+  sleep 0.05
+done
+PGAPPNAME=second while_enable_is_open "alter table shire validate constraint to_trip" "ERROR:  55P03"
+wait
+if grep -q ERROR "$w/first"; then tell "beside an enable a key that is not valid answered '$(grep ERROR "$w/first")'"; fi
 
 renew "delete from trip; select rowbranch.enable('unreferenced')"
 echo "set lock_timeout = '5s'; $off;" > "$w/change"

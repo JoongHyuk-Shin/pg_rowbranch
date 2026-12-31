@@ -271,6 +271,22 @@ INSERT INTO shire VALUES (1, 2);
 ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
 SELECT count(*) AS partitions FROM pg_inherits WHERE inhparent = 'county'::regclass;
 
+\echo == the key of one partition is asked of every branch where it is validated
+CREATE TABLE hamlet (id integer, land_id integer) PARTITION BY RANGE (id);
+CREATE TABLE hamlet_1 PARTITION OF hamlet FOR VALUES FROM (0) TO (10);
+CREATE TABLE hamlet_2 PARTITION OF hamlet FOR VALUES FROM (10) TO (20);
+ALTER TABLE hamlet ADD CONSTRAINT of_land FOREIGN KEY (land_id) REFERENCES land NOT VALID;
+INSERT INTO hamlet VALUES (1, 2), (11, 1);
+\set VERBOSITY default
+ALTER TABLE hamlet_1 VALIDATE CONSTRAINT of_land;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE hamlet_1 VALIDATE CONSTRAINT of_land;
+ROLLBACK;
+\set VERBOSITY terse
+ALTER TABLE hamlet_1 SET (fillfactor = 90), VALIDATE CONSTRAINT of_land;
+ALTER TABLE hamlet_2 VALIDATE CONSTRAINT of_land;
+SELECT conrelid::regclass, convalidated FROM pg_constraint WHERE conname = 'of_land' ORDER BY conrelid::regclass::text;
+
 \echo == keys with PERIOD are left to the merge
 CREATE TABLE lease (id int4range, during daterange, PRIMARY KEY (id, during WITHOUT OVERLAPS)) PARTITION BY LIST (id);
 CREATE TABLE lease_1 PARTITION OF lease FOR VALUES IN ('[1,2)');

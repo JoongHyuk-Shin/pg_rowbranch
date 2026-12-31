@@ -378,6 +378,7 @@ insert into calls.refused values
     ('42P01', $$select rowbranch.delete_rows_of(0, 1)$$),
     ('42704', $$select rowbranch.is_cast_on_assignment(0, 23)$$),
     ('42704', $$select rowbranch.is_cast_on_assignment(23, 0)$$),
+    ('answered', $$select rowbranch.wait_for_a_validation(4294967295)$$),
     ('42704', $$select rowbranch.is_compared_by_names(0)$$),
     ('42704', $$select rowbranch.is_given_to_names_by(0, 96)$$),
     ('42883', $$select rowbranch.is_given_to_names_by(23, 0)$$),

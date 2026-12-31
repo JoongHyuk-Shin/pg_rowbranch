@@ -93,6 +93,7 @@ PG_FUNCTION_INFO_V1(rowbranch_hold_to_follow);
 PG_FUNCTION_INFO_V1(rowbranch_hold_if_free);
 PG_FUNCTION_INFO_V1(rowbranch_table_is_held);
 PG_FUNCTION_INFO_V1(rowbranch_lock_against_writers);
+PG_FUNCTION_INFO_V1(rowbranch_wait_for_a_validation);
 PG_FUNCTION_INFO_V1(rowbranch_has_column_made_from_tableoid);
 
 typedef struct CopyOutOfStep
@@ -188,7 +189,9 @@ static void
 make_storage(Oid table_oid)
 {
 	require_table_of_the_caller(table_oid);
+	call_body_for_the_owner_of(table_oid, "wait_for_validations");
 	LockRelationOid(table_oid, ShareRowExclusiveLock);
+	call_body_for_the_owner_of(table_oid, "wait_for_validations");
 	call_body_for_the_owner_of(table_oid, "enable_body");
 }
 
@@ -1132,6 +1135,14 @@ rowbranch_lock_against_writers(PG_FUNCTION_ARGS)
 {
 	rowbranch_only_the_extension_body("lock_against_writers");
 	LockRelationOid(PG_GETARG_OID(0), ShareLock);
+	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_wait_for_a_validation(PG_FUNCTION_ARGS)
+{
+	rowbranch_only_the_extension_body("wait_for_a_validation");
+	LockRelationOid(PG_GETARG_OID(0), ShareUpdateExclusiveLock);
 	PG_RETURN_VOID();
 }
 
