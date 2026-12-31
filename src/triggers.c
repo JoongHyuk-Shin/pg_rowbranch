@@ -288,7 +288,10 @@ rowbranch_silence_triggers(EState *estate)
 			if (!triggers->triggers[nth].tgisinternal)
 				triggers->triggers[nth].tgenabled = TRIGGER_DISABLED;
 		}
+		triggers->trig_insert_before_statement = triggers->trig_update_before_statement = triggers->trig_delete_before_statement = false;
 	}
+	foreach(cell, estate->es_auxmodifytables)
+		castNode(ModifyTableState, lfirst(cell))->mt_transition_capture = NULL;
 }
 
 bool

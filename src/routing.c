@@ -98,6 +98,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define PERMISSION_HOLDER_MARK "rb_checked: the entry that keeps the privileges of the table checked, as named by pg_rowbranch"
 #define GIVEN_MARK "rb_given: the rows an INSERT ... ON CONFLICT gives, computed once, as named by pg_rowbranch"
 #define MOVED_MARK "rb_moved: the rows an UPDATE of a key leaves at their old keys, as named by pg_rowbranch"
+#define MOVED_MARK_WITH_PLACES MOVED_MARK ", with the place of each"
 #define STATED_MARK "rb_stated: the rows an INSERT or an UPDATE on a branch writes, as named by pg_rowbranch"
 #define DELETE_MARK "rb_gone: the rows a DELETE on a branch marks as deleted, as named by pg_rowbranch"
 #define UPSERT_MARK "rb_upsert: the rows an INSERT ... ON CONFLICT DO UPDATE writes, as named by pg_rowbranch"
@@ -316,6 +317,7 @@ static void point_at_given_rows(Query *own_text);
 static Query *move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *context);
 static List *return_from_the_put(Query *write, Query *put);
 static Node *returned_value_mutator(Node *node, void *context_pointer);
+static bool is_held_by_a_restricting_key(Relation table);
 static void carry_to_the_put(List *values, CommonTableExpr *moved_rows, Query *put);
 static void read_carried_value(RangeTblEntry *rows, Var *value, CommonTableExpr *moved_rows);
 static List *values_at_the_new_key(List *assignments, Relation table, Index target_index);
@@ -400,6 +402,7 @@ static bool is_key_statement_of_postgres(QueryDesc *query_desc, int eflags);
 static bool is_table_arm(RangeTblEntry *reference, int64 *planned_pin);
 static bool snapshot_shows_pin(Snapshot snapshot, int64 pin);
 static bool read_listed_branch(Snapshot snapshot, int64 *listed_pin, int32 *listed_layer, bool *is_tag);
+static void refuse_writes_of_a_branch_given(PlannedStmt *statement);
 static void refuse_write_on_a_tag(void);
 static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
 static bool is_layer(Oid relation_oid);
@@ -409,7 +412,7 @@ static void run_with_the_statement_noted(QueryDesc *query_desc, ScanDirection di
 static void finish_with_the_statement_noted(QueryDesc *query_desc);
 static RowbranchStatement statement_of(QueryDesc *query_desc, RowbranchStatement *caller);
 static bool writes_a_layer(PlannedStmt *statement);
-static bool is_of_a_merge(QueryDesc *query_desc, int eflags);
+static bool is_of_a_merge(QueryDesc *query_desc);
 static void watch_writes_of(QueryDesc *query_desc);
 static void claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void run_claims_of(QueryDesc *query_desc);
@@ -1099,7 +1102,7 @@ static bool
 is_followed_by_an_action(Trigger *trigger)
 {
 	return RI_FKey_trigger_type(trigger->tgfoid) == RI_TRIGGER_PK && TRIGGER_FOR_UPDATE(trigger->tgtype) &&
-		trigger->tgfoid != F_RI_FKEY_NOACTION_UPD && rowbranch_is_enabled_table(trigger->tgconstrrelid);
+		trigger->tgfoid != F_RI_FKEY_NOACTION_UPD && trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD && rowbranch_is_enabled_table(trigger->tgconstrrelid);
 }
 
 static void
@@ -2077,6 +2080,7 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	RangeTblEntry *target;
 	Bitmapset  *generated_of_the_key;
 	List	   *carried;
+	bool		tells_places = is_held_by_a_restricting_key(table);
 
 	write = move_target_to_layer(write, table, put, context);
 	target = rt_fetch(put->resultRelation, put->rtable);
@@ -2089,6 +2093,8 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	check_as_an_inserted_row(put, write->withCheckOptions, target_index);
 	hold_unique_values(put, put, context);
 	carried = return_from_the_put(write, put);
+	if (tells_places)
+		carried = lappend(carried, makeVar(target_index, SelfItemPointerAttributeNumber, TIDOID, -1, InvalidOid, 0));
 	put->cteList = list_concat(write->cteList, put->cteList);
 	put->hasModifyingCTE = true;
 	put->canSetTag = write->canSetTag;
@@ -2096,7 +2102,7 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	put->stmt_location = write->stmt_location;
 	put->stmt_len = write->stmt_len;
 	target = rt_fetch(target_index, write->rtable);
-	target->eref = makeAlias(MOVED_MARK, target->eref->colnames);
+	target->eref = makeAlias(tells_places ? MOVED_MARK_WITH_PLACES : MOVED_MARK, target->eref->colnames);
 	ChangeVarNodes(own_rows, put->resultRelation, target_index, 0);
 	write->jointree->quals = make_and_qual(write->jointree->quals, own_rows);
 	write->returningList = values_at_the_new_key(write->targetList, table, target_index);
@@ -2144,6 +2150,19 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	if (carried != NIL)
 		carry_to_the_put(carried, moved_rows, put);
 	return put;
+}
+
+static bool
+is_held_by_a_restricting_key(Relation table)
+{
+	TriggerDesc *triggers = table->trigdesc;
+
+	for (int nth = 0; triggers != NULL && nth < triggers->numtriggers; nth++)
+	{
+		if (triggers->triggers[nth].tgfoid == F_RI_FKEY_RESTRICT_UPD)
+			return true;
+	}
+	return false;
 }
 
 static List *
@@ -3563,6 +3582,8 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 	refuse_snapshot_older_than_the_rows(query_desc);
 	if (is_on_main_for_a_statement && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)
 		refuse_writes_on_main_for_a_statement(query_desc->plannedstmt);
+	if (!claims_as_it_starts && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)
+		refuse_writes_of_a_branch_given(query_desc->plannedstmt);
 	if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))
 	{
 		PlannedStmt *statement = query_desc->plannedstmt;
@@ -3619,7 +3640,7 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 		standard_ExecutorStart(query_desc, eflags);
 	if (is_asked_as_of_now)
 		PopActiveSnapshot();
-	if (is_of_a_merge(query_desc, eflags))
+	if (is_of_a_merge(query_desc))
 	{
 		rowbranch_silence_triggers(query_desc->estate);
 		rowbranch_leave_rows_given_to_their_parents(query_desc->estate);
@@ -3640,6 +3661,22 @@ refuse_writes_on_main_for_a_statement(PlannedStmt *statement)
 
 		if (rowbranch_is_enabled_table(table_oid))
 			rowbranch_refuse_a_write_on_main_for_a_statement(table_oid);
+	}
+}
+
+static void
+refuse_writes_of_a_branch_given(PlannedStmt *statement)
+{
+	ListCell   *cell;
+
+	foreach(cell, statement->resultRelations)
+	{
+		Oid			written_oid = rt_fetch(lfirst_int(cell), statement->rtable)->relid;
+
+		if (is_on_branch() && is_layer(written_oid))
+			rowbranch_refuse_write_of_a_branch_given(session_branch);
+		else if (rowbranch_is_enabled_table(written_oid))
+			rowbranch_refuse_write_of_a_branch_given(NULL);
 	}
 }
 
@@ -3938,7 +3975,7 @@ statement_of(QueryDesc *query_desc, RowbranchStatement *caller)
 	EState	   *estate = query_desc->estate;
 	RowbranchStatement statement = {
 		.writes = is_on_branch() && !rowbranch_writes_are_copies ? ROWS_ARE_WRITTEN_AS_STATED : ROWS_ARE_COPIED,
-		.is_of_a_merge = is_of_a_merge(query_desc, estate->es_top_eflags),
+		.is_of_a_merge = is_of_a_merge(query_desc),
 		.branch_written = is_on_branch() && writes_a_layer(query_desc->plannedstmt) ? MemoryContextStrdup(estate->es_query_cxt, session_branch) : NULL,
 		.caller = caller,
 	};
@@ -3961,10 +3998,8 @@ writes_a_layer(PlannedStmt *statement)
 }
 
 static bool
-is_of_a_merge(QueryDesc *query_desc, int eflags)
+is_of_a_merge(QueryDesc *query_desc)
 {
-	if (eflags & EXEC_FLAG_SKIP_TRIGGERS)
-		return rowbranch_statement.is_of_a_merge;
 	return query_desc->dest != NULL && query_desc->dest == rowbranch_destination_of_a_merge;
 }
 
@@ -4397,6 +4432,15 @@ raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context)
 		raise_unique_of_the_table(raised, holder->eref->colnames, holder->relid);
 		raise_exclusion_of_the_table(raised, holder->eref->colnames, holder->relid);
 	}
+	if (raised->schema_name != NULL && raised->table_name != NULL && strcmp(raised->schema_name, "rowbranch_storage") == 0 &&
+		strncmp(raised->table_name, "layer_", strlen("layer_")) == 0)
+	{
+		Oid			table_oid = atooid(raised->table_name + strlen("layer_"));
+		List	   *names = list_make2(makeString(get_namespace_name(get_rel_namespace(table_oid))), makeString(get_rel_name(table_oid)));
+
+		raise_not_null_of_the_table(raised, names, table_oid);
+		raise_check_of_the_table(raised, names, table_oid);
+	}
 	FreeErrorData(raised);
 	MemoryContextSwitchTo(error_context);
 }
@@ -4817,13 +4861,18 @@ read_to_the_end(CteScanState *reader)
 	CteScanState *leader = reader->leader;
 	MemoryContext caller_context;
 	TupleTableSlot *row;
+	bool		tells_places = is_write_marked(leader->cteplanstate, leader->ss.ps.state, CMD_UPDATE, MOVED_MARK_WITH_PLACES);
 
 	if (leader->eof_cte)
 		return;
 	caller_context = MemoryContextSwitchTo(leader->ss.ps.state->es_query_cxt);
 	tuplestore_select_read_pointer(leader->cte_table, tuplestore_alloc_read_pointer(leader->cte_table, 0));
 	for (row = ExecProcNode(leader->cteplanstate); !TupIsNull(row); row = ExecProcNode(leader->cteplanstate))
+	{
 		tuplestore_puttupleslot(leader->cte_table, row);
+		if (tells_places)
+			rowbranch_note_moved_row(leader->ss.ps.state, RelationGetRelid(castNode(ModifyTableState, leader->cteplanstate)->resultRelInfo->ri_RelationDesc), row);
+	}
 	leader->eof_cte = true;
 	MemoryContextSwitchTo(caller_context);
 }

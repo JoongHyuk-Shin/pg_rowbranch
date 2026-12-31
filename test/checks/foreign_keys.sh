@@ -51,6 +51,47 @@ beside "insert into child values (5, 5)" commit "merge into parent p using (valu
 orphans=$(q -c "select count(*) from child c where not exists (select 1 from parent p where p.id = c.pid)")
 rows=$(q -c "select count(*) from child")
 unset PGOPTIONS
+q > /dev/null <<SQL
+create function passes_the_gate() returns boolean language plpgsql as \$\$
+begin
+  if current_setting('gate.is_asked', true) = 'on' then perform pg_advisory_xact_lock_shared(1); end if;
+  return true;
+end \$\$;
+create domain behind_the_gate as int check (passes_the_gate());
+create table locker (id behind_the_gate primary key, note text);
+create table key_of_a_locker (id int primary key, locker behind_the_gate references locker on delete cascade);
+create table bench (id int primary key, note text);
+create table towel (id int primary key, bench int references bench on delete cascade);
+insert into locker values (1, 'made');
+insert into bench values (1, 'made');
+insert into towel values (1, 1);
+select rowbranch.enable('locker'), rowbranch.enable('key_of_a_locker'), rowbranch.enable('bench'), rowbranch.enable('towel');
+select rowbranch.create_branch('gym');
+update locker set note = 'main';
+update bench set note = 'main';
+set rowbranch.branch = 'gym';
+delete from locker;
+delete from bench;
+select rowbranch.resolve('main', 'locker', '{"id": 1}', 'theirs'), rowbranch.resolve('main', 'bench', '{"id": 1}', 'theirs');
+SQL
+beside "select pg_advisory_xact_lock(1); update bench set note = 'made'" commit "set rowbranch.branch = gym; set enable_hashagg = off; set gate.is_asked = on; select from rowbranch.merge_from('main')" "ERROR:  RB409"
+q > /dev/null <<SQL
+create table hook (id int primary key, place int unique);
+create table coat (id int primary key, place int references hook (place) on delete cascade, late int references hook (place) deferrable initially deferred);
+insert into hook select g, g * 10 from generate_series(1, 8) g;
+select rowbranch.enable('hook'), rowbranch.enable('coat');
+select rowbranch.create_branch('cloakroom'), rowbranch.create_branch('without_the_last');
+set rowbranch.branch = 'cloakroom';
+update hook set place = 91 where id = 1;
+update hook set place = 10 where id = 2;
+set rowbranch.branch = 'without_the_last';
+update hook set place = 95 where id = 5;
+reset rowbranch.branch;
+insert into coat values (1, 10, null), (3, null, 50);
+SQL
+beside "delete from coat where id = 1" rollback "select from rowbranch.merge('cloakroom')" "ERROR:  23503"
+beside "update coat set place = 80 where id = 1" commit "select from rowbranch.merge('cloakroom')" ""
+beside "delete from coat where id = 3" commit "select from rowbranch.merge('without_the_last')" ""
 dropdb "$db"
 echo "foreign_keys: a child and the delete of its parent by two sessions of a branch: wrong=$wrong orphans=$orphans children=$rows"
 if [ "$wrong" = 0 ] && [ "$orphans" = 0 ] && [ "$rows" = 4 ]; then echo "foreign_keys: PASS"; else echo "foreign_keys: FAIL"; exit 1; fi

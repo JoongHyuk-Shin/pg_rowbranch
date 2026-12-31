@@ -156,6 +156,7 @@ rowbranch_record_truncate(PG_FUNCTION_ARGS)
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("this TRUNCATE reaches \"%s\" itself from a session on branch \"%s\"",
 						RelationGetRelationName(source), rowbranch_branch_of_the_session())));
+	rowbranch_refuse_write_of_a_branch_given(NULL);
 	if (rowbranch_truncate_restarts_identity() && getOwnedSequences(RelationGetRelid(source)) != NIL)
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),

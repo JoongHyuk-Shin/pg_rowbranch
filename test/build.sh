@@ -181,13 +181,13 @@ case "$mutation" in
     sed -i "s/^    PERFORM rowbranch.bind_to_table(format('rowbranch.branch_%s', layer_id)::regclass, 'rowbranch.branch_list'::regclass);\$/    NULL;/" pg_rowbranch--0.2.sql
     grep -c '^    NULL;$' pg_rowbranch--0.2.sql ;;
   kept_statements_open_to_every_role)
-    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
+    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean, boolean) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
     grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
   names_of_kept_rows_start_again_in_every_call)
-    sed -i 's/^\tuint64\t\tkept_before = kept_rows_named;$/\tuint64\t\tkept_before = kept_rows_named = 0;/' src/calls.c
+    sed -i '0,/^\tuint64\t\tkept_before = kept_rows_named;$/s//\tuint64\t\tkept_before = kept_rows_named = 0;/' src/calls.c
     grep -c '^	uint64		kept_before = kept_rows_named = 0;$' src/calls.c ;;
   kept_rows_left_to_the_end_of_the_transaction)
-    sed -i 's/^\t\trowbranch_drop_rows_kept_after(kept_before);$/\t\t(void) kept_before;/' src/calls.c
+    sed -i '0,/^\t\trowbranch_drop_rows_kept_after(kept_before);$/s//\t\t(void) kept_before;/' src/calls.c
     grep -c '^		(void) kept_before;$' src/calls.c ;;
   generated_columns_compared)
     sed -i "s/^       AND CASE kept WHEN 'compared' THEN a.attgenerated = ''\$/       AND CASE kept WHEN 'compared' THEN a.attgenerated <> 'v'/" pg_rowbranch--0.2.sql
@@ -284,7 +284,7 @@ case "$mutation" in
   diff_read_under_the_path_of_its_writer)
     in_function diff_body 'caller_path, true, past_policies => true)' 'NULL, true, past_policies => true)' ;;
   conflicts_read_under_the_path_of_its_writer)
-    in_function conflicts_body 'caller_path, true, past_policies => true)' 'NULL, true, past_policies => true)' ;;
+    in_function rows_in_conflict 'caller_path, past_policies => true' ''"'"'pg_catalog, pg_temp'"'"', past_policies => true' ;;
   kept_read_under_the_path_of_its_writer)
     in_function take_from_branch 'keep_rows(caller, compared.changes, caller_path,' 'keep_rows(caller, compared.changes, '"'"'pg_catalog, pg_temp'"'"',' ;;
   drop_without_the_privilege_to_delete)
@@ -414,7 +414,7 @@ case "$mutation" in
     sed -i 's/^\t\t\tcheck->kind = WCO_RLS_INSERT_CHECK;$/\t\t\t(void) check;/' src/routing.c
     grep -c '(void) check;$' src/routing.c ;;
   rows_hidden_by_a_policy_moved)
-    sed -i 's/^\ttarget->eref = makeAlias(MOVED_MARK, target->eref->colnames);$/&\n\ttarget->securityQuals = NIL;/' src/routing.c
+    sed -i 's/^\ttarget->eref = makeAlias(tells_places ? MOVED_MARK_WITH_PLACES : MOVED_MARK, target->eref->colnames);$/&\n\ttarget->securityQuals = NIL;/' src/routing.c
     grep -c '^	target->securityQuals = NIL;$' src/routing.c ;;
   update_of_a_key_reported_as_an_insert)
     sed -i 's/^\t\t\*reported_command = CMD_UPDATE;$/\t\t(void) reported_command;/' src/routing.c
@@ -748,7 +748,7 @@ case "$mutation" in
     OLD='	keep_the_decisions(&rewrite);' NEW='	if (rewrite.followed != NIL)
 		keep_the_decisions(&rewrite);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   image_of_the_old_columns_left_in_place_by_a_rewrite)
-    in_function keep_the_decisions '    UPDATE rowbranch.decisions d SET seen_image = rowbranch.image_of(ROW()) WHERE d.tbl = keep_the_decisions.tbl;
+    in_function keep_the_decisions '    UPDATE rowbranch.decisions d SET seen_image = rowbranch.image_of(ROW()) WHERE d.tbl = keep_the_decisions.tbl AND NOT d.is_written_back;
 ' '' ;;
   image_not_taken_again_after_a_rewrite)
     in_function renew_the_decisions ', seen_image = f.seen_image' '' ;;
@@ -2121,8 +2121,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function require_the_rights_to_write 'a.attname = ANY (updated)' false ;;
   rows_of_the_two_sides_exchanged_in_conflicts_from)
     in_function conflicts_between 'CASE WHEN from_the_source THEN '"'"'x.rb_now'"'"' ELSE '"'"'x.rb_parent'"'"' END),
-            rowbranch.shown_sql(storage.relid, CASE WHEN from_the_source THEN '"'"'x.rb_parent'"'"' ELSE '"'"'x.rb_now'"'"' END)' 'CASE WHEN from_the_source THEN '"'"'x.rb_parent'"'"' ELSE '"'"'x.rb_now'"'"' END),
-            rowbranch.shown_sql(storage.relid, CASE WHEN from_the_source THEN '"'"'x.rb_now'"'"' ELSE '"'"'x.rb_parent'"'"' END)' ;;
+            rowbranch.shown_sql(conflicting.relid, CASE WHEN from_the_source THEN '"'"'x.rb_parent'"'"' ELSE '"'"'x.rb_now'"'"' END)' 'CASE WHEN from_the_source THEN '"'"'x.rb_parent'"'"' ELSE '"'"'x.rb_now'"'"' END),
+            rowbranch.shown_sql(conflicting.relid, CASE WHEN from_the_source THEN '"'"'x.rb_now'"'"' ELSE '"'"'x.rb_parent'"'"' END)' ;;
   newest_pin_not_loaded_by_a_write_after_a_restart)
     sed -i 's/^\tint64\t\tafter_the_newest_pin = newest_pin_seq(pins_of_this_database()) + 1;$/\tint64\t\tafter_the_newest_pin = (int64) pg_atomic_read_u64(\&pins_of_this_database()->newest_pin_seq) + 1;/' src/pins.c
     grep -c 'after_the_newest_pin = (int64) pg_atomic_read_u64' src/pins.c ;;
@@ -2133,7 +2133,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   row_of_the_other_written_when_mine_is_kept)
     in_function decide_between '        RETURN;
     END IF;
-    DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = met.recorded_key;
+    DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = met.recorded_key AND NOT d.is_written_back;
     IF keep = '"'"'theirs'"'"' THEN' '    END IF;
     IF keep <> '"'"'undecided'"'"' THEN' ;;
   decision_left_when_made_undecided)
@@ -2723,6 +2723,18 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   takers_not_asked_for_keys_left_to_the_commit)
     OLD='    PERFORM rowbranch.refuse_keys_left_to_the_commit(taker.name);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  merged_branches_not_asked_for_keys_left_to_the_commit)
+    in_function merge_body 'EXISTS (SELECT 1 FROM rowbranch.keys_left_to_the_commit())' 'false' ;;
+  actions_of_a_merge_not_asked_for_at_its_end)
+    in_function merge_body ' OR rowbranch.has_run_an_action()' '' ;;
+  merged_rows_not_asked_for_their_parents)
+    in_function refuse_keys_broken_by_merging 'IF held.conrelid = ANY (changed) THEN' 'IF false THEN' ;;
+  merged_rows_not_asked_for_their_children)
+    in_function refuse_keys_broken_by_merging 'IF held.confrelid = ANY (changed) THEN' 'IF false THEN' ;;
+  merged_rows_of_a_broken_key_asked)
+    in_function refuse_keys_broken_by_merging 'fk WHERE x.rb_new OR %s' 'fk WHERE true OR %s' ;;
+  combined_values_not_asked_for_a_key_not_valid)
+    in_function refuse_keys_broken_by_taking '%s%s) OR %s' '%s%s) OR false AND %s' ;;
   keys_of_two_owners_read_by_one)
     OLD='    IF reads_both IS NULL THEN
 ' NEW='    IF false THEN
@@ -2774,10 +2786,22 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='		if (triggers == NULL || !rowbranch_is_enabled_table(RelationGetRelid(written->ri_RelationDesc)))
 ' NEW='		if (triggers == NULL)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
-  actions_of_a_merge_fire_triggers)
-    OLD='	if (eflags & EXEC_FLAG_SKIP_TRIGGERS)
-		return rowbranch_statement.is_of_a_merge;
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  actions_of_a_merge_fire_no_triggers)
+    OLD='	return query_desc->dest != NULL && query_desc->dest == rowbranch_destination_of_a_merge;' NEW='	return (query_desc->dest != NULL && query_desc->dest == rowbranch_destination_of_a_merge) || ((query_desc->estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS) != 0 && rowbranch_statement.is_of_a_merge);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  statement_triggers_of_a_merge_taken_for_fired)
+    OLD='		triggers->trig_insert_before_statement = triggers->trig_update_before_statement = triggers->trig_delete_before_statement = false;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  rows_a_merge_carries_over_given_to_statement_triggers)
+    OLD='	foreach(cell, estate->es_auxmodifytables)
+		castNode(ModifyTableState, lfirst(cell))->mt_transition_capture = NULL;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  moved_rows_known_by_the_name_of_a_column)
+    OLD='		if (tells_places)
+' NEW='		if (tells_places || (!is_write_marked(leader->cteplanstate, leader->ss.ps.state, CMD_UPDATE, MOVED_MARK) &&
+							 strcmp(NameStr(TupleDescAttr(row->tts_tupleDescriptor, row->tts_tupleDescriptor->natts - 1)->attname), CARRIED_NAME) == 0))
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  statements_of_a_trigger_taken_for_the_merge)
+    OLD='rowbranch_rows_given != NULL && rowbranch_statement.is_of_a_merge;' NEW='rowbranch_rows_given != NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   triggers_of_other_columns_called)
     OLD='	if (trigger->tgnattr == 0 || assigned == NULL)
 ' NEW='	if (true)
@@ -3335,7 +3359,38 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   changed_row_of_an_earlier_wait_given_again)
     OLD='bms_is_member(recheck->epqParam, state->ss.ps.chgParam)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/recheck.c ;;
   restricted_key_written_again_refused)
-    OLD='trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || !rowbranch_is_key_still_there(event->table, event->old_row, trigger->tgconstraint)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || gives_up_the_key(event, trigger)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  restricted_key_taken_by_another_row_let_go)
+    OLD='F_RI_FKEY_RESTRICT_UPD || gives_up_the_key(event, trigger)' NEW='F_RI_FKEY_RESTRICT_UPD || !rowbranch_is_key_still_there(event->table, event->old_row, trigger->tgconstraint)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  restricted_generated_value_not_computed)
+    OLD='if (columns->constr != NULL && columns->constr->has_generated_stored)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  restricted_key_not_moved_beside_an_enabled_child)
+    OLD=' && trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD && rowbranch_is_enabled_table(' NEW=' && rowbranch_is_enabled_table(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  child_merged_to_another_parent)
+    in_function take_from_branch 'parents_of.children_of[nth]' 'NULL' ;;
+  child_left_to_another_parent_by_an_update)
+    in_function take_from_branch 'rowbranch.children_beside_parents_sql(c, merged, parents_of.giving_way_of[nth])' 'NULL' ;;
+  child_left_to_another_parent_by_a_delete)
+    in_function take_from_branch 'ELSE parents_of.giving_way_of[nth] END' 'END' ;;
+  child_that_followed_its_parent_refused)
+    [ "$(in_function parents_before_merging 'CASE held.confupdtype WHEN '"'"'a'"'"' THEN giving_way ELSE rowbranch.children_beside_parents_sql(held, merged, giving_way) END' giving_way)" = 1 ] &&
+      in_function take_from_branch 'CASE c.confupdtype WHEN '"'"'a'"'"' THEN rowbranch.children_beside_parents_sql(c, merged, parents_of.giving_way_of[nth]) ELSE parents_of.giving_way_of[nth] END' 'rowbranch.children_beside_parents_sql(c, merged, parents_of.giving_way_of[nth])' ;;
+  child_taken_along_to_another_parent)
+    in_function take_from_source 'IF held.conrelid = ANY (changed_by_the_taker) AND held.confrelid = ANY (changed_by_the_source) THEN' 'IF false THEN' ;;
+  child_taken_to_another_parent)
+    in_function take_from_source 'IF held.confrelid = ANY (changed_by_the_taker) AND held.conrelid = ANY (changed_by_the_source) THEN' 'IF false THEN' ;;
+  child_both_sides_read_refused)
+    in_function children_and_parents_sql 'WHERE NOT EXISTS (' 'WHERE NOT EXISTS (SELECT 1 WHERE false) OR NOT EXISTS (' ;;
+  child_both_sides_read_refused_when_taking)
+    in_function take_from_source 'WHERE NOT x.rb_gone AND %s' 'WHERE NOT x.rb_gone AND (true OR %s)' ;;
+  child_that_was_pointed_elsewhere_refused)
+    in_function refuse_children_of_another_parent ' AND NOT %s OFFSET 0' ' AND (true OR %s) OFFSET 0' ;;
+  children_of_another_parent_refused_to_a_replica)
+    in_function parents_before_merging 'IF current_setting('"'"'session_replication_role'"'"') = '"'"'replica'"'"' THEN' 'IF false THEN' ;;
+  key_not_enforced_asked_for_another_parent)
+    in_function keys_a_parent_can_hand_over 'c.conenforced AND ' '' ;;
+  key_of_another_parent_shown_past_a_policy)
+    in_function refuse_children_of_another_parent 'IF NOT rowbranch.is_policed(held.conrelid, caller) AND NOT rowbranch.is_policed(held.confrelid, caller) THEN' 'IF true THEN' ;;
   branch_of_the_configuration_file_not_noted)
     OLD='	if (!OidIsValid(*storage_the_branch_is_of))
 		*storage_the_branch_is_of = storage_last_seen;' NEW='	if (!OidIsValid(*storage_the_branch_is_of))
@@ -3508,8 +3563,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 			named = RangeVarGetRelid' NEW='		if (false)
 			named = RangeVarGetRelid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   tables_of_a_deferred_key_not_held)
-    OLD='        PERFORM rowbranch.hold(joined, false) FROM unnest(ARRAY[held.conrelid, held.confrelid]) AS joined;
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    in_function refuse_keys_left_to_the_commit '        PERFORM rowbranch.hold(joined, false) FROM unnest(ARRAY[held.conrelid, held.confrelid]) AS joined;
+' '' ;;
   source_locked_ahead_of_the_step)
     OLD='    PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
     IF create_branch.source <> '"'"'main'"'"' THEN
@@ -3544,15 +3599,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='caller, '"'"'diff'"'"') LOOP
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   conflicts_written_from_an_old_snapshot)
-    OLD='caller, '"'"'conflicts'"'"') LOOP
-        EXIT WHEN rowbranch.snapshot_is_outdated();
-' NEW='caller, '"'"'conflicts'"'"') LOOP
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    in_function rows_in_conflict 'IF only_of IS NULL AND rowbranch.snapshot_is_outdated() THEN' 'IF call <> '"'"'conflicts'"'"' AND only_of IS NULL AND rowbranch.snapshot_is_outdated() THEN' ;;
   conflicts_from_written_from_an_old_snapshot)
-    OLD='caller, '"'"'conflicts_from'"'"') LOOP
-        EXIT WHEN rowbranch.snapshot_is_outdated();
-' NEW='caller, '"'"'conflicts_from'"'"') LOOP
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    in_function rows_in_conflict 'IF only_of IS NULL AND rowbranch.snapshot_is_outdated() THEN' 'IF call <> '"'"'conflicts_from'"'"' AND only_of IS NULL AND rowbranch.snapshot_is_outdated() THEN' ;;
   history_written_from_an_old_snapshot)
     OLD='    IF rowbranch.snapshot_is_outdated() THEN
         RETURN;
@@ -4060,7 +4109,7 @@ BEGIN
   parent_row_of_a_conflict_shown_past_the_policies)
     in_function conflicts_body ', '"'"'x.rb_parent'"'"']' ']' ;;
   rows_of_conflicts_from_shown_past_the_policies)
-    in_function conflicts_between 'rowbranch.are_seen_sql(storage.relid, caller, ARRAY['"'"'y.rb_was'"'"', '"'"'y.rb_now'"'"', '"'"'y.rb_parent'"'"'])' ''"'"'true'"'"'' ;;
+    in_function conflicts_between 'rowbranch.are_seen_sql(conflicting.relid, caller, ARRAY['"'"'y.rb_was'"'"', '"'"'y.rb_now'"'"', '"'"'y.rb_parent'"'"'])' ''"'"'true'"'"'' ;;
   versions_of_a_tag_shown_past_the_policies)
     in_function history_body 'rowbranch.passes_sql(tbl, caller, '"'"'seen'"'"', '"'"'h.%I'"'"')' ''"'"'true'"'"'' ;;
   hidden_conflict_told_to_the_role_that_resolves)
@@ -4814,6 +4863,8 @@ BEGIN
     OLD='	rowbranch_only_the_extension_body("image_of");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
   take_pin_without_the_body_check)
     OLD='	rowbranch_only_the_extension_body("take_pin");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
+  actions_run_told_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("has_run_an_action");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   function_without_the_body_check_kept_from_public)
     OLD='rowbranch.image_of(record) FROM PUBLIC;' NEW='rowbranch.image_of(record), rowbranch.refuse_a_written_image(cstring) FROM PUBLIC;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   prune_deletes_versions_that_are_read)
@@ -5535,6 +5586,183 @@ BEGIN
        FROM (SELECT * FROM pg_constraint k WHERE k.contype = 'f' AND k.conrelid = piece ORDER BY k.oid LIMIT 1) c" ;;
   tables_alone_altered_on_main)
     OLD='if (alters_a_table && branch != NULL)' NEW='if (alters_a_table && branch != NULL && ((AlterTableStmt *) statement->utilityStmt)->objtype == OBJECT_TABLE)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  children_of_a_row_in_conflict_not_listed)
+    in_function rows_in_conflict 'left_deleted_too => left_deleted_too) LOOP' 'left_deleted_too => left_deleted_too) WHERE false LOOP' ;;
+  kept_rows_left_behind_by_conflicts)
+    OLD='		SPI_finish();
+		rowbranch_drop_rows_kept_after(kept_before);
+' NEW='		SPI_finish();
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  merged_with_children_undecided)
+    in_function decided_rows_taken_along 'IF FOUND THEN' 'IF false THEN' ;;
+  children_kept_by_a_decision_deleted_by_merge)
+    in_function take_from_branch 'merged, false, left_out => kept_along[array_position(tables_along, e.relid)])' 'merged, false)' ;;
+  children_kept_by_a_decision_deleted_by_merge_under_policies)
+    in_function take_from_branch 'merged, true, left_out => kept_along[array_position(tables_along, e.relid)])' 'merged, true)' ;;
+  children_kept_by_a_decision_not_counted_by_merge)
+    in_function take_from_branch 'listed := listed + changes_left_out;' 'NULL;' ;;
+  children_kept_by_a_decision_not_written_on_the_branch)
+    in_function take_from_source 'FROM %I a WHERE a.rb_now IS DISTINCT FROM NULL ON CONFLICT' 'FROM %I a WHERE false AND a.rb_now IS DISTINCT FROM NULL ON CONFLICT' ;;
+  children_kept_by_a_decision_dropped_from_the_layer)
+    in_function rows_kept_from_the_source_sql 'WHEN left_out IS NULL THEN' 'WHEN true THEN' ;;
+  children_kept_by_a_decision_counted_as_taken)
+    in_function changes_of_the_source_sql 'WHEN left_out IS NULL THEN' 'WHEN true THEN' ;;
+  children_of_a_row_written_back_not_asked_about)
+    in_function decide_between 'WHERE met.inserts AND EXISTS' 'WHERE false AND met.inserts AND EXISTS' ;;
+  row_written_back_known_in_one_direction_alone)
+    in_function rows_deleted_in_a_conflict 'IN ((compared.name, compared.source), (compared.source, compared.name))' '= (rows_deleted_in_a_conflict.taker, rows_deleted_in_a_conflict.giver)' ;;
+  row_written_back_and_left_deleted_later_still_asks)
+    in_function decide_between 'IF met.inserts THEN
+            DELETE' 'IF false THEN
+            DELETE' ;;
+  undecided_forgets_a_row_written_back)
+    in_function decide_between ' AND NOT d.is_written_back;
+            IF FOUND THEN' ';
+            IF FOUND THEN' ;;
+  row_written_back_taken_for_decided)
+    in_function is_decided_sql 'NOT rb_d.is_written_back AND ' '' ;;
+  children_of_a_row_kept_not_asked_about_by_the_merge)
+    in_function rows_deleted_in_a_conflict 'WHERE clashing IS NULL' 'WHERE false' ;;
+  children_set_null_in_conflict_as_a_whole)
+    in_function children_taken_along_sql 'THEN NULL::text[] ELSE %2$L END AS rb_columns' 'THEN NULL::text[] ELSE NULL::text[] END AS rb_columns' ;;
+  children_deleted_by_cascade_not_asked_about)
+    in_function keys_that_take_rows_along 'IN ('"'"'c'"'"', ' 'IN (' ;;
+  children_set_null_not_asked_about)
+    in_function keys_that_take_rows_along ''"'"'n'"'"', ' '' ;;
+  children_set_default_not_asked_about)
+    in_function keys_that_take_rows_along ', '"'"'d'"'"')' ')' ;;
+  children_of_children_not_asked_about)
+    in_function rows_taken_along 'x.rb_columns IS NULL AND %s %s' 'false AND %s %s' ;;
+  children_let_go_by_both_sides_in_conflict)
+    in_function children_taken_along_sql 'ELSE %6$s AND NOT %7$s END' 'ELSE %6$s END' ;;
+  children_of_a_row_left_deleted_listed)
+    in_function rows_deleted_in_a_conflict 'gone.side = taker AND NOT left_deleted_too' 'false' ;;
+  children_of_a_child_left_deleted_listed)
+    in_function rows_taken_along 'gone_on[nth] = taker AND NOT left_deleted_too' 'false' ;;
+  children_of_a_row_left_deleted_refused_by_resolve)
+    in_function rows_taken_along 'left_deleted_too) AS roots' 'false) AS roots' ;;
+  children_of_a_child_left_deleted_refused_by_resolve)
+    in_function rows_taken_along 'gone_on[nth] = taker AND NOT left_deleted_too' 'gone_on[nth] = taker' ;;
+  columns_that_are_not_listed_written_by_resolve)
+    in_function decide_between 'ARRAY[false, true]' 'ARRAY[true]' ;;
+  children_that_reference_their_own_table_found_by_one_key)
+    in_function rows_in_conflict '            only_row := NULL;' '            NULL;' ;;
+  own_clashes_of_a_child_not_listed)
+    in_function clashes_of_children_sql '(%3$s || x.rb_columns)' '(x.rb_columns)' ;;
+  hidden_children_passed_over_by_merge)
+    in_function decided_rows_taken_along 'ELSE true END' 'ELSE false END' ;;
+  children_listed_without_the_right_to_read_them)
+    in_function rows_in_conflict 'IF NOT rowbranch.may_read(along.relid, caller) THEN' 'IF false THEN' ;;
+  key_given_back_without_the_rows_that_followed)
+    in_function refuse_rows_that_followed_the_row 'IF FOUND THEN' 'IF false THEN' ;;
+  key_not_given_back_where_no_row_followed)
+    in_function refuse_rows_that_followed_the_row ' WHERE followed.is_any;' ';' ;;
+  children_of_a_child_kept_not_asked_about_by_the_merge)
+    in_function rows_taken_along 'CONTINUE WHEN of_decisions AND gone_on[nth] <> giver;' 'CONTINUE WHEN of_decisions;' ;;
+  children_of_a_row_that_met_under_a_rule_listed)
+    in_function rows_in_conflict 'AND cardinality(x.rb_clash) IS DISTINCT FROM 0' 'AND (cardinality(x.rb_clash) IS DISTINCT FROM 0 OR x.rb_now IS NOT DISTINCT FROM NULL OR x.rb_parent IS NOT DISTINCT FROM NULL)' ;;
+  rows_given_for_a_child_not_compared)
+    in_function decide_between 'IF rows_shown IS NOT NULL AND met.is_as_shown' 'IF rows_shown IS NOT NULL AND NOT is_taken_along AND met.is_as_shown' ;;
+  row_written_back_forgotten_when_the_giver_changes_it)
+    in_function rows_deleted_in_a_conflict "AND d.is_written_back'," "AND d.is_written_back AND EXISTS (SELECT 1 FROM (' || replace(rowbranch.changes_sql(d.tbl, compared, true), '%', '%%') || ') x WHERE x.rb_parent_is_branch AND ' || rowbranch.key_list(d.tbl, 'rowbranch.same_key(x.%1\$I, k.%1\$I)', ' AND ') || ')'," ;;
+  children_asked_about_after_the_decision_is_over)
+    in_function rows_deleted_in_a_conflict 'NOT x.rb_parent_is_base AND NOT x.rb_parent_is_branch AND cardinality(x.rb_clash) IS DISTINCT FROM 0' 'true' ;;
+  reference_compared_as_it_is_stored)
+    in_function differs_in_columns_sql 'NOT rowbranch.same_values(ROW(%s), ROW(%s))' 'NOT record_image_eq(ROW(%s), ROW(%s))' ;;
+  child_stored_otherwise_counted_as_changed)
+    in_function has_values_of_sql 'rowbranch.same_values(ROW(%s), ROW(%s))' 'record_image_eq(ROW(%s), ROW(%s))' ;;
+  row_kept_not_asked_about_a_constraint_not_valid)
+    OLD='		standard_ExecutorStart(query_desc, eflags);
+' NEW='		standard_ExecutorStart(query_desc, eflags);
+	foreach_node(ModifyTableState, writer, query_desc->estate->es_auxmodifytables)
+	{
+		if (rowbranch_writes_are_copies && is_layer(RelationGetRelid(writer->resultRelInfo->ri_RelationDesc)))
+			rowbranch_ask_no_check(writer);
+	}
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  layer_named_where_a_row_kept_breaks_a_constraint)
+    OLD='strncmp(raised->table_name, "layer_", strlen("layer_")) == 0)' NEW='false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  names_of_a_listed_row_not_held)
+    OLD='OidIsValid(table_oid) ? relation_open(table_oid, AccessShareLock) : NULL' NEW='NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  row_written_back_forgotten_by_a_rewrite)
+    in_function keep_the_decisions ' AND NOT d.is_written_back' '' ;;
+  row_written_back_kept_under_the_key_of_before_a_rewrite)
+    in_function keep_the_decisions 'rowbranch.keep_the_rows_written_back(tbl, caller)' 'NULL' ;;
+  row_written_back_forgotten_where_a_rewrite_wrote)
+    OLD="strchr(rowbranch_rewrite.decisions_kept, ' ')" NEW='""' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  row_written_back_since_the_snapshot_not_renamed)
+    OLD='is_asked_as_of_now = rowbranch_follows_what_is_there_now && ' NEW='is_asked_as_of_now = query_desc->operation == CMD_SELECT && rowbranch_follows_what_is_there_now && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_written_back_kept_under_the_key_of_before_a_rename)
+    in_function follow_columns '    PERFORM rowbranch.rename_the_key_of_rows_written_back(storage);
+' '' ;;
+  decision_on_a_row_taken_along_dropped_by_a_rewrite)
+    in_function changes_decided_about 'WHERE EXISTS' 'WHERE false AND EXISTS' ;;
+  row_changed_by_the_giver_forgotten_by_a_rewrite)
+    in_function renew_the_rows_written_back 'f.new_pk, d.was_changed_by_the_giver' 'f.new_pk, NOT d.was_changed_by_the_giver AS was_changed_by_the_giver' ;;
+  row_set_back_compared_by_the_columns_with_a_rule_too)
+    in_function is_set_back_sql 'rowbranch.columns_by_rule(tbl, false) AS without_a_rule(names)' '(SELECT NULL::text[]) AS without_a_rule(names)' ;;
+  source_read_as_of_now_by_merge_from)
+    in_function rows_of_the_source_sql 'CASE WHEN source_pin IS NOT NULL THEN' 'CASE WHEN false THEN' ;;
+  branch_given_written_by_a_statement)
+    OLD='refuse_writes_of_a_branch_given(query_desc->plannedstmt);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  main_written_while_its_rows_are_taken)
+    OLD='else if (rowbranch_is_enabled_table(written_oid))' NEW='else if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  branch_given_not_to_be_explained_about)
+    OLD='!claims_as_it_starts && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0' NEW='!claims_as_it_starts' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  branch_given_not_to_be_locked)
+    OLD='!claims_as_it_starts && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0' NEW='(eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  main_copied_into_while_its_rows_are_taken)
+    OLD='			rowbranch_refuse_write_of_a_branch_given(branch);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  main_truncated_while_its_rows_are_taken)
+    OLD='	rowbranch_refuse_write_of_a_branch_given(NULL);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  branch_given_takes_changes_itself)
+    OLD='strcmp(body_name_of(fcinfo), "merge_from_body") == 0)
+		rowbranch' NEW='false)
+		rowbranch' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  branch_given_forgotten_after_a_call_within)
+    OLD='		branches_given = branches_given_in_the_caller;' NEW='		branches_given = NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  branch_given_to_the_innermost_call_alone)
+    OLD='given != NULL; given = given->outer)' NEW='given == branches_given && given != NULL; given = given->outer)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  branch_given_to_resolve_written)
+    OLD='	if (takes_changes && !PG_ARGISNULL(0))' NEW='	if (merges(body_name_of(fcinfo)) && !PG_ARGISNULL(0))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  rows_written_back_kept_as_the_owner)
+    in_function keep_the_rows_written_back 'rowbranch.keep_rows(caller,' 'rowbranch.keep_rows(current_user::regrole,' ;;
+  rows_written_back_renewed_as_the_owner)
+    in_function renew_the_rows_written_back 'rowbranch.rows_as(caller,' 'rowbranch.rows_as(current_user::regrole,' ;;
+  key_written_back_read_as_the_owner)
+    in_function decide_between "rowbranch.rows_as(caller, format('SELECT %s, %s FROM %I rb_one'" "rowbranch.rows_as(current_user::regrole, format('SELECT %s, %s FROM %I rb_one'" ;;
+  children_of_a_row_the_other_side_set_back_asked_about)
+    in_function rows_deleted_in_a_conflict 'k.rb_changed THEN %s OR %s ELSE' 'k.rb_changed THEN %4$s ELSE' ;;
+  children_of_a_row_set_back_where_it_was_written_back_asked_about)
+    in_function rows_deleted_in_a_conflict 'k.rb_changed THEN %s OR %s ELSE' 'k.rb_changed THEN %5$s ELSE' ;;
+  children_of_a_child_written_back_and_deleted_again_asked_about)
+    in_function rows_deleted_in_a_conflict 'ELSE %6$s.rb_there IS NULL AND %5$s END' 'ELSE false END' ;;
+  child_written_back_as_it_was_taken_for_set_back)
+    in_function rows_deleted_in_a_conflict 'ELSE %6$s.rb_there IS NULL AND %5$s END' 'ELSE %5$s END' ;;
+  row_written_back_again_known_as_before)
+    in_function decide_between 'DO UPDATE SET was_changed_by_the_giver = EXCLUDED.was_changed_by_the_giver;' 'DO NOTHING;' ;;
+  row_written_back_remembered_after_merge)
+    in_function merge_body '(merged.name, merged.source));' '(merged.name, merged.source)) AND NOT d.is_written_back;' ;;
+  row_written_back_remembered_after_merge_from_the_source)
+    in_function take_from_source '(taker.source, take_from_source.branch));' '(taker.source, take_from_source.branch)) AND NOT d.is_written_back;' ;;
+  key_given_back_without_the_rows_that_were_set_null)
+    in_function refuse_rows_that_followed_the_row "c.confupdtype IN ('c', 'n', 'd')" "c.confupdtype = 'c'" ;;
+  open_change_of_a_child_not_waited_for)
+    in_function refuse_children_of_another_parent 'IF FOUND AND waits_for_others THEN' 'IF false THEN' ;;
+  open_update_of_a_child_not_waited_for)
+    in_function refuse_children_of_another_parent 'FOR SHARE OF fk' 'FOR KEY SHARE OF fk' ;;
+  child_left_to_the_commit_not_waited_for)
+    in_function take_from_branch "IF call = 'merge' THEN" 'IF false THEN' ;;
+  key_not_validated_left_to_the_commit_by_merge)
+    in_function refuse_keys_broken_by_merging 'keys_left_to_the_commit() c WHERE c.conrelid = ANY (changed) OR c.confrelid = ANY (changed)' 'keys_left_to_the_commit() c WHERE c.convalidated AND (c.conrelid = ANY (changed) OR c.confrelid = ANY (changed))' ;;
+  row_written_back_recorded_under_the_key_given)
+    in_function decide_between 'tbl::oid, key_written_back, true' 'tbl::oid, pk, true' ;;
+  row_written_back_recorded_with_the_path_of_the_caller)
+    in_function decide_between "'pg_catalog, pg_temp', true) AS found(c1 jsonb, c2 boolean)" 'caller_path, true) AS found(c1 jsonb, c2 boolean)' ;;
+  tables_beside_a_child_asked_for_by_resolve)
+    in_function rows_in_conflict 'caller, call, asked) LOOP' 'caller, call) LOOP' ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

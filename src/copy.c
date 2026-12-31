@@ -145,7 +145,10 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		Oid			table_oid = RangeVarGetRelid(copy->relation, NoLock, true);
 
 		if (OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid) && copy->is_from)
+		{
 			refuse_to_freeze(copy);
+			rowbranch_refuse_write_of_a_branch_given(branch);
+		}
 		if (rowbranch_is_on_main_for_a_statement() && copy->is_from && OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid))
 			rowbranch_refuse_a_write_on_main_for_a_statement(table_oid);
 		if (branch != NULL && OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid))

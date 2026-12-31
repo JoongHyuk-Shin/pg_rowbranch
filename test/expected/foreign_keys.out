@@ -789,6 +789,66 @@ SELECT rowbranch.drop_branch('under_leaving'), rowbranch.drop_branch('leaving');
              | 
 (1 row)
 
+INSERT INTO left_parent VALUES (1), (2);
+SELECT rowbranch.create_branch('giving');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'giving';
+INSERT INTO left_child VALUES (1, 1);
+DELETE FROM left_parent WHERE id = 2;
+RESET rowbranch.branch;
+DELETE FROM left_parent WHERE id = 1;
+\set VERBOSITY default
+BEGIN;
+SELECT rowbranch.merge('giving');
+ERROR:  insert or update on table "left_child" violates foreign key constraint "left_child_pid_fkey"
+DETAIL:  Key (pid)=(1) is not present in table "left_parent" on branch "giving".
+ROLLBACK;
+\set VERBOSITY terse
+INSERT INTO left_parent VALUES (1);
+INSERT INTO left_child VALUES (2, 2);
+BEGIN;
+SELECT rowbranch.merge('giving');
+ERROR:  insert or update on table "left_child" violates foreign key constraint "left_child_pid_fkey"
+ROLLBACK;
+DELETE FROM left_child WHERE id = 2;
+BEGIN;
+INSERT INTO left_child VALUES (3, 3);
+SELECT rowbranch.merge('giving');
+ERROR:  insert or update on table "left_child" violates foreign key constraint "left_child_pid_fkey"
+ROLLBACK;
+SELECT rowbranch.merge('giving');
+ merge 
+-------
+     2
+(1 row)
+
+CREATE TABLE left_code (id integer PRIMARY KEY, code integer UNIQUE);
+CREATE TABLE left_default (id integer PRIMARY KEY, code integer DEFAULT 9 REFERENCES left_code (code) ON UPDATE SET DEFAULT DEFERRABLE INITIALLY DEFERRED);
+INSERT INTO left_code VALUES (1, 1);
+SELECT rowbranch.enable('left_code'), rowbranch.enable('left_default');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+SET rowbranch.branch = 'giving';
+UPDATE left_code SET code = 2;
+RESET rowbranch.branch;
+INSERT INTO left_default VALUES (1, 1);
+BEGIN;
+SELECT rowbranch.merge('giving');
+ERROR:  insert or update on table "left_default" violates foreign key constraint "left_default_code_fkey"
+ROLLBACK;
+SELECT rowbranch.drop_branch('giving');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 CREATE TABLE unproven_child (id integer PRIMARY KEY, pid integer, note text);
 INSERT INTO unproven_child VALUES (1, 99), (2, 99);
 ALTER TABLE unproven_child ADD CONSTRAINT unproven FOREIGN KEY (pid) REFERENCES left_parent DEFERRABLE INITIALLY DEFERRED NOT VALID;
@@ -833,7 +893,24 @@ SELECT * FROM unproven_child ORDER BY id;
   2 |  99 | x
 (2 rows)
 
+INSERT INTO unproven_child VALUES (4, 1);
 RESET rowbranch.branch;
+SELECT rowbranch.merge('unproving');
+ merge 
+-------
+     3
+(1 row)
+
+SET rowbranch.branch = 'unproving';
+INSERT INTO unproven_child VALUES (5, 1);
+RESET rowbranch.branch;
+BEGIN;
+DELETE FROM unproven_child WHERE id = 4;
+DELETE FROM left_child;
+DELETE FROM left_parent;
+SELECT rowbranch.merge('unproving');
+ERROR:  insert or update on table "unproven_child" violates foreign key constraint "unproven"
+ROLLBACK;
 SELECT rowbranch.drop_branch('unproving');
  drop_branch 
 -------------
@@ -894,10 +971,40 @@ SELECT rowbranch.drop_branch('without_a_parent'), rowbranch.drop_branch('with_a_
              |             | 
 (1 row)
 
-CREATE TABLE kept_parent (id integer PRIMARY KEY, code integer UNIQUE);
-CREATE TABLE kept_child (id integer PRIMARY KEY, pid bigint REFERENCES kept_parent ON DELETE RESTRICT ON UPDATE RESTRICT, code bigint REFERENCES kept_parent (code) ON UPDATE RESTRICT);
+CREATE TABLE unproven_pair (id integer PRIMARY KEY, a integer, b integer);
+INSERT INTO unproven_pair VALUES (1, 1, 1);
+ALTER TABLE unproven_pair ADD CONSTRAINT unproven_pair FOREIGN KEY (a, b) REFERENCES taken_parent NOT VALID;
+SELECT rowbranch.enable('unproven_pair');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('pairing');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'pairing';
+UPDATE unproven_pair SET a = 2;
+RESET rowbranch.branch;
+UPDATE unproven_pair SET b = 2;
+SET rowbranch.branch = 'pairing';
+SELECT rowbranch.merge_from('main');
+ERROR:  insert or update on table "unproven_pair" violates foreign key constraint "unproven_pair"
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('pairing');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+CREATE TABLE kept_parent (id integer PRIMARY KEY, code integer UNIQUE, twice integer GENERATED ALWAYS AS (code * 2) STORED UNIQUE);
+CREATE TABLE kept_child (id integer PRIMARY KEY, pid bigint REFERENCES kept_parent ON DELETE RESTRICT ON UPDATE RESTRICT, code bigint REFERENCES kept_parent (code) ON UPDATE RESTRICT,
+                         twice bigint REFERENCES kept_parent (twice) ON UPDATE RESTRICT);
 INSERT INTO kept_parent VALUES (1, 1), (5, 6);
-INSERT INTO kept_child VALUES (1, 1, NULL), (2, NULL, 6);
+INSERT INTO kept_child VALUES (1, 1, NULL, NULL), (2, NULL, 6, 12);
 SELECT rowbranch.enable('kept_parent');
  enable 
 --------
@@ -916,9 +1023,28 @@ ERROR:  update or delete on table "kept_parent" violates RESTRICT setting of for
 UPDATE kept_parent SET id = 2 WHERE id = 1;
 ERROR:  update or delete on table "kept_parent" violates RESTRICT setting of foreign key constraint "kept_child_pid_fkey" on table "kept_child"
 UPDATE kept_parent SET id = 1 WHERE id = 1;
+UPDATE kept_parent SET id = 6 - id;
+ERROR:  update or delete on table "kept_parent" violates RESTRICT setting of foreign key constraint "kept_child_pid_fkey" on table "kept_child"
 UPDATE kept_parent SET id = 7 WHERE id = 5;
 UPDATE kept_parent SET id = 8, code = 9 WHERE id = 7;
 ERROR:  update or delete on table "kept_parent" violates RESTRICT setting of foreign key constraint "kept_child_code_fkey" on table "kept_child"
+SELECT rowbranch.enable('kept_child');
+ enable 
+--------
+ 
+(1 row)
+
+UPDATE kept_parent SET id = 8 - id;
+ERROR:  update or delete on table "kept_parent" violates RESTRICT setting of foreign key constraint "kept_child_pid_fkey" on table "kept_child"
+UPDATE kept_child SET pid = NULL;
+UPDATE kept_parent SET id = 8 - id;
+SELECT * FROM kept_parent ORDER BY id;
+ id | code | twice 
+----+------+-------
+  1 |    6 |    12
+  7 |    1 |     2
+(2 rows)
+
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('keeping');
  drop_branch 
@@ -1038,6 +1164,34 @@ SELECT * FROM seated();
  unknown_to_the_hall | 1:11 2:10
 (5 rows)
 
+INSERT INTO seats VALUES (11, 110), (12, 120);
+INSERT INTO sitters VALUES (11, 110, 'sat');
+SET rowbranch.branch = 'hall';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          3
+(1 row)
+
+UPDATE sitters SET name = 'named on the branch' WHERE id = 11;
+RESET rowbranch.branch;
+UPDATE seats SET seat = 111 WHERE id = 11;
+UPDATE seats SET seat = 110 WHERE id = 12;
+UPDATE sitters SET seat = 110 WHERE id = 11;
+SET rowbranch.branch = 'hall';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          2
+(1 row)
+
+SELECT sitters.*, seats.id AS on_seat FROM sitters JOIN seats USING (seat) WHERE sitters.id = 11;
+ id | seat |        name         | on_seat 
+----+------+---------------------+---------
+ 11 |  110 | named on the branch |      12
+(1 row)
+
+RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('row_of_the_hall'), rowbranch.drop_branch('hall');
  drop_branch | drop_branch 
 -------------+-------------
@@ -1082,9 +1236,12 @@ SET rowbranch.branch = 'main';
 INSERT INTO papers VALUES (2, 10);
 SET rowbranch.branch = 'office';
 SELECT rowbranch.merge_from('main');
+ERROR:  update or delete on table "desks" violates foreign key constraint "papers_seat_fkey" on table "papers"
+INSERT INTO papers VALUES (2, 10);
+SELECT rowbranch.merge_from('main');
  merge_from 
 ------------
-          1
+          0
 (1 row)
 
 SELECT filed();
@@ -1175,6 +1332,146 @@ SELECT filed();
 
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('room'), rowbranch.drop_branch('office');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+CREATE TABLE lockers (id integer PRIMARY KEY, gone integer, number integer UNIQUE);
+ALTER TABLE lockers DROP COLUMN gone;
+CREATE TABLE coats (id integer PRIMARY KEY, number integer REFERENCES lockers (number) ON UPDATE CASCADE);
+CREATE TABLE bags (id integer PRIMARY KEY, number integer REFERENCES lockers (number), wanted integer REFERENCES lockers (number) NOT ENFORCED);
+INSERT INTO lockers VALUES (1, 10), (2, 20), (3, 30), (4, 40), (5, 50);
+INSERT INTO bags VALUES (1, 20), (2, 40);
+SELECT rowbranch.enable('lockers'), rowbranch.enable('coats'), rowbranch.enable('bags'), rowbranch.create_branch('cloakroom');
+ enable | enable | enable | create_branch 
+--------+--------+--------+---------------
+        |        |        | 
+(1 row)
+
+CREATE FUNCTION in_lockers() RETURNS text LANGUAGE sql AS $$
+  SELECT string_agg(concat_ws(':', h.held, h.number, 'in ' || l.id), ', ' ORDER BY h.held)
+    FROM (SELECT 'coat ' || id, number FROM coats UNION ALL SELECT 'bag ' || id, number FROM bags) h (held, number) LEFT JOIN lockers l USING (number)
+$$;
+SET rowbranch.branch = 'cloakroom';
+INSERT INTO coats VALUES (1, 10);
+UPDATE bags SET wanted = 10 WHERE id = 1;
+SET rowbranch.branch = 'main';
+UPDATE bags SET number = 40 WHERE id = 1;
+UPDATE lockers SET number = number - 10 WHERE id < 4;
+\set VERBOSITY default
+SELECT rowbranch.merge('cloakroom');
+ERROR:  update or delete on table "lockers" violates foreign key constraint "coats_number_fkey" on table "coats"
+DETAIL:  Key (number)=(10) is referenced from table "coats" on branch "cloakroom", and on the other side another row of "lockers" took that key.
+HINT:  In a session on "cloakroom", delete the rows of "coats" that reference it, or let them reference another row, and merge again.
+SET rowbranch.branch = 'cloakroom';
+SELECT rowbranch.merge_from('main');
+ERROR:  update or delete on table "lockers" violates foreign key constraint "coats_number_fkey" on table "coats"
+DETAIL:  Key (number)=(10) is referenced from table "coats" on branch "cloakroom", and on the other side another row of "lockers" took that key.
+HINT:  In a session on "cloakroom", delete the rows of "coats" that reference it, or let them reference another row, and merge again.
+ALTER TABLE coats ENABLE ROW LEVEL SECURITY;
+CREATE POLICY every_coat ON coats USING (true);
+GRANT SELECT, INSERT, UPDATE, DELETE ON lockers, coats, bags TO regress_key_writer;
+GRANT USAGE ON SCHEMA rowbranch TO regress_key_writer;
+GRANT EXECUTE ON FUNCTION rowbranch.merge_from(text) TO regress_key_writer;
+SET ROLE regress_key_writer;
+SELECT rowbranch.merge_from('main');
+ERROR:  update or delete on table "lockers" violates foreign key constraint "coats_number_fkey" on table "coats"
+DETAIL:  Key is referenced from table "coats" on branch "cloakroom", and on the other side another row of "lockers" took that key.
+HINT:  In a session on "cloakroom", delete the rows of "coats" that reference it, or let them reference another row, and merge again.
+RESET ROLE;
+REVOKE USAGE ON SCHEMA rowbranch FROM regress_key_writer;
+REVOKE EXECUTE ON FUNCTION rowbranch.merge_from(text) FROM regress_key_writer;
+ALTER TABLE coats DISABLE ROW LEVEL SECURITY;
+\set VERBOSITY terse
+UPDATE coats SET number = 40;
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          4
+(1 row)
+
+UPDATE coats SET number = 0;
+SET rowbranch.branch = 'main';
+SELECT rowbranch.merge('cloakroom');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT in_lockers();
+                 in_lockers                  
+---------------------------------------------
+ bag 1:40:in 4, bag 2:40:in 4, coat 1:0:in 1
+(1 row)
+
+SET rowbranch.branch = 'cloakroom';
+UPDATE lockers SET number = number - 10 WHERE id IN (4, 5);
+SET rowbranch.branch = 'main';
+INSERT INTO bags VALUES (3, 40);
+SET rowbranch.branch = 'cloakroom';
+SELECT rowbranch.merge_from('main');
+ERROR:  update or delete on table "lockers" violates foreign key constraint "bags_number_fkey" on table "bags"
+SET rowbranch.branch = 'main';
+SELECT rowbranch.merge('cloakroom');
+ERROR:  update or delete on table "lockers" violates foreign key constraint "bags_number_fkey" on table "bags"
+BEGIN;
+SET LOCAL session_replication_role = replica;
+SELECT rowbranch.merge('cloakroom');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT in_lockers();
+                         in_lockers                         
+------------------------------------------------------------
+ bag 1:40:in 5, bag 2:40:in 5, bag 3:40:in 5, coat 1:0:in 1
+(1 row)
+
+ROLLBACK;
+UPDATE bags SET number = 20 WHERE id = 3;
+SELECT rowbranch.merge('cloakroom');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT in_lockers();
+                         in_lockers                         
+------------------------------------------------------------
+ bag 1:40:in 5, bag 2:40:in 5, bag 3:20:in 3, coat 1:0:in 1
+(1 row)
+
+SELECT rowbranch.create_branch('shelf', 'cloakroom');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'shelf';
+DELETE FROM lockers WHERE id = 2;
+UPDATE lockers SET number = 10 WHERE id = 1;
+INSERT INTO lockers VALUES (6, 0);
+SET rowbranch.branch = 'cloakroom';
+INSERT INTO coats VALUES (2, 0), (3, 10);
+SELECT rowbranch.merge('shelf');
+ERROR:  update or delete on table "lockers" violates foreign key constraint "coats_number_fkey" on table "coats"
+DELETE FROM coats WHERE id = 3;
+SELECT rowbranch.merge('shelf');
+ merge 
+-------
+     4
+(1 row)
+
+SELECT in_lockers();
+                                 in_lockers                                  
+-----------------------------------------------------------------------------
+ bag 1:40:in 5, bag 2:40:in 5, bag 3:20:in 3, coat 1:10:in 1, coat 2:10:in 1
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('shelf'), rowbranch.drop_branch('cloakroom');
  drop_branch | drop_branch 
 -------------+-------------
              | 
@@ -1713,7 +2010,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    57
+    64
 (1 row)
 
 RESET search_path;

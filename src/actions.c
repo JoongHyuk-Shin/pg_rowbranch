@@ -29,6 +29,7 @@
 #include "rowbranch.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_give_from);
+PG_FUNCTION_INFO_V1(rowbranch_has_run_an_action);
 PG_FUNCTION_INFO_V1(rowbranch_refuse_children_left_behind);
 
 typedef struct KeptAction
@@ -42,6 +43,7 @@ struct RowsGiven
 	MemoryContext context;
 	char	   *branch;
 	bool		leaves_some_out;
+	bool		has_run_an_action;
 	HTAB	   *actions;
 	List	   *set_aside;
 	Oid			key_left_behind;
@@ -95,12 +97,20 @@ rowbranch_give_from(PG_FUNCTION_ARGS)
 	given->context = context;
 	given->branch = MemoryContextStrdup(context, text_to_cstring(PG_GETARG_TEXT_PP(0)));
 	given->leaves_some_out = PG_GETARG_BOOL(1);
+	given->has_run_an_action = false;
 	given->set_aside = NIL;
 	given->key_left_behind = InvalidOid;
 	given->value_left_behind = NULL;
 	given->actions = hash_create("pg_rowbranch foreign key actions", 32, &shape, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	rowbranch_end_giving(given);
 	PG_RETURN_VOID();
+}
+
+Datum
+rowbranch_has_run_an_action(PG_FUNCTION_ARGS)
+{
+	rowbranch_only_the_extension_body("has_run_an_action");
+	PG_RETURN_BOOL(rowbranch_rows_given != NULL && rowbranch_rows_given->has_run_an_action);
 }
 
 Datum
@@ -199,9 +209,11 @@ act_on_the_children_there_were(PG_FUNCTION_ARGS)
 void
 rowbranch_call_key_action(TriggerData *fired, Oid function_oid)
 {
-	if (rowbranch_rows_given != NULL && takes_children_along(fired->tg_trigger->tgfoid))
+	bool		is_of_a_merge = rowbranch_rows_given != NULL && rowbranch_statement.is_of_a_merge;
+
+	if (is_of_a_merge && takes_children_along(fired->tg_trigger->tgfoid))
 		note_children_left_behind(fired);
-	else if (!is_action(function_oid) || !act_past_the_rows_given(fired))
+	else if (!is_of_a_merge || !is_action(function_oid) || !act_past_the_rows_given(fired))
 		call_trigger_function(fired, function_oid);
 }
 
@@ -284,7 +296,8 @@ act_past_the_rows_given(TriggerData *fired)
 	bool		is_key_there;
 	bool		is_done;
 
-	if (rowbranch_rows_given == NULL || !rowbranch_is_enabled_table(trigger->tgconstrrelid))
+	rowbranch_rows_given->has_run_an_action = true;
+	if (!rowbranch_is_enabled_table(trigger->tgconstrrelid))
 		return false;
 	is_key_there = rowbranch_is_key_still_there(fired->tg_relation, fired->tg_trigslot, trigger->tgconstraint);
 	if (!is_key_there && !rowbranch_rows_given->leaves_some_out)

@@ -770,6 +770,9 @@ UPDATE moved m SET id = o.new_id, v = m.v || o.tag FROM (VALUES (2, 20, '+a'), (
 WITH x AS (SELECT 40 AS new_id, 4 AS old_id) UPDATE moved SET id = x.new_id FROM x WHERE id = x.old_id RETURNING id, (SELECT new_id FROM x) AS again;
 WITH u AS (UPDATE moved SET id = id + 100 WHERE id = 5 RETURNING old.id AS old_id, id, v) SELECT * FROM u;
 WITH rb_moved AS (SELECT 1 AS one), u AS (UPDATE moved SET id = id + 1 WHERE id = 105 RETURNING id) SELECT * FROM u, rb_moved;
+BEGIN;
+WITH put AS (INSERT INTO moved (id, v) VALUES (107, 'put') RETURNING v AS rb_carried) UPDATE moved SET id = id + 2 FROM put WHERE id = 106 RETURNING id, rb_carried;
+ROLLBACK;
 UPDATE moved SET id = nextval('moved_key') WHERE id IN (6, 7) RETURNING id;
 SELECT last_value FROM moved_key;
 UPDATE moved SET (id, v) = (SELECT 77, 'm') WHERE id = 20;

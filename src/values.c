@@ -1,11 +1,13 @@
 #include "postgres.h"
 
 #include "access/htup_details.h"
+#include "access/relation.h"
 #include "access/tupdesc.h"
 #include "catalog/pg_type.h"
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "nodes/miscnodes.h"
+#include "parser/parse_type.h"
 #include "storage/itemptr.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
@@ -339,11 +341,17 @@ rowbranch_row_as_listed(PG_FUNCTION_ARGS)
 static Datum
 row_to_jsonb(Datum row)
 {
+	Oid			table_oid = typeidTypeRelid(HeapTupleHeaderGetTypeId(DatumGetHeapTupleHeader(row)));
+	Relation	holder_of_the_names = OidIsValid(table_oid) ? relation_open(table_oid, AccessShareLock) : NULL;
 	JsonTypeCategory category;
 	Oid			output_function;
+	Datum		listed;
 
 	json_categorize_type(RECORDOID, true, &category, &output_function);
-	return datum_to_jsonb(row, category, output_function);
+	listed = datum_to_jsonb(row, category, output_function);
+	if (holder_of_the_names != NULL)
+		relation_close(holder_of_the_names, NoLock);
+	return listed;
 }
 
 static void

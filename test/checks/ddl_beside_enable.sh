@@ -86,6 +86,30 @@ if [ "$read_on_the_branch" != "1 has 1, 2 has 2" ]; then
   echo "ddl_beside_enable: a branch made in a transaction that was open at the ALTER TABLE reads '$read_on_the_branch'"
   wrong=$((wrong + 1))
 fi
+q > /dev/null <<SQL
+create table parent (id int primary key, note text);
+create table child (id int primary key, parent int references parent on delete cascade);
+insert into parent values (1);
+insert into child values (1, 1);
+select rowbranch.enable('parent'), rowbranch.enable('child');
+select rowbranch.create_branch('kept_parent');
+delete from parent;
+set rowbranch.branch = 'kept_parent';
+update parent set note = 'of the branch';
+SQL
+merged=$(q -v VERBOSITY=sqlstate 2>&1 <<SQL
+begin isolation level repeatable read;
+select from plain;
+\\! psql -X -q -d $db -c "do 'begin perform rowbranch.resolve(''kept_parent'', ''parent'', ''{\"id\": 1}'', ''theirs''); end'"
+alter table parent rename id to number;
+commit;
+select rowbranch.merge('kept_parent');
+SQL
+) || true
+if [ "$merged" != "ERROR:  RB409" ]; then
+  echo "ddl_beside_enable: a merge after a key column was renamed in repeatable read, beside a row written back since its snapshot, answered '$merged'"
+  wrong=$((wrong + 1))
+fi
 dropdb "$db"
 echo "ddl_beside_enable: a DDL statement and an enable while another session enables, disables or alters a table: wrong=$wrong enabled=$enabled"
 if [ "$wrong" = 0 ] && [ "$enabled" = kept,renamed,taken_up ]; then echo "ddl_beside_enable: PASS"; else echo "ddl_beside_enable: FAIL"; exit 1; fi

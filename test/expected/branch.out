@@ -1901,6 +1901,17 @@ WITH rb_moved AS (SELECT 1 AS one), u AS (UPDATE moved SET id = id + 1 WHERE id 
  106 |   1
 (1 row)
 
+BEGIN;
+BEGIN
+WITH put AS (INSERT INTO moved (id, v) VALUES (107, 'put') RETURNING v AS rb_carried) UPDATE moved SET id = id + 2 FROM put WHERE id = 106 RETURNING id, rb_carried;
+ id  | rb_carried 
+-----+------------
+ 108 | put
+(1 row)
+
+UPDATE 1
+ROLLBACK;
+ROLLBACK
 UPDATE moved SET id = nextval('moved_key') WHERE id IN (6, 7) RETURNING id;
  id  
 -----

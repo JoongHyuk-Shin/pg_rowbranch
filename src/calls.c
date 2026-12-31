@@ -63,9 +63,17 @@ typedef struct RowsReceiver
 	TupleDesc	columns;
 } RowsReceiver;
 
+typedef struct BranchGiven
+{
+	const char *branch;
+	const char *call;
+	struct BranchGiven *outer;
+} BranchGiven;
+
 static dlist_head kept_rows = DLIST_STATIC_INIT(kept_rows);
 static uint64 kept_rows_named = 0;
 static bool merge_is_under_way = false;
+static BranchGiven *branches_given = NULL;
 static bool snapshot_is_outdated = false;
 static bool reads_for_a_statement = false;
 DestReceiver *rowbranch_destination_of_a_merge = NULL;
@@ -103,9 +111,12 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	Datum		caller_path = CStringGetTextDatum(namespace_search_path);
 	Datum		returned = (Datum) 0;
 	uint64		kept_before = kept_rows_named;
+	bool		takes_changes = merges(body_name_of(fcinfo)) || strcmp(body_name_of(fcinfo), "resolve_body") == 0;
 	bool		merge_in_the_caller = merge_is_under_way;
 	bool		reads_in_the_caller = reads_for_a_statement;
 	RowsGiven  *given_in_the_caller = rowbranch_rows_given;
+	BranchGiven *branches_given_in_the_caller = branches_given;
+	BranchGiven branch_given = {.outer = branches_given,.call = get_func_name(fcinfo->flinfo->fn_oid)};
 	Oid			caller;
 	int			caller_security_context;
 	int			settings_level;
@@ -114,7 +125,9 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	if (merges(body_name_of(fcinfo)) && IsolationUsesXactSnapshot())
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-				 errmsg("rowbranch.%s() runs under READ COMMITTED only", get_func_name(fcinfo->flinfo->fn_oid))));
+				 errmsg("rowbranch.%s() runs under READ COMMITTED only", branch_given.call)));
+	if (strcmp(body_name_of(fcinfo), "merge_from_body") == 0)
+		rowbranch_refuse_write_of_a_branch_given(rowbranch_branch_of_the_session());
 	(void) get_func_signature(fcinfo->flinfo->fn_oid, &given_types, &declared);
 	memcpy(argument_types, given_types, sizeof(Oid) * given);
 	argument_types[given] = OIDOID;
@@ -123,6 +136,11 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	GetUserIdAndSecContext(&caller, &caller_security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);
 	merge_is_under_way = merges(body_name_of(fcinfo));
+	if (takes_changes && !PG_ARGISNULL(0))
+	{
+		branch_given.branch = text_to_cstring(PG_GETARG_TEXT_PP(0));
+		branches_given = &branch_given;
+	}
 	reads_for_a_statement = false;
 	rowbranch_rows_given = NULL;
 	PG_TRY();
@@ -141,6 +159,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	PG_FINALLY();
 	{
 		merge_is_under_way = merge_in_the_caller;
+		branches_given = branches_given_in_the_caller;
 		reads_for_a_statement = reads_in_the_caller;
 		rowbranch_end_giving(given_in_the_caller);
 		SetUserIdAndSecContext(caller, caller_security_context);
@@ -148,6 +167,20 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	PG_END_TRY();
 	AtEOXact_GUC(true, settings_level);
 	return returned;
+}
+
+void
+rowbranch_refuse_write_of_a_branch_given(const char *branch)
+{
+	const char *written = branch == NULL ? "main" : branch;
+
+	for (BranchGiven *given = branches_given; given != NULL; given = given->outer)
+	{
+		if (strcmp(given->branch, written) == 0)
+			ereport(ERROR,
+					(errcode(ERRCODE_OBJECT_IN_USE),
+					 errmsg("branch \"%s\" cannot be written while rowbranch.%s() takes its changes", written, given->call)));
+	}
 }
 
 Datum
@@ -164,6 +197,7 @@ rowbranch_rows_of_body(PG_FUNCTION_ARGS)
 	Oid			caller;
 	int			caller_security_context;
 	bool		reads_a_newer_snapshot = false;
+	uint64		kept_before = kept_rows_named;
 	bool		reads_in_the_caller = reads_for_a_statement;
 	int			settings_level;
 
@@ -208,6 +242,7 @@ rowbranch_rows_of_body(PG_FUNCTION_ARGS)
 		for (uint64 row = 0; row < SPI_processed; row++)
 			tuplestore_puttuple(rsinfo->setResult, SPI_tuptable->vals[row]);
 		SPI_finish();
+		rowbranch_drop_rows_kept_after(kept_before);
 	}
 	PG_FINALLY();
 	{
@@ -353,7 +388,7 @@ rowbranch_keep_rows(PG_FUNCTION_ARGS)
 	rowbranch_only_the_extension_body("keep_rows");
 	settings_level = NewGUCNestLevel();
 	kept = new_kept_rows();
-	kept->columns = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), text_to_cstring(PG_GETARG_TEXT_PP(2)), false,
+	kept->columns = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), text_to_cstring(PG_GETARG_TEXT_PP(2)), PG_GETARG_BOOL(5),
 						   table_reads_asked_for(PG_GETARG_BOOL(3), PG_GETARG_BOOL(4)), kept->rows, kept->context);
 	AtEOXact_GUC(false, settings_level);
 	remember_kept_rows(kept);

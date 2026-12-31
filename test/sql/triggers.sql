@@ -431,6 +431,38 @@ SELECT rowbranch.merge('follows');
 SELECT line FROM log ORDER BY seq;
 TABLE clip;
 
+CREATE TABLE hook (id integer PRIMARY KEY, held integer UNIQUE);
+CREATE TABLE coat (id integer PRIMARY KEY, held integer UNIQUE REFERENCES hook (held) ON UPDATE CASCADE, moves integer DEFAULT 0);
+CREATE TABLE badge (id integer PRIMARY KEY, held integer REFERENCES coat (held) ON UPDATE CASCADE);
+CREATE TABLE peg (id integer PRIMARY KEY, hook integer REFERENCES hook ON DELETE CASCADE);
+INSERT INTO hook VALUES (1, 10), (2, 20), (3, 30), (92, 92), (93, 93);
+INSERT INTO coat VALUES (1, 10);
+INSERT INTO badge VALUES (1, 10);
+INSERT INTO peg VALUES (2, 92), (3, 93);
+SELECT rowbranch.enable('hook'), rowbranch.enable('coat'), rowbranch.enable('badge'), rowbranch.enable('peg');
+CREATE FUNCTION count_the_move() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM hook WHERE id = 90 + NEW.id; NEW.moves := NEW.moves + 1; RETURN NEW; END $$;
+CREATE TRIGGER counted BEFORE UPDATE ON coat FOR EACH ROW EXECUTE FUNCTION count_the_move();
+CREATE TRIGGER stated BEFORE UPDATE ON coat FOR EACH STATEMENT EXECUTE FUNCTION say();
+CREATE TRIGGER said AFTER UPDATE ON coat FOR EACH ROW EXECUTE FUNCTION say();
+CREATE TRIGGER rows_new AFTER UPDATE ON badge REFERENCING NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION say_new_rows();
+SELECT rowbranch.create_branch('room'), rowbranch.create_branch('corner', 'room');
+INSERT INTO coat VALUES (2, 20);
+INSERT INTO badge VALUES (2, 20);
+SET rowbranch.branch = 'room';
+INSERT INTO coat VALUES (3, 30);
+INSERT INTO badge VALUES (3, 30);
+SET rowbranch.branch = 'corner';
+UPDATE hook SET held = held + 1 WHERE id < 4;
+DELETE FROM log;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('corner');
+SET rowbranch.branch = 'room';
+SELECT coat.*, badge.id AS badge, (SELECT count(*) FROM peg) AS pegs FROM coat JOIN badge USING (held) ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('room');
+SELECT coat.*, badge.id AS badge, (SELECT count(*) FROM peg) AS pegs FROM coat JOIN badge USING (held) ORDER BY id;
+SELECT line FROM log ORDER BY seq;
+
 SELECT count(rowbranch.drop_branch(name)) FROM (SELECT name FROM rowbranch.branches() WHERE name <> 'main' ORDER BY parent = 'main') AS made;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'held'::regnamespace);
 RESET search_path;
@@ -439,6 +471,101 @@ DROP SCHEMA plain, held CASCADE;
 DROP VIEW layer_triggers;
 DROP FUNCTION say(), put_yearly(), set_book(), set_twofold(), keep_book(), count_books(), touch_shelf(), say_new_rows(), say_old_rows(), say_both_rows(), hush();
 RESET client_min_messages;
+
+\echo == a branch is not written while a call takes its changes
+CREATE SCHEMA market;
+SET search_path = market, public;
+CREATE FUNCTION act(caller text) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+    branch_before text := current_setting('rowbranch.branch');
+BEGIN
+    IF current_setting('market.caller', true) = caller THEN
+        PERFORM set_config('rowbranch.branch', current_setting('market.branch'), true);
+        EXECUTE current_setting('market.act');
+        PERFORM set_config('rowbranch.branch', branch_before, true);
+    END IF;
+    RETURN true;
+END
+$$;
+CREATE FUNCTION act_beside_the_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM act('trigger'); RETURN NULL; END $$;
+CREATE TABLE cart (id integer PRIMARY KEY, code text UNIQUE, note text, CHECK (act('check')));
+CREATE TABLE line (id integer PRIMARY KEY, code text REFERENCES cart (code) ON UPDATE CASCADE ON DELETE CASCADE);
+CREATE TABLE stock (id integer PRIMARY KEY, n integer);
+CREATE TRIGGER act AFTER UPDATE OR DELETE ON line FOR EACH ROW EXECUTE FUNCTION act_beside_the_row();
+INSERT INTO cart VALUES (1, 'a'), (2, 'b'), (3, 'c');
+INSERT INTO line VALUES (2, 'b'), (3, 'c');
+INSERT INTO stock VALUES (1, 0);
+SELECT rowbranch.enable('cart'), rowbranch.enable('line'), rowbranch.enable('stock');
+SELECT rowbranch.create_branch('sells'), rowbranch.create_branch('drops'), rowbranch.create_branch('idle'), rowbranch.create_branch('under_sells', 'sells');
+SET rowbranch.branch = 'sells';
+UPDATE cart SET code = 'new' WHERE id = 1;
+SET rowbranch.branch = 'under_sells';
+INSERT INTO stock VALUES (2, 0);
+SET rowbranch.branch = 'drops';
+DELETE FROM cart WHERE id = 2;
+UPDATE cart SET note = 'of drops' WHERE id = 3;
+RESET rowbranch.branch;
+INSERT INTO line VALUES (1, 'a');
+UPDATE cart SET note = 'of main' WHERE id IN (1, 2);
+DELETE FROM cart WHERE id = 3;
+CREATE FUNCTION stock_on(branch text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', branch, true);
+    RETURN (SELECT format('%s=%s', branch, string_agg(format('%s:%s', id, n), ',' ORDER BY id)) FROM stock);
+END
+$$;
+CREATE FUNCTION answer(session_on text, call text, acts_from text, acts_on text, act text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    answered text;
+BEGIN
+    PERFORM set_config('market.caller', acts_from, true), set_config('market.branch', acts_on, true), set_config('market.act', act, true), set_config('rowbranch.branch', session_on, true);
+    EXECUTE 'SELECT rowbranch.' || call;
+    answered := concat_ws(' ', stock_on('main'), stock_on('sells'), stock_on('drops'));
+    PERFORM set_config('market.caller', '', true), set_config('rowbranch.branch', '', true);
+    RAISE EXCEPTION USING MESSAGE = answered, ERRCODE = 'RB000';
+EXCEPTION WHEN OTHERS THEN
+    RETURN CASE SQLSTATE WHEN 'RB000' THEN SQLERRM ELSE SQLSTATE || ' ' || SQLERRM END;
+END
+$$;
+SELECT nth, answer(session_on, call, acts_from, acts_on, act)
+  FROM (VALUES (1, 'main', 'merge(''sells'')', 'trigger', 'sells', 'UPDATE stock SET n = 7'),
+               (2, 'main', 'merge_from(''sells'')', 'trigger', 'sells', 'INSERT INTO stock VALUES (7, 7)'),
+               (3, 'main', 'resolve(''drops'', ''cart'', ''{"id": 2}'', ''theirs'')', 'trigger', 'drops', 'DELETE FROM stock'),
+               (4, 'drops', 'resolve(''main'', ''cart'', ''{"id": 3}'', ''theirs'')', 'trigger', 'main', 'UPDATE stock SET n = 7'),
+               (5, 'sells', 'merge_from(''main'')', 'check', 'main', 'UPDATE stock SET n = 7'),
+               (6, 'main', 'merge(''sells'')', 'trigger', 'sells', 'TRUNCATE stock'),
+               (7, 'drops', 'resolve(''main'', ''cart'', ''{"id": 3}'', ''theirs'')', 'trigger', 'main', 'TRUNCATE stock'),
+               (8, 'drops', 'resolve(''main'', ''cart'', ''{"id": 3}'', ''theirs'')', 'trigger', 'main', 'COPY stock FROM ''/dev/null'''),
+               (9, 'main', 'merge(''sells'')', 'trigger', 'sells', 'SELECT rowbranch.merge_from(''main'')'),
+               (10, 'main', 'merge(''sells'')', 'trigger', 'sells', 'SELECT rowbranch.merge(''under_sells'')'),
+               (11, 'main', 'merge(''sells'')', 'trigger', 'main', 'SELECT rowbranch.merge_from(''idle''); SET LOCAL rowbranch.branch = ''sells''; UPDATE stock SET n = 7'),
+               (12, 'main', 'merge(''sells'')', 'trigger', 'sells', 'EXPLAIN UPDATE stock SET n = 7'),
+               (13, 'main', 'merge_from(''sells'')', 'trigger', 'sells', 'SELECT FROM stock FOR UPDATE'),
+               (14, 'main', 'merge(''sells'')', 'trigger', 'main', 'UPDATE stock SET n = 7'),
+               (15, 'main', 'merge_from(''sells'')', 'trigger', 'drops', 'UPDATE stock SET n = 7')) AS tried(nth, session_on, call, acts_from, acts_on, act)
+ ORDER BY nth;
+BEGIN;
+SET LOCAL market.caller = 'trigger';
+SET LOCAL market.branch = 'sells';
+SET LOCAL market.act = 'UPDATE stock SET n = 7';
+SAVEPOINT before_the_merge;
+SELECT rowbranch.merge('sells');
+ROLLBACK TO before_the_merge;
+SELECT string_agg(code, ' ' ORDER BY id) AS codes_on_main FROM cart;
+SET LOCAL rowbranch.branch = 'sells';
+UPDATE stock SET n = 8;
+SELECT stock_on('main'), stock_on('sells');
+SET LOCAL market.caller = '';
+SELECT rowbranch.session_branch(), rowbranch.merge('sells');
+UPDATE stock SET n = 9;
+SELECT stock_on('main'), stock_on('sells');
+ROLLBACK;
+SELECT rowbranch.drop_branch('under_sells'), rowbranch.drop_branch('sells'), rowbranch.drop_branch('drops'), rowbranch.drop_branch('idle');
+SELECT rowbranch.disable('cart'), rowbranch.disable('line'), rowbranch.disable('stock');
+SET client_min_messages = warning;
+DROP SCHEMA market CASCADE;
+RESET client_min_messages;
+RESET search_path;
 
 \echo == DDL whatever the statistics of pg_trigger say
 SELECT current_user AS boot, current_database() AS home \gset

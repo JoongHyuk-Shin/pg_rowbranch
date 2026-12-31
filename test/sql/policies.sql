@@ -789,6 +789,8 @@ SELECT chain, branch AS change_of_the_branch, call, answers.*
   JOIN tables_in_a_chain USING (chain)
  CROSS JOIN LATERAL reached(tables, CASE WHEN chain = 'a trigger' THEN '{top,held}' ELSE '{top,midway,held}' END::text[], branch, main, 'main', format('SELECT ''done'' FROM rowbranch.%s', call)) AS answers
  ORDER BY nth;
+SELECT left(ann, 5) AS ann_about_a_row_not_in_conflict_beside_held
+  FROM tables_in_a_chain CROSS JOIN LATERAL reached(tables, '{top,midway,held}', 'INSERT INTO held VALUES (ROW(''b''))', NULL, 'main', 'SELECT rowbranch.resolve(''t'', ''midway'', ''{"id": 1}'', ''mine'')') WHERE chain = 'delete';
 CREATE FUNCTION number_by_name(integer) RETURNS number_cast LANGUAGE sql IMMUTABLE AS $$ SELECT $1::text::number_cast $$;
 CREATE CAST (integer AS number_cast) WITH FUNCTION number_by_name(integer) AS IMPLICIT;
 CREATE FUNCTION is_number(number_none, integer) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT $1::integer = $2 $$;

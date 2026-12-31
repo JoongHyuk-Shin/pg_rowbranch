@@ -126,6 +126,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('has_pending_trigger_events',  'extension body only'),
   ('has_rows_died_after',         'extension body only'),
   ('has_rows_of',                 'extension body only'),
+  ('has_run_an_action',           'extension body only'),
   ('history',                     'documented call'),
   ('hold',                        'extension body only'),
   ('hold_if_free',                'extension body only'),

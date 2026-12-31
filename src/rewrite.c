@@ -482,7 +482,7 @@ rowbranch_renew_the_decisions(void)
 	if (rowbranch_rewrite.decisions_kept == NULL || rowbranch_rewrite.decisions_kept[0] == '\0')
 		return;
 	arguments[0] = ObjectIdGetDatum(rowbranch_rewrite.followed);
-	arguments[1] = CStringGetTextDatum(rowbranch_rewrite.watch->is_written ? "" : rowbranch_rewrite.decisions_kept);
+	arguments[1] = CStringGetTextDatum(rowbranch_rewrite.watch->is_written ? strchr(rowbranch_rewrite.decisions_kept, ' ') : rowbranch_rewrite.decisions_kept);
 	arguments[2] = ObjectIdGetDatum(GetUserId());
 	arguments[3] = CStringGetTextDatum(namespace_search_path);
 	CommandCounterIncrement();

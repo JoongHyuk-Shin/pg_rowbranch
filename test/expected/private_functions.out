@@ -33,7 +33,7 @@ GRANT SELECT ON private_functions, not_refused TO regress_rb_guard;
 SELECT count(*) FROM private_functions;
  count 
 -------
-    55
+    56
 (1 row)
 
 BEGIN;
@@ -181,6 +181,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('has_pending_trigger_events',  'extension body only'),
   ('has_rows_died_after',         'extension body only'),
   ('has_rows_of',                 'extension body only'),
+  ('has_run_an_action',           'extension body only'),
   ('history',                     'documented call'),
   ('hold',                        'extension body only'),
   ('hold_if_free',                'extension body only'),
@@ -288,6 +289,7 @@ SELECT listed.proname, listed.args, kind.kind
  has_pending_trigger_events          | relation regclass                                                                                                                     | extension body only
  has_rows_died_after                 | history regclass, layer_id integer, seq bigint, xid xid8, snapshot pg_snapshot                                                        | extension body only
  has_rows_of                         | layer regclass, layer_id integer                                                                                                      | extension body only
+ has_run_an_action                   |                                                                                                                                       | extension body only
  history                             | tbl regclass, pk jsonb                                                                                                                | documented call
  hold                                | relation regclass, to_write boolean                                                                                                   | extension body only
  hold_if_free                        | tbl regclass, layer regclass                                                                                                          | extension body only
@@ -305,7 +307,7 @@ SELECT listed.proname, listed.args, kind.kind
  keep_in_step                        |                                                                                                                                       | trigger
  keep_in_step_ahead_of_a_branch      |                                                                                                                                       | extension body only
  keep_rewrites_from_branches         |                                                                                                                                       | trigger
- keep_rows                           | running_role oid, statement text, path text, past_policies boolean, past_rights boolean                                               | extension body only
+ keep_rows                           | running_role oid, statement text, path text, past_policies boolean, past_rights boolean, read_only boolean                            | extension body only
  kept_key                            | tbl regclass, kept anyelement, given anyelement                                                                                       | open to every role
  key_under_fixed_settings            | record                                                                                                                                | open to every role
  leave_applied_row_out               |                                                                                                                                       | trigger
@@ -354,7 +356,7 @@ SELECT listed.proname, listed.args, kind.kind
  take_pin_of_a_tag                   | OUT pin bigint, OUT tables_enabled oid[]                                                                                              | extension body only
  unbind_from_table                   | beside regclass                                                                                                                       | extension body only
  wait_for_a_validation               | tbl oid                                                                                                                               | extension body only
-(105 rows)
+(106 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

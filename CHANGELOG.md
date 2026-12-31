@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - An enabled table stays the table it was, with its own indexes and constraints, instead of becoming a view.
-- A merge combines a row that both sides changed column by column. It is a conflict only where both gave one column different values, where one side deleted the row, or where both inserted it. Values that PostgreSQL shows as the same text are the same, also where it stores them in different ways.
+- A merge combines a row that both sides changed column by column. It is a conflict only where both gave one column different values, where one side deleted the row, or where both inserted it. With a row that one side deleted, the rows that `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT` took along are in conflict too. Values that PostgreSQL shows as the same text are the same, also where it stores them in different ways.
 - A table can be enabled while branches exist.
 - An `ALTER TABLE` that rewrites an enabled table while branches exist takes the tags along with the branches and, but for the cases the README names, keeps the decisions of `resolve`: another type for a column, a stored generated column added, changed or made a plain one, another access method, and a new column with a volatile default, `serial` or an identity.
 - `ADD COLUMN` with a volatile default, `serial` or an identity gives each key one value, the same on `main`, on every branch and on every tag, so the new column shows in no `diff` as changed and causes no conflict. In 0.1 a row that either side had changed got another value on the branch than on `main`.

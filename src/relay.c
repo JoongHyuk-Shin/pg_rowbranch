@@ -14,6 +14,7 @@
 #include "catalog/pg_trigger.h"
 #include "commands/trigger.h"
 #include "executor/executor.h"
+#include "executor/nodeModifyTable.h"
 #include "executor/spi.h"
 #include "fmgr.h"
 #include "miscadmin.h"
@@ -91,6 +92,23 @@ typedef struct LockUnderWay
 	MemoryContextCallback at_the_end;
 } LockUnderWay;
 
+typedef struct MovedRow
+{
+	ItemPointerData left_at;
+	TupleTableSlot *row;
+} MovedRow;
+
+typedef struct MovedRows
+{
+	dlist_node	node;
+	Oid			layer_oid;
+	EState	   *estate;
+	TupleDesc	columns;
+	HTAB	   *rows;
+	MemoryContextCallback at_the_end;
+} MovedRows;
+
+static dlist_head moves_noted = DLIST_STATIC_INIT(moves_noted);
 static dlist_head locks_under_way = DLIST_STATIC_INIT(locks_under_way);
 static bool relay_under_way = false;
 static List *layers_left_behind = NIL;
@@ -110,6 +128,9 @@ static KeyPlansAskedFor key_plans_last_asked_for = KEY_PLANS_NOT_ASKED_FOR;
 static HTAB *kept_checks = NULL;
 
 static void forget_lock_under_way(void *lock);
+static MovedRows *moved_rows_of(EState *estate, Oid layer_oid, TupleDesc columns);
+static void forget_moved_rows(void *moved);
+static TupleTableSlot *row_at_its_new_key(Oid layer_oid, ItemPointer left_at);
 static int	arguments_of_the_trigger(Oid layer_oid, Oid trigger_oid);
 static bool holds_arguments(bytea *arguments, int argument_count);
 static void change_layer_trigger(Oid layer_oid, Oid trigger_oid, int column_count, const int *columns, const Datum *values);
@@ -127,6 +148,7 @@ static char *branch_at_the_layer(int32 layer_number);
 static int32 layer_in_place_of(int32 layer_number);
 static Bitmapset *stated_columns_of_the_key(Relation table);
 static void relay_key(RowbranchRowEvent *event, Trigger *trigger, bool of_a_key_move);
+static bool gives_up_the_key(RowbranchRowEvent *event, Trigger *trigger);
 static void ask_for_key_plans_of_a_branch(void);
 static void call_key_function(RowbranchRowEvent *event, Trigger *trigger, bool is_update, bool without_the_action);
 static void check_referenced_row_exists(RowbranchRowEvent *event, Oid key_oid);
@@ -224,6 +246,87 @@ static void
 forget_lock_under_way(void *lock)
 {
 	dlist_delete(&((LockUnderWay *) lock)->node);
+}
+
+void
+rowbranch_note_moved_row(EState *estate, Oid layer_oid, TupleTableSlot *moved)
+{
+	Relation	table = table_open(atooid(get_rel_name(layer_oid) + strlen("layer_")), AccessShareLock);
+	TupleDesc	columns = RelationGetDescr(table);
+	MemoryContext caller_context = MemoryContextSwitchTo(estate->es_query_cxt);
+	MovedRows  *moves = moved_rows_of(estate, layer_oid, columns);
+	MovedRow   *noted;
+	int			given = 0;
+
+	slot_getallattrs(moved);
+	noted = hash_search(moves->rows, DatumGetItemPointer(moved->tts_values[moved->tts_tupleDescriptor->natts - 1]), HASH_ENTER, NULL);
+	noted->row = rowbranch_empty_row_of(table, moves->columns);
+	MemoryContextSwitchTo(caller_context);
+	for (int column = 0; column < columns->natts; column++)
+	{
+		bool		is_given = !TupleDescAttr(columns, column)->attisdropped && TupleDescAttr(columns, column)->attgenerated == '\0';
+
+		noted->row->tts_values[column] = is_given ? moved->tts_values[given] : (Datum) 0;
+		noted->row->tts_isnull[column] = is_given ? moved->tts_isnull[given] : true;
+		given += is_given;
+	}
+	ExecStoreVirtualTuple(noted->row);
+	if (columns->constr != NULL && columns->constr->has_generated_stored)
+	{
+		ResultRelInfo *written = makeNode(ResultRelInfo);
+
+		InitResultRelInfo(written, table, 0, NULL, 0);
+		ExecComputeStoredGenerated(written, estate, noted->row, CMD_INSERT);
+	}
+	ExecMaterializeSlot(noted->row);
+	table_close(table, NoLock);
+}
+
+static MovedRows *
+moved_rows_of(EState *estate, Oid layer_oid, TupleDesc columns)
+{
+	HASHCTL		shape = {.keysize = sizeof(ItemPointerData),.entrysize = sizeof(MovedRow),.hcxt = estate->es_query_cxt};
+	dlist_iter	each;
+	MovedRows  *moves;
+
+	dlist_foreach(each, &moves_noted)
+	{
+		moves = dlist_container(MovedRows, node, each.cur);
+		if (moves->estate == estate && moves->layer_oid == layer_oid)
+			return moves;
+	}
+	moves = palloc0(sizeof(MovedRows));
+	moves->layer_oid = layer_oid;
+	moves->estate = estate;
+	moves->columns = CreateTupleDescCopy(columns);
+	moves->rows = hash_create("pg_rowbranch rows at their new keys", 64, &shape, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	moves->at_the_end.func = forget_moved_rows;
+	moves->at_the_end.arg = moves;
+	MemoryContextRegisterResetCallback(estate->es_query_cxt, &moves->at_the_end);
+	dlist_push_head(&moves_noted, &moves->node);
+	return moves;
+}
+
+static void
+forget_moved_rows(void *moved)
+{
+	dlist_delete(&((MovedRows *) moved)->node);
+}
+
+static TupleTableSlot *
+row_at_its_new_key(Oid layer_oid, ItemPointer left_at)
+{
+	dlist_iter	each;
+
+	dlist_foreach(each, &moves_noted)
+	{
+		MovedRows  *moves = dlist_container(MovedRows, node, each.cur);
+		MovedRow   *noted = moves->layer_oid == layer_oid ? hash_search(moves->rows, left_at, HASH_FIND, NULL) : NULL;
+
+		if (noted != NULL)
+			return noted->row;
+	}
+	return NULL;
 }
 
 bool
@@ -788,8 +891,16 @@ relay_key(RowbranchRowEvent *event, Trigger *trigger, bool of_a_key_move)
 		if (table_tuple_satisfies_snapshot(event->layer, event->new_layer_row, SnapshotSelf))
 			check_referenced_row_exists(event, trigger->tgconstraint);
 	}
-	else if (!of_a_key_move || trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || !rowbranch_is_key_still_there(event->table, event->old_row, trigger->tgconstraint))
+	else if (!of_a_key_move || trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD || gives_up_the_key(event, trigger))
 		call_key_function(event, trigger, is_update, of_a_key_move || !rowbranch_is_enabled_table(trigger->tgconstrrelid));
+}
+
+static bool
+gives_up_the_key(RowbranchRowEvent *event, Trigger *trigger)
+{
+	TupleTableSlot *new_row = row_at_its_new_key(RelationGetRelid(event->layer), &event->new_layer_row->tts_tid);
+
+	return new_row == NULL || RI_FKey_pk_upd_check_required(trigger, event->table, event->old_row, new_row);
 }
 
 static void
