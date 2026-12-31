@@ -1683,11 +1683,11 @@ case "$mutation" in
 ' NEW='		return detail;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   value_refused_for_a_row_outside_the_predicate)
-    sed -i "s/' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3\$s)'\$/' WHERE rb_inherited.rb_in AND %3\$s)'/" pg_rowbranch--0.2.sql
-    grep -c "' WHERE rb_inherited.rb_in AND %3\$s)'\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3\$s%12\$s)'\$/' WHERE rb_inherited.rb_in AND %3\$s%12\$s)'/" pg_rowbranch--0.2.sql
+    grep -c "' WHERE rb_inherited.rb_in AND %3\$s%12\$s)'\$" pg_rowbranch--0.2.sql ;;
   inherited_row_outside_the_predicate_holds_its_value)
-    sed -i "s/' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3\$s)'\$/' WHERE rb_new.rb_in AND %3\$s)'/" pg_rowbranch--0.2.sql
-    grep -c "' WHERE rb_new.rb_in AND %3\$s)'\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3\$s%12\$s)'\$/' WHERE rb_new.rb_in AND %3\$s%12\$s)'/" pg_rowbranch--0.2.sql
+    grep -c "' WHERE rb_new.rb_in AND %3\$s%12\$s)'\$" pg_rowbranch--0.2.sql ;;
   nulls_of_inherited_rows_told_apart)
     OLD='                                  WHEN i.indnullsnotdistinct
                                   THEN '\''(' NEW='                                  WHEN false
@@ -4691,6 +4691,34 @@ BEGIN
     OLD=' || is_write_marked(&writer->ps, estate, CMD_UPDATE, MOVED_MARK)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_taken_for_the_write_of_the_statement_alone)
     OLD='if (outerPlanState(of_a_with_query) == rows)' NEW='if (false && of_a_with_query != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_a_trigger_gave_up_refused)
+    in_function layer_write_sql ' WHERE NOT rb_met.has_left' '' ;;
+  value_a_trigger_gave_up_refused)
+    in_function free_values_sql ' AS rb_met(has_left) WHERE NOT rb_met.has_left' ' AS rb_met(has_left)' ;;
+  range_a_trigger_gave_up_refused)
+    in_function free_values_sql ' AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left' ' AS rb_met(given, existing, has_left)' ;;
+  row_that_never_left_taken_for_one_that_did)
+    OLD='	PG_RETURN_BOOL(is_in_the_layer);' NEW='	PG_RETURN_BOOL(true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  row_inserted_ahead_of_what_its_trigger_wrote)
+    OLD='		rowbranch_go_behind_the_triggers();' NEW='		(void) rowbranch_go_behind_the_triggers;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  hidden_row_put_in_the_way_taken_for_one_that_left)
+    OLD='			is_there = is_there || !rowbranch_is_of_a_hidden_row(layer, &found->tts_tid);' NEW='			is_there = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  row_added_by_a_merge_ahead_of_what_its_trigger_wrote)
+    OLD='	if ((rows != each_row_under_its_own_command && rows != each_added_row_under_its_own_command) ||' NEW='	if (rows != each_row_under_its_own_command ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_an_upsert_wrote_updated_by_it_again)
+    OLD='	if ((rows != each_row_under_its_own_command && rows != each_added_row_under_its_own_command) ||' NEW='	if (rows == NULL ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_another_session_gives_up_not_waited_for)
+    OLD='	while (!(is_in_the_layer = has_a_row_now(layer, key, sought, &deleted_by)) && TransactionIdIsValid(deleted_by))
+		XactLockTableWait(deleted_by, NULL, NULL, XLTW_None);' NEW='	is_in_the_layer = has_a_row_now(layer, key, sought, &deleted_by);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  key_another_session_gives_up_taken_before_its_commit)
+    OLD='		if (!TransactionIdIsValid(as_it_stands.xmin))' NEW='		if (rowbranch_is_dead(found) || !TransactionIdIsValid(as_it_stands.xmin))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  key_another_session_only_locked_waited_for)
+    OLD='		else if (rowbranch_is_dead(found))' NEW='		else' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  layer_asked_about_by_a_statement_that_writes_elsewhere)
+    OLD='	if (writer == NULL ? !rowbranch_writes_are_copies || !rowbranch_is_layer(layer_oid) : RelationGetRelid(writer->resultRelInfo->ri_RelationDesc) != layer_oid)' NEW='	if (writer == NULL && false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  layer_asked_about_with_a_value_of_no_key)
+    OLD=' || PG_ARGISNULL(position + 1) ||
+			get_fn_expr_argtype(fcinfo->flinfo, position + 1) != get_atttype(layer_oid, key->rd_index->indkey.values[position]))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
   keys_not_taken_by_a_merge_that_adds)
     OLD='	estate->es_output_cid = estate->es_snapshot->curcid;
 	take_the_key_of(row, rows);' NEW='	estate->es_output_cid = estate->es_snapshot->curcid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;

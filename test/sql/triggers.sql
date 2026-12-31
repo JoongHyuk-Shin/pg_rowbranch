@@ -702,4 +702,67 @@ $$;
 ROLLBACK;
 \c :home :boot
 DROP DATABASE regress_rb_triggers;
+CREATE FUNCTION clear_the_way() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    EXECUTE format('DELETE FROM %I WHERE $1.clears AND id <> $2 AND (code = $1.code OR during && $1.during OR id = $1.id)', TG_TABLE_NAME)
+      USING NEW, CASE WHEN TG_OP = 'UPDATE' THEN NEW.id ELSE 0 END;
+    RETURN NEW;
+END
+$$;
+SELECT format('CREATE TABLE %1$s (id integer PRIMARY KEY, code text, during int4range, clears boolean DEFAULT true, CONSTRAINT %1$s_code UNIQUE (code), CONSTRAINT %1$s_apart EXCLUDE USING gist (during WITH &&));'
+              ' INSERT INTO %1$s SELECT n, ''c'' || n, int4range(n * 10, n * 10 + 5) FROM generate_series(1, 20) AS n;'
+              ' CREATE TRIGGER clear_the_way BEFORE INSERT OR UPDATE OF code ON %1$s FOR EACH ROW EXECUTE FUNCTION clear_the_way()', t)
+  FROM unnest(ARRAY['slot', 'plain_slot']) AS t \gexec
+CREATE FUNCTION tried(statement text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    rows_written bigint;
+BEGIN
+    EXECUTE statement;
+    GET DIAGNOSTICS rows_written = ROW_COUNT;
+    RETURN format('%s written', rows_written);
+EXCEPTION WHEN OTHERS THEN
+    RETURN SQLSTATE || ' ' || SQLERRM;
+END
+$$;
+CREATE FUNCTION on_both(statement text) RETURNS TABLE (as_on_a_plain_table boolean, on_the_branch text) LANGUAGE sql AS $$
+    SELECT replace(tried(format(statement, 'plain_slot')), 'plain_', '') = on_the_branch.outcome, on_the_branch.outcome
+      FROM (SELECT tried(format(statement, 'slot'))) AS on_the_branch(outcome)
+$$;
+SELECT rowbranch.enable('slot'), rowbranch.create_branch('clearing');
+SET rowbranch.branch = 'clearing';
+UPDATE slot SET clears = clears WHERE id > 10;
+SELECT * FROM on_both('INSERT INTO %s VALUES (1, ''the key'')');
+SELECT * FROM on_both('INSERT INTO %s VALUES (102, ''c2'')');
+SELECT * FROM on_both('INSERT INTO %s VALUES (103, ''the time'', ''[32,33)'')');
+SELECT * FROM on_both('INSERT INTO %s VALUES (11, ''the key of a row of the branch'')');
+SELECT * FROM on_both('MERGE INTO %s t USING (VALUES (4), (12)) AS s(id) ON t.id = s.id + 1000 WHEN NOT MATCHED THEN INSERT (id, code) VALUES (s.id, ''merged '' || s.id)');
+SELECT * FROM on_both('UPDATE %s SET code = ''c5'' WHERE id = 6');
+SELECT * FROM on_both('INSERT INTO %s VALUES (7, ''c13'', ''[72,73)'') ON CONFLICT DO NOTHING');
+SELECT * FROM on_both('INSERT INTO %s VALUES (114, ''twice''), (114, ''once'') ON CONFLICT (id) DO UPDATE SET code = excluded.code');
+SELECT * FROM on_both('INSERT INTO %s VALUES (114, ''one'', NULL, false), (114, ''other'', NULL, false) ON CONFLICT (id) DO UPDATE SET code = excluded.code');
+SELECT * FROM on_both('INSERT INTO %s VALUES (8, ''not cleared'', NULL, false)');
+SELECT * FROM on_both('INSERT INTO %s VALUES (108, ''c8'', NULL, false)');
+SELECT * FROM on_both('INSERT INTO %s VALUES (108, ''not cleared'', ''[82,83)'', false)');
+(TABLE slot EXCEPT TABLE plain_slot) UNION ALL (TABLE plain_slot EXCEPT TABLE slot);
+SELECT tried('INSERT INTO slot VALUES (15, ''to update'') ON CONFLICT (id) DO UPDATE SET code = excluded.code');
+SELECT regexp_replace(tried(format(statement, format('rowbranch.has_left_its_source(%L::regclass, 1, %s)', layer, given))), '\d+', 'N', 'g')
+  FROM rowbranch.enabled, (VALUES ('SELECT %s', '1'), ('INSERT INTO slot SELECT 1 WHERE %s', '''1''::text'), ('INSERT INTO slot SELECT 1 WHERE %s', 'NULL::integer')) AS asked(statement, given)
+ WHERE relid = 'slot'::regclass;
+CREATE ROLE regress_slot_writer;
+ALTER FUNCTION clear_the_way() SECURITY DEFINER;
+SELECT format('ALTER TABLE %1$s ENABLE ROW LEVEL SECURITY; GRANT SELECT, INSERT, UPDATE ON %1$s TO regress_slot_writer; CREATE POLICY shown ON %1$s TO regress_slot_writer USING (code NOT IN (''c9'', ''c10'')) WITH CHECK (true)', t)
+  FROM unnest(ARRAY['slot', 'plain_slot']) AS t \gexec
+SET ROLE regress_slot_writer;
+SELECT * FROM on_both('INSERT INTO %1$s VALUES (9, ''hidden'', NULL, false) ON CONFLICT (id) DO UPDATE SET code = excluded.code');
+SELECT * FROM on_both('INSERT INTO %1$s VALUES (9, ''hidden'', NULL, false) ON CONFLICT DO NOTHING');
+SELECT * FROM on_both('INSERT INTO %1$s VALUES (9, ''hidden'', NULL, false), (120, ''at the time of 9'', ''[92,93)'', false) ON CONFLICT (id) DO NOTHING');
+SELECT * FROM on_both('INSERT INTO %1$s VALUES (9, ''hidden'') ON CONFLICT DO NOTHING');
+SELECT * FROM on_both('INSERT INTO %1$s VALUES (110, ''at a hidden time'', ''[102,103)'') ON CONFLICT ON CONSTRAINT %1$s_apart DO NOTHING');
+RESET ROLE;
+(TABLE slot EXCEPT TABLE plain_slot) UNION ALL (TABLE plain_slot EXCEPT TABLE slot);
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('clearing'), rowbranch.disable('slot');
+DROP TABLE slot, plain_slot;
+DROP FUNCTION clear_the_way(), tried(text), on_both(text);
+DROP ROLE regress_slot_writer;
 \set VERBOSITY default

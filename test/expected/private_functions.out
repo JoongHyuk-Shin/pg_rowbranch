@@ -185,6 +185,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('goes_by_name',                'extension body only'),
   ('has_another_owner',           'extension body only'),
   ('has_column_made_from_tableoid', 'extension body only'),
+  ('has_left_its_source',         'open to every role'),
   ('has_pending_trigger_events',  'extension body only'),
   ('has_rows_died_after',         'extension body only'),
   ('has_rows_of',                 'extension body only'),
@@ -311,6 +312,7 @@ SELECT listed.proname, listed.args, kind.kind
  goes_by_name                        | role rowbranch.bound_role                                                                                                                          | extension body only
  has_another_owner                   | beside regclass, tbl regclass                                                                                                                      | extension body only
  has_column_made_from_tableoid       | tbl regclass                                                                                                                                       | extension body only
+ has_left_its_source                 | layer regclass, layer_number integer, VARIADIC key "any"                                                                                           | open to every role
  has_pending_trigger_events          | relation regclass                                                                                                                                  | extension body only
  has_rows_died_after                 | history regclass, layer_id integer, seq bigint, xid xid8, snapshot pg_snapshot                                                                     | extension body only
  has_rows_of                         | layer regclass, layer_id integer                                                                                                                   | extension body only
@@ -393,7 +395,7 @@ SELECT listed.proname, listed.args, kind.kind
  wait_for_a_validation               | tbl oid                                                                                                                                            | extension body only
  was_a_child_of_the_row              | table_and_key record                                                                                                                               | open to every role
  was_a_child_of_the_row              | tbl oid, place tid, written_by xid                                                                                                                 | open to every role
-(125 rows)
+(126 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

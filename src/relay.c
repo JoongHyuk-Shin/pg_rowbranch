@@ -594,6 +594,8 @@ rowbranch_relay_before(PG_FUNCTION_ARGS)
 			take_the_key(event.layer, fired->tg_trigtuple->t_self);
 	}
 	close_event(&event);
+	if (is_kept && TRIGGER_FIRED_BY_INSERT(fired->tg_event))
+		rowbranch_go_behind_the_triggers();
 	return PointerGetDatum(is_kept ? stated : NULL);
 }
 

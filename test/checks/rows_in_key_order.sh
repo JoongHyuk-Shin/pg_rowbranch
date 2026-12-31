@@ -11,6 +11,7 @@ q > /dev/null <<SQL
 create extension pg_rowbranch;
 create sequence second_seen;
 create function set_code() returns trigger language plpgsql as \$\$ begin new.code := new.id || ' set'; return new; end \$\$;
+create function take_the_code() returns trigger language plpgsql as \$\$ begin delete from t where code = new.code; return new; end \$\$;
 create schema plain;
 create schema held;
 SQL
@@ -19,6 +20,7 @@ for schema in plain held; do
 set search_path = $schema, public;
 create table t (id int primary key, code text unique, n int not null default 0);
 insert into t select g, 'c' || g from generate_series(1, 400) g;
+create trigger take_the_code before insert on t for each row when (new.n = -1) execute function take_the_code();
 create table parent (id int primary key, code text unique, children int not null default 0);
 insert into parent select g, 'p' || g from generate_series(1, 9) g;
 create table child (id int primary key, parent int references parent, code text references parent (code));
@@ -86,6 +88,10 @@ beside "update t set n = n + 1 where id = 111" "select 1" "merge into t using (v
 beside "update t set n = n + 1 where id = 121" "select 1" \
   "merge into t using (values (121, false), (122, true)) v (id, changes) on t.id = v.id when matched and v.changes then update set n = t.n + 10 returning t.id, t.n"
 one_then_next 131 132 "merge into t using (values (131, false), (131, true), (131, false), (132, true)) v (id, changes) on t.id = v.id when matched and v.changes then update set n = t.n + 10 returning t.id, t.n"
+beside "delete from t where id = 152" "select 1" "insert into t values (152, 'taken') returning id"
+beside "delete from t where id = 155" "rollback" "insert into t values (155, 'not given up') returning id"
+beside "select id from t where id = 156 for update" "insert into t values (656, 'first')" "insert into t values (656, 'second'), (156, 'not given up')"
+beside "insert into t values (657, 'c157', -1)" "select 1" "insert into t values (757, 'c157', -1)"
 beside "insert into child values (5, 5)" "update parent set children = children + 1 where id = 6" "update parent set code = 'given ' || id where id in (5, 6)"
 export PGOPTIONS="-c rowbranch.branch=b"
 apart=0

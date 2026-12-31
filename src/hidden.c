@@ -303,6 +303,12 @@ rowbranch_take_out_the_hidden_rows(EState *estate)
 	}
 }
 
+bool
+rowbranch_is_of_a_hidden_row(Relation layer, ItemPointer place)
+{
+	return row_put_at(layer, place) != NULL;
+}
+
 static void
 take_out(Relation layer, ItemPointer place, CommandId command, EState *estate)
 {

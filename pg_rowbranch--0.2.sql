@@ -2673,21 +2673,25 @@ LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_values_are_asked_about
 CREATE FUNCTION rowbranch.is_to_be_asked_about(tbl regclass) RETURNS boolean
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_is_to_be_asked_about';
 
-CREATE FUNCTION rowbranch.free_values_sql(tbl regclass, inherited_read text, read_for_deferrable_ones text DEFAULT NULL) RETURNS text
+CREATE FUNCTION rowbranch.has_left_its_source(layer regclass, layer_number integer, VARIADIC key "any") RETURNS boolean
+LANGUAGE c VOLATILE AS 'MODULE_PATHNAME', 'rowbranch_has_left_its_source';
+
+CREATE FUNCTION rowbranch.free_values_sql(tbl regclass, inherited_read text, read_for_deferrable_ones text DEFAULT NULL, layer_written integer DEFAULT NULL) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT coalesce(string_agg(format(CASE WHEN i.indisexclusion
                                            THEN ', CASE WHEN (SELECT rowbranch.taken_value(%4$L::regclass, rb_met.given, rb_met.existing, rowbranch.key_names(%4$L::regclass, %7$s))'
-                                                ' FROM (SELECT ARRAY[%9$s], ARRAY[%8$s] FROM (SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited, (SELECT %1$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new'
-                                                ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0) AS rb_met(given, existing) LIMIT 1) THEN false ELSE true END AS %6$I'
-                                           ELSE ', CASE WHEN EXISTS (SELECT 1 FROM (SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited,'
+                                                ' FROM (SELECT ARRAY[%9$s], ARRAY[%8$s], %10$s FROM (SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited, (SELECT %1$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new'
+                                                ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0) AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left LIMIT 1) THEN false ELSE true END AS %6$I'
+                                           ELSE ', CASE WHEN EXISTS (SELECT 1 FROM %11$s(SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited,'
                                       ' (SELECT %1$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new'
-                                      ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s)'
-                                      ' THEN rowbranch.values_are_asked_about_later(%10$L::regclass) OR rowbranch.taken_value(%4$L::regclass, (SELECT ARRAY[%5$s] FROM (SELECT rb_row.*) AS rb_one), NULL,'
+                                      ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s%12$s)'
+                                      ' THEN rowbranch.values_are_asked_about_later(%13$L::regclass) OR rowbranch.taken_value(%4$L::regclass, (SELECT ARRAY[%5$s] FROM (SELECT rb_row.*) AS rb_one), NULL,'
                                       ' rowbranch.key_names(%4$L::regclass, %7$s))'
                                       ' ELSE true END AS %6$I' END,
                                       rowbranch.held_values_sql(w.indexrelid, false), CASE WHEN i.indimmediate THEN inherited_read ELSE read_for_deferrable_ones END,
                                       rowbranch.same_values_sql(w.indexrelid) || CASE WHEN i.indimmediate THEN '' ELSE format(' AND NOT (%s)', rowbranch.key_list(tbl, 'rowbranch.same_key(rb_inherited.%1$I, rb_row.%1$I)', ' AND ')) END,
-                                      w.indexrelid, held.shown, w.indexrelid::text || ' ' || w.named, i.indnkeyatts, held.inherited, held.given, tbl),
+                                      w.indexrelid, held.shown, w.indexrelid::text || ' ' || w.named, i.indnkeyatts, held.inherited, held.given, coalesce(leaves.asked, 'false'),
+                                      '(SELECT ' || leaves.asked || ' FROM ', CASE WHEN leaves.asked IS NOT NULL THEN ' OFFSET 0) AS rb_met(has_left) WHERE NOT rb_met.has_left' END, tbl),
                                '' ORDER BY w.indexrelid), '')
       FROM rowbranch.enabled e
      CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
@@ -2695,6 +2699,8 @@ LANGUAGE sql STABLE AS $$
      CROSS JOIN LATERAL (SELECT string_agg(format('CASE WHEN num_nulls(%1$s) = 0 THEN concat(%1$s) END', pg_get_indexdef(i.indexrelid, k, false)), ', ' ORDER BY k),
                                 string_agg(format('concat(rb_inherited.rb_v%s)', k), ', ' ORDER BY k), string_agg(format('concat(rb_new.rb_v%s)', k), ', ' ORDER BY k)
                            FROM generate_series(1, i.indnkeyatts) AS k) AS held(shown, inherited, given)
+     CROSS JOIN LATERAL (SELECT CASE WHEN layer_written IS NOT NULL
+                                     THEN format('rowbranch.has_left_its_source(%L::regclass, %s, %s)', e.layer, layer_written, rowbranch.key_list(tbl, 'rb_inherited.%I', ', ')) END) AS leaves(asked)
      WHERE e.relid = tbl AND w.unique_among_live_rows AND (i.indimmediate OR read_for_deferrable_ones IS NOT NULL)
 $$;
 
@@ -2897,11 +2903,11 @@ BEGIN
                   'INSERT INTO %1$s AS rb_row (rb_layer, rb_dead, %2$s) %4$s'
                   ' ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = false, %6$s'
                   ' WHERE CASE WHEN rb_row.rb_dead THEN true%12$s ELSE rowbranch.taken_value(%7$L::regclass, ARRAY[%13$s], NULL, %5$L) END'
-                  ' RETURNING CASE WHEN EXISTS (SELECT 1 FROM (%8$s) AS rb_inherited WHERE %9$s) THEN rowbranch.taken_value(%7$L::regclass, ARRAY[%14$s], NULL, %5$L) ELSE true END,'
+                  ' RETURNING CASE WHEN EXISTS (SELECT 1 FROM (SELECT rowbranch.has_left_its_source(%1$L::regclass, %3$s, %15$s) FROM (%8$s) AS rb_inherited WHERE %9$s OFFSET 0) AS rb_met(has_left) WHERE NOT rb_met.has_left) THEN rowbranch.taken_value(%7$L::regclass, ARRAY[%14$s], NULL, %5$L) ELSE true END,'
                   ' rb_row.rb_layer = %3$s AND NOT rb_row.rb_dead%10$s',
                   storage.layer, table_columns, written.layer, given_rows, key_columns, taken_columns, key_index,
-                  inherited_read, inherits_key, rowbranch.free_values_sql(tbl, inherited_read), rowbranch.given_columns_sql(tbl, true),
-                  CASE WHEN of_moved_rows THEN '' ELSE rowbranch.met_values_sql(tbl) END, refused_key, written_key);
+                  inherited_read, inherits_key, rowbranch.free_values_sql(tbl, inherited_read, layer_written => written.layer), rowbranch.given_columns_sql(tbl, true),
+                  CASE WHEN of_moved_rows THEN '' ELSE rowbranch.met_values_sql(tbl) END, refused_key, written_key, rowbranch.key_list(tbl, 'rb_inherited.%I', ', '));
 END
 $$;
 

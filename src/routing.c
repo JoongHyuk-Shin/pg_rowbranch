@@ -4675,6 +4675,22 @@ each_added_row_under_its_own_command(PlanState *rows)
 	return row;
 }
 
+void
+rowbranch_go_behind_the_triggers(void)
+{
+	ModifyTableState *writer = rowbranch_statement.writer;
+	ExecProcNodeMtd rows;
+
+	if (writer == NULL || outerPlanState(writer) == NULL)
+		return;
+	rows = outerPlanState(writer)->ExecProcNode;
+	if ((rows != each_row_under_its_own_command && rows != each_added_row_under_its_own_command) ||
+		writer->ps.state->es_output_cid == GetCurrentCommandId(false))
+		return;
+	CommandCounterIncrement();
+	writer->ps.state->es_output_cid = GetCurrentCommandId(true);
+}
+
 static void
 run_claims_of(QueryDesc *query_desc)
 {

@@ -273,6 +273,7 @@ select current_user, type, is_likely, value from (
         ('rowbranch.row_image', true, 'rowbranch.image_of((select t from t order by id limit 1))'), ('rowbranch.row_image', true, 'rowbranch.image_of(row())'), ('rowbranch.row_image', true, 'rowbranch.image_of(row(1, ''one''::text))'),
         ('rowbranch.row_image', false, 'rowbranch.image_of((select a from apart a))'), ('rowbranch.row_image', false, 'null::rowbranch.row_image'),
         ('anyelement', true, '1'), ('anyelement', true, '''a''::text'), ('anyelement', true, 'row(1, ''one'')::pair'), ('anyelement', false, 'null::integer'), ('anyelement', false, 'array[1, null]'), ('anyelement', false, '1.50'), ('anyelement', false, '''{}''::jsonb'),
+        ('"any"', true, '1'), ('"any"', true, '''a''::text'), ('"any"', false, 'null::integer'), ('"any"', false, 'variadic array[1, null]'),
         ('pg_node_tree', true, format('(select adbin from pg_attrdef where adrelid = %s::regclass)', 't'::regclass::oid)), ('pg_node_tree', false, format('(select conbin from pg_constraint where contypid = %s::regtype and conbin is not null)', 'above_zero'::regtype::oid)),
         ('pg_node_tree', false, format('(select ev_action from pg_rewrite where ev_class = %s::regclass)', 'shown'::regclass::oid)), ('pg_node_tree', false, 'null::pg_node_tree')) as v(type, is_likely, value)
     union all select 'regclass[]', true, format('array[%s]::regclass[]', layer::oid) from layer_of_t

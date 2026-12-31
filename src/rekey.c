@@ -14,12 +14,16 @@
 #include "optimizer/optimizer.h"
 #include "parser/parse_coerce.h"
 #include "parser/parse_collate.h"
+#include "storage/lmgr.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
+#include "utils/regproc.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 
 #include "rowbranch.h"
+
+PG_FUNCTION_INFO_V1(rowbranch_has_left_its_source);
 
 struct RowbranchKeyChange
 {
@@ -61,6 +65,7 @@ static Oid	equality_of_the_two_types(Relation table, const RowbranchKeyChange *c
 static Node *changed_key(const RowbranchKeyChange *change, int fixed_columns);
 static Expr *is_the_same_key(const RowbranchKeyChange *change, int fixed_columns);
 static void refuse(const RowbranchKeyChange *change, const char *hint);
+static bool has_a_row_now(Relation layer, Relation key, ScanKey sought, TransactionId *deleted_by);
 
 RowbranchKeyChange *
 rowbranch_change_of_a_key(Relation table, AttrNumber attnum, Oid new_type, int32 new_type_modifier, Oid new_collation)
@@ -269,4 +274,67 @@ rowbranch_end_finding(RowbranchKeyFinder *finder)
 	index_endscan(finder->scan);
 	ExecDropSingleTupleTableSlot(finder->found);
 	index_close(finder->key, NoLock);
+}
+
+Datum
+rowbranch_has_left_its_source(PG_FUNCTION_ARGS)
+{
+	ModifyTableState *writer = rowbranch_statement.writer;
+	Oid			layer_oid = PG_GETARG_OID(0);
+	int			key_columns = PG_NARGS() - 1;
+	Relation	layer;
+	Relation	key;
+	ScanKeyData sought[INDEX_MAX_KEYS];
+	TransactionId deleted_by;
+	bool		is_in_the_layer;
+
+	if (writer == NULL ? !rowbranch_writes_are_copies || !rowbranch_is_layer(layer_oid) : RelationGetRelid(writer->resultRelInfo->ri_RelationDesc) != layer_oid)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("function %s is called only by a write on a branch", format_procedure(fcinfo->flinfo->fn_oid))));
+	layer = table_open(layer_oid, AccessShareLock);
+	key = index_open(RelationGetPrimaryKeyIndex(layer, false), AccessShareLock);
+	for (int position = 0; position < Max(key_columns, IndexRelationGetNumberOfKeyAttributes(key)); position++)
+	{
+		Oid			input;
+
+		if (position >= key_columns || position >= IndexRelationGetNumberOfKeyAttributes(key) || PG_ARGISNULL(position + 1) ||
+			get_fn_expr_argtype(fcinfo->flinfo, position + 1) != get_atttype(layer_oid, key->rd_index->indkey.values[position]))
+			ereport(ERROR,
+					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+					 errmsg("function %s was given no key of \"%s\"", format_procedure(fcinfo->flinfo->fn_oid), RelationGetRelationName(layer))));
+		input = key->rd_opcintype[position];
+		ScanKeyEntryInitialize(&sought[position], 0, position + 1, BTEqualStrategyNumber, input, key->rd_indcollation[position],
+							   get_opcode(get_opfamily_member(key->rd_opfamily[position], input, input, BTEqualStrategyNumber)), PG_GETARG_DATUM(position + 1));
+	}
+	while (!(is_in_the_layer = has_a_row_now(layer, key, sought, &deleted_by)) && TransactionIdIsValid(deleted_by))
+		XactLockTableWait(deleted_by, NULL, NULL, XLTW_None);
+	index_close(key, NoLock);
+	table_close(layer, NoLock);
+	PG_RETURN_BOOL(is_in_the_layer);
+}
+
+static bool
+has_a_row_now(Relation layer, Relation key, ScanKey sought, TransactionId *deleted_by)
+{
+	int			key_columns = IndexRelationGetNumberOfKeyAttributes(key);
+	TupleTableSlot *found = table_slot_create(layer, NULL);
+	SnapshotData as_it_stands;
+	IndexScanDesc scan;
+	bool		is_there = false;
+
+	*deleted_by = InvalidTransactionId;
+	InitDirtySnapshot(as_it_stands);
+	scan = index_beginscan(layer, key, &as_it_stands, NULL, key_columns, 0);
+	index_rescan(scan, sought, key_columns, NULL, 0);
+	while (index_getnext_slot(scan, ForwardScanDirection, found))
+	{
+		if (!TransactionIdIsValid(as_it_stands.xmin))
+			is_there = is_there || !rowbranch_is_of_a_hidden_row(layer, &found->tts_tid);
+		else if (rowbranch_is_dead(found))
+			*deleted_by = as_it_stands.xmin;
+	}
+	index_endscan(scan);
+	ExecDropSingleTupleTableSlot(found);
+	return is_there;
 }

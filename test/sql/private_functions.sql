@@ -130,6 +130,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('goes_by_name',                'extension body only'),
   ('has_another_owner',           'extension body only'),
   ('has_column_made_from_tableoid', 'extension body only'),
+  ('has_left_its_source',         'open to every role'),
   ('has_pending_trigger_events',  'extension body only'),
   ('has_rows_died_after',         'extension body only'),
   ('has_rows_of',                 'extension body only'),

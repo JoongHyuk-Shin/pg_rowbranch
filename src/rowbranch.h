@@ -286,6 +286,7 @@ extern void rowbranch_note_moved_row(EState *estate, Oid layer_oid, TupleTableSl
 extern Oid	rowbranch_function_named(const char *function_name, Oid *argument_types, int argument_count);
 extern TupleTableSlot *rowbranch_each_row_to_claim(PlanState *rows);
 extern void rowbranch_take_out_the_hidden_rows(EState *estate);
+extern bool rowbranch_is_of_a_hidden_row(Relation layer, ItemPointer place);
 extern Expr *rowbranch_ask_whether_the_key_is_in_the_way(Oid layer_oid, Index row_index, bool key_is_the_target);
 extern Expr *rowbranch_ask_whether_the_policies_let_it_pass(Oid layer_oid, Index row_index, int nth_check);
 extern bool rowbranch_relay_is_under_way(void);
@@ -317,6 +318,7 @@ extern Trigger *rowbranch_copy_trigger(Relation table, Oid trigger_oid);
 extern bool rowbranch_trigger_may_assign(Oid table_oid);
 extern void rowbranch_refuse_to_move_keys_under_triggers(Oid table_oid);
 extern void rowbranch_silence_triggers(EState *estate);
+extern void rowbranch_go_behind_the_triggers(void);
 extern bool rowbranch_call_before_row_triggers(RowbranchRowEvent *event, HeapTuple *replaced);
 extern void rowbranch_call_after_row_trigger(RowbranchRowEvent *event, Trigger *trigger);
 extern ValueWatched *rowbranch_watch_the_value(Relation table, Oid index_oid, ModifyTableState *writer);
