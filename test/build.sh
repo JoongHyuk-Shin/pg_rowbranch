@@ -5155,7 +5155,7 @@ BEGIN
 			rowbranch_keep' NEW='if (false)
 			rowbranch_keep' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
   storage_heard_of)
-    OLD='if (!rowbranch_is_keeping_in_step() || !is_about_the_storage(statement))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+    OLD='if (!rowbranch_is_keeping_in_step() || !rowbranch_is_about_the_storage(statement))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
   storage_heard_of_as_it_is_rewritten)
     OLD='	rowbranch_quiet_event_triggers();
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
@@ -5171,7 +5171,7 @@ BEGIN
   view_of_a_branch_heard_of)
     OLD='strcmp(relation->schemaname, "rowbranch") == 0' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
   statement_of_a_function_not_heard_of)
-    OLD='|| !is_about_the_storage(statement))' NEW='|| false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+    OLD='|| !rowbranch_is_about_the_storage(statement))' NEW='|| false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
   own_statement_about_the_storage_not_heard_of)
     OLD='if (!rowbranch_is_keeping_in_step() || ' NEW='if (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
   storage_dropped_without_event_triggers)
@@ -7299,6 +7299,8 @@ BEGIN
     OLD='if (is_own_version && !rowbranch_this_transaction_pinned_after(0))' NEW='if (!rowbranch_this_transaction_pinned_after(0))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   history_not_searched_after_a_tag_of_this_transaction)
     OLD='if (is_own_version && !rowbranch_this_transaction_pinned_after(0))' NEW='if (is_own_version)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  table_changed_by_a_function_while_another_is_followed)
+    OLD='	if (another_statement_ended)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

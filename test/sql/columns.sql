@@ -996,6 +996,43 @@ RESET min_parallel_table_scan_size;
 SELECT rowbranch.drop_branch('beside_built');
 DROP TABLE built;
 DROP FUNCTION folded_by_a_query(text);
+CREATE TABLE folding (id integer PRIMARY KEY, v text);
+CREATE TABLE exchanging (id integer PRIMARY KEY, a text, b text);
+CREATE FUNCTION run_once(statement text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    IF current_setting('test.has_run', true) = 'no' AND to_regclass('public.has_run') IS NULL THEN
+        CREATE TABLE public.has_run ();
+        EXECUTE statement;
+    END IF;
+END
+$$;
+CREATE FUNCTION folded_beside_ddl(v text) RETURNS text LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+    IF v = 'of the branch' THEN
+        PERFORM public.run_once(current_setting('test.statement', true));
+    END IF;
+    RETURN lower(v);
+END
+$$;
+SELECT rowbranch.enable('folding'), rowbranch.enable('exchanging'), rowbranch.create_branch('beside_ddl');
+SET rowbranch.branch = 'beside_ddl';
+INSERT INTO folding VALUES (1, 'of the branch');
+INSERT INTO exchanging VALUES (1, 'written as a', 'written as b');
+RESET rowbranch.branch;
+SET test.has_run = 'no';
+SET test.statement = 'ALTER TABLE public.exchanging RENAME a TO c; ALTER TABLE public.exchanging RENAME b TO a; ALTER TABLE public.exchanging RENAME c TO b';
+CREATE UNIQUE INDEX folding_beside_ddl ON folding (folded_beside_ddl(v));
+ALTER TABLE folding ADD CHECK (folded_beside_ddl(v) <> '');
+SET test.statement = 'CREATE INDEX exchanging_a ON public.exchanging (a)';
+CREATE UNIQUE INDEX folding_beside_an_index ON folding (folded_beside_ddl(v));
+SELECT to_regclass('has_run') AS has_run, count(*) AS copies_of_the_index_made_meanwhile FROM copies WHERE of_table = 'exchanging'::regclass AND made_as LIKE '%(a)%';
+SELECT rowbranch.merge('beside_ddl');
+SELECT id, a, b FROM exchanging;
+SELECT rowbranch.drop_branch('beside_ddl');
+RESET test.has_run;
+RESET test.statement;
+DROP TABLE folding, exchanging, has_run;
+DROP FUNCTION folded_beside_ddl(text), run_once(text);
 \set VERBOSITY default
 CREATE UNIQUE INDEX CONCURRENTLY singled_upper ON singled (upper(note));
 \set VERBOSITY terse

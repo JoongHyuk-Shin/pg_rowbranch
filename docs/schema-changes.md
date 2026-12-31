@@ -221,6 +221,8 @@ A volatile function in `USING` is called for each kept version of a row, so a ro
 
 None of these functions can drop a branch that wrote rows of the table, or run a `merge_from` that lets go of such rows.
 
+A function that `ALTER TABLE` or `CREATE INDEX` calls for the rows of the branches, as one in an index, an exclusion constraint or a `CHECK`, cannot change the columns of an enabled table, its `NOT NULL`, `CHECK` and foreign key constraints or its triggers, be it the same table or another. The statement raises `0A000` and names the table. Change that table in a statement of its own.
+
 ## ALTER TABLE in a session on a branch
 
 An `ALTER TABLE` that adds, changes, validates or drops a column or a constraint, attaches or detaches a partition or sets a property of the table runs on `main` from a session on a branch or a tag. So does what it calls: a function in a `DEFAULT`, a `CHECK` or a `USING`, and the event triggers of the statement.

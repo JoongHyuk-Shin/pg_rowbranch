@@ -377,6 +377,7 @@ extern void rowbranch_bring_in_step(void);
 extern void rowbranch_run_the_gate_behind(Node *statement);
 extern void rowbranch_keep_a_rewrite_from_branches(Oid table_oid);
 extern int	rowbranch_keep_event_triggers_from_the_storage(Node *statement);
+extern bool rowbranch_is_about_the_storage(Node *statement);
 extern void rowbranch_quiet_event_triggers(void);
 extern void rowbranch_begin_standing_in(RowbranchStandIn *stand_in, Node *statement);
 extern void rowbranch_do_what_event_triggers_do(Node *statement);

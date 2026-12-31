@@ -28,6 +28,7 @@ PG_FUNCTION_INFO_V1(rowbranch_keep_in_step_ahead_of_a_branch);
 PG_FUNCTION_INFO_V1(rowbranch_make_view_of_a_branch);
 
 static bool keeping_in_step = false;
+static bool another_statement_ended = false;
 static TransactionId rows_without_history_since = InvalidTransactionId;
 
 static bool takes_a_partition_off(Node *statement);
@@ -54,6 +55,7 @@ rowbranch_keep_in_step(PG_FUNCTION_ARGS)
 void
 rowbranch_run_the_gate_behind(Node *statement)
 {
+	another_statement_ended |= keeping_in_step && !rowbranch_is_about_the_storage(statement);
 	run_the_gate(false, !takes_a_partition_off(statement));
 }
 
@@ -208,8 +210,11 @@ bring_in_step(bool ahead_of_a_branch, bool may_add_a_key)
 	Oid			argument_types[2] = {BOOLOID, BOOLOID};
 	Datum		arguments[2] = {BoolGetDatum(ahead_of_a_branch), BoolGetDatum(may_add_a_key)};
 
+	another_statement_ended = false;
 	rowbranch_follow_what_is_drawn();
 	rowbranch_call_as_the_owner_of_the_schema("bring_in_step", 2, argument_types, arguments);
+	if (another_statement_ended)
+		rowbranch_call_as_the_owner_of_the_schema("refuse_what_changed_meanwhile", 0, NULL, NULL);
 }
 
 static void

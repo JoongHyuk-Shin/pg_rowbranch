@@ -26,7 +26,6 @@
 
 RowbranchStandIn *rowbranch_standing_in = NULL;
 
-static bool is_about_the_storage(Node *statement);
 static bool fires_event_triggers(Node *statement);
 static bool is_gate_switched_on(void);
 static Oid	table_rewritten_into(Oid relation_oid);
@@ -38,7 +37,7 @@ rowbranch_keep_event_triggers_from_the_storage(Node *statement)
 {
 	int			settings_level;
 
-	if (!rowbranch_is_keeping_in_step() || !is_about_the_storage(statement))
+	if (!rowbranch_is_keeping_in_step() || !rowbranch_is_about_the_storage(statement))
 		return 0;
 	settings_level = NewGUCNestLevel();
 	rowbranch_quiet_event_triggers();
@@ -51,8 +50,8 @@ rowbranch_quiet_event_triggers(void)
 	(void) set_config_option("event_triggers", "off", PGC_SUSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 }
 
-static bool
-is_about_the_storage(Node *statement)
+bool
+rowbranch_is_about_the_storage(Node *statement)
 {
 	RangeVar   *relation = NULL;
 
