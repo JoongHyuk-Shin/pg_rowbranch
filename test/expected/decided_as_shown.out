@@ -54,7 +54,7 @@ SELECT session_row AS mine, branch_row AS theirs FROM rowbranch.conflicts_from('
 SELECT rowbranch.resolve('main', 'offer', '{"id": 1}', 'theirs', :'mine', :'theirs');
 ERROR:  row {"id": 1} of table public.offer is not in conflict between "b" and "main" with the rows given
 HINT:  rowbranch.conflicts_from('main') lists the rows in conflict as they are now.
-CONTEXT:  PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 88 at RAISE
+CONTEXT:  PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 89 at RAISE
 SQL statement "SELECT rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, pk, keep, caller, caller_path, ARRAY[session_row, branch_row])"
 PL/pgSQL function rowbranch.resolve_body(text,regclass,jsonb,text,jsonb,jsonb,oid,text) line 3 at PERFORM
 \set VERBOSITY terse
@@ -239,6 +239,61 @@ SELECT decided(8, 'mine');
  RB412
 (1 row)
 
+\echo == a row taken from the other side since it was listed is taken already, and nothing in it is new to the one who decides
+== a row taken from the other side since it was listed is taken already, and nothing in it is new to the one who decides
+RESET rowbranch.branch;
+CREATE TABLE crate (id integer PRIMARY KEY, place text, note text);
+CREATE TABLE jar (id integer PRIMARY KEY, crate integer REFERENCES crate ON DELETE CASCADE, note text);
+CREATE TABLE lid (id integer PRIMARY KEY, crate integer REFERENCES crate ON DELETE SET NULL, note text);
+INSERT INTO crate SELECT n, 'made' FROM generate_series(1, 6) AS n;
+INSERT INTO jar VALUES (21, 1), (22, 1);
+INSERT INTO lid VALUES (31, 1);
+SELECT rowbranch.enable('crate'), rowbranch.enable('jar'), rowbranch.enable('lid');
+ enable | enable | enable 
+--------+--------+--------
+        |        | 
+(1 row)
+
+DELETE FROM crate WHERE id = 1;
+UPDATE crate SET place = 'main';
+SET rowbranch.branch = 'b';
+UPDATE crate SET place = 'b' WHERE id < 5;
+UPDATE lid SET note = 'b';
+DELETE FROM crate WHERE id > 4;
+TRUNCATE listed;
+INSERT INTO listed SELECT * FROM rowbranch.conflicts_from('main') WHERE tbl <> 'offer'::regclass;
+SELECT tbl, pk, columns, rowbranch.resolve('main', tbl, pk, 'theirs', session_row, branch_row) FROM listed WHERE tbl <> 'crate'::regclass OR pk = '{"id": 1}' ORDER BY tbl::oid, pk;
+  tbl  |     pk     | columns | resolve 
+-------+------------+---------+---------
+ crate | {"id": 1}  |         | 
+ jar   | {"id": 21} |         | 
+ jar   | {"id": 22} |         | 
+ lid   | {"id": 31} | {crate} | 
+(4 rows)
+
+SELECT (SELECT count(*) FROM jar) AS jars, crate, note FROM lid;
+ jars | crate | note 
+------+-------+------
+    0 |       | b
+(1 row)
+
+RESET rowbranch.branch;
+UPDATE crate SET place = 'main again' WHERE id = 3;
+SET rowbranch.branch = 'b';
+UPDATE crate SET place = 'main' WHERE id = 2;
+UPDATE crate SET place = 'main again' WHERE id = 3;
+UPDATE crate SET place = 'main', note = 'b' WHERE id = 4;
+INSERT INTO crate VALUES (5, 'main', NULL), (6, 'main', 'b');
+SELECT pk, decided((pk ->> 'id')::integer, 'mine') AS mine, decided((pk ->> 'id')::integer, 'theirs') AS theirs FROM listed WHERE tbl = 'crate'::regclass AND pk <> '{"id": 1}' ORDER BY pk;
+    pk     | mine  | theirs  
+-----------+-------+---------
+ {"id": 2} | RB412 | decided
+ {"id": 3} | RB412 | RB412
+ {"id": 4} | RB412 | RB412
+ {"id": 5} | RB412 | decided
+ {"id": 6} | RB412 | RB412
+(5 rows)
+
 \echo == a role learns nothing about a row its policies hide
 == a role learns nothing about a row its policies hide
 RESET rowbranch.branch;
@@ -293,7 +348,7 @@ SELECT rowbranch.drop_branch('b');
 (1 row)
 
 DROP FUNCTION decided(integer, text), decisions_kept(), guessed(integer, integer);
-DROP TABLE listed, offer;
+DROP TABLE listed, offer, jar, lid, crate;
 DROP OWNED BY regress_rb_guesser;
 DROP ROLE regress_rb_guesser;
 \echo == a virtual column that cannot be computed for a row is left out of that row, and the others are shown

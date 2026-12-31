@@ -2453,7 +2453,17 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   decision_taken_back_without_a_look_at_the_rows_given)
     in_function decide_between 'IF NOT rowbranch.is_policed(tbl, caller) AND rows_shown IS NULL THEN' 'IF NOT rowbranch.is_policed(tbl, caller) THEN' ;;
   row_given_that_left_the_conflicts_refused_as_a_wrong_key)
-    in_function decide_between 'IF NOT FOUND AND rows_shown IS NULL THEN' 'IF NOT FOUND THEN' ;;
+    in_function decide_between 'ELSIF rows_shown IS NULL THEN' 'ELSE' ;;
+  row_taken_along_refused_with_the_rows_given)
+    in_function decide_between "CASE WHEN keep = 'theirs' THEN rowbranch.key" "CASE WHEN keep = 'theirs' AND rows_shown IS NULL THEN rowbranch.key" ;;
+  row_taken_from_another_row_than_the_one_given)
+    in_function is_taken_as_shown_sql ' AND %1$s AND CASE' ' AND (true OR %1$s) AND CASE' ;;
+  row_taken_and_changed_beside_the_one_given)
+    in_function is_taken_as_shown_sql 'ELSE coalesce(' 'ELSE true OR coalesce(' ;;
+  row_taken_in_some_columns_refused_with_the_rows_given)
+    in_function is_taken_as_shown_sql ' || array_remove(ARRAY[%5$s], NULL)' '' ;;
+  row_written_back_refused_with_the_rows_given)
+    in_function is_taken_as_shown_sql 'coalesce(rows_shown[1], rows_shown[2])' 'rows_shown[1]' ;;
   row_deleted_since_taken_as_the_row_given)
     in_function is_side_shown_sql 'THEN %2$L::jsonb IS NULL' 'THEN true' ;;
   row_written_since_taken_as_the_deleted_one_given)
@@ -6075,15 +6085,13 @@ BEGIN
   row_changed_after_it_was_written_back_taken_for_taken)
     in_function key_of_the_row_taken 'x.rb_parent, %s FROM (%s) x) y' 'x.rb_parent, true OR %s FROM (%s) x) y' ;;
   row_given_up_kept_without_an_error)
-    in_function decide_between "CASE WHEN keep = 'theirs' THEN rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path) END" 'rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path)' ;;
+    in_function decide_between "CASE WHEN keep = 'theirs' THEN rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path, rows_shown) END" 'rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path, rows_shown)' ;;
   decision_left_standing_beside_a_row_taken_since)
     in_function decide_between 'd.pk = key_given AND NOT d.is_written_back;
             RETURN;
-        END IF;
-        RAISE' 'false;
+        ELSIF' 'false;
             RETURN;
-        END IF;
-        RAISE' ;;
+        ELSIF' ;;
   rows_changed_alike_told_to_a_role_that_a_policy_keeps_them_from)
     in_function key_of_the_row_taken 'WHERE CASE WHEN %s THEN y.rb_taken' 'WHERE CASE WHEN true OR %s THEN y.rb_taken' ;;
   undecided_forgets_a_row_written_back)

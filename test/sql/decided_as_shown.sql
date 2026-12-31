@@ -128,6 +128,34 @@ ALTER TABLE offer ADD COLUMN added integer;
 SET rowbranch.branch = 'b';
 SELECT decided(8, 'mine');
 
+\echo == a row taken from the other side since it was listed is taken already, and nothing in it is new to the one who decides
+RESET rowbranch.branch;
+CREATE TABLE crate (id integer PRIMARY KEY, place text, note text);
+CREATE TABLE jar (id integer PRIMARY KEY, crate integer REFERENCES crate ON DELETE CASCADE, note text);
+CREATE TABLE lid (id integer PRIMARY KEY, crate integer REFERENCES crate ON DELETE SET NULL, note text);
+INSERT INTO crate SELECT n, 'made' FROM generate_series(1, 6) AS n;
+INSERT INTO jar VALUES (21, 1), (22, 1);
+INSERT INTO lid VALUES (31, 1);
+SELECT rowbranch.enable('crate'), rowbranch.enable('jar'), rowbranch.enable('lid');
+DELETE FROM crate WHERE id = 1;
+UPDATE crate SET place = 'main';
+SET rowbranch.branch = 'b';
+UPDATE crate SET place = 'b' WHERE id < 5;
+UPDATE lid SET note = 'b';
+DELETE FROM crate WHERE id > 4;
+TRUNCATE listed;
+INSERT INTO listed SELECT * FROM rowbranch.conflicts_from('main') WHERE tbl <> 'offer'::regclass;
+SELECT tbl, pk, columns, rowbranch.resolve('main', tbl, pk, 'theirs', session_row, branch_row) FROM listed WHERE tbl <> 'crate'::regclass OR pk = '{"id": 1}' ORDER BY tbl::oid, pk;
+SELECT (SELECT count(*) FROM jar) AS jars, crate, note FROM lid;
+RESET rowbranch.branch;
+UPDATE crate SET place = 'main again' WHERE id = 3;
+SET rowbranch.branch = 'b';
+UPDATE crate SET place = 'main' WHERE id = 2;
+UPDATE crate SET place = 'main again' WHERE id = 3;
+UPDATE crate SET place = 'main', note = 'b' WHERE id = 4;
+INSERT INTO crate VALUES (5, 'main', NULL), (6, 'main', 'b');
+SELECT pk, decided((pk ->> 'id')::integer, 'mine') AS mine, decided((pk ->> 'id')::integer, 'theirs') AS theirs FROM listed WHERE tbl = 'crate'::regclass AND pk <> '{"id": 1}' ORDER BY pk;
+
 \echo == a role learns nothing about a row its policies hide
 RESET rowbranch.branch;
 UPDATE offer SET note = 'main' WHERE id IN (13, 14);
@@ -163,7 +191,7 @@ RESET ROLE;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('b');
 DROP FUNCTION decided(integer, text), decisions_kept(), guessed(integer, integer);
-DROP TABLE listed, offer;
+DROP TABLE listed, offer, jar, lid, crate;
 DROP OWNED BY regress_rb_guesser;
 DROP ROLE regress_rb_guesser;
 

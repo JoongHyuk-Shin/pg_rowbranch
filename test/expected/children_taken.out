@@ -414,7 +414,7 @@ ERROR:  rowbranch.resolve() does not take a row of table "guest" from the other 
 HINT:  Decide it with 'mine', and write the row by hand afterwards.
 CONTEXT:  PL/pgSQL function rowbranch.refuse_a_reference_with_a_period(regclass,boolean,text[]) line 7 at RAISE
 SQL statement "SELECT rowbranch.refuse_a_reference_with_a_period(tbl, met.inserts, met.updated)"
-PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 114 at PERFORM
+PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 115 at PERFORM
 SQL statement "SELECT rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, pk, keep, caller, caller_path)"
 PL/pgSQL function rowbranch.resolve_body(text,regclass,jsonb,text,oid,text) line 3 at PERFORM
 \set VERBOSITY terse

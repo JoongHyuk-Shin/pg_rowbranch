@@ -4461,13 +4461,14 @@ BEGIN
                CASE WHEN rows_shown IS NULL THEN 'true'
                     ELSE rowbranch.is_side_shown_sql(tbl, 'rb_one.' || mine, rows_shown[1]) || ' AND ' || rowbranch.is_side_shown_sql(tbl, 'rb_one.' || theirs, rows_shown[2]) END),
                caller_path, true) AS found(c1 boolean, c2 boolean, c3 text[], c4 jsonb, c5 boolean, c6 jsonb, c7 boolean, c8 text[]);
-    IF NOT FOUND AND rows_shown IS NULL THEN
-        key_given := CASE WHEN keep = 'theirs' THEN rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path) END;
+    IF NOT FOUND THEN
+        key_given := CASE WHEN keep = 'theirs' THEN rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path, rows_shown) END;
         IF key_given IS NOT NULL THEN
             DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = key_given AND NOT d.is_written_back;
             RETURN;
+        ELSIF rows_shown IS NULL THEN
+            RAISE EXCEPTION 'row % of table % is not in conflict between "%" and "%"', pk, tbl, taker, giver USING ERRCODE = 'RB400';
         END IF;
-        RAISE EXCEPTION 'row % of table % is not in conflict between "%" and "%"', pk, tbl, taker, giver USING ERRCODE = 'RB400';
     END IF;
     PERFORM rowbranch.require_the_rights_to_write(tbl, caller, met.deletes, met.inserts, met.updated);
     IF met.is_kept_from_the_role THEN
@@ -4528,17 +4529,27 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.key_of_the_row_taken(tbl regclass, compared rowbranch.branch_list, taker text, giver text, pk jsonb, caller oid, caller_path text) RETURNS jsonb
+CREATE FUNCTION rowbranch.key_of_the_row_taken(tbl regclass, compared rowbranch.branch_list, taker text, giver text, pk jsonb, caller oid, caller_path text, rows_shown jsonb[]) RETURNS jsonb
 LANGUAGE sql STABLE AS $$
     SELECT found.recorded_key FROM rowbranch.rows_as(caller, format(
         'SELECT %s FROM (SELECT %s, x.rb_was, x.rb_now, x.rb_parent, CASE WHEN x.rb_now IS NOT DISTINCT FROM NULL OR x.rb_parent IS NOT DISTINCT FROM NULL'
         ' THEN x.rb_now IS NOT DISTINCT FROM NULL AND x.rb_parent IS NOT DISTINCT FROM NULL ELSE %s END AS rb_taken FROM (%s) x'
-        ' UNION ALL SELECT %s, x.rb_was, x.rb_now, x.rb_parent, %s FROM (%s) x) y WHERE CASE WHEN %s THEN y.rb_taken%s ELSE false END LIMIT 1',
+        ' UNION ALL SELECT %s, x.rb_was, x.rb_now, x.rb_parent, %s FROM (%s) x) y WHERE CASE WHEN %s THEN y.rb_taken%s%s ELSE false END LIMIT 1',
         rowbranch.recorded_key_sql(tbl, 'y'), rowbranch.key_list(tbl, 'x.%I', ', '),
         rowbranch.each_column_sql(tbl, 'rowbranch.same_values(ROW(%1$s), ROW(%3$s)) AND NOT rowbranch.same_values(ROW(%1$s), ROW(%2$s))', ' OR ', '(x.rb_parent).%I', '(x.rb_was).%I', '(x.rb_now).%I', rowbranch.columns_by_rule(tbl, false)),
         rowbranch.changes_sql(tbl, compared, true), rowbranch.key_list(tbl, 'x.%I', ', '), rowbranch.has_values_of_sql(tbl, 'x.rb_now', 'x.rb_parent'),
         rowbranch.changes_of_a_side_sql(tbl, compared, compared.source, NULL, NULL, rowbranch.keys_decided_sql(tbl, taker, giver, true)),
-        rowbranch.are_seen_sql(tbl, caller, ARRAY['y.rb_was', 'y.rb_now', 'y.rb_parent']), rowbranch.is_the_row_sql(tbl, 'y', pk)), caller_path, true, past_policies => true) AS found(recorded_key jsonb)
+        rowbranch.are_seen_sql(tbl, caller, ARRAY['y.rb_was', 'y.rb_now', 'y.rb_parent']), rowbranch.is_the_row_sql(tbl, 'y', pk),
+        CASE WHEN rows_shown IS NOT NULL
+             THEN rowbranch.is_taken_as_shown_sql(tbl, CASE taker WHEN compared.name THEN 'y.rb_now' ELSE 'y.rb_parent' END, CASE taker WHEN compared.name THEN 'y.rb_parent' ELSE 'y.rb_now' END, rows_shown)
+        END), caller_path, true, past_policies => true) AS found(recorded_key jsonb)
+$$;
+
+CREATE FUNCTION rowbranch.is_taken_as_shown_sql(tbl regclass, mine text, theirs text, rows_shown jsonb[]) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT format(' AND %1$s AND CASE WHEN %2$s IS NOT DISTINCT FROM NULL THEN true ELSE coalesce(rowbranch.is_row_shown(%2$s, %3$L::jsonb, %4$L::text[] || array_remove(ARRAY[%5$s], NULL)), false) END',
+                  rowbranch.is_side_shown_sql(tbl, theirs, rows_shown[2]), mine, coalesce(rows_shown[1], rows_shown[2]), rowbranch.columns_by_rule(tbl, true),
+                  rowbranch.each_column_sql(tbl, 'CASE WHEN rowbranch.same_values(ROW(%1$s), ROW(%3$s)) THEN %4$s END', ', ', '(' || mine || ').%I', '(y.rb_was).%I', '(' || theirs || ').%I'))
 $$;
 
 CREATE FUNCTION rowbranch.refuse_the_row_for_another_parent(tbl regclass, compared rowbranch.branch_list, row_of_the_giver text, taker text, giver text, inserts boolean, updated text[],
