@@ -888,13 +888,22 @@ is_row_there(ForeignKey *key, Datum *values)
 	Oid			caller;
 	int			caller_context;
 	uint64		rows_found;
+	SPIPlanPtr	check;
+	Snapshot	now = InvalidSnapshot;
+	Snapshot	of_the_transaction = InvalidSnapshot;
 
 	GetUserIdAndSecContext(&caller, &caller_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_relation(key->form->confrelid),
 						   caller_context | SECURITY_LOCAL_USERID_CHANGE | SECURITY_NOFORCE_RLS);
 	if (SPI_connect() != SPI_OK_CONNECT)
 		elog(ERROR, "SPI_connect failed");
-	if (SPI_execute_plan(check_of_the_key(key), values, NULL, false, 1) != SPI_OK_SELECT)
+	check = check_of_the_key(key);
+	if (IsolationUsesXactSnapshot() && get_rel_relkind(key->form->confrelid) == RELKIND_PARTITIONED_TABLE)
+	{
+		now = GetLatestSnapshot();
+		of_the_transaction = GetTransactionSnapshot();
+	}
+	if (SPI_execute_snapshot(check, values, NULL, now, of_the_transaction, false, false, 1) != SPI_OK_SELECT)
 		elog(ERROR, "could not check foreign key \"%s\"", NameStr(key->form->conname));
 	rows_found = SPI_processed;
 	SPI_finish();

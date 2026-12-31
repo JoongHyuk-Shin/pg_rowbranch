@@ -51,8 +51,12 @@ beside() {
 beside begin "delete from trip where id = 1" "" commit "alter table town detach partition town_1" "" "ERROR:  23503"
 beside begin "delete from trip where id = 2" "" commit "alter table town detach partition town_2 concurrently" "" "ERROR:  23503"
 beside begin "select rowbranch.create_branch('late')" "delete from trip where id = 3" commit "alter table town detach partition town_3" "" "ERROR:  23503"
+at_an_old_snapshot="begin isolation level repeatable read; set local rowbranch.branch = 'b'"
+beside "$at_an_old_snapshot" "select from town" "" "insert into plain_trip values (4, 41)" "alter table town detach partition town_4 concurrently" "ERROR:  23503" ""
+q -c "alter table town attach partition town_4 for values from (40) to (50)"
+beside "$at_an_old_snapshot" "select from town" "" "insert into trip values (4, 41)" "alter table town detach partition town_4 concurrently" "ERROR:  23503" ""
 orphans=$(for branch in main b late; do q -c "set rowbranch.branch = '$branch'" -c "select '$branch:' || count(*) from trip t where not exists (select 1 from town where id = t.town_id)"; done | tr '\n' ' ')
 partitions=$(q -c "select count(*) from pg_inherits where inhparent = 'town'::regclass")
 dropdb "$db"
-echo "partitions: a partition taken off beside a write and a new branch: wrong=$wrong orphans=${orphans% } partitions=$partitions"
+echo "partitions: a partition taken off beside a write, a new branch and an old snapshot: wrong=$wrong orphans=${orphans% } partitions=$partitions"
 if [ "$wrong" = 0 ] && [ "$orphans" = "main:0 b:0 late:0 " ] && [ "$partitions" = 3 ]; then echo "partitions: PASS"; else echo "partitions: FAIL"; exit 1; fi

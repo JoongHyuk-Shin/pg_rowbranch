@@ -5266,6 +5266,8 @@ BEGIN
   altered_table_not_told_again_behind_one_inside)
     OLD='	altered_by_the_statement = ((BranchSetting *) extra)->altered_oid;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_to_a_partitioned_table_checked_at_an_old_snapshot)
+    OLD='if (IsolationUsesXactSnapshot() && get_rel_relkind(key->form->confrelid) == RELKIND_PARTITIONED_TABLE)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
