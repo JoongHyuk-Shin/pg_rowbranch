@@ -94,7 +94,9 @@ static void remember_kept_rows(KeptRows *kept);
 static void forget_kept_rows(void *kept);
 static TableReads table_reads_asked_for(bool past_policies, bool past_rights);
 static TupleDesc run_as(Oid running_role, const char *statement, const char *path_to_run_under, bool read_only, TableReads table_reads, Tuplestorestate *into,
-						MemoryContext into_context);
+						MemoryContext into_context, const char *way_on);
+static void run_and_tell_the_way_on(const char *statement, SPIExecuteOptions *options, const char *way_on);
+static void leave_the_statement_out(ErrorData *raised, const char *statement, const char *way_on);
 static void name_kept_rows(void);
 static void note_columns(DestReceiver *self, int operation, TupleDesc columns);
 static bool put_row(TupleTableSlot *row, DestReceiver *self);
@@ -371,7 +373,8 @@ rowbranch_rows_as(PG_FUNCTION_ARGS)
 	PG_TRY();
 	{
 		returned = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), PG_ARGISNULL(2) ? NULL : text_to_cstring(PG_GETARG_TEXT_PP(2)),
-						  PG_GETARG_BOOL(3), table_reads_asked_for(PG_GETARG_BOOL(5), PG_GETARG_BOOL(6)), rsinfo->setResult, rsinfo->econtext->ecxt_per_query_memory);
+						  PG_GETARG_BOOL(3), table_reads_asked_for(PG_GETARG_BOOL(5), PG_GETARG_BOOL(6)), rsinfo->setResult, rsinfo->econtext->ecxt_per_query_memory,
+						  PG_ARGISNULL(7) ? NULL : text_to_cstring(PG_GETARG_TEXT_PP(7)));
 	}
 	PG_FINALLY();
 	{
@@ -393,7 +396,7 @@ rowbranch_keep_rows(PG_FUNCTION_ARGS)
 	settings_level = NewGUCNestLevel();
 	kept = new_kept_rows();
 	kept->columns = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), text_to_cstring(PG_GETARG_TEXT_PP(2)), PG_GETARG_BOOL(5),
-						   table_reads_asked_for(PG_GETARG_BOOL(3), PG_GETARG_BOOL(4)), kept->rows, kept->context);
+						   table_reads_asked_for(PG_GETARG_BOOL(3), PG_GETARG_BOOL(4)), kept->rows, kept->context, NULL);
 	AtEOXact_GUC(false, settings_level);
 	remember_kept_rows(kept);
 	PG_RETURN_TEXT_P(cstring_to_text(kept->name));
@@ -623,7 +626,8 @@ table_reads_asked_for(bool past_policies, bool past_rights)
 }
 
 static TupleDesc
-run_as(Oid running_role, const char *statement, const char *path_to_run_under, bool read_only, TableReads table_reads, Tuplestorestate *into, MemoryContext into_context)
+run_as(Oid running_role, const char *statement, const char *path_to_run_under, bool read_only, TableReads table_reads, Tuplestorestate *into, MemoryContext into_context,
+	   const char *way_on)
 {
 	RowsReceiver receiver = {.pub = {.receiveSlot = put_row,.rStartup = note_columns,.rShutdown = nothing_to_end,.rDestroy = nothing_to_end,.mydest = DestTuplestore},
 	.into = into,.into_context = into_context};
@@ -638,13 +642,7 @@ run_as(Oid running_role, const char *statement, const char *path_to_run_under, b
 		rowbranch_destination_of_a_merge = &receiver.pub;
 	PG_TRY();
 	{
-		SPI_connect();
-		name_kept_rows();
-		if (SPI_execute_extended(statement, &options) != SPI_OK_SELECT)
-			ereport(ERROR,
-					(errcode(ERRCODE_SYNTAX_ERROR),
-					 errmsg("\"%s\" is not a SELECT statement", statement)));
-		SPI_finish();
+		run_and_tell_the_way_on(statement, &options, way_on);
 	}
 	PG_FINALLY();
 	{
@@ -654,6 +652,56 @@ run_as(Oid running_role, const char *statement, const char *path_to_run_under, b
 	}
 	PG_END_TRY();
 	return receiver.columns;
+}
+
+static void
+run_and_tell_the_way_on(const char *statement, SPIExecuteOptions *options, const char *way_on)
+{
+	MemoryContext caller_context = CurrentMemoryContext;
+
+	PG_TRY();
+	{
+		SPI_connect();
+		name_kept_rows();
+		if (SPI_execute_extended(statement, options) != SPI_OK_SELECT)
+			ereport(ERROR,
+					(errcode(ERRCODE_SYNTAX_ERROR),
+					 errmsg("\"%s\" is not a SELECT statement", statement)));
+		SPI_finish();
+	}
+	PG_CATCH();
+	{
+		ErrorData  *raised;
+
+		if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION)
+			PG_RE_THROW();
+		MemoryContextSwitchTo(caller_context);
+		raised = CopyErrorData();
+		FlushErrorState();
+		leave_the_statement_out(raised, statement, way_on);
+		ReThrowError(raised);
+	}
+	PG_END_TRY();
+}
+
+static void
+leave_the_statement_out(ErrorData *raised, const char *statement, const char *way_on)
+{
+	const char *found = raised->context == NULL ? NULL : strstr(raised->context, statement);
+	const char *line = found;
+	const char *next_line;
+	const char *raised_in_taken_value;
+
+	if (found == NULL)
+		return;
+	while (line > raised->context && line[-1] != '\n')
+		line--;
+	raised_in_taken_value = strstr(raised->context, "rowbranch.taken_value(");
+	if ((raised->sqlerrcode == ERRCODE_UNIQUE_VIOLATION || raised->sqlerrcode == ERRCODE_EXCLUSION_VIOLATION) && way_on != NULL &&
+		(line == raised->context || (raised_in_taken_value != NULL && raised_in_taken_value < line && strchr(raised->context, '\n') + 1 == line)))
+		raised->hint = pstrdup(way_on);
+	next_line = strchr(found + strlen(statement), '\n');
+	raised->context = psprintf("%.*s%s", (int) (line - raised->context), raised->context, next_line == NULL ? "" : next_line + 1);
 }
 
 static void

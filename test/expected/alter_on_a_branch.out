@@ -453,21 +453,26 @@ INSERT INTO stay VALUES (1, 11);
 ALTER TABLE town DETACH PARTITION town_2;
 ERROR:  removing partition "town_2" violates foreign key constraint "trip_town_id_fkey_2"
 DETAIL:  Branch "w" reads such a row.
+HINT:  In a session on "w", delete those rows of "trip" or let them reference another row.
 ALTER TABLE town DETACH PARTITION town_2 CONCURRENTLY;
 ERROR:  removing partition "town_2" violates foreign key constraint "trip_town_id_fkey_2"
 DETAIL:  Branch "w" reads such a row.
+HINT:  In a session on "w", delete those rows of "trip" or let them reference another row.
 SET rowbranch.branch = 'main';
 ALTER TABLE town DETACH PARTITION town_2;
 ERROR:  removing partition "town_2" violates foreign key constraint "trip_town_id_fkey_2"
 DETAIL:  Branch "w" reads such a row.
+HINT:  In a session on "w", delete those rows of "trip" or let them reference another row.
 ALTER TABLE town DETACH PARTITION town_2 CONCURRENTLY;
 ERROR:  removing partition "town_2" violates foreign key constraint "trip_town_id_fkey_2"
 DETAIL:  Branch "w" reads such a row.
+HINT:  In a session on "w", delete those rows of "trip" or let them reference another row.
 BEGIN;
 CREATE TABLE town_else PARTITION OF town DEFAULT;
 ALTER TABLE town DETACH PARTITION town_2;
 ERROR:  removing partition "town_2" violates foreign key constraint "trip_town_id_fkey_2"
 DETAIL:  Branch "w" reads such a row.
+HINT:  In a session on "w", delete those rows of "trip" or let them reference another row.
 ROLLBACK;
 BEGIN;
 INSERT INTO trip VALUES (2, 11);
@@ -522,6 +527,7 @@ SET rowbranch.branch = 'w';
 ALTER TABLE town DETACH PARTITION town_2;
 ERROR:  removing partition "town_2" violates foreign key constraint "trip_town_id_fkey_2"
 DETAIL:  Branch "of_w" reads such a row.
+HINT:  In a session on "of_w", delete those rows of "trip" or let them reference another row.
 \set VERBOSITY terse
 SELECT rowbranch.drop_branch('of_w');
  drop_branch 
@@ -576,14 +582,17 @@ ERROR:  insert or update on table "shire" violates foreign key constraint "plain
 DETAIL:  Key (land_id)=(2) is not present in table "plain_land".
 ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
 ERROR:  insert or update on table "shire" violates foreign key constraint "county_land_id_fkey"
-DETAIL:  Branch "w" reads such a row.
+DETAIL:  Key (land_id)=(2) is not present in table "land" on branch "w".
+HINT:  In a session on "w", call rowbranch.merge_from('main') if the row of "land" was inserted there since, or insert a row with that key.
 SET rowbranch.branch = 'main';
 ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
 ERROR:  insert or update on table "shire" violates foreign key constraint "county_land_id_fkey"
-DETAIL:  Branch "w" reads such a row.
+DETAIL:  Key (land_id)=(2) is not present in table "land" on branch "w".
+HINT:  In a session on "w", call rowbranch.merge_from('main') if the row of "land" was inserted there since, or insert a row with that key.
 ALTER TABLE county ATTACH PARTITION shire DEFAULT;
 ERROR:  insert or update on table "shire" violates foreign key constraint "county_land_id_fkey"
-DETAIL:  Branch "w" reads such a row.
+DETAIL:  Key (land_id)=(2) is not present in table "land" on branch "w".
+HINT:  In a session on "w", call rowbranch.merge_from('main') if the row of "land" was inserted there since, or insert a row with that key.
 \set VERBOSITY terse
 \echo == and is put on where PostgreSQL asks nothing of a plain table
 == and is put on where PostgreSQL asks nothing of a plain table
@@ -718,7 +727,8 @@ INSERT INTO hamlet VALUES (1, 2), (11, 1);
 \set VERBOSITY default
 ALTER TABLE hamlet_1 VALIDATE CONSTRAINT of_land;
 ERROR:  insert or update on table "hamlet_1" violates foreign key constraint "of_land"
-DETAIL:  Branch "w" reads such a row.
+DETAIL:  Key (land_id)=(2) is not present in table "land" on branch "w".
+HINT:  In a session on "w", call rowbranch.merge_from('main') if the row of "land" was inserted there since, or insert a row with that key.
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 ALTER TABLE hamlet_1 VALIDATE CONSTRAINT of_land;
 ERROR:  table alter_on_a_branch.hamlet_1, which references table alter_on_a_branch.land, enabled for branching, cannot have a foreign key added or validated in a transaction above READ COMMITTED

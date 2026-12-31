@@ -1003,6 +1003,57 @@ SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merg
 RESET rowbranch.branch;
 SELECT rows_of_a_loop('SELECT * FROM walked FOR UPDATE', $$SELECT rowbranch.merge('walking')$$) AS rows_of_main;
 SELECT rowbranch.drop_branch('under_walking'), rowbranch.drop_branch('walking'), rowbranch.drop_branch('standing');
+\echo == rows with one value under two keys: the error says how to go on, and leaves the statement of the merge out
+CREATE TABLE option_of (id integer PRIMARY KEY, owner integer, name text, CONSTRAINT one_name UNIQUE (owner, name), CONSTRAINT short CHECK (owner + length(name) < 10));
+CREATE TABLE plan (id integer PRIMARY KEY, code integer UNIQUE);
+CREATE TABLE plan_log (id integer PRIMARY KEY, code integer UNIQUE);
+CREATE TABLE plan_user (id integer PRIMARY KEY, code integer REFERENCES plan (code) ON UPDATE CASCADE);
+CREATE FUNCTION log_plan() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO plan_log VALUES (NEW.id, 1); RETURN NULL; END $$;
+CREATE TRIGGER logged AFTER UPDATE ON plan_user FOR EACH ROW EXECUTE FUNCTION log_plan();
+CREATE FUNCTION told(call text) RETURNS TABLE (told text) LANGUAGE plpgsql AS $$
+DECLARE
+    detail text;
+    hint text;
+    context text;
+BEGIN
+    EXECUTE call;
+    RETURN QUERY VALUES ('went through');
+EXCEPTION WHEN integrity_constraint_violation THEN
+    GET STACKED DIAGNOSTICS detail = PG_EXCEPTION_DETAIL, hint = PG_EXCEPTION_HINT, context = PG_EXCEPTION_CONTEXT;
+    RETURN QUERY VALUES (SQLERRM), (detail), ('hint: ' || hint),
+                        ('statement of the merge in the context: ' || (context ~ 'rowbranch_storage')::text),
+                        ('statement of a trigger in the context: ' || (context LIKE '%INSERT INTO plan_log%')::text);
+END $$;
+INSERT INTO option_of VALUES (1, 0, 'x'), (2, 5, 'y');
+INSERT INTO plan VALUES (1, 1);
+INSERT INTO plan_log VALUES (9, 1);
+SELECT count(rowbranch.enable(tbl)) FROM unnest(ARRAY['option_of', 'plan', 'plan_log', 'plan_user']::regclass[]) AS tbl;
+SELECT rowbranch.create_branch('choosing'), rowbranch.create_branch('replanning');
+INSERT INTO option_of VALUES (3, 1, 'theme');
+INSERT INTO plan_user VALUES (1, 1);
+SET rowbranch.branch = 'choosing';
+INSERT INTO option_of VALUES (4, 1, 'theme');
+SELECT * FROM told($$SELECT rowbranch.merge_from('main')$$);
+RESET rowbranch.branch;
+SELECT * FROM told($$SELECT rowbranch.merge('choosing')$$);
+SELECT * FROM told($$SELECT rowbranch.merge_from('choosing')$$) WHERE told LIKE 'hint: %';
+BEGIN;
+DELETE FROM option_of WHERE id = 3;
+SELECT * FROM told($$SELECT rowbranch.merge('choosing')$$);
+ROLLBACK;
+SET rowbranch.branch = 'choosing';
+UPDATE option_of SET name = 'color' WHERE id = 4;
+SELECT * FROM told($$SELECT rowbranch.merge_from('main')$$);
+UPDATE option_of SET name = 'blue' WHERE id = 2;
+SET rowbranch.branch = 'replanning';
+UPDATE plan SET code = 2;
+RESET rowbranch.branch;
+UPDATE option_of SET owner = 8 WHERE id = 2;
+SELECT * FROM told($$SELECT rowbranch.merge('choosing')$$);
+SELECT * FROM told($$SELECT rowbranch.merge('replanning')$$);
+SELECT rowbranch.drop_branch('choosing'), rowbranch.drop_branch('replanning');
+DROP TABLE option_of, plan_user, plan, plan_log;
+DROP FUNCTION log_plan(), told(text);
 DROP FUNCTION rows_of_a_loop(text, text);
 DROP FUNCTION waiters(text);
 \set VERBOSITY default

@@ -135,6 +135,8 @@ static const char write_inside_a_rewrite[] = "a function called while \"%s\" is 
 
 RowbranchRewrite rowbranch_rewrite = {0};
 
+PG_FUNCTION_INFO_V1(rowbranch_is_given_values_by_the_statement);
+
 static void note_the_indexes_made_deferrable(AlterTableStmt *alter);
 static RowbranchIndexMadeAgain *note_an_index(Oid index_oid, const char *taken_as);
 static char *name_given_again(Oid index_oid);
@@ -204,7 +206,7 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 	ErrorData  *raised;
 	bool		passed;
 
-	rowbranch_rewrite = (RowbranchRewrite) {.is_an_alter = true,.watch = rowbranch_rewrite.watch,.drawing = rowbranch_rewrite.drawing,
+	rowbranch_rewrite = (RowbranchRewrite) {.is_an_alter = true,.statement = alter,.watch = rowbranch_rewrite.watch,.drawing = rowbranch_rewrite.drawing,
 		.made_again_around = list_concat_copy(rowbranch_rewrite.made_again, rowbranch_rewrite.made_again_around)};
 	note_the_indexes_made_deferrable(alter);
 	if (alter->objtype != OBJECT_TABLE || !may_rewrite(alter))
@@ -263,6 +265,24 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 	}
 	PG_END_TRY();
 	rowbranch_rewrite.is_beside_the_table = false;
+}
+
+Datum
+rowbranch_is_given_values_by_the_statement(PG_FUNCTION_ARGS)
+{
+	char	   *column_name = NameStr(*PG_GETARG_NAME(0));
+
+	rowbranch_only_the_extension_body("is_given_values_by_the_statement");
+	if (rowbranch_rewrite.statement == NULL)
+		PG_RETURN_BOOL(false);
+	foreach_node(AlterTableCmd, command, rowbranch_rewrite.statement->cmds)
+	{
+		if (command->subtype == AT_AddColumn && strcmp(castNode(ColumnDef, command->def)->colname, column_name) == 0)
+			PG_RETURN_BOOL(true);
+		if ((command->subtype == AT_AlterColumnType || command->subtype == AT_SetExpression) && strcmp(command->name, column_name) == 0)
+			PG_RETURN_BOOL(true);
+	}
+	PG_RETURN_BOOL(false);
 }
 
 void
@@ -909,6 +929,7 @@ sort_new_column(Rewrite *rewrite, Relation table, AlterTableCmd *command)
 		volatility = PROVOLATILE_VOLATILE;
 	if (strncmp(column->colname, "rb_", 3) == 0)
 	{
+		rowbranch_rewrite.hint = "A name that starts with rb_ is not taken for a column of an enabled table, with or without a branch.";
 		rewrite->has_others = true;
 		return;
 	}

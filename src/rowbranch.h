@@ -169,6 +169,7 @@ typedef struct RowbranchRewrite
 	Oid			followed;
 	bool		is_an_alter;
 	bool		is_beside_the_table;
+	AlterTableStmt *statement;
 	RelFileNumber stored_in;
 	const char *hint;
 	List	   *copies_dropped;

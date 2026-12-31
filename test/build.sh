@@ -257,7 +257,7 @@ case "$mutation" in
     sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), .* FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
     grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
   statements_as_a_role_open_to_every_role)
-    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean, boolean) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
+    sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean, boolean, text) FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
     grep -c '^SELECT 1;$' pg_rowbranch--0.2.sql ;;
   unchecked_functions_open_to_every_role)
     sed -i 's/^REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), .* FROM PUBLIC;$/SELECT 1;/' pg_rowbranch--0.2.sql
@@ -1010,7 +1010,7 @@ case "$mutation" in
     sed -i 's/ FROM (SELECT \* FROM (%s) rb_read_at_the_pin OFFSET 0) at_the_pin WHERE/ FROM (SELECT * FROM (%s) rb_read_at_the_pin) at_the_pin WHERE/' pg_rowbranch--0.2.sql
     grep -c ' rb_read_at_the_pin) at_the_pin WHERE' pg_rowbranch--0.2.sql ;;
   only_the_first_branch_asked_for_a_null)
-    OLD='IS NOT false ORDER BY b.name LOOP' NEW='IS NOT false ORDER BY b.name LIMIT 1 LOOP' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='IS NOT false ORDER BY cardinality(b.layers_under), b.name LOOP' NEW='IS NOT false ORDER BY cardinality(b.layers_under), b.name LIMIT 1 LOOP' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   null_asked_of_the_rows_a_branch_reads)
     in_function refuse_null_at_a_pin 'branch.pin, NULL, true,' 'branch.pin, branch.layer, true,' ;;
   not_null_dropped_only_after_the_pins_are_asked)
@@ -1769,7 +1769,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   key_not_cast_where_the_types_agree)
     perl -0pi -e 's/(left|right)_type\.typtype = \x27p\x27 THEN/$places++; "$1_type.typtype = \x27p\x27 OR $1_type.oid = " . ($1 eq "left" ? "there" : "here") . ".atttypid THEN"/ge; print STDOUT $places == 2 ? 1 : 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   storage_dropped_meanwhile_taken_for_rows)
-    in_function refuse_rows_that_break_a_key 'coalesce(pg_relation_size(storage.layer) > 0 OR pg_relation_size(storage.history) > 0, false)' '(pg_relation_size(storage.layer) > 0 OR pg_relation_size(storage.history) > 0)' ;;
+    in_function refuse_rows_that_break_a_key 'IF pg_relation_size(storage.layer) > 0 OR pg_relation_size(storage.history) > 0 THEN' 'IF (pg_relation_size(storage.layer) > 0 OR pg_relation_size(storage.history) > 0) IS NOT false THEN' ;;
   copy_of_a_deferrable_constraint_takes_null_for_an_empty_array)
     sed -i 's/^\tforeach_node(IndexElem, element, nulls_apart)$/\tforeach_node(IndexElem, element, (List *) NIL)/' src/storage.c
     grep -c '^	foreach_node(IndexElem, element, (List \*) NIL)$' src/storage.c ;;
@@ -6898,6 +6898,48 @@ BEGIN
     OLD='RelationHasSecurityInvoker(view) ? found->roles.runs_as : view->rd_rel->relowner' NEW='view->rd_rel->relowner' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   policy_under_two_views_asked_of_the_owner_of_the_outer_one)
     OLD='RelationHasSecurityInvoker(view) ? found->roles.runs_as : ' NEW='RelationHasSecurityInvoker(view) ? found->roles.reads_as : ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  null_of_a_tag_to_be_filled)
+    in_function refuse_null_at_a_pin 'HINT = CASE WHEN branch.is_tag THEN' 'HINT = CASE WHEN false THEN' ;;
+  null_at_the_pin_to_be_filled_on_the_branch)
+    in_function refuse_null_at_a_pin 'WHEN NOT is_null_at_the_pin THEN' 'WHEN true THEN' ;;
+  null_of_the_branch_to_be_taken_from_its_source)
+    in_function refuse_null_at_a_pin 'WHEN NOT is_null_at_the_pin THEN' 'WHEN false THEN' ;;
+  null_left_on_the_branch_after_taking_untold)
+    in_function refuse_null_at_a_pin 'WHEN is_null_in_its_rows THEN' 'WHEN false THEN' ;;
+  null_of_a_column_the_statement_makes_to_be_filled)
+    in_function refuse_null_at_a_pin 'IF NOT branch.is_tag AND rowbranch.is_given_values_by_the_statement(column_name) THEN' 'IF false THEN' ;;
+  null_of_a_child_told_before_that_of_its_parent)
+    in_function refuse_null_at_a_pin 'ORDER BY cardinality(b.layers_under), b.name' 'ORDER BY b.name' ;;
+  key_of_changed_rows_to_be_kept_by_its_parent)
+    in_function refuse_rows_that_break_a_key 'is_changed_on_no_branch AND storage.relid <> held.conrelid' 'true' ;;
+  rows_of_every_branch_to_be_deleted_on_one)
+    in_function refuse_rows_that_break_a_key 'WHEN is_changed_on_no_branch THEN' 'WHEN false THEN' ;;
+  broken_key_of_a_child_told_before_that_of_its_parent)
+    in_function refuse_rows_that_break_a_key 'ORDER BY cardinality(b.layers_under), b.name' 'ORDER BY b.name' ;;
+  broken_key_shown_past_the_policies_of_its_table)
+    in_function refuse_rows_that_break_a_key 'c.oid IN (held.conrelid, held.confrelid) AND c.relrowsecurity' 'c.oid = held.confrelid AND c.relrowsecurity' ;;
+  broken_key_shown_past_the_policies_of_the_table_it_references)
+    in_function refuse_rows_that_break_a_key 'c.oid IN (held.conrelid, held.confrelid) AND c.relrowsecurity' 'c.oid = held.conrelid AND c.relrowsecurity' ;;
+  broken_key_shown_where_the_owner_passes_its_own_policies)
+    in_function refuse_rows_that_break_a_key '(c.relforcerowsecurity OR c.relowner <> referencing.relowner)' 'rowbranch.is_policed(c.oid, referencing.relowner)' ;;
+  key_dropped_without_a_word_on_how_to_change_it)
+    in_function refuse_columns_that_cannot_be_kept 'IF is_enabled THEN' 'IF false THEN' ;;
+  refusal_beside_a_branch_under_another_code)
+    in_function refuse_columns_that_cannot_be_kept 'THEN '\''0A000'\'' ELSE' 'THEN '\''RB400'\'' ELSE' ;;
+  refusal_at_an_old_snapshot_under_another_code)
+    in_function refuse_columns_that_cannot_be_kept 'OR current_setting('\''transaction_isolation'\'') NOT IN ('\''read committed'\'', '\''read uncommitted'\'')' 'OR false' ;;
+  enable_beside_a_branch_refused_under_another_code)
+    in_function refuse_columns_that_cannot_be_kept 'CASE WHEN is_enabled AND (' 'CASE WHEN true AND (' ;;
+  columns_that_cannot_be_kept_told_as_those_beside_a_branch)
+    in_function bring_in_step 'PERFORM rowbranch.refuse_columns_that_cannot_be_kept(storage.relid, storage.relid::text);' '' ;;
+  way_on_told_for_values_of_a_trigger)
+    OLD='(line == raised->context || (' NEW='(true || (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  way_on_untold_for_values_of_a_row_taken)
+    OLD='(raised_in_taken_value != NULL && ' NEW='(false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  way_on_of_values_told_for_any_constraint)
+    OLD='(raised->sqlerrcode == ERRCODE_UNIQUE_VIOLATION || raised->sqlerrcode == ERRCODE_EXCLUSION_VIOLATION) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  statement_of_a_merge_left_in_the_context)
+    OLD='(int) (line - raised->context), raised->context, next_line == NULL ? "" : next_line + 1' NEW='(int) strlen(raised->context), raised->context, ""' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

@@ -1287,6 +1287,54 @@ SELECT * FROM looked_at WHERE NOT is_looked_at ORDER BY what COLLATE "C";
 DELETE FROM changed_unseen WHERE what IN ('key', 'deferrable key');
 DROP TABLE changed_key, changed_deferrable_key;
 SELECT * FROM looked_at WHERE is_looked_at ORDER BY what COLLATE "C";
+
+\echo == a refused statement says how to go on, and that way goes through
+CREATE TABLE filled (id integer PRIMARY KEY, note text);
+INSERT INTO filled VALUES (1, 'a'), (2, 'b');
+SELECT rowbranch.enable('filled');
+ALTER TABLE filled ADD COLUMN w integer;
+SELECT rowbranch.create_tag('before_filled'), rowbranch.create_branch('filling'), rowbranch.create_branch('beneath_filling', 'filling');
+UPDATE filled SET w = 1;
+SET rowbranch.branch = 'filling';
+UPDATE filled SET note = 'c' WHERE id = 2;
+INSERT INTO filled VALUES (3, 'd');
+RESET rowbranch.branch;
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+ALTER TABLE filled ALTER COLUMN w SET NOT NULL;
+SELECT rowbranch.drop_tag('before_filled');
+ALTER TABLE filled ALTER COLUMN w SET NOT NULL;
+SET rowbranch.branch = 'filling';
+SELECT rowbranch.merge_from('main');
+ALTER TABLE filled ALTER COLUMN w SET NOT NULL;
+ALTER TABLE filled ADD COLUMN after_w integer GENERATED ALWAYS AS (w + 1) STORED;
+ALTER TABLE filled ALTER COLUMN after_w SET NOT NULL;
+ALTER TABLE filled DROP COLUMN after_w;
+UPDATE filled SET w = 3 WHERE w IS NULL;
+ALTER TABLE filled ALTER COLUMN w SET NOT NULL;
+SET rowbranch.branch = 'beneath_filling';
+SELECT rowbranch.merge_from('filling');
+RESET rowbranch.branch;
+ALTER TABLE filled ALTER COLUMN w SET NOT NULL;
+ALTER TABLE filled DROP CONSTRAINT filled_pkey;
+\echo :LAST_ERROR_SQLSTATE
+ALTER TABLE filled ADD COLUMN rb_w integer;
+ALTER TABLE filled ADD COLUMN rb_w serial;
+ALTER TABLE filled DROP CONSTRAINT filled_pkey, ADD PRIMARY KEY (id, w);
+CREATE TABLE keyless (id integer);
+SELECT rowbranch.enable('keyless');
+\echo :LAST_ERROR_SQLSTATE
+SELECT rowbranch.drop_branch('beneath_filling'), rowbranch.drop_branch('filling');
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE filled ADD COLUMN rb_w integer;
+\echo :LAST_ERROR_SQLSTATE
+ROLLBACK;
+ALTER TABLE filled DROP CONSTRAINT filled_pkey;
+\echo :LAST_ERROR_SQLSTATE
+ALTER TABLE filled ADD COLUMN rb_w integer;
+ALTER TABLE filled DROP CONSTRAINT filled_pkey, ADD PRIMARY KEY (id, w);
+\set SHOW_CONTEXT errors
+\set VERBOSITY terse
 \c :home :boot
 DROP DATABASE regress_rb_columns;
 DROP ROLE regress_rb_migrator;

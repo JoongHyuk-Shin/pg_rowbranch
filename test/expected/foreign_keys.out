@@ -299,7 +299,8 @@ RESET rowbranch.branch;
 \set SHOW_CONTEXT never
 ALTER TABLE added_child ADD CONSTRAINT added FOREIGN KEY (pid) REFERENCES added_parent;
 ERROR:  insert or update on table "added_child" violates foreign key constraint "added"
-DETAIL:  Branch "keys" reads such a row.
+DETAIL:  Key (pid)=(9) is not present in table "added_parent" on branch "keys".
+HINT:  In a session on "keys", call rowbranch.merge_from('main') if the row of "added_parent" was inserted there since, or insert a row with that key, or delete or change the rows of "added_child" that reference it.
 \set VERBOSITY terse
 ALTER TABLE added_child ADD CONSTRAINT added FOREIGN KEY (pid) REFERENCES added_parent NOT VALID;
 SET rowbranch.branch = 'keys';
@@ -508,10 +509,12 @@ SET rowbranch.branch = 'taking_1';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
 DETAIL:  Key (a, b)=(4, 1) is not present in table "taken_parent" on branch "taking_1".
+HINT:  In a session on "taking_1", delete those rows of "taken_child" or let them reference another row.
 SET rowbranch.branch = 'taking_2';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
 DETAIL:  Key (a, b)=(5, 1) is not present in table "taken_parent" on branch "taking_2".
+HINT:  Branch "taking_2" deleted that row of "taken_parent" or changed its key. Insert a row with that key there, or, in a session on "main", delete the rows of "taken_child" that reference it or let them reference another row, and merge again.
 \set VERBOSITY terse
 SET rowbranch.branch = 'taking_4';
 SELECT rowbranch.merge_from('main');
@@ -806,6 +809,7 @@ BEGIN;
 SELECT rowbranch.merge('giving');
 ERROR:  insert or update on table "left_child" violates foreign key constraint "left_child_pid_fkey"
 DETAIL:  Key (pid)=(1) is not present in table "left_parent" on branch "giving".
+HINT:  Before this call, write the missing row of "left_parent" on the branch that lacks it, or delete the rows of "left_child" that reference it.
 ROLLBACK;
 \set VERBOSITY terse
 INSERT INTO left_parent VALUES (1);
@@ -3531,6 +3535,186 @@ DROP SCHEMA policed CASCADE;
 DROP SCHEMA kinds CASCADE;
 RESET client_min_messages;
 SET search_path = keys;
+\echo == a refused enable or merge_from names the key and says how to go on, and that way goes through
+== a refused enable or merge_from names the key and says how to go on, and that way goes through
+CREATE TABLE sold (id integer PRIMARY KEY);
+INSERT INTO sold VALUES (1), (2);
+SELECT rowbranch.enable('sold'), rowbranch.create_branch('unsold');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+SET rowbranch.branch = 'unsold';
+DELETE FROM sold WHERE id = 2;
+RESET rowbranch.branch;
+CREATE TABLE sent (id integer PRIMARY KEY, sold_id integer REFERENCES sold);
+INSERT INTO sent VALUES (1, 1), (2, 2);
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SELECT rowbranch.enable('sent');
+ERROR:  insert or update on table "sent" violates foreign key constraint "sent_sold_id_fkey"
+DETAIL:  Key (sold_id)=(2) is not present in table "sold" on branch "unsold".
+HINT:  In a session on "unsold", call rowbranch.merge_from('main') if the row of "sold" was inserted there since, or insert a row with that key.
+BEGIN;
+ALTER TABLE sold OWNER TO regress_key_child_owner;
+ALTER TABLE sent OWNER TO regress_key_child_owner;
+ALTER TABLE sent ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+SELECT rowbranch.enable('sent');
+ERROR:  insert or update on table "sent" violates foreign key constraint "sent_sold_id_fkey"
+DETAIL:  Branch "unsold" reads such a row.
+HINT:  In a session on "unsold", call rowbranch.merge_from('main') if the row of "sold" was inserted there since, or insert a row with that key.
+ROLLBACK;
+BEGIN;
+ALTER TABLE sold OWNER TO regress_key_child_owner;
+ALTER TABLE sent OWNER TO regress_key_child_owner;
+ALTER TABLE sold ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+SELECT rowbranch.enable('sent');
+ERROR:  insert or update on table "sent" violates foreign key constraint "sent_sold_id_fkey"
+DETAIL:  Branch "unsold" reads such a row.
+HINT:  In a session on "unsold", call rowbranch.merge_from('main') if the row of "sold" was inserted there since, or insert a row with that key.
+ROLLBACK;
+BEGIN;
+ALTER ROLE regress_key_child_owner BYPASSRLS;
+GRANT regress_key_child_owner TO regress_key_writer;
+GRANT USAGE ON SCHEMA keys TO regress_key_writer;
+ALTER TABLE sold OWNER TO regress_key_child_owner;
+ALTER TABLE sent OWNER TO regress_key_child_owner;
+ALTER TABLE sent ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY, DROP CONSTRAINT sent_sold_id_fkey;
+SET LOCAL ROLE regress_key_writer;
+SELECT * FROM sent;
+ id | sold_id 
+----+---------
+(0 rows)
+
+ALTER TABLE sent ADD CONSTRAINT sent_sold_id_fkey FOREIGN KEY (sold_id) REFERENCES sold;
+ERROR:  insert or update on table "sent" violates foreign key constraint "sent_sold_id_fkey"
+DETAIL:  Branch "unsold" reads such a row.
+HINT:  In a session on "unsold", call rowbranch.merge_from('main') if the row of "sold" was inserted there since, or insert a row with that key.
+ROLLBACK;
+BEGIN;
+SET LOCAL rowbranch.branch = 'unsold';
+INSERT INTO sold VALUES (2);
+SELECT rowbranch.enable('sent');
+ enable 
+--------
+ 
+(1 row)
+
+ROLLBACK;
+BEGIN;
+SELECT count(rowbranch.drop_branch(name)) > 0 AS left_alone FROM (SELECT name FROM rowbranch.branches() WITH ORDINALITY WHERE name NOT IN ('main', 'unsold') ORDER BY ordinality DESC) AS others;
+ left_alone 
+------------
+ t
+(1 row)
+
+SELECT rowbranch.create_branch('beneath_unsold', 'unsold');
+ create_branch 
+---------------
+ 
+(1 row)
+
+INSERT INTO sold VALUES (3);
+UPDATE sent SET sold_id = 3 WHERE id = 2;
+SAVEPOINT before_enable;
+SELECT rowbranch.enable('sent');
+ERROR:  insert or update on table "sent" violates foreign key constraint "sent_sold_id_fkey"
+DETAIL:  Key (sold_id)=(3) is not present in table "sold" on branch "unsold".
+HINT:  In a session on "unsold", call rowbranch.merge_from('main') if the row of "sold" was inserted there since, or insert a row with that key.
+ROLLBACK TO before_enable;
+SET LOCAL rowbranch.branch = 'unsold';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          1
+(1 row)
+
+SET LOCAL rowbranch.branch = 'beneath_unsold';
+SELECT rowbranch.merge_from('unsold');
+ merge_from 
+------------
+          1
+(1 row)
+
+SELECT rowbranch.enable('sent');
+ enable 
+--------
+ 
+(1 row)
+
+ROLLBACK;
+CREATE TABLE sent_by_year (id integer, sold_id integer REFERENCES sold) PARTITION BY RANGE (id);
+CREATE TABLE sent_first (id integer, sold_id integer);
+INSERT INTO sent_first VALUES (1, 2);
+ALTER TABLE sent_by_year ATTACH PARTITION sent_first FOR VALUES FROM (1) TO (9);
+ERROR:  insert or update on table "sent_first" violates foreign key constraint "sent_by_year_sold_id_fkey"
+DETAIL:  Key (sold_id)=(2) is not present in table "sold" on branch "unsold".
+HINT:  In a session on "unsold", call rowbranch.merge_from('main') if the row of "sold" was inserted there since, or insert a row with that key.
+DROP TABLE sent_by_year, sent_first;
+TRUNCATE sent;
+SELECT rowbranch.enable('sent');
+ enable 
+--------
+ 
+(1 row)
+
+INSERT INTO sent VALUES (1, 1), (2, 2);
+SET rowbranch.branch = 'unsold';
+SELECT rowbranch.merge_from('main');
+ERROR:  insert or update on table "sent" violates foreign key constraint "sent_sold_id_fkey"
+DETAIL:  Key (sold_id)=(2) is not present in table "sold" on branch "unsold".
+HINT:  Branch "unsold" deleted that row of "sold" or changed its key. Insert a row with that key there, or, in a session on "main", delete the rows of "sent" that reference it or let them reference another row, and merge again.
+BEGIN;
+INSERT INTO sold VALUES (2);
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          2
+(1 row)
+
+ROLLBACK;
+SET rowbranch.branch = 'main';
+DELETE FROM sent WHERE sold_id = 2;
+SET rowbranch.branch = 'unsold';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          1
+(1 row)
+
+INSERT INTO sent VALUES (3, 1);
+SET rowbranch.branch = 'main';
+DELETE FROM sent;
+DELETE FROM sold WHERE id = 1;
+SET rowbranch.branch = 'unsold';
+SELECT rowbranch.merge_from('main');
+ERROR:  insert or update on table "sent" violates foreign key constraint "sent_sold_id_fkey"
+DETAIL:  Key (sold_id)=(1) is not present in table "sold" on branch "unsold".
+HINT:  In a session on "unsold", delete those rows of "sent" or let them reference another row.
+DELETE FROM sent WHERE id = 3;
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          2
+(1 row)
+
+INSERT INTO sent VALUES (4, NULL);
+ALTER TABLE sent ADD COLUMN also_of integer DEFAULT 2 REFERENCES sold;
+ERROR:  insert or update on table "sent" violates foreign key constraint "sent_also_of_fkey"
+DETAIL:  Key (also_of)=(2) is not present in table "sold" on branch "unsold".
+HINT:  In a session on "unsold", call rowbranch.merge_from('main') if the row of "sold" was inserted there since, or insert a row with that key, or delete or change the rows of "sent" that reference it.
+INSERT INTO sold VALUES (2);
+ALTER TABLE sent ADD COLUMN also_of integer DEFAULT 2 REFERENCES sold;
+RESET rowbranch.branch;
+\set SHOW_CONTEXT errors
+\set VERBOSITY terse
+SELECT rowbranch.drop_branch('unsold');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 SELECT count(rowbranch.drop_branch(name)) FROM (VALUES ('under_reading'), ('reading'), ('owned')) AS made(name);
  count 
 -------
@@ -3554,7 +3738,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    86
+    88
 (1 row)
 
 RESET search_path;

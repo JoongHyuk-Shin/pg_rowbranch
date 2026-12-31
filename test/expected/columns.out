@@ -74,7 +74,7 @@ ERROR:  table public.lone, enabled for branching, cannot be rewritten in a trans
 ROLLBACK;
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 ALTER TABLE lone RENAME COLUMN spare TO rb_spare;
-ERROR:  table public.lone, enabled for branching, cannot have its columns or its key changed this way in a transaction above READ COMMITTED
+ERROR:  table public.lone has a column whose name starts with rb_
 ROLLBACK;
 SELECT * FROM columns_of('lone');
  name  |         type          | generated | not_null 
@@ -351,15 +351,15 @@ ALTER TABLE named ALTER COLUMN code TYPE text;
 ALTER TABLE named ALTER COLUMN code TYPE char(10);
 ERROR:  table public.named, enabled for branching, cannot change its key column "code" from text to character(10) while a branch exists
 ALTER TABLE stock DROP COLUMN id;
-ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
+ERROR:  table public.stock has no primary key
 ALTER TABLE stock ADD COLUMN twice integer GENERATED ALWAYS AS (amount * 2) STORED;
 ALTER TABLE stock DROP COLUMN twice;
 ALTER TABLE stock ADD COLUMN rb_mine integer, ADD COLUMN beyond integer DEFAULT 1;
-ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
+ERROR:  table public.stock has a column whose name starts with rb_
 ALTER TABLE stock RENAME COLUMN spare TO rb_spare;
-ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
+ERROR:  table public.stock has a column whose name starts with rb_
 ALTER TABLE stock DROP CONSTRAINT stock_pkey;
-ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
+ERROR:  table public.stock has no primary key
 ALTER TABLE stock SET UNLOGGED;
 ERROR:  table public.stock, enabled for branching, cannot be rewritten while a branch exists
 BEGIN;
@@ -369,7 +369,7 @@ COMMIT;
 SET session_replication_role = replica;
 ALTER TABLE stock ALTER COLUMN amount TYPE integer USING amount + 1000;
 ALTER TABLE stock RENAME COLUMN spare TO rb_spare;
-ERROR:  table public.stock, enabled for branching, cannot have its columns or its key changed this way while a branch exists
+ERROR:  table public.stock has a column whose name starts with rb_
 CREATE TABLE stock_child () INHERITS (stock);
 ERROR:  table stock is enabled for branching and cannot be a partition or have children
 RESET session_replication_role;
@@ -894,7 +894,7 @@ SELECT * FROM loosened ORDER BY id;
 
 RESET rowbranch.branch;
 ALTER TABLE loosened ADD COLUMN rb_y integer, ALTER COLUMN v SET NOT NULL;
-ERROR:  table public.loosened, enabled for branching, cannot have its columns or its key changed this way while a branch exists
+ERROR:  table public.loosened has a column whose name starts with rb_
 CREATE TABLE raced (id integer PRIMARY KEY, w integer);
 INSERT INTO raced VALUES (1, 0);
 SELECT rowbranch.enable('raced');
@@ -2822,6 +2822,110 @@ SELECT * FROM looked_at WHERE is_looked_at ORDER BY what COLLATE "C";
  not null no longer validated | t
 (1 row)
 
+\echo == a refused statement says how to go on, and that way goes through
+== a refused statement says how to go on, and that way goes through
+CREATE TABLE filled (id integer PRIMARY KEY, note text);
+INSERT INTO filled VALUES (1, 'a'), (2, 'b');
+SELECT rowbranch.enable('filled');
+ enable 
+--------
+ 
+(1 row)
+
+ALTER TABLE filled ADD COLUMN w integer;
+SELECT rowbranch.create_tag('before_filled'), rowbranch.create_branch('filling'), rowbranch.create_branch('beneath_filling', 'filling');
+ create_tag | create_branch | create_branch 
+------------+---------------+---------------
+            |               | 
+(1 row)
+
+UPDATE filled SET w = 1;
+SET rowbranch.branch = 'filling';
+UPDATE filled SET note = 'c' WHERE id = 2;
+INSERT INTO filled VALUES (3, 'd');
+RESET rowbranch.branch;
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+ALTER TABLE filled ALTER COLUMN w SET NOT NULL;
+ERROR:  column "w" of table public.filled is null in a row that tag "before_filled" shows
+HINT:  Drop the tag with rowbranch.drop_tag('before_filled').
+SELECT rowbranch.drop_tag('before_filled');
+ drop_tag 
+----------
+ 
+(1 row)
+
+ALTER TABLE filled ALTER COLUMN w SET NOT NULL;
+ERROR:  column "w" of table public.filled is null in a row that branch "filling" reads or changed
+HINT:  In a session on "filling", call rowbranch.merge_from('main'), and then change the rows where the column is still NULL.
+SET rowbranch.branch = 'filling';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          2
+(1 row)
+
+ALTER TABLE filled ALTER COLUMN w SET NOT NULL;
+ERROR:  column "w" of table public.filled is null in a row that branch "filling" reads or changed
+HINT:  In a session on "filling", change the rows where the column is NULL.
+ALTER TABLE filled ADD COLUMN after_w integer GENERATED ALWAYS AS (w + 1) STORED;
+ALTER TABLE filled ALTER COLUMN after_w SET NOT NULL;
+ERROR:  column "after_w" of table public.filled is null in a row that branch "filling" reads or changed
+HINT:  In a session on "filling", change the rows where the column is NULL.
+ALTER TABLE filled DROP COLUMN after_w;
+UPDATE filled SET w = 3 WHERE w IS NULL;
+ALTER TABLE filled ALTER COLUMN w SET NOT NULL;
+ERROR:  column "w" of table public.filled is null in a row that branch "beneath_filling" reads or changed
+HINT:  In a session on "beneath_filling", call rowbranch.merge_from('filling'): the NULL is in a row that the branch started from.
+SET rowbranch.branch = 'beneath_filling';
+SELECT rowbranch.merge_from('filling');
+ merge_from 
+------------
+          3
+(1 row)
+
+RESET rowbranch.branch;
+ALTER TABLE filled ALTER COLUMN w SET NOT NULL;
+ALTER TABLE filled DROP CONSTRAINT filled_pkey;
+ERROR:  table public.filled has no primary key
+HINT:  An enabled table keeps one. While there is no branch and no tag, a single ALTER TABLE can drop the key and add another.
+\echo :LAST_ERROR_SQLSTATE
+0A000
+ALTER TABLE filled ADD COLUMN rb_w integer;
+ERROR:  table public.filled has a column whose name starts with rb_
+ALTER TABLE filled ADD COLUMN rb_w serial;
+ERROR:  table public.filled, enabled for branching, cannot be rewritten while a branch exists
+HINT:  A name that starts with rb_ is not taken for a column of an enabled table, with or without a branch.
+ALTER TABLE filled DROP CONSTRAINT filled_pkey, ADD PRIMARY KEY (id, w);
+ERROR:  table public.filled, enabled for branching, cannot have its columns or its key changed this way while a branch exists
+HINT:  Merge the branches whose changes you want, drop every branch and every tag, and run the statement again.
+CREATE TABLE keyless (id integer);
+SELECT rowbranch.enable('keyless');
+ERROR:  table keyless has no primary key
+\echo :LAST_ERROR_SQLSTATE
+RB400
+SELECT rowbranch.drop_branch('beneath_filling'), rowbranch.drop_branch('filling');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE filled ADD COLUMN rb_w integer;
+ERROR:  table public.filled has a column whose name starts with rb_
+\echo :LAST_ERROR_SQLSTATE
+0A000
+ROLLBACK;
+ALTER TABLE filled DROP CONSTRAINT filled_pkey;
+ERROR:  table public.filled has no primary key
+HINT:  An enabled table keeps one. While there is no branch and no tag, a single ALTER TABLE can drop the key and add another.
+\echo :LAST_ERROR_SQLSTATE
+RB400
+ALTER TABLE filled ADD COLUMN rb_w integer;
+ERROR:  table public.filled has a column whose name starts with rb_
+ALTER TABLE filled DROP CONSTRAINT filled_pkey, ADD PRIMARY KEY (id, w);
+\set SHOW_CONTEXT errors
+\set VERBOSITY terse
 \c :home :boot
 DROP DATABASE regress_rb_columns;
 DROP ROLE regress_rb_migrator;

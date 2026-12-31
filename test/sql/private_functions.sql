@@ -144,6 +144,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('is_fired',                    'open to every role'),
   ('is_fired_by_a_key_move',      'open to every role'),
   ('is_given_to_names_by',        'extension body only'),
+  ('is_given_values_by_the_statement', 'extension body only'),
   ('is_kept_by_known_code',       'extension body only'),
   ('is_policed',                  'open to every role'),
   ('is_row_of_image',             'open to every role'),

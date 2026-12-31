@@ -138,24 +138,13 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_inherits WHERE inhparent = tbl) THEN
         RAISE EXCEPTION 'table % has inheritance children, whose rows its branches could not keep apart', shown USING ERRCODE = 'RB400';
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = tbl AND contype = 'p' AND condeferrable) THEN
-        RAISE EXCEPTION 'the primary key of table % is deferrable', shown USING ERRCODE = 'RB400';
-    END IF;
+    PERFORM rowbranch.refuse_columns_that_cannot_be_kept(tbl, shown);
     SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position), count(*)
       INTO key_columns, key_count
       FROM pg_index i
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
      WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
-    IF key_columns IS NULL THEN
-        RAISE EXCEPTION 'table % has no primary key', shown USING ERRCODE = 'RB400';
-    END IF;
-    IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = tbl AND attnum > 0 AND attname LIKE 'rb\_%') THEN
-        RAISE EXCEPTION 'table % has a column whose name starts with rb_', shown USING ERRCODE = 'RB400';
-    END IF;
-    IF rowbranch.has_column_made_from_tableoid(tbl) THEN
-        RAISE EXCEPTION 'table % has a generated column that reads tableoid', shown USING ERRCODE = 'RB400';
-    END IF;
     PERFORM rowbranch.refuse_left_behind(NULL);
     FOR left_by_a_dump IN SELECT c.oid FROM pg_class c
                            WHERE c.relnamespace = 'rowbranch_storage'::regnamespace AND c.relname IN (history_name, layer_name, layer_history_name) LOOP
@@ -211,6 +200,32 @@ BEGIN
     PERFORM rowbranch.bind_to_table(format('rowbranch_storage.%I', beside_name)::regclass, tbl)
        FROM unnest(ARRAY[history_name, layer_name, layer_history_name]) AS beside_name;
     INSERT INTO rowbranch.kept_beside VALUES (tbl) ON CONFLICT DO NOTHING;
+END
+$$;
+
+CREATE FUNCTION rowbranch.refuse_columns_that_cannot_be_kept(tbl regclass, shown text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    is_enabled constant boolean := EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = tbl);
+    code constant text := CASE WHEN is_enabled AND (EXISTS (SELECT 1 FROM rowbranch.branch_list)
+                                                    OR current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted')) THEN '0A000' ELSE 'RB400' END;
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = tbl AND contype = 'p' AND condeferrable) THEN
+        RAISE EXCEPTION 'the primary key of table % is deferrable', shown USING ERRCODE = code;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = tbl AND i.indisprimary) THEN
+        IF is_enabled THEN
+            RAISE EXCEPTION 'table % has no primary key', shown
+                USING ERRCODE = code, HINT = 'An enabled table keeps one. While there is no branch and no tag, a single ALTER TABLE can drop the key and add another.';
+        END IF;
+        RAISE EXCEPTION 'table % has no primary key', shown USING ERRCODE = code;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = tbl AND attnum > 0 AND attname LIKE 'rb\_%') THEN
+        RAISE EXCEPTION 'table % has a column whose name starts with rb_', shown USING ERRCODE = code;
+    END IF;
+    IF rowbranch.has_column_made_from_tableoid(tbl) THEN
+        RAISE EXCEPTION 'table % has a generated column that reads tableoid', shown USING ERRCODE = code;
+    END IF;
 END
 $$;
 
@@ -564,27 +579,41 @@ LANGUAGE sql STABLE AS $$
      ORDER BY t.attnum
 $$;
 
+CREATE FUNCTION rowbranch.is_given_values_by_the_statement(column_name name) RETURNS boolean
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_is_given_values_by_the_statement';
+
 CREATE FUNCTION rowbranch.refuse_null_at_a_pin(tbl regclass, column_name name) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     branch rowbranch.branch_list;
     layer constant regclass := (SELECT e.layer FROM rowbranch.enabled e WHERE e.relid = tbl);
     is_null_at_the_pin boolean;
+    is_null_in_its_rows boolean;
+    told text;
 BEGIN
     IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN
         RAISE EXCEPTION 'table %, enabled for branching, cannot have a column set NOT NULL in a transaction above READ COMMITTED', tbl USING ERRCODE = '0A000';
     END IF;
     LOCK TABLE rowbranch.branch_list IN SHARE MODE;
-    FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false ORDER BY b.name LOOP
-        SELECT found.is_any INTO is_null_at_the_pin
+    FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE tbl = ANY (b.tables_at_the_tag) IS NOT false ORDER BY cardinality(b.layers_under), b.name LOOP
+        SELECT found.at_the_pin, found.in_its_rows INTO is_null_at_the_pin, is_null_in_its_rows
           FROM rowbranch.rows_as((SELECT c.relowner FROM pg_class c WHERE c.oid = tbl),
                                  format('SELECT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) rb_read_at_the_pin OFFSET 0) at_the_pin WHERE at_the_pin.%I IS NOT DISTINCT FROM NULL)'
-                                        ' OR EXISTS (SELECT 1 FROM (SELECT * FROM %s l WHERE l.rb_layer = %L AND NOT l.rb_dead OFFSET 0) of_the_branch WHERE of_the_branch.%2$I IS NOT DISTINCT FROM NULL)',
+                                        ', EXISTS (SELECT 1 FROM (SELECT * FROM %s l WHERE l.rb_layer = %L AND NOT l.rb_dead OFFSET 0) of_the_branch WHERE of_the_branch.%2$I IS NOT DISTINCT FROM NULL)',
                                         rowbranch.read_sql(tbl, branch.pin, NULL, true, branch.layers_under, branch.pins_under, 'apart'), column_name, layer, branch.layer),
-                                 'pg_catalog, pg_temp', true) AS found(is_any boolean);
-        IF is_null_at_the_pin THEN
-            RAISE EXCEPTION 'column "%" of table % is null in a row that %', column_name, tbl,
-                CASE WHEN branch.is_tag THEN format('tag "%s" shows', branch.name) ELSE format('branch "%s" reads or changed', branch.name) END USING ERRCODE = '23502';
+                                 'pg_catalog, pg_temp', true) AS found(at_the_pin boolean, in_its_rows boolean);
+        IF is_null_at_the_pin OR is_null_in_its_rows THEN
+            told := format('column "%s" of table %s is null in a row that %s', column_name, tbl,
+                           CASE WHEN branch.is_tag THEN format('tag "%s" shows', branch.name) ELSE format('branch "%s" reads or changed', branch.name) END);
+            IF NOT branch.is_tag AND rowbranch.is_given_values_by_the_statement(column_name) THEN
+                RAISE EXCEPTION '%', told USING ERRCODE = '23502';
+            END IF;
+            RAISE EXCEPTION '%', told
+                USING ERRCODE = '23502',
+                      HINT = CASE WHEN branch.is_tag THEN format('Drop the tag with rowbranch.drop_tag(%L).', branch.name)
+                                  WHEN NOT is_null_at_the_pin THEN format('In a session on "%s", change the rows where the column is NULL.', branch.name)
+                                  WHEN is_null_in_its_rows THEN format('In a session on "%s", call rowbranch.merge_from(%L), and then change the rows where the column is still NULL.', branch.name, branch.source)
+                                  ELSE format('In a session on "%s", call rowbranch.merge_from(%L): the NULL is in a row that the branch started from.', branch.name, branch.source) END;
         END IF;
     END LOOP;
 END
@@ -821,12 +850,19 @@ DECLARE
     held pg_constraint;
     storage rowbranch.enabled;
     has_rows boolean := false;
+    is_changed_on_no_branch boolean := true;
+    referencing record;
+    referenced record;
+    shows_values boolean;
 BEGIN
     LOCK TABLE rowbranch.branch_list IN SHARE MODE;
     SELECT * INTO held FROM pg_constraint c WHERE c.oid = held_by;
     FOR storage IN SELECT * FROM rowbranch.enabled e WHERE e.relid IN (held.conrelid, held.confrelid) ORDER BY e.relid LOOP
         PERFORM rowbranch.hold_to_follow(storage.layer);
-        has_rows := has_rows OR coalesce(pg_relation_size(storage.layer) > 0 OR pg_relation_size(storage.history) > 0, false);
+        IF pg_relation_size(storage.layer) > 0 OR pg_relation_size(storage.history) > 0 THEN
+            has_rows := true;
+            is_changed_on_no_branch := is_changed_on_no_branch AND storage.relid <> held.conrelid;
+        END IF;
     END LOOP;
     IF NOT has_rows THEN
         RETURN;
@@ -838,11 +874,17 @@ BEGIN
                                              ELSE 'table %s, which references table %s, enabled for branching, cannot have a foreign key added or validated' END, held.conrelid::regclass, held.confrelid::regclass))
             USING ERRCODE = '0A000';
     END IF;
-    PERFORM rowbranch.refuse_a_broken_key(held, 'main', format('SELECT * FROM %s', held.conrelid::regclass), format('SELECT * FROM %s', held.confrelid::regclass));
-    FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE NOT b.is_tag ORDER BY b.name LOOP
+    SELECT c.relname, c.relowner INTO referencing FROM pg_class c WHERE c.oid = held.conrelid;
+    SELECT c.relname INTO referenced FROM pg_class c WHERE c.oid = held.confrelid;
+    shows_values := NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid IN (held.conrelid, held.confrelid) AND c.relrowsecurity AND (c.relforcerowsecurity OR c.relowner <> referencing.relowner));
+    PERFORM rowbranch.refuse_a_broken_key(held, 'main', format('SELECT * FROM %s', held.conrelid::regclass), format('SELECT * FROM %s', held.confrelid::regclass), NULL, shows_values);
+    FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE NOT b.is_tag ORDER BY cardinality(b.layers_under), b.name LOOP
         PERFORM rowbranch.refuse_a_broken_key(held, branch.name,
                                               rowbranch.read_of_a_key_table_sql(held.conrelid, branch.pin, branch.layer, branch.layers_under, branch.pins_under),
-                                              rowbranch.read_of_a_key_table_sql(held.confrelid, branch.pin, branch.layer, branch.layers_under, branch.pins_under));
+                                              rowbranch.read_of_a_key_table_sql(held.confrelid, branch.pin, branch.layer, branch.layers_under, branch.pins_under), NULL, shows_values,
+                                              way_on => format('In a session on "%s", call rowbranch.merge_from(%L) if the row of "%s" was inserted there since, or insert a row with that key%s.',
+                                                               branch.name, branch.source, referenced.relname,
+                                                               CASE WHEN is_changed_on_no_branch THEN '' ELSE format(', or delete or change the rows of "%s" that reference it', referencing.relname) END));
     END LOOP;
 END
 $$;
@@ -923,7 +965,8 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 CREATE FUNCTION rowbranch.refuse_a_broken_key(held pg_constraint, branch text, referencing_rows text, referenced_rows text, every_referencing_row text DEFAULT NULL, shows_values boolean DEFAULT false,
-                                              looks_up_each_key boolean DEFAULT false, referenced_rows_gone text DEFAULT NULL, takes_a_partition_off boolean DEFAULT false) RETURNS void
+                                              looks_up_each_key boolean DEFAULT false, referenced_rows_gone text DEFAULT NULL, takes_a_partition_off boolean DEFAULT false,
+                                              way_on text DEFAULT NULL) RETURNS void
 LANGUAGE plpgsql SET enable_nestloop = on AS $$
 DECLARE
     columns text := (SELECT string_agg(format('fk.%I', a.attname), ', ' ORDER BY k.position)
@@ -967,7 +1010,9 @@ BEGIN
                   DETAIL = CASE WHEN shows_values AND broken_key IS NOT NULL
                                 THEN format('Key (%s)=(%s) is not present in table "%s" on branch "%s".', names, broken_key,
                                             (SELECT c.relname FROM pg_class c WHERE c.oid = held.confrelid), branch)
-                                ELSE format('Branch "%s" reads such a row.', branch) END;
+                                ELSE format('Branch "%s" reads such a row.', branch) END,
+                  HINT = coalesce(way_on, format('In a session on "%s", delete those rows of "%s" or let them reference another row.', branch,
+                                                 (SELECT c.relname FROM pg_class c WHERE c.oid = held.conrelid)));
     END IF;
 END
 $$;
@@ -993,9 +1038,16 @@ BEGIN
         PERFORM rowbranch.hold(joined, false) FROM unnest(ARRAY[held.conrelid, held.confrelid]) AS joined;
         PERFORM rowbranch.refuse_a_broken_key(held, reader.name,
                                               rowbranch.read_of_a_key_table_sql(held.conrelid, reader.pin, reader.layer, reader.layers_under, reader.pins_under),
-                                              rowbranch.read_of_a_key_table_sql(held.confrelid, reader.pin, reader.layer, reader.layers_under, reader.pins_under));
+                                              rowbranch.read_of_a_key_table_sql(held.confrelid, reader.pin, reader.layer, reader.layers_under, reader.pins_under),
+                                              way_on => rowbranch.way_on_before_a_call(held));
     END LOOP;
 END
+$$;
+
+CREATE FUNCTION rowbranch.way_on_before_a_call(held pg_constraint) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT format('Before this call, write the missing row of "%s" on the branch that lacks it, or delete the rows of "%s" that reference it.', referenced.relname, referencing.relname)
+      FROM pg_class referenced, pg_class referencing WHERE referenced.oid = held.confrelid AND referencing.oid = held.conrelid
 $$;
 
 CREATE FUNCTION rowbranch.refuse_values_held_twice(tbl regclass, held_by regclass) RETURNS void
@@ -1436,7 +1488,9 @@ BEGIN
             IF ahead_of_a_branch THEN
                 RAISE EXCEPTION 'table %, enabled for branching, was changed in a way that cannot be followed, and a branch cannot be made until another DDL statement has made its history again', storage.relid USING ERRCODE = '0A000';
             END IF;
-            PERFORM rowbranch.refuse_beside_a_branch(storage.relid, 'have its columns or its key changed this way');
+            PERFORM rowbranch.refuse_columns_that_cannot_be_kept(storage.relid, storage.relid::text);
+            PERFORM rowbranch.refuse_beside_a_branch(storage.relid, 'have its columns or its key changed this way',
+                                                     'Merge the branches whose changes you want, drop every branch and every tag, and run the statement again.');
             PERFORM rowbranch.disable_body(storage.relid, storage.relid::text);
             PERFORM rowbranch.enable_body(storage.relid, storage.relid::text);
             PERFORM rowbranch.note_rows_without_history();
@@ -2340,7 +2394,7 @@ END
 $$;
 
 CREATE FUNCTION rowbranch.rows_as(running_role oid, statement text, path text, read_only boolean, checks_keys_later boolean DEFAULT false,
-                                  past_policies boolean DEFAULT false, past_rights boolean DEFAULT false) RETURNS SETOF record
+                                  past_policies boolean DEFAULT false, past_rights boolean DEFAULT false, way_on text DEFAULT NULL) RETURNS SETOF record
 LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_rows_as';
 
 CREATE FUNCTION rowbranch.keep_rows(running_role oid, statement text, path text, past_policies boolean DEFAULT false, past_rights boolean DEFAULT false,
@@ -2606,6 +2660,7 @@ BEGIN
             RAISE EXCEPTION USING MESSAGE = format(CASE held.contype WHEN 'u' THEN 'duplicate key value violates unique constraint "%s"' ELSE 'conflicting key value violates exclusion constraint "%s"' END, held.conname),
                                   ERRCODE = CASE held.contype WHEN 'u' THEN '23505' ELSE '23P01' END,
                                   DETAIL = format('Branch "%s" would read such rows.', reader.name),
+                                  HINT = 'Two rows would hold one value. Delete or change one of them before this call, on the branch it is on.',
                                   SCHEMA = held.schema_name, TABLE = held.relname, CONSTRAINT = held.conname;
         END IF;
     END LOOP;
@@ -3165,7 +3220,7 @@ LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_was_a_child_of_the_row
 CREATE FUNCTION rowbranch.was_a_child_of_the_row(table_and_key record) RETURNS boolean
 LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_was_a_child_by_its_key';
 
-CREATE FUNCTION rowbranch.refuse_values_inherited_too(storage rowbranch.enabled, pin bigint, layer integer, layers_under integer[], pins_under bigint[], caller oid, caller_path text, with_deferrable_ones boolean DEFAULT false) RETURNS void
+CREATE FUNCTION rowbranch.refuse_values_inherited_too(storage rowbranch.enabled, pin bigint, layer integer, layers_under integer[], pins_under bigint[], caller oid, caller_path text, way_on text, with_deferrable_ones boolean DEFAULT false) RETURNS void
 LANGUAGE plpgsql AS $$
 BEGIN
     PERFORM 1 FROM rowbranch.rows_as(caller, format(
@@ -3173,8 +3228,13 @@ BEGIN
         rowbranch.free_values_sql(storage.relid, rowbranch.read_sql(storage.relid, pin, refuse_values_inherited_too.layer, false, layers_under, pins_under),
                                   read_for_deferrable_ones => CASE WHEN with_deferrable_ones THEN rowbranch.read_sql(storage.relid, pin, refuse_values_inherited_too.layer, true, layers_under, pins_under) END),
         rowbranch.column_list(storage.relid, 'l.%I', 'carried'), storage.layer, refuse_values_inherited_too.layer),
-        rowbranch.path_over_hidden_rows(storage.relid, caller, caller_path), false, past_policies => true) AS checked(c1 bigint);
+        rowbranch.path_over_hidden_rows(storage.relid, caller, caller_path), false, past_policies => true, way_on => way_on) AS checked(c1 bigint);
 END
+$$;
+
+CREATE FUNCTION rowbranch.way_on_where_values_meet(changed_on text, source text) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT format('A row that "%s" inserted or changed and a row of "%s" would both hold that value. Delete or change one of the two in a session on the branch it is on, and merge again.', changed_on, source)
 $$;
 
 CREATE FUNCTION rowbranch.take_from_branch(branch text, call text, caller oid, caller_path text, OUT listed bigint, OUT applied bigint, OUT changed regclass[], OUT kept_of text[], OUT with_keys boolean) RETURNS record
@@ -3257,7 +3317,7 @@ BEGIN
             END IF;
             IF changed_differently = 0 THEN
                 SELECT counted.c1, counted.c2, counted.c3, counted.c4, counted.c5 INTO listed, due, written, unwritable, changed_differently
-                  FROM rowbranch.rows_as(caller, writes, caller_path, false, past_policies => true) AS counted(c1 bigint, c2 bigint, c3 bigint, c4 bigint, c5 bigint);
+                  FROM rowbranch.rows_as(caller, writes, caller_path, false, past_policies => true, way_on => rowbranch.way_on_where_values_meet(merged.name, merged.source)) AS counted(c1 bigint, c2 bigint, c3 bigint, c4 bigint, c5 bigint);
             END IF;
             EXIT WHEN unwritable > 0;
             IF changed_differently > 0 THEN
@@ -3284,7 +3344,7 @@ BEGIN
     END IF;
     IF merged.source <> 'main' THEN
         PERFORM set_config('rowbranch.branch', 'main', true);
-        PERFORM rowbranch.refuse_values_inherited_too(e, parent.pin, parent.layer, parent.layers_under, parent.pins_under, caller, caller_path)
+        PERFORM rowbranch.refuse_values_inherited_too(e, parent.pin, parent.layer, parent.layers_under, parent.pins_under, caller, caller_path, rowbranch.way_on_where_values_meet(merged.name, merged.source))
            FROM rowbranch.enabled e WHERE rowbranch.is_to_be_asked_about(e.relid);
         PERFORM set_config('rowbranch.branch', merged.source, true);
     END IF;
@@ -3572,13 +3632,13 @@ BEGIN
             PERFORM rowbranch.refuse_a_broken_key(held, merged.name, format(
                 'SELECT fk.* FROM %I x CROSS JOIN LATERAL (SELECT * FROM (%s) rb_read WHERE %s OFFSET 0) fk WHERE x.rb_new OR %s', kept_of[array_position(changed, held.conrelid)], referencing_rows,
                 rowbranch.key_list(held.conrelid, 'rowbranch.same_key(x.%1$I, rb_read.%1$I)', ' AND '), rowbranch.differs_in_columns_sql(held.conrelid, held.conkey, '(x.rb_was).%I', '(x.rb_now).%I')),
-                referenced_rows, NULL, shows_values, true);
+                referenced_rows, NULL, shows_values, true, way_on => rowbranch.way_on_before_a_call(held));
         END IF;
         IF held.confrelid = ANY (changed) THEN
             values_gone := rowbranch.values_gone_sql(held, kept_of[array_position(changed, held.confrelid)]);
             PERFORM rowbranch.refuse_a_broken_key(held, merged.name, format(
                 'SELECT fk.* FROM (%s) fk WHERE EXISTS (SELECT 1 FROM (%s) pk WHERE %s)', referencing_rows, values_gone, rowbranch.same_key_values_sql(held, 'fk', 'pk')),
-                referenced_rows, referencing_rows, shows_values, false, values_gone);
+                referenced_rows, referencing_rows, shows_values, false, values_gone, way_on => rowbranch.way_on_before_a_call(held));
         END IF;
     END LOOP;
 END
@@ -3698,7 +3758,10 @@ BEGIN
                     'SELECT 1 FROM %s l CROSS JOIN LATERAL (SELECT * FROM (%s) rb_read WHERE %s OFFSET 0) gone WHERE l.rb_layer = %s AND NOT EXISTS (SELECT 1 FROM (%s) pk WHERE %s OFFSET 0)',
                     storage.layer, rowbranch.read_sql(held.confrelid, pin, NULL, true, layers_under, pins_under), rowbranch.key_list(held.confrelid, 'rowbranch.same_key(l.%1$I, rb_read.%1$I)', ' AND '),
                     layer_id, referenced_rows,
-                    (SELECT string_agg(format('rowbranch.same_key(pk.%1$I, gone.%1$I)', a.attname), ' AND ') FROM pg_attribute a WHERE a.attrelid = held.confrelid AND a.attnum = ANY (held.confkey))) END);
+                    (SELECT string_agg(format('rowbranch.same_key(pk.%1$I, gone.%1$I)', a.attname), ' AND ') FROM pg_attribute a WHERE a.attrelid = held.confrelid AND a.attnum = ANY (held.confkey))) END,
+                way_on => (SELECT format('Branch "%1$s" deleted that row of "%2$s" or changed its key. Insert a row with that key there, or, in a session on "%3$s", delete the rows of "%4$s" that reference it or let them reference another row, and merge again.',
+                                         taker.name, referenced.relname, taker.source, referencing.relname)
+                             FROM pg_class referenced, pg_class referencing WHERE referenced.oid = held.confrelid AND referencing.oid = held.conrelid));
         END IF;
     END LOOP;
 END
@@ -3869,7 +3932,7 @@ BEGIN
         END IF;
     END LOOP;
     FOR storage IN SELECT * FROM rowbranch.enabled e WHERE e.relid = ANY (holding) ORDER BY e.relid LOOP
-        PERFORM rowbranch.refuse_values_inherited_too(storage, new_pin, new_layer, new_layers, new_pins_under, caller, caller_path, with_deferrable_ones => true);
+        PERFORM rowbranch.refuse_values_inherited_too(storage, new_pin, new_layer, new_layers, new_pins_under, caller, caller_path, rowbranch.way_on_where_values_meet(taker.name, taker.source), with_deferrable_ones => true);
     END LOOP;
     IF with_keys THEN
         PERFORM rowbranch.refuse_keys_broken_by_taking(taker, new_pin, new_layer, new_layers, new_pins_under, changed_by_the_taker, changed_by_the_source, kept_of, caller);
@@ -4713,19 +4776,19 @@ $$;
 REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_branch(text), rowbranch.merge(text), rowbranch.merge_from(text), rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.conflicts_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve(text, regclass, jsonb, text, jsonb, jsonb), rowbranch.branches(), rowbranch.merge_rules(), rowbranch.set_merge_rule_body(regclass, name, text, oid, text), rowbranch.find_the_column_of_a_rule(), rowbranch.follow_columns_under_a_rule() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_role(regrole, text), rowbranch.unbind_role(regrole), rowbranch.unbind_role_by_name(name), rowbranch.bound_roles(), rowbranch.forget_bindings(), rowbranch.as_bound_role(oid), rowbranch.role_of(rowbranch.bound_role), rowbranch.goes_by_name(rowbranch.bound_role), rowbranch.create_branch_body(text, text, oid, text), rowbranch.create_tag_body(text, oid, text), rowbranch.drop_tag_body(text, oid, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean, boolean) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean, boolean, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_a_key_compared_by_names(regclass, oid), rowbranch.refuse_keys_compared_by_names_beside(regclass, oid, text, text, boolean, boolean, text[]), rowbranch.refuse_the_key(regclass), rowbranch.is_read_past(regclass, oid), rowbranch.columns_of_the_key(regclass), rowbranch.may_set_one_of(regclass, smallint[], smallint[], boolean), rowbranch.is_compared_by_names(oid), rowbranch.is_given_to_names_by(oid, oid), rowbranch.refuse_children_left_behind(text), rowbranch.parent_of_a_child_sql(pg_constraint, text), rowbranch.has_references_taken(regclass, text, text), rowbranch.columns_of_the_reference(pg_constraint), rowbranch.leave_the_decisions_behind(text, text), rowbranch.rows_whose_reference_was_taken_sql(pg_constraint, text, text, text), rowbranch.way_on_from_a_child_taken(regclass, text), rowbranch.refuse_a_reference_with_a_period(regclass, boolean, text[]), rowbranch.parents_before_resolving(regclass, text, text, text, boolean, text[]), rowbranch.refuse_children_that_lost_their_reference(pg_constraint, text, text, text, text, oid), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, jsonb, jsonb, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text, jsonb[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_rows_newer_than_the_snapshot(text, integer), rowbranch.hold(regclass, boolean), rowbranch.snapshot_is_outdated(), rowbranch.hold_changed_tables(text, boolean, boolean), rowbranch.has_rows_of(regclass, integer), rowbranch.has_rows_died_after(regclass, integer, bigint, xid8, pg_snapshot), rowbranch.is_changed_under(rowbranch.enabled, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean, boolean) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.is_to_be_asked_about(regclass), rowbranch.refuse_values_inherited_too(rowbranch.enabled, bigint, integer, integer[], bigint[], oid, text, boolean) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.is_to_be_asked_about(regclass), rowbranch.refuse_values_inherited_too(rowbranch.enabled, bigint, integer, integer[], bigint[], oid, text, text, boolean), rowbranch.way_on_where_values_meet(text, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_in_conflict(rowbranch.branch_list, text, text, oid, text, text, regclass, jsonb, boolean), rowbranch.rows_taken_along(rowbranch.branch_list, text, text, oid, regclass[], text[], bigint, regclass[], regclass, jsonb, boolean), rowbranch.decided_rows_taken_along(rowbranch.branch_list, text, text, oid, text, bigint), rowbranch.has_kept_rows(oid, text), rowbranch.refuse_rows_that_followed_the_row(regclass, rowbranch.branch_list, text, text, text, text[], oid), rowbranch.count_changes_left_out(regclass, text, oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.answered_changes_sql(regclass, text, text, text, oid, boolean), rowbranch.computes_from_rows(regclass), rowbranch.copy_rows(regclass, tid[], integer, oid, text), rowbranch.changes_of_the_source_sql(regclass, text, rowbranch.branch_list, bigint, integer[], bigint[], text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text), rowbranch.image_of(record) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.parents_before_merging(rowbranch.branch_list, regclass[], text[]), rowbranch.keep_parents(pg_constraint, text), rowbranch.refuse_children_of_another_parent(pg_constraint, text, text, text, text, oid, boolean, text), rowbranch.refuse_the_row_for_another_parent(regclass, rowbranch.branch_list, text, text, text, boolean, text[], oid), rowbranch.wait_for_rows_of_the_values_gone(pg_constraint, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_rows_of(regclass, integer, boolean), rowbranch.alter_as_the_owner(regclass, text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.copy_that_holds(regclass), rowbranch.what_copies_are_lost_to(oid[]), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.copy_that_holds(regclass), rowbranch.what_copies_are_lost_to(oid[]), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text), rowbranch.refuse_columns_that_cannot_be_kept(regclass, text), rowbranch.is_given_values_by_the_statement(name) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, text, text, regclass[]), rowbranch.record_history(), rowbranch.record_truncate(), rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.take_pin_of_a_tag(), rowbranch.oids_of_enabled_tables(), rowbranch.next_layer(), rowbranch.delete_versions_not_read(), rowbranch.forget_plans(regclass) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid, text), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text, boolean), rowbranch.refuse_to_take_a_partition_off(oid, oid), rowbranch.valid_keys_of(oid), rowbranch.refuse_rows_of_a_partition(oid, oid[], boolean), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text), rowbranch.refuse_values_left_to_the_commit(text), rowbranch.keys_left_to_the_commit(), rowbranch.has_run_an_action(), rowbranch.refuse_keys_broken_by_merging(rowbranch.branch_list, regclass[], text[], oid), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[], text[], oid) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid, text), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text, boolean, text), rowbranch.way_on_before_a_call(pg_constraint),rowbranch.refuse_to_take_a_partition_off(oid, oid), rowbranch.valid_keys_of(oid), rowbranch.refuse_rows_of_a_partition(oid, oid[], boolean), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text), rowbranch.refuse_values_left_to_the_commit(text), rowbranch.keys_left_to_the_commit(), rowbranch.has_run_an_action(), rowbranch.refuse_keys_broken_by_merging(rowbranch.branch_list, regclass[], text[], oid), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[], text[], oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(rowbranch.enabled[], boolean), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid), rowbranch.branches_near_main(rowbranch.enabled, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.columns_out_of_step(regclass, regclass, integer), rowbranch.has_another_owner(regclass, regclass), rowbranch.enabled_tables(), rowbranch.look_at_columns(regclass, integer), rowbranch.is_cast_on_assignment(oid, oid), rowbranch.keys_out_of_step(rowbranch.enabled[]), rowbranch.expressions_are_copied(pg_node_tree, pg_node_tree, pg_node_tree, pg_node_tree), rowbranch.expressions_out_of_step(rowbranch.enabled[]), rowbranch.tables_to_look_at(rowbranch.enabled[]), rowbranch.is_out_of_step(rowbranch.enabled), rowbranch.is_asked_of_the_branches(rowbranch.enabled, boolean), rowbranch.keys_not_asked_yet(rowbranch.enabled), rowbranch.copy_missing_value(regclass, integer, regclass, integer), rowbranch.copy_generation_expression(regclass, integer, regclass, integer), rowbranch.generation_expression_is_copied(regclass, integer, regclass, integer), rowbranch.has_column_made_from_tableoid(regclass), rowbranch.follow_columns(rowbranch.enabled), rowbranch.follow_columns_of(regclass), rowbranch.follow_not_null(rowbranch.enabled), rowbranch.copy_index(regclass, regclass, name, boolean, name), rowbranch.method_that_excludes(oid[], oidvector, oid), rowbranch.is_kept_by_known_code(regclass), rowbranch.drop_copy(regclass, regclass), rowbranch.wait_for_a_validation(oid), rowbranch.wait_for_validations(regclass, text), rowbranch.hold_to_follow(regclass), rowbranch.hold_if_free(regclass, regclass), rowbranch.table_is_held(regclass), rowbranch.copies_out_of_step(regclass, regclass, regclass, regclass), rowbranch.not_null_out_of_step(regclass, regclass), rowbranch.refuse_null_at_a_pin(regclass, name), rowbranch.refuse_values_held_twice(regclass, regclass), rowbranch.layers_left_out_of_a_copy(regclass, regclass), rowbranch.note_rows_without_history(), rowbranch.bring_in_step(boolean, boolean), rowbranch.leave_applied_row_out(), rowbranch.leave_applied_rows_out(), rowbranch.session_branch(), rowbranch.keep_in_step_ahead_of_a_branch(), rowbranch.keep_in_step(), rowbranch.note_a_partition_taken_off(), rowbranch.keep_rewrites_from_branches(), rowbranch.make_view_of_a_branch(integer), rowbranch.drop_view_of_a_branch(integer), rowbranch.rename_the_key_of_rows_written_back(rowbranch.enabled), rowbranch.keep_the_rows_written_back(regclass, oid), rowbranch.renew_the_rows_written_back(regclass, text, text, oid) FROM PUBLIC;
 
