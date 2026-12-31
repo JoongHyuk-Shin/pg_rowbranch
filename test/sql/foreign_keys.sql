@@ -711,6 +711,35 @@ SELECT filed();
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('room'), rowbranch.drop_branch('office');
 
+CREATE TABLE boxes (id integer PRIMARY KEY, number integer UNIQUE, note text);
+CREATE TABLE labels (id integer PRIMARY KEY, number integer REFERENCES boxes (number));
+INSERT INTO boxes SELECT n, n FROM generate_series(1, 20000) AS n;
+SELECT rowbranch.enable('boxes'), rowbranch.enable('labels'), rowbranch.create_branch('depot'), rowbranch.create_branch('corner', 'depot');
+VACUUM ANALYZE boxes;
+INSERT INTO labels VALUES (1);
+SET rowbranch.branch = 'depot';
+UPDATE boxes SET note = 'seen' WHERE id <= 100;
+BEGIN;
+SELECT rowbranch.merge_from('main');
+SELECT sum(seq_tup_read + coalesce(idx_tup_fetch, 0)) < 20000 AS reads_the_changed_boxes_alone FROM pg_stat_xact_user_tables WHERE relid = 'boxes'::regclass;
+COMMIT;
+SET rowbranch.branch = 'corner';
+DELETE FROM boxes WHERE id = 101;
+INSERT INTO boxes VALUES (20001, 101);
+SET rowbranch.branch = 'depot';
+SELECT rowbranch.merge('corner');
+SELECT layer AS boxes_on_branches FROM rowbranch.enabled WHERE relid = 'boxes'::regclass \gset
+SELECT count(*) AS boxes_held_by_the_depot FROM :boxes_on_branches JOIN rowbranch.branch_list ON name = 'depot' AND layer = rb_layer;
+UPDATE boxes SET id = id + 20001;
+RESET rowbranch.branch;
+INSERT INTO labels VALUES (2);
+SET rowbranch.branch = 'depot';
+SET statement_timeout = '20s';
+SELECT rowbranch.merge_from('main');
+RESET statement_timeout;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('corner'), rowbranch.drop_branch('depot');
+
 CREATE TABLE lockers (id integer PRIMARY KEY, gone integer, number integer UNIQUE);
 ALTER TABLE lockers DROP COLUMN gone;
 CREATE TABLE coats (id integer PRIMARY KEY, number integer REFERENCES lockers (number) ON UPDATE CASCADE);

@@ -549,14 +549,16 @@ SELECT * FROM leaf ORDER BY id;
 
 \echo == a row that changed with the key SET NULL took from the row it references
 == a row that changed with the key SET NULL took from the row it references
-CREATE TABLE badge (id integer PRIMARY KEY, product integer UNIQUE REFERENCES product ON DELETE SET NULL);
+CREATE TABLE badge (id integer PRIMARY KEY, product integer UNIQUE REFERENCES product ON DELETE SET NULL, name text, shown integer GENERATED ALWAYS AS (product * 10) STORED UNIQUE);
 CREATE TABLE print (id integer PRIMARY KEY, badge integer REFERENCES badge (product) ON UPDATE CASCADE);
-INSERT INTO badge VALUES (1, 1), (2, 6), (3, 2);
-INSERT INTO print VALUES (1, 1), (2, 6);
-SELECT rowbranch.enable('badge'), rowbranch.enable('print');
- enable | enable 
---------+--------
-        | 
+CREATE TABLE poster (id integer PRIMARY KEY, shown integer REFERENCES badge (shown) ON UPDATE CASCADE);
+INSERT INTO badge VALUES (1, 1), (2, 6), (3, 2), (4, 4), (5, 0);
+INSERT INTO print VALUES (1, 1), (2, 6), (5, 0);
+INSERT INTO poster VALUES (4, 40);
+SELECT rowbranch.enable('badge'), rowbranch.enable('print'), rowbranch.enable('poster');
+ enable | enable | enable 
+--------+--------+--------
+        |        | 
 (1 row)
 
 SELECT rowbranch.create_branch('e');
@@ -566,11 +568,27 @@ SELECT rowbranch.create_branch('e');
 (1 row)
 
 SET rowbranch.branch = 'e';
-DELETE FROM product WHERE id IN (1, 2);
+DELETE FROM product WHERE id IN (1, 2, 4);
 UPDATE product SET name = 'e' WHERE id = 6;
+UPDATE badge SET name = 'e' WHERE id = 5;
 RESET rowbranch.branch;
-UPDATE product SET name = 'again' WHERE id IN (1, 2);
+UPDATE product SET name = 'again' WHERE id IN (1, 2, 4);
 DELETE FROM product WHERE id = 6;
+UPDATE badge SET name = 'main', product = NULL WHERE id = 5;
+SELECT rowbranch.resolve('e', 'badge', '{"id": 5}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('e', 'product', '{"id": 4}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('e', 'badge', '{"id": 4}', 'mine');
+ERROR:  resolve() cannot give the row of table "badge" its key back without the rows of table "poster" that changed with it on "e"
 SELECT rowbranch.resolve('e', 'product', '{"id": 1}', 'mine');
  resolve 
 ---------
@@ -606,19 +624,22 @@ SELECT rowbranch.resolve('e', 'badge', '{"id": 2}', 'mine');
 (1 row)
 
 SELECT * FROM badge ORDER BY id;
- id | product 
-----+---------
-  1 |        
-  2 |        
-  3 |       2
-(3 rows)
+ id | product | name | shown 
+----+---------+------+-------
+  1 |         |      |      
+  2 |         |      |      
+  3 |       2 |      |    20
+  4 |       4 |      |    40
+  5 |         | e    |      
+(5 rows)
 
 SELECT * FROM print ORDER BY id;
  id | badge 
 ----+-------
   1 |      
   2 |      
-(2 rows)
+  5 |      
+(3 rows)
 
 SELECT rowbranch.drop_branch('e');
  drop_branch 
@@ -1332,7 +1353,7 @@ SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name I
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'shop'::regnamespace);
  count 
 -------
-    25
+    26
 (1 row)
 
 \echo == a row set aside is listed while the server forgets each table it looked up

@@ -3368,13 +3368,20 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD=' && trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD && rowbranch_is_enabled_table(' NEW=' && rowbranch_is_enabled_table(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   child_merged_to_another_parent)
     in_function take_from_branch 'parents_of.children_of[nth]' 'NULL' ;;
-  child_left_to_another_parent_by_an_update)
-    in_function take_from_branch 'rowbranch.children_beside_parents_sql(c, merged, parents_of.giving_way_of[nth])' 'NULL' ;;
-  child_left_to_another_parent_by_a_delete)
-    in_function take_from_branch 'ELSE parents_of.giving_way_of[nth] END' 'END' ;;
-  child_that_followed_its_parent_refused)
-    [ "$(in_function parents_before_merging 'CASE held.confupdtype WHEN '"'"'a'"'"' THEN giving_way ELSE rowbranch.children_beside_parents_sql(held, merged, giving_way) END' giving_way)" = 1 ] &&
-      in_function take_from_branch 'CASE c.confupdtype WHEN '"'"'a'"'"' THEN rowbranch.children_beside_parents_sql(c, merged, parents_of.giving_way_of[nth]) ELSE parents_of.giving_way_of[nth] END' 'rowbranch.children_beside_parents_sql(c, merged, parents_of.giving_way_of[nth])' ;;
+  child_left_to_another_parent)
+    in_function take_from_branch 'parents_of.giving_way_of[nth]' 'NULL' ;;
+  parents_giving_way_held_under_no_action_on_delete_alone)
+    in_function parents_before_merging "'a' IN (held.confupdtype, held.confdeltype)" "held.confdeltype = 'a'" ;;
+  parents_giving_way_locked_in_any_order)
+    in_function parents_before_merging '(%s ORDER BY %s FOR UPDATE OF pk)' '(%s FOR UPDATE OF pk)' ;;
+  child_added_beside_a_merge_left_to_another_parent)
+    in_function parents_before_merging ' FOR UPDATE OF pk' '' ;;
+  every_parent_locked_by_a_merge_into_a_branch)
+    in_function parents_before_merging 'changed_parents, held.confrelid::regclass::text)' "changed_parents, format('(SELECT * FROM %s)', held.confrelid::regclass))" ;;
+  parents_that_kept_their_value_looked_up)
+    in_function parents_giving_way_sql 'WHERE NOT x.rb_gone AND %s' 'WHERE NOT x.rb_gone AND (true OR %s)' ;;
+  parents_compared_with_every_other_one)
+    in_function parents_giving_way_sql 'rowbranch.same_key((x.rb_now)' 'rowbranch.same_value((x.rb_now)' ;;
   child_taken_along_to_another_parent)
     in_function take_from_source 'IF held.conrelid = ANY (changed_by_the_taker) AND held.confrelid = ANY (changed_by_the_source) THEN' 'IF false THEN' ;;
   child_taken_to_another_parent)
@@ -5655,6 +5662,10 @@ BEGIN
     in_function rows_in_conflict 'IF NOT rowbranch.may_read(along.relid, caller) THEN' 'IF false THEN' ;;
   key_given_back_without_the_rows_that_followed)
     in_function refuse_rows_that_followed_the_row 'IF FOUND THEN' 'IF false THEN' ;;
+  key_that_is_not_given_back_asked_about)
+    in_function refuse_rows_that_followed_the_row ' AND rowbranch.is_made_of_one_of(tbl, c.confkey, given_back)' '' ;;
+  generated_key_given_back_without_the_rows_that_followed)
+    in_function is_made_of_one_of 'd.adnum = ANY (key)' 'false' ;;
   key_not_given_back_where_no_row_followed)
     in_function refuse_rows_that_followed_the_row ' WHERE followed.is_any;' ';' ;;
   children_of_a_child_kept_not_asked_about_by_the_merge)

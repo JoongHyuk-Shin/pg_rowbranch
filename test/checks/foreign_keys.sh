@@ -16,6 +16,18 @@ select rowbranch.enable('parent'), rowbranch.enable('child');
 select rowbranch.create_branch('b');
 set rowbranch.branch = 'b';
 update parent set note = 'of the branch' where id in (4, 5);
+reset rowbranch.branch;
+create table place (id int primary key, seat int unique);
+create table guest (id int primary key, seat int references place (seat) on update cascade);
+insert into place values (1, 10);
+select rowbranch.enable('place'), rowbranch.enable('guest');
+select rowbranch.create_branch('hall'), rowbranch.create_branch('table_of_the_hall', 'hall');
+set rowbranch.branch = 'table_of_the_hall';
+delete from place;
+insert into place values (2, 10);
+set rowbranch.branch = 'hall';
+delete from place;
+insert into place values (2, 10);
 SQL
 
 export PGOPTIONS="-c rowbranch.branch=b"
@@ -50,7 +62,12 @@ beside "insert into child values (4, 4)" commit "delete from parent where id = 4
 beside "insert into child values (5, 5)" commit "merge into parent p using (values (5), (6)) v (id) on p.id = v.id when matched and random() >= 0 then delete when not matched then insert (id) values (v.id)" "ERROR:  23503"
 orphans=$(q -c "select count(*) from child c where not exists (select 1 from parent p where p.id = c.pid)")
 rows=$(q -c "select count(*) from child")
+q -c "set rowbranch.branch = hall" -c "delete from place" -c "insert into place values (1, 10)"
+export PGOPTIONS="-c rowbranch.branch=hall"
+beside "insert into guest values (1, 10)" commit "select rowbranch.merge('table_of_the_hall')" "ERROR:  23503"
 unset PGOPTIONS
+q -c "set rowbranch.branch = hall" -c "delete from guest" -c "delete from place" -c "insert into place values (2, 10)"
+beside "insert into guest values (1, 10)" commit "select rowbranch.merge('hall')" "ERROR:  23503"
 q > /dev/null <<SQL
 create function passes_the_gate() returns boolean language plpgsql as \$\$
 begin
@@ -92,6 +109,10 @@ SQL
 beside "delete from coat where id = 1" rollback "select from rowbranch.merge('cloakroom')" "ERROR:  23503"
 beside "update coat set place = 80 where id = 1" commit "select from rowbranch.merge('cloakroom')" ""
 beside "delete from coat where id = 3" commit "select from rowbranch.merge('without_the_last')" ""
+q -c "set rowbranch.branch = cloakroom" -c "update hook set place = 93 where id = 3" -c "update hook set place = 94 where id = 4" -c "update hook set place = 40 where id = 6" -c "update hook set place = 30 where id = 7"
+beside "select from hook where id = 3 for update" "select from hook where id = 4 for update" "select from rowbranch.merge('cloakroom')" ""
+q -c "set rowbranch.branch = cloakroom" -c "update hook set place = 96 where id = 6" -c "update hook set place = 40 where id = 7"
+beside "insert into coat values (4, 40)" commit "select from rowbranch.merge('cloakroom')" "ERROR:  23503"
 dropdb "$db"
 echo "foreign_keys: a child and the delete of its parent by two sessions of a branch: wrong=$wrong orphans=$orphans children=$rows"
 if [ "$wrong" = 0 ] && [ "$orphans" = 0 ] && [ "$rows" = 4 ]; then echo "foreign_keys: PASS"; else echo "foreign_keys: FAIL"; exit 1; fi
