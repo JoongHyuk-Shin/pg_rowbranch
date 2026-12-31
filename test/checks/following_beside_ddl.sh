@@ -101,6 +101,7 @@ create table dropped_late (id int primary key);
 create table looked_from (id int primary key);
 create table attached_late (id int primary key);
 create table parted (id int primary key) partition by range (id);
+create table over_periods (seat int4range, during int4range, primary key (seat, during without overlaps));
 create function look() returns event_trigger language plpgsql as '
 begin
   if exists (select from public.plain) or exists (select from pg_class where relname = ''made_meanwhile'') then
@@ -117,6 +118,7 @@ after_the_snapshot "a table is disabled meanwhile and the enabled tables are lis
 after_the_snapshot "a table enabled meanwhile gets a column" "select rowbranch.enable('enabled_late')" "" "alter table enabled_late add late int"
 written=$(q -c "insert into enabled_late values (1, 2) returning id, late" 2>&1) || true
 after_the_snapshot "a table enabled meanwhile is dropped" "select rowbranch.enable('dropped_late')" "" "drop table dropped_late"
+after_the_snapshot "a table with a key over periods is dropped meanwhile" "drop table over_periods" "" "select named from rowbranch.keys_over_periods_not_held(array[$(q -c "select 'over_periods'::regclass::oid")]::regclass[])"
 after_the_snapshot "a table enabled meanwhile is made a partition" "select rowbranch.enable('attached_late')" "ERROR:  42809" "alter table parted attach partition attached_late for values from (0) to (9)"
 after_the_snapshot "a table is disabled under a branch made meanwhile" "select rowbranch.create_branch('b')" "ERROR:  RB400" "do \$\$ begin perform rowbranch.disable('enabled_late'); end \$\$"
 after_the_snapshot "a table is enabled and a row and a table are added meanwhile" "create table made_meanwhile (); create event trigger look on ddl_command_end execute function look(); insert into plain values (1)" $'|\n0' \

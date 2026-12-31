@@ -159,6 +159,7 @@ static IndexStmt *index_of_layers_left_out(IndexStmt *copy);
 static void define_copy(IndexStmt *copy, Oid beside_oid, Oid index_oid, Oid table_oid);
 static void exclude_the_same_values(IndexStmt *copy, Relation unique_index, Oid beside_oid);
 static IndexElem *is_null(Node *column);
+static void read_domains_as_their_enums(IndexStmt *copy, Relation index_of_the_table, Oid beside_oid);
 static Node *column_as_its_base_type(Oid beside_oid, AttrNumber attnum);
 static Node *column_with_null_as_a_value(Oid beside_oid, AttrNumber attnum);
 static List *qualified_name_of_the_operator(Oid operator_oid);
@@ -1335,6 +1336,8 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 		copy->whereClause = NULL;
 	}
 	copy->iswithoutoverlaps = false;
+	copy->primary = false;
+	copy->unique = copy->unique && !index_of_the_table->rd_index->indisexclusion;
 	copy->isconstraint = false;
 	copy->deferrable = is_deferrable;
 	copy->initdeferred = is_deferrable;
@@ -1349,7 +1352,10 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
 				 errmsg("index \"%s\" is deferrable and cannot be copied without a method that excludes", RelationGetRelationName(index_of_the_table))));
 	if (excludes_by != NULL)
+	{
+		read_domains_as_their_enums(copy, index_of_the_table, beside_oid);
 		exclude_among_one_branch(copy, excludes_by, beside_oid);
+	}
 	else
 		copy->excludeOpNames = NIL;
 	copy->tableSpace = NULL;
@@ -1458,11 +1464,6 @@ exclude_the_same_values(IndexStmt *copy, Relation unique_index, Oid beside_oid)
 			else
 				nulls_apart = lappend(nulls_apart, is_null(linitial(castNode(CoalesceExpr, element->expr)->args)));
 		}
-		else if (unique_index->rd_opcintype[place] == ANYENUMOID)
-		{
-			element->expr = column_as_its_base_type(beside_oid, get_attnum(beside_oid, element->name));
-			element->name = NULL;
-		}
 		copy->excludeOpNames = lappend(copy->excludeOpNames, qualified_name_of_the_operator(equality));
 		place++;
 	}
@@ -1486,6 +1487,22 @@ is_null(Node *column)
 	test->location = -1;
 	element->expr = (Node *) test;
 	return element;
+}
+
+static void
+read_domains_as_their_enums(IndexStmt *copy, Relation index_of_the_table, Oid beside_oid)
+{
+	int			place = 0;
+
+	foreach_node(IndexElem, element, copy->indexParams)
+	{
+		if (element->name != NULL && index_of_the_table->rd_opcintype[place] == ANYENUMOID)
+		{
+			element->expr = column_as_its_base_type(beside_oid, get_attnum(beside_oid, element->name));
+			element->name = NULL;
+		}
+		place++;
+	}
 }
 
 static Node *
@@ -1653,6 +1670,8 @@ every_type_is_known(HeapTuple index)
 	bool		has_no_expression;
 	Datum		stored = SysCacheGetAttr(INDEXRELID, index, Anum_pg_index_indexprs, &has_no_expression);
 
+	if (held->indisunique && held->indisexclusion)
+		return true;
 	for (int place = 0; place < held->indnatts; place++)
 	{
 		if (held->indkey.values[place] != 0 && !is_known_type(get_atttype(held->indrelid, held->indkey.values[place]), held->indisexclusion))

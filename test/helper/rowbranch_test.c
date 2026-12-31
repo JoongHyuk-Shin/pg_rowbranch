@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "access/gist.h"
 #include "catalog/objectaccess.h"
 #include "commands/defrem.h"
 #include "executor/executor.h"
@@ -16,6 +17,11 @@ PG_FUNCTION_INFO_V1(run_stopped_after);
 PG_FUNCTION_INFO_V1(most_rows_of_a_step);
 PG_FUNCTION_INFO_V1(imports_what_the_options_say);
 PG_FUNCTION_INFO_V1(run_without_catalog_hooks);
+PG_FUNCTION_INFO_V1(every_key_may_match);
+PG_FUNCTION_INFO_V1(first_key_for_all);
+PG_FUNCTION_INFO_V1(no_penalty);
+PG_FUNCTION_INFO_V1(split_in_the_middle);
+PG_FUNCTION_INFO_V1(every_key_is_the_same);
 
 void		_PG_init(void);
 static List *commands_in_the_options(ImportForeignSchemaStmt *statement, Oid server_oid);
@@ -115,6 +121,56 @@ commands_in_the_options(ImportForeignSchemaStmt *statement, Oid server_oid)
 	foreach_node(DefElem, option, statement->options)
 		commands = lappend(commands, defGetString(option));
 	return commands;
+}
+
+Datum
+every_key_may_match(PG_FUNCTION_ARGS)
+{
+	*(bool *) PG_GETARG_POINTER(4) = true;
+	PG_RETURN_BOOL(true);
+}
+
+Datum
+first_key_for_all(PG_FUNCTION_ARGS)
+{
+	GistEntryVector *entries = (GistEntryVector *) PG_GETARG_POINTER(0);
+
+	*(int *) PG_GETARG_POINTER(1) = sizeof(Oid);
+	PG_RETURN_DATUM(entries->vector[0].key);
+}
+
+Datum
+no_penalty(PG_FUNCTION_ARGS)
+{
+	*(float *) PG_GETARG_POINTER(2) = 0;
+	PG_RETURN_POINTER(PG_GETARG_POINTER(2));
+}
+
+Datum
+split_in_the_middle(PG_FUNCTION_ARGS)
+{
+	GistEntryVector *entries = (GistEntryVector *) PG_GETARG_POINTER(0);
+	GIST_SPLITVEC *halves = (GIST_SPLITVEC *) PG_GETARG_POINTER(1);
+
+	halves->spl_left = palloc(entries->n * sizeof(OffsetNumber));
+	halves->spl_right = palloc(entries->n * sizeof(OffsetNumber));
+	halves->spl_nleft = halves->spl_nright = 0;
+	for (OffsetNumber place = FirstOffsetNumber; place < entries->n; place++)
+	{
+		if (place <= entries->n / 2)
+			halves->spl_left[halves->spl_nleft++] = place;
+		else
+			halves->spl_right[halves->spl_nright++] = place;
+	}
+	halves->spl_ldatum = halves->spl_rdatum = entries->vector[FirstOffsetNumber].key;
+	PG_RETURN_POINTER(halves);
+}
+
+Datum
+every_key_is_the_same(PG_FUNCTION_ARGS)
+{
+	*(bool *) PG_GETARG_POINTER(2) = true;
+	PG_RETURN_POINTER(PG_GETARG_POINTER(2));
 }
 
 static void

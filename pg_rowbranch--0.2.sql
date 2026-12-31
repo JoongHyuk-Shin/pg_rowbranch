@@ -125,6 +125,7 @@ DECLARE
     placeholders integer[];
     loosened record;
     placeholder record;
+    key_not_held name;
 BEGIN
     IF EXISTS (SELECT 1 FROM rowbranch.enabled WHERE relid = tbl) THEN
         RAISE EXCEPTION 'table % is already enabled for branching', shown USING ERRCODE = 'RB400';
@@ -139,6 +140,11 @@ BEGIN
         RAISE EXCEPTION 'table % has inheritance children, whose rows its branches could not keep apart', shown USING ERRCODE = 'RB400';
     END IF;
     PERFORM rowbranch.refuse_columns_that_cannot_be_kept(tbl, shown);
+    SELECT k.named INTO key_not_held FROM rowbranch.keys_over_periods_not_held(ARRAY[tbl]) AS k;
+    IF key_not_held IS NOT NULL THEN
+        RAISE EXCEPTION 'table % has the key "%" WITHOUT OVERLAPS, which its branches could not hold', shown, key_not_held
+            USING ERRCODE = 'RB400', HINT = 'A branch holds one of fewer than 32 columns whose operator classes come with PostgreSQL or with an extension, such as btree_gist.';
+    END IF;
     SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.position), count(*)
       INTO key_columns, key_count
       FROM pg_index i
@@ -424,15 +430,27 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       JOIN pg_class c ON c.oid = i.indexrelid
       JOIN pg_class relation_beside ON relation_beside.oid IN (history, layer, layer_history)
       LEFT JOIN LATERAL (SELECT rowbranch.method_that_excludes(k.conexclop, i.indclass, c.relam), k.conexclop::text
-                           FROM pg_constraint k WHERE k.conrelid = tbl AND k.conindid = i.indexrelid AND k.contype = 'x') AS excluding(excludes_by, operators) ON i.indisexclusion
+                           FROM pg_constraint k WHERE k.conrelid = tbl AND k.conindid = i.indexrelid
+                                                          AND (k.contype = 'x' OR k.conexclop IS NOT NULL AND NOT k.condeferrable)) AS excluding(excludes_by, operators) ON i.indisexclusion
      CROSS JOIN LATERAL (SELECT (i.indisunique AND NOT i.indisexclusion OR excluding.excludes_by IS NOT NULL)
                                 AND rowbranch.columns_of_a_copy(i, tbl, 0) < current_setting('max_index_keys')::integer
                                 AND concat(i.indexprs::text, i.indpred::text) !~ ':varattno 0 ',
                                 CASE WHEN i.indimmediate OR i.indisexclusion THEN excluding.excludes_by ELSE 'btree' END, excluding.operators) AS held(on_a_branch, excludes_by, operators)
-     WHERE i.indrelid = tbl AND NOT i.indisprimary AND i.indisvalid
+     WHERE i.indrelid = tbl AND (NOT i.indisprimary OR i.indisexclusion) AND i.indisvalid
        AND (i.indexprs IS NULL OR (held.on_a_branch AND relation_beside.oid = layer))
        AND (i.indpred IS NULL OR held.on_a_branch)
        AND rowbranch.is_kept_by_known_code(i.indexrelid)
+$$;
+
+CREATE FUNCTION rowbranch.keys_over_periods_not_held(tables regclass[]) RETURNS TABLE (relid regclass, named name)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    SELECT i.indrelid::regclass, c.relname
+      FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indexrelid
+     WHERE i.indrelid = ANY (tables) AND i.indisunique AND i.indisexclusion AND i.indimmediate
+       AND CASE WHEN NOT EXISTS (SELECT 1 FROM rowbranch.copies_wanted(i.indrelid, i.indrelid, i.indrelid, i.indrelid) AS w WHERE w.indexrelid = i.indexrelid AND w.unique_among_live_rows)
+                THEN pg_relation_filenode(i.indexrelid) IS NOT NULL END
+     ORDER BY i.indexrelid LIMIT 1
 $$;
 
 CREATE FUNCTION rowbranch.copies_out_of_step(tbl regclass, history regclass, layer regclass, layer_history regclass)
@@ -508,7 +526,7 @@ BEGIN
         END LOOP;
         made_again := ARRAY(SELECT copy.relname
                               FROM pg_constraint k JOIN pg_index i ON i.indexrelid = k.conindid JOIN pg_class copy ON copy.oid = i.indexrelid
-                             WHERE k.conrelid = beside.relid AND k.condeferrable
+                             WHERE k.conrelid = beside.relid AND k.contype = 'x'
                                AND EXISTS (SELECT 1 FROM rowbranch.columns_out_of_step(storage.relid, beside.relid, beside.fixed) o
                                              JOIN pg_attribute a ON a.attrelid = storage.relid AND a.attnum = o.attnum
                                              JOIN pg_attribute s ON s.attrelid = beside.relid AND s.attnum = o.attnum + beside.fixed
@@ -1070,6 +1088,7 @@ BEGIN
         RAISE EXCEPTION 'table %, enabled for branching, cannot have a unique index or an exclusion constraint made in a transaction above READ COMMITTED', tbl USING ERRCODE = '0A000';
     END IF;
     SELECT c.relname AS index_name, t.relowner AS table_owner, i.indisexclusion AS excludes,
+           CASE WHEN i.indisexclusion AND i.indisunique THEN format('isempty(rb_v%s)', i.indnkeyatts) END AS is_empty,
            string_agg(format('rb_v%s', k), ', ' ORDER BY k) AS value_names,
            string_agg(format('CASE WHEN num_nulls(rb_v%1$s) = 0 THEN concat(rb_v%1$s) END', k), ', ' ORDER BY k) AS shown_values,
            string_agg(format('%%1$s.rb_v%s', k), ', ' ORDER BY k) AS named_values,
@@ -1090,6 +1109,13 @@ BEGIN
         near_main := ARRAY(SELECT near.layer FROM rowbranch.branches_near_main(storage, false) AS near);
     END IF;
     FOR branch IN SELECT * FROM rowbranch.branch_list b WHERE NOT b.is_tag ORDER BY b.name LOOP
+        IF held.is_empty IS NOT NULL THEN
+            PERFORM rowbranch.refuse_empty_period(held_by, branch.name)
+               FROM rowbranch.rows_as(held.table_owner,
+                                      format('SELECT 1 FROM (SELECT %s FROM (%s) AS rb_all) AS rb_read WHERE %s LIMIT 1', rowbranch.held_values_sql(held_by, true),
+                                             rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under), held.is_empty),
+                                      'pg_catalog, pg_temp', true) AS found(one integer);
+        END IF;
         IF held.excludes THEN
             SELECT found.one, found.another INTO twice, beside
               FROM rowbranch.rows_as(held.table_owner,
@@ -1450,6 +1476,7 @@ DECLARE
     tables rowbranch.enabled[];
     has_lost_its_storage boolean;
     unlogged regclass;
+    not_held record;
     out_of_step rowbranch.enabled[];
     storage rowbranch.enabled;
 BEGIN
@@ -1466,6 +1493,11 @@ BEGIN
     END IF;
     IF unlogged IS NOT NULL THEN
         RAISE EXCEPTION 'table %, enabled for branching, cannot be made unlogged', unlogged USING ERRCODE = '0A000';
+    END IF;
+    SELECT * INTO not_held FROM rowbranch.keys_over_periods_not_held(ARRAY(SELECT e.relid FROM unnest(tables) e));
+    IF FOUND THEN
+        RAISE EXCEPTION 'table %, enabled for branching, cannot have the key "%" WITHOUT OVERLAPS, which its branches could not hold', not_held.relid, not_held.named
+            USING ERRCODE = '0A000', HINT = 'A branch holds one of fewer than 32 columns whose operator classes come with PostgreSQL or with an extension, such as btree_gist.';
     END IF;
     out_of_step := ARRAY(SELECT e FROM rowbranch.tables_to_look_at(tables) e);
     IF cardinality(out_of_step) > 0 THEN
@@ -2581,7 +2613,8 @@ DECLARE
     code text;
     detail text;
 BEGIN
-    SELECT c.relname AS index_name, t.relname AS table_name, n.nspname AS schema_name,
+    SELECT c.relname AS index_name, t.relname AS table_name, n.nspname AS schema_name, i.indisexclusion AS excludes,
+           i.indisexclusion AND i.indisunique AND shown[i.indnkeyatts] IN ('empty', '{}') AS is_empty,
            NOT row_security_active(t.oid)
            AND (has_table_privilege(t.oid, 'SELECT')
                 OR NOT EXISTS (SELECT 1 FROM generate_series(0, i.indnkeyatts - 1) AS place
@@ -2592,6 +2625,12 @@ BEGIN
       JOIN pg_class t ON t.oid = i.indrelid
       JOIN pg_namespace n ON n.oid = t.relnamespace
      WHERE i.indexrelid = held_by;
+    IF held.is_empty THEN
+        PERFORM rowbranch.refuse_empty_period(held_by);
+    END IF;
+    IF held.excludes THEN
+        existing := coalesce(existing, shown);
+    END IF;
     IF existing IS NULL THEN
         code := '23505';
         refusal := format('duplicate key value violates unique constraint "%s"', held.index_name);
@@ -2607,6 +2646,24 @@ BEGIN
         RAISE EXCEPTION USING MESSAGE = refusal, ERRCODE = code, DETAIL = detail, CONSTRAINT = held.index_name, TABLE = held.table_name, SCHEMA = held.schema_name;
     END IF;
     RAISE EXCEPTION USING MESSAGE = refusal, ERRCODE = code, CONSTRAINT = held.index_name, TABLE = held.table_name, SCHEMA = held.schema_name;
+END
+$$;
+
+CREATE FUNCTION rowbranch.refuse_empty_period(held_by regclass, branch text DEFAULT '') RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    refusal text;
+BEGIN
+    SELECT format('empty WITHOUT OVERLAPS value found in column "%s" in relation "%s"', a.attname, c.relname)
+      INTO refusal
+      FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indrelid
+      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[i.indnkeyatts - 1]
+     WHERE i.indexrelid = held_by;
+    IF branch <> '' THEN
+        RAISE EXCEPTION USING MESSAGE = refusal, ERRCODE = '23514', DETAIL = format('Branch "%s" reads such a row.', branch);
+    END IF;
+    RAISE EXCEPTION USING MESSAGE = refusal, ERRCODE = '23514';
 END
 $$;
 
@@ -2681,7 +2738,7 @@ LANGUAGE sql STABLE AS $$
     SELECT coalesce(string_agg(format(CASE WHEN i.indisexclusion
                                            THEN ', CASE WHEN (SELECT rowbranch.taken_value(%4$L::regclass, rb_met.given, rb_met.existing, rowbranch.key_names(%4$L::regclass, %7$s))'
                                                 ' FROM (SELECT ARRAY[%9$s], ARRAY[%8$s], %10$s FROM (SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited, (SELECT %1$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new'
-                                                ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0) AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left LIMIT 1) THEN false ELSE true END AS %6$I'
+                                                ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0) AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left LIMIT 1) THEN false%14$s ELSE true END AS %6$I'
                                            ELSE ', CASE WHEN EXISTS (SELECT 1 FROM %11$s(SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited,'
                                       ' (SELECT %1$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new'
                                       ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s%12$s)'
@@ -2691,7 +2748,9 @@ LANGUAGE sql STABLE AS $$
                                       rowbranch.held_values_sql(w.indexrelid, false), CASE WHEN i.indimmediate THEN inherited_read ELSE read_for_deferrable_ones END,
                                       rowbranch.same_values_sql(w.indexrelid) || CASE WHEN i.indimmediate THEN '' ELSE format(' AND NOT (%s)', rowbranch.key_list(tbl, 'rowbranch.same_key(rb_inherited.%1$I, rb_row.%1$I)', ' AND ')) END,
                                       w.indexrelid, held.shown, w.indexrelid::text || ' ' || w.named, i.indnkeyatts, held.inherited, held.given, coalesce(leaves.asked, 'false'),
-                                      '(SELECT ' || leaves.asked || ' FROM ', CASE WHEN leaves.asked IS NOT NULL THEN ' OFFSET 0) AS rb_met(has_left) WHERE NOT rb_met.has_left' END, tbl),
+                                      '(SELECT ' || leaves.asked || ' FROM ', CASE WHEN leaves.asked IS NOT NULL THEN ' OFFSET 0) AS rb_met(has_left) WHERE NOT rb_met.has_left' END, tbl,
+                                      CASE WHEN i.indisunique AND i.indisexclusion THEN format(' WHEN (SELECT isempty(rb_new.rb_v%1$s) FROM (SELECT %2$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new) THEN rowbranch.refuse_empty_period(%3$L::regclass)',
+                                                                          i.indnkeyatts, rowbranch.held_values_sql(w.indexrelid, false), w.indexrelid) END),
                                '' ORDER BY w.indexrelid), '')
       FROM rowbranch.enabled e
      CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
@@ -2969,7 +3028,7 @@ LANGUAGE sql STABLE AS $$
                                   THEN '(rowbranch.same_value(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s) OR (rb_inherited.rb_v%1$s IS NULL AND rb_new.rb_v%1$s IS NULL))'
                                   ELSE 'rowbranch.same_value(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)' END, k, n.nspname, o.oprname), ' AND ' ORDER BY k)
       FROM pg_index i CROSS JOIN LATERAL generate_series(1, i.indnkeyatts) AS k
-      LEFT JOIN pg_constraint c ON c.conrelid = i.indrelid AND c.conindid = i.indexrelid AND c.contype = 'x'
+      LEFT JOIN pg_constraint c ON c.conrelid = i.indrelid AND c.conindid = i.indexrelid AND c.conexclop IS NOT NULL
       LEFT JOIN pg_operator o ON o.oid = c.conexclop[k]
       LEFT JOIN pg_namespace n ON n.oid = o.oprnamespace
      WHERE i.indexrelid = held_by
@@ -4839,7 +4898,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean
 REVOKE EXECUTE ON FUNCTION rowbranch.is_to_be_asked_about(regclass), rowbranch.refuse_values_inherited_too(rowbranch.enabled, bigint, integer, integer[], bigint[], oid, text, text, boolean), rowbranch.way_on_where_values_meet(text, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_in_conflict(rowbranch.branch_list, text, text, oid, text, text, regclass, jsonb, boolean), rowbranch.rows_taken_along(rowbranch.branch_list, text, text, oid, regclass[], text[], bigint, regclass[], regclass, jsonb, boolean), rowbranch.decided_rows_taken_along(rowbranch.branch_list, text, text, oid, text, bigint), rowbranch.has_kept_rows(oid, text), rowbranch.refuse_rows_that_followed_the_row(regclass, rowbranch.branch_list, text, text, text, text[], oid), rowbranch.count_changes_left_out(regclass, text, oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.answered_changes_sql(regclass, text, text, text, oid, boolean), rowbranch.computes_from_rows(regclass), rowbranch.copy_rows(regclass, tid[], integer, oid, text), rowbranch.changes_of_the_source_sql(regclass, text, rowbranch.branch_list, bigint, integer[], bigint[], text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text), rowbranch.image_of(record) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text), rowbranch.keys_over_periods_not_held(regclass[]), rowbranch.image_of(record) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.parents_before_merging(rowbranch.branch_list, regclass[], text[]), rowbranch.keep_parents(pg_constraint, text), rowbranch.refuse_children_of_another_parent(pg_constraint, text, text, text, text, oid, boolean, text), rowbranch.refuse_the_row_for_another_parent(regclass, rowbranch.branch_list, text, text, text, boolean, text[], oid), rowbranch.wait_for_rows_of_the_values_gone(pg_constraint, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_rows_of(regclass, integer, boolean), rowbranch.alter_as_the_owner(regclass, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.copy_that_holds(regclass), rowbranch.what_copies_are_lost_to(oid[]), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text), rowbranch.refuse_columns_that_cannot_be_kept(regclass, text), rowbranch.is_given_values_by_the_statement(name) FROM PUBLIC;

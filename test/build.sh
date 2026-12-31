@@ -1276,8 +1276,7 @@ case "$mutation" in
   oid_of_the_index_in_the_name_of_a_copy)
     in_function copies_wanted "concat_ws('/', i.indkey, " "concat_ws('/', i.indexrelid, i.indkey, " ;;
   copies_wanted_for_an_index_that_is_not_valid)
-    sed -i 's/^     WHERE i.indrelid = tbl AND NOT i.indisprimary AND i.indisvalid$/     WHERE i.indrelid = tbl AND NOT i.indisprimary/' pg_rowbranch--0.2.sql
-    grep -c '^     WHERE i.indrelid = tbl AND NOT i.indisprimary$' pg_rowbranch--0.2.sql ;;
+    in_function copies_wanted ' AND i.indisvalid' '' ;;
   copy_that_is_not_valid_kept)
     in_function copies_out_of_step 'WHERE NOT made.indisvalid OR NOT EXISTS' 'WHERE NOT EXISTS' ;;
   copy_that_is_not_valid_counted_as_made)
@@ -1724,8 +1723,45 @@ case "$mutation" in
     OLD='existing text[], key_names text) RETURNS boolean
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS' NEW='existing text[], key_names text) RETURNS boolean
 LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  primary_key_without_overlaps_not_held)
+    in_function copies_wanted '(NOT i.indisprimary OR i.indisexclusion)' 'NOT i.indisprimary' ;;
   constraint_without_overlaps_held_as_a_unique_index)
     OLD='(i.indisunique AND NOT i.indisexclusion OR' NEW='(i.indisunique OR' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  unique_constraint_without_overlaps_not_held)
+    in_function copies_wanted 'k.conexclop IS NOT NULL' "k.contype = 'p'" ;;
+  key_without_overlaps_that_can_be_deferred_held)
+    in_function copies_wanted ' AND NOT k.condeferrable' '' ;;
+  key_without_overlaps_refused_for_a_type_that_is_not_of_postgresql)
+    OLD='	if (held->indisunique && held->indisexclusion)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  key_without_overlaps_refused_for_a_class_of_an_extension)
+    OLD='classes->values[place], held->indisexclusion)' NEW='classes->values[place], held->indisexclusion && !held->indisunique)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  key_without_overlaps_under_a_class_of_nobody_taken_as_held)
+    OLD='		if (!is_known_object(OperatorClassRelationId' NEW='		if (!(held->indisunique && held->indisexclusion) && !is_known_object(OperatorClassRelationId' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  copy_of_a_primary_key_made_as_one)
+    OLD='	copy->primary = false;' NEW='	(void) copy->primary;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  copy_over_periods_made_unique)
+    OLD='copy->unique = copy->unique && !index_of_the_table->rd_index->indisexclusion;' NEW='(void) copy->unique;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  key_without_overlaps_that_can_be_deferred_refused)
+    in_function keys_over_periods_not_held ' AND i.indimmediate' '' ;;
+  key_without_overlaps_dropped_meanwhile_taken_as_not_held)
+    in_function keys_over_periods_not_held 'pg_relation_filenode(i.indexrelid) IS NOT NULL' 'true' ;;
+  key_without_overlaps_not_held_taken_at_enable)
+    in_function enable_body 'IF key_not_held IS NOT NULL THEN' 'IF false THEN' ;;
+  key_without_overlaps_not_held_taken_by_an_enabled_table)
+    in_function bring_in_step '    SELECT * INTO not_held FROM rowbranch.keys_over_periods_not_held(ARRAY(SELECT e.relid FROM unnest(tables) e));
+    IF FOUND THEN' '    IF false THEN' ;;
+  same_key_without_overlaps_refused_as_a_duplicate)
+    in_function taken_value 'IF held.excludes THEN' 'IF false THEN' ;;
+  empty_period_taken_on_a_branch)
+    in_function free_values_sql "THEN format(' WHEN (SELECT isempty(" "THEN format(' WHEN false AND (SELECT isempty(" ;;
+  empty_periods_of_one_key_refused_as_a_conflict)
+    in_function taken_value 'IF held.is_empty THEN' 'IF false THEN' ;;
+  empty_period_of_a_branch_not_asked_about)
+    in_function refuse_values_held_twice 'IF held.is_empty IS NOT NULL THEN' 'IF false THEN' ;;
+  conflict_target_over_periods_asked_as_a_key)
+    OLD='met.is_the_key && is_over_periods(key_index) ? indexes : ' NEW='false && is_over_periods(key_index) ? indexes : ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  periods_compared_by_no_operator)
+    in_function same_values_sql 'c.conexclop IS NOT NULL' "c.contype = 'x'" ;;
   values_compared_without_the_collation_of_the_index)
     sed -i "s/^                                     (SELECT format(' COLLATE %I.%I', n.nspname, c.collname)\$/                                     (SELECT ''::text/" pg_rowbranch--0.2.sql
     grep -c "^                                     (SELECT ''::text\$" pg_rowbranch--0.2.sql ;;
@@ -1895,7 +1931,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/^\t\tif (!shows_the_index(GetActiveSnapshot(), question->index_oid))$/\t\tif (false)/' src/deferred.c
     grep -c '^		if (false)$' src/deferred.c ;;
   copy_of_a_deferrable_constraint_kept_when_an_enum_becomes_its_domain)
-    in_function follow_columns 'k.conrelid = beside.relid AND k.condeferrable' 'k.conrelid = beside.relid AND false' ;;
+    in_function follow_columns "k.conrelid = beside.relid AND k.contype = 'x'" 'k.conrelid = beside.relid AND false' ;;
+  copy_over_periods_kept_when_an_enum_becomes_its_domain)
+    in_function follow_columns "k.conrelid = beside.relid AND k.contype = 'x'" 'k.conrelid = beside.relid AND k.condeferrable' ;;
   copy_of_a_deferrable_constraint_made_again_as_a_new_one)
     in_function follow_columns "IF made_again <> '{}' THEN" 'IF false THEN' ;;
   constraint_that_can_be_deferred_asked_about_without_a_copy)
@@ -3274,8 +3312,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   exclusions_not_held_among_a_branch_s_rows)
     OLD='	if (excludes_by != NULL)
-		exclude_among' NEW='	if (false)
-		exclude_among' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+	{' NEW='	if (false)
+	{' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   hash_exclusions_without_a_copy)
     OLD='		method = "btree";
 	else if' NEW='		method = NULL;
@@ -3293,9 +3331,11 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='		(void) raise_exclusion_of_the_table;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   detail_of_an_exclusion_with_the_layer)
-    OLD='			detail = without_the_layer_of_a_key(without_the_layer_of_a_key(detail, layer_names[form], " conflicts with existing key "), layer_names[form], "Key ");
+    OLD='			detail = without_the_layer_of_a_key(without_the_layer_of_a_key(detail, layer_names[form], " conflicts with existing key ", columns), layer_names[form], "Key ", columns);
 ' NEW='			(void) without_the_layer_of_a_key;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  expression_of_the_copy_named_in_an_exclusion)
+    OLD='columns, strstr(without_leading_values(names, ")=(", 1), ")=("));' NEW='"", without_leading_values(names, ")=(", 1));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   quoted_layer_left_in_the_detail_of_an_exclusion)
     OLD='form < lengthof(layer_names)' NEW='form < 2' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   quoted_layer_left_in_the_detail_of_a_unique_value)
@@ -4774,6 +4814,8 @@ BEGIN
     OLD='writing_role, true) != RLS_ENABLED)' NEW='writing_role, true) != RLS_ENABLED || true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   rows_a_trigger_key_meets_read_under_the_path_of_the_caller)
     OLD='		(void) set_config_option("search_path", "pg_catalog, pg_temp", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);' NEW='		(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  other_enum_a_trigger_gives_met_by_the_bare_operator)
+    in_function rows_met_sql "WHEN 'pg_catalog.<>(anyenum, anyenum)'::regoperator THEN" 'WHEN 0 THEN' ;;
   row_the_policies_show_put_in_the_way)
     OLD='if (DatumGetBool(values[0]))' NEW='if (false && DatumGetBool(values[0]))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   virtual_column_of_a_hidden_row_computed)

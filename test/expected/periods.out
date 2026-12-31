@@ -1,0 +1,374 @@
+\set VERBOSITY terse
+\pset format unaligned
+CREATE FUNCTION tried(statement text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    detail text;
+    named text;
+    of_table text;
+    hint text;
+    rows_written bigint;
+BEGIN
+    EXECUTE statement;
+    GET DIAGNOSTICS rows_written = ROW_COUNT;
+    RETURN format('%s written', rows_written);
+EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS detail = PG_EXCEPTION_DETAIL, named = CONSTRAINT_NAME, of_table = TABLE_NAME, hint = PG_EXCEPTION_HINT;
+    RETURN concat_ws(' / ', SQLSTATE, SQLERRM, nullif(detail, ''), nullif(named, ''), nullif(of_table, ''), nullif(hint, ''));
+END
+$$;
+CREATE FUNCTION on_both(statement text) RETURNS TABLE (as_on_a_plain_table boolean, on_the_branch text) LANGUAGE sql AS $$
+    SELECT replace(tried(replace(statement, '#', 'plain_')), 'plain_', '') = on_the_branch.outcome, on_the_branch.outcome
+      FROM (SELECT tried(replace(statement, '#', ''))) AS on_the_branch(outcome)
+$$;
+CREATE TYPE clock AS RANGE (subtype = time);
+CREATE TABLE room (id int4range, during int4range, who text, PRIMARY KEY (id, during WITHOUT OVERLAPS));
+CREATE TABLE plain_room (LIKE room INCLUDING ALL);
+INSERT INTO room VALUES ('[1,2)', '[1,10)', 'a'), ('[1,2)', '[10,20)', 'b'), ('[2,3)', '[1,5)', 'c'), ('[3,4)', '[1,5)', 'd');
+INSERT INTO plain_room TABLE room;
+CREATE TABLE shift (id integer PRIMARY KEY, seat int4range, hours clock, CONSTRAINT shift_apart UNIQUE (seat, hours WITHOUT OVERLAPS));
+CREATE TABLE plain_shift (id integer PRIMARY KEY, seat int4range, hours clock, CONSTRAINT plain_shift_apart UNIQUE (seat, hours WITHOUT OVERLAPS));
+INSERT INTO shift VALUES (1, '[1,2)', '[08:00,12:00)'), (2, '[1,2)', '[12:00,16:00)');
+INSERT INTO plain_shift TABLE shift;
+SELECT rowbranch.enable('room'), rowbranch.enable('shift');
+enable|enable
+|
+(1 row)
+SELECT rowbranch.create_branch('booking'), rowbranch.create_branch('beside');
+create_branch|create_branch
+|
+(1 row)
+SET rowbranch.branch = 'booking';
+SELECT * FROM on_both($$INSERT INTO #room VALUES ('[1,2)', '[5,12)', 'over an inherited row')$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "room_pkey" / Key (id, during)=([1,2), [5,12)) conflicts with existing key (id, during)=([1,2), [1,10)). / room_pkey / room
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #room VALUES ('[1,2)', '[1,10)', 'at an inherited key')$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "room_pkey" / Key (id, during)=([1,2), [1,10)) conflicts with existing key (id, during)=([1,2), [1,10)). / room_pkey / room
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #room VALUES ('[1,2)', '[30,40)', 'own')$$);
+as_on_a_plain_table|on_the_branch
+t|1 written
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #room VALUES ('[1,2)', '[35,45)', 'over an own row')$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "room_pkey" / Key (id, during)=([1,2), [35,45)) conflicts with existing key (id, during)=([1,2), [30,40)). / room_pkey / room
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #room VALUES ('[1,2)', '[30,40)', 'at an own key')$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "room_pkey" / Key (id, during)=([1,2), [30,40)) conflicts with existing key (id, during)=([1,2), [30,40)). / room_pkey / room
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #room VALUES ('[1,2)', 'empty', 'empty')$$);
+as_on_a_plain_table|on_the_branch
+t|23514 / empty WITHOUT OVERLAPS value found in column "during" in relation "room"
+(1 row)
+SELECT * FROM on_both($$UPDATE #room SET during = '[5,11)' WHERE who = 'a'$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "room_pkey" / Key (id, during)=([1,2), [5,11)) conflicts with existing key (id, during)=([1,2), [10,20)). / room_pkey / room
+(1 row)
+SELECT * FROM on_both($$UPDATE #room SET during = '[2,9)' WHERE who = 'a'$$);
+as_on_a_plain_table|on_the_branch
+t|1 written
+(1 row)
+SELECT * FROM on_both($$UPDATE #room SET during = 'empty' WHERE id = '[1,2)'$$);
+as_on_a_plain_table|on_the_branch
+t|23514 / empty WITHOUT OVERLAPS value found in column "during" in relation "room"
+(1 row)
+SELECT * FROM on_both($$UPDATE #room SET id = '[2,3)' WHERE who IN ('a', 'd')$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "room_pkey" / Key (id, during)=([2,3), [1,5)) conflicts with existing key (id, during)=([2,3), [1,5)). / room_pkey / room
+(1 row)
+SELECT * FROM on_both($$DELETE FROM #room WHERE who = 'd'$$);
+as_on_a_plain_table|on_the_branch
+t|1 written
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #room VALUES ('[3,4)', '[2,4)', 'where a row was deleted')$$);
+as_on_a_plain_table|on_the_branch
+t|1 written
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #room VALUES ('[1,2)', '[8,9)', 'x'), ('[1,2)', '[9,10)', 'taken') ON CONFLICT DO NOTHING$$);
+as_on_a_plain_table|on_the_branch
+t|1 written
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #room VALUES ('[1,2)', '[12,14)', 'x') ON CONFLICT ON CONSTRAINT #room_pkey DO NOTHING$$);
+as_on_a_plain_table|on_the_branch
+t|0 written
+(1 row)
+SELECT * FROM on_both($$MERGE INTO #room t USING (VALUES ('[1,2)'::int4range, '[11,12)'::int4range)) AS s(id, during) ON t.id = s.id AND t.during = s.during
+                         WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.during, 'merged')$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "room_pkey" / Key (id, during)=([1,2), [11,12)) conflicts with existing key (id, during)=([1,2), [10,20)). / room_pkey / room
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #shift VALUES (3, '[1,2)', '[11:00,13:00)')$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "shift_apart" / Key (seat, hours)=([1,2), [11:00:00,13:00:00)) conflicts with existing key (seat, hours)=([1,2), [08:00:00,12:00:00)). / shift_apart / shift
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #shift VALUES (3, '[1,2)', NULL), (4, NULL, '[11:00,13:00)')$$);
+as_on_a_plain_table|on_the_branch
+t|2 written
+(1 row)
+SELECT * FROM on_both($$UPDATE #shift SET hours = 'empty' WHERE id = 1$$);
+as_on_a_plain_table|on_the_branch
+t|23514 / empty WITHOUT OVERLAPS value found in column "hours" in relation "shift"
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #shift VALUES (1, '[1,2)', '[11:00,13:00)') ON CONFLICT (id) DO UPDATE SET hours = excluded.hours$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "shift_apart" / Key (seat, hours)=([1,2), [11:00:00,13:00:00)) conflicts with existing key (seat, hours)=([1,2), [12:00:00,16:00:00)). / shift_apart / shift
+(1 row)
+(TABLE room EXCEPT TABLE plain_room) UNION ALL (TABLE plain_room EXCEPT TABLE room);
+id|during|who
+(0 rows)
+SET rowbranch.branch = 'beside';
+INSERT INTO room VALUES ('[1,2)', '[35,45)', 'beside');
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('under', 'beside');
+create_branch
+
+(1 row)
+SET rowbranch.branch = 'under';
+INSERT INTO room VALUES ('[3,4)', '[60,70)', 'under');
+SET rowbranch.branch = 'beside';
+INSERT INTO room VALUES ('[3,4)', '[65,75)', 'taken together');
+SELECT tried('SELECT rowbranch.merge(''under'')');
+tried
+23P01 / conflicting key value violates exclusion constraint "room_pkey" / Key (id, during)=([3,4), [60,70)) conflicts with existing key (id, during)=([3,4), [65,75)). / room_pkey / room / A row that "under" inserted or changed and a row of "beside" would both hold that value. Delete or change one of the two in a session on the branch it is on, and merge again.
+(1 row)
+SET rowbranch.branch = 'under';
+SELECT tried('SELECT rowbranch.merge_from(''beside'')');
+tried
+23P01 / conflicting key value violates exclusion constraint "room_pkey" / Key (id, during)=([3,4), [60,70)) conflicts with existing key (id, during)=([3,4), [65,75)). / room_pkey / room / A row that "under" inserted or changed and a row of "beside" would both hold that value. Delete or change one of the two in a session on the branch it is on, and merge again.
+(1 row)
+DELETE FROM room WHERE who = 'under';
+SELECT tried('SELECT rowbranch.merge_from(''beside'')');
+tried
+1 written
+(1 row)
+RESET rowbranch.branch;
+SELECT rowbranch.merge('booking');
+merge
+8
+(1 row)
+(TABLE room EXCEPT TABLE plain_room) UNION ALL (TABLE plain_room EXCEPT TABLE room);
+id|during|who
+(0 rows)
+(TABLE shift EXCEPT TABLE plain_shift) UNION ALL (TABLE plain_shift EXCEPT TABLE shift);
+id|seat|hours
+(0 rows)
+SELECT tried('SELECT rowbranch.merge(''beside'')');
+tried
+23P01 / conflicting key value violates exclusion constraint "room_pkey" / Key (id, during)=([1,2), [35,45)) conflicts with existing key (id, during)=([1,2), [30,40)). / room_pkey / room / A row that "beside" inserted or changed and a row of "main" would both hold that value. Delete or change one of the two in a session on the branch it is on, and merge again.
+(1 row)
+CREATE TABLE late (id integer PRIMARY KEY, seat int4range, during int4range);
+INSERT INTO late VALUES (1, '[1,2)', '[1,5)'), (2, '[1,2)', '[7,9)');
+SELECT rowbranch.enable('late'), rowbranch.create_branch('latest');
+enable|create_branch
+|
+(1 row)
+SET rowbranch.branch = 'latest';
+INSERT INTO late VALUES (3, '[1,2)', '[4,6)');
+SELECT tried('ALTER TABLE late ADD CONSTRAINT late_apart UNIQUE (seat, during WITHOUT OVERLAPS)');
+tried
+23P01 / could not create exclusion constraint "late_apart" / Key (seat, during)=([1,2), [4,6)) conflicts with key (seat, during)=([1,2), [1,5)) in the rows that branch "latest" reads.
+(1 row)
+UPDATE late SET during = 'empty' WHERE id = 3;
+SELECT tried('ALTER TABLE late ADD CONSTRAINT late_apart UNIQUE (seat, during WITHOUT OVERLAPS)');
+tried
+23514 / empty WITHOUT OVERLAPS value found in column "during" in relation "late" / Branch "latest" reads such a row.
+(1 row)
+DELETE FROM late WHERE id = 3;
+SELECT tried('ALTER TABLE late ADD CONSTRAINT late_apart UNIQUE (seat, during WITHOUT OVERLAPS)');
+tried
+0 written
+(1 row)
+SELECT tried('INSERT INTO late VALUES (3, ''[1,2)'', ''[4,6)'')');
+tried
+23P01 / conflicting key value violates exclusion constraint "late_apart" / Key (seat, during)=([1,2), [4,6)) conflicts with existing key (seat, during)=([1,2), [1,5)). / late_apart / late
+(1 row)
+RESET rowbranch.branch;
+CREATE TABLE bed (id int4range, during int4range, PRIMARY KEY (id, during WITHOUT OVERLAPS));
+CREATE TABLE plain_bed (LIKE bed INCLUDING ALL);
+CREATE TABLE guest (id integer PRIMARY KEY, bed int4range, during int4range, CONSTRAINT guest_bed FOREIGN KEY (bed, PERIOD during) REFERENCES bed (id, PERIOD during));
+CREATE TABLE plain_guest (id integer PRIMARY KEY, bed int4range, during int4range, CONSTRAINT plain_guest_bed FOREIGN KEY (bed, PERIOD during) REFERENCES plain_bed (id, PERIOD during));
+INSERT INTO bed VALUES ('[1,2)', '[1,10)'), ('[2,3)', '[1,10)');
+INSERT INTO plain_bed TABLE bed;
+SELECT rowbranch.enable('bed'), rowbranch.enable('guest'), rowbranch.create_branch('hosting'), rowbranch.create_branch('moving');
+enable|enable|create_branch|create_branch
+|||
+(1 row)
+SET rowbranch.branch = 'hosting';
+SELECT * FROM on_both($$INSERT INTO #bed VALUES ('[1,2)', '[10,20)'), ('[2,3)', '[10,20)')$$);
+as_on_a_plain_table|on_the_branch
+t|2 written
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #guest VALUES (1, '[1,2)', '[5,15)')$$);
+as_on_a_plain_table|on_the_branch
+t|1 written
+(1 row)
+RESET rowbranch.branch;
+SELECT tried('SELECT rowbranch.merge(''hosting'')');
+tried
+1 written
+(1 row)
+SET rowbranch.branch = 'moving';
+SELECT tried('SELECT rowbranch.merge_from(''main'')');
+tried
+1 written
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #guest VALUES (2, '[2,3)', '[15,25)')$$);
+as_on_a_plain_table|on_the_branch
+f|1 written
+(1 row)
+SELECT * FROM on_both($$UPDATE #bed SET during = '[1,8)' WHERE id = '[1,2)' AND during @> 3$$);
+as_on_a_plain_table|on_the_branch
+f|1 written
+(1 row)
+SELECT * FROM on_both($$DELETE FROM #bed WHERE id = '[1,2)' AND during @> 12$$);
+as_on_a_plain_table|on_the_branch
+f|1 written
+(1 row)
+RESET rowbranch.branch;
+SELECT tried('SELECT rowbranch.merge(''moving'')');
+tried
+23503 / update or delete on table "bed" violates foreign key constraint "guest_bed" on table "guest" / Key (id, during)=([1,2), [1,10)) is still referenced from table "guest". / guest_bed / guest
+(1 row)
+CREATE TYPE turn AS RANGE (subtype = int4);
+CREATE FUNCTION turns_overlap(turn, turn) RETURNS boolean LANGUAGE internal IMMUTABLE STRICT AS 'range_overlaps';
+CREATE OPERATOR && (LEFTARG = turn, RIGHTARG = turn, FUNCTION = turns_overlap, COMMUTATOR = &&);
+CREATE OPERATOR CLASS turn_ops DEFAULT FOR TYPE turn USING gist AS OPERATOR 3 &&(turn, turn),
+  FUNCTION 1 range_gist_consistent(internal, anyrange, smallint, oid, internal), FUNCTION 2 range_gist_union(internal, internal),
+  FUNCTION 5 range_gist_penalty(internal, internal, internal), FUNCTION 6 range_gist_picksplit(internal, internal), FUNCTION 7 range_gist_same(anyrange, anyrange, internal),
+  FUNCTION 12 ("any", "any") gist_translate_cmptype_common(integer);
+CREATE TABLE watch (seat int4range, during turn, PRIMARY KEY (seat, during WITHOUT OVERLAPS));
+CREATE TABLE relief (id integer PRIMARY KEY, seat int4range, during turn);
+CREATE TABLE swap (id integer PRIMARY KEY, seat int4range, during int4range, UNIQUE (seat, during WITHOUT OVERLAPS) DEFERRABLE);
+SELECT tried('SELECT rowbranch.enable(''watch'')');
+tried
+RB400 / table watch has the key "watch_pkey" WITHOUT OVERLAPS, which its branches could not hold / A branch holds one of fewer than 32 columns whose operator classes come with PostgreSQL or with an extension, such as btree_gist.
+(1 row)
+SELECT rowbranch.enable('relief'), rowbranch.enable('swap');
+enable|enable
+|
+(1 row)
+SELECT tried('ALTER TABLE relief ADD CONSTRAINT relief_apart UNIQUE (seat, during WITHOUT OVERLAPS)');
+tried
+0A000 / table public.relief, enabled for branching, cannot have the key "relief_apart" WITHOUT OVERLAPS, which its branches could not hold / A branch holds one of fewer than 32 columns whose operator classes come with PostgreSQL or with an extension, such as btree_gist.
+(1 row)
+ALTER EXTENSION plpgsql ADD OPERATOR CLASS turn_ops USING gist;
+SELECT tried('SELECT rowbranch.enable(''watch'')');
+tried
+1 written
+(1 row)
+SELECT tried('ALTER TABLE relief ADD CONSTRAINT relief_apart UNIQUE (seat, during WITHOUT OVERLAPS)');
+tried
+0 written
+(1 row)
+SELECT e.relid, pg_get_constraintdef(c.oid)
+  FROM rowbranch.enabled e
+  JOIN pg_constraint c ON c.conrelid = e.layer AND c.contype = 'x'
+ WHERE e.relid IN ('watch'::regclass, 'relief'::regclass, 'swap'::regclass)
+ ORDER BY e.relid::text;
+relid|pg_get_constraintdef
+relief|EXCLUDE USING gist (int4range(rb_layer, rb_layer, '[]'::text) WITH &&, seat WITH =, during WITH &&) WHERE ((NOT rb_dead))
+watch|EXCLUDE USING gist (int4range(rb_layer, rb_layer, '[]'::text) WITH &&, seat WITH =, during WITH &&) WHERE ((NOT rb_dead))
+(2 rows)
+CREATE TYPE tide AS ENUM ('low', 'high');
+CREATE DOMAIN known_tide AS tide;
+SELECT format('CREATE FUNCTION %s RETURNS %s LANGUAGE c IMMUTABLE STRICT AS ''rowbranch_test''', signature, returned)
+  FROM (VALUES ('every_key_may_match(internal, anyenum, smallint, oid, internal)', 'boolean'), ('first_key_for_all(internal, internal)', 'oid'), ('no_penalty(internal, internal, internal)', 'internal'),
+               ('split_in_the_middle(internal, internal)', 'internal'), ('every_key_is_the_same(oid, oid, internal)', 'internal')) AS made(signature, returned) \gexec
+CREATE FUNCTION every_key_may_match(internal, anyenum, smallint, oid, internal) RETURNS boolean LANGUAGE c IMMUTABLE STRICT AS 'rowbranch_test'
+CREATE FUNCTION first_key_for_all(internal, internal) RETURNS oid LANGUAGE c IMMUTABLE STRICT AS 'rowbranch_test'
+CREATE FUNCTION no_penalty(internal, internal, internal) RETURNS internal LANGUAGE c IMMUTABLE STRICT AS 'rowbranch_test'
+CREATE FUNCTION split_in_the_middle(internal, internal) RETURNS internal LANGUAGE c IMMUTABLE STRICT AS 'rowbranch_test'
+CREATE FUNCTION every_key_is_the_same(oid, oid, internal) RETURNS internal LANGUAGE c IMMUTABLE STRICT AS 'rowbranch_test'
+CREATE OPERATOR CLASS enum_ops DEFAULT FOR TYPE anyenum USING gist AS OPERATOR 18 =(anyenum, anyenum),
+  FUNCTION 1 every_key_may_match(internal, anyenum, smallint, oid, internal), FUNCTION 2 first_key_for_all(internal, internal), FUNCTION 5 no_penalty(internal, internal, internal),
+  FUNCTION 6 split_in_the_middle(internal, internal), FUNCTION 7 every_key_is_the_same(oid, oid, internal), FUNCTION 12 ("any", "any") gist_translate_cmptype_common(integer);
+ALTER EXTENSION plpgsql ADD OPERATOR CLASS enum_ops USING gist;
+SELECT format('CREATE TABLE %1$sberth (id integer PRIMARY KEY, water known_tide, during int4range, CONSTRAINT %1$sberth_apart UNIQUE (water, during WITHOUT OVERLAPS)); INSERT INTO %1$sberth VALUES (1, ''low'', ''[1,5)'');'
+              ' CREATE TABLE %1$smooring (id integer PRIMARY KEY, water tide, during int4range, CONSTRAINT %1$smooring_apart UNIQUE (water, during WITHOUT OVERLAPS)); INSERT INTO %1$smooring VALUES (1, ''low'', ''[1,5)'')', prefix)
+  FROM unnest(ARRAY['', 'plain_']) AS prefix \gexec
+CREATE TABLE berth (id integer PRIMARY KEY, water known_tide, during int4range, CONSTRAINT berth_apart UNIQUE (water, during WITHOUT OVERLAPS)); INSERT INTO berth VALUES (1, 'low', '[1,5)'); CREATE TABLE mooring (id integer PRIMARY KEY, water tide, during int4range, CONSTRAINT mooring_apart UNIQUE (water, during WITHOUT OVERLAPS)); INSERT INTO mooring VALUES (1, 'low', '[1,5)')
+CREATE TABLE plain_berth (id integer PRIMARY KEY, water known_tide, during int4range, CONSTRAINT plain_berth_apart UNIQUE (water, during WITHOUT OVERLAPS)); INSERT INTO plain_berth VALUES (1, 'low', '[1,5)'); CREATE TABLE plain_mooring (id integer PRIMARY KEY, water tide, during int4range, CONSTRAINT plain_mooring_apart UNIQUE (water, during WITHOUT OVERLAPS)); INSERT INTO plain_mooring VALUES (1, 'low', '[1,5)')
+SELECT rowbranch.enable('berth'), rowbranch.enable('mooring'), rowbranch.create_branch('afloat');
+enable|enable|create_branch
+||
+(1 row)
+SET rowbranch.branch = 'afloat';
+SELECT * FROM on_both($$INSERT INTO #berth VALUES (2, 'low', '[4,9)')$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "berth_apart" / Key (water, during)=(low, [4,9)) conflicts with existing key (water, during)=(low, [1,5)). / berth_apart / berth
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #berth VALUES (2, 'low', '[5,9)'), (3, 'high', '[4,9)')$$);
+as_on_a_plain_table|on_the_branch
+t|2 written
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #berth VALUES (4, 'high', '[8,10)')$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "berth_apart" / Key (water, during)=(high, [8,10)) conflicts with existing key (water, during)=(high, [4,9)). / berth_apart / berth
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #mooring VALUES (2, 'high', '[4,9)')$$);
+as_on_a_plain_table|on_the_branch
+t|1 written
+(1 row)
+SELECT * FROM on_both($$ALTER TABLE #mooring ALTER COLUMN water TYPE known_tide$$);
+as_on_a_plain_table|on_the_branch
+t|0 written
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #mooring VALUES (3, 'low', '[4,9)')$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "mooring_apart" / Key (water, during)=(low, [4,9)) conflicts with existing key (water, during)=(low, [1,5)). / mooring_apart / mooring
+(1 row)
+SELECT * FROM on_both($$INSERT INTO #mooring VALUES (3, 'high', '[8,10)')$$);
+as_on_a_plain_table|on_the_branch
+t|23P01 / conflicting key value violates exclusion constraint "mooring_apart" / Key (water, during)=(high, [8,10)) conflicts with existing key (water, during)=(high, [4,9)). / mooring_apart / mooring
+(1 row)
+RESET rowbranch.branch;
+ALTER OPERATOR FAMILY enum_ops USING gist ADD OPERATOR 19 <>(anyenum, anyenum);
+CREATE FUNCTION turn_the_tide() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.water := 'high';
+    RETURN NEW;
+END
+$$;
+SELECT format('CREATE TABLE %1$sebb (id integer PRIMARY KEY, water tide, CONSTRAINT %1$sebb_alone EXCLUDE USING gist (water WITH <>)); INSERT INTO %1$sebb VALUES (1, ''low'');'
+              ' CREATE TRIGGER turn_the_tide BEFORE INSERT ON %1$sebb FOR EACH ROW EXECUTE FUNCTION turn_the_tide()', prefix)
+  FROM unnest(ARRAY['', 'plain_']) AS prefix \gexec
+CREATE TABLE ebb (id integer PRIMARY KEY, water tide, CONSTRAINT ebb_alone EXCLUDE USING gist (water WITH <>)); INSERT INTO ebb VALUES (1, 'low'); CREATE TRIGGER turn_the_tide BEFORE INSERT ON ebb FOR EACH ROW EXECUTE FUNCTION turn_the_tide()
+CREATE TABLE plain_ebb (id integer PRIMARY KEY, water tide, CONSTRAINT plain_ebb_alone EXCLUDE USING gist (water WITH <>)); INSERT INTO plain_ebb VALUES (1, 'low'); CREATE TRIGGER turn_the_tide BEFORE INSERT ON plain_ebb FOR EACH ROW EXECUTE FUNCTION turn_the_tide()
+SELECT rowbranch.enable('ebb');
+enable
+
+(1 row)
+CREATE FUNCTION height(tide) RETURNS integer LANGUAGE sql IMMUTABLE AS $$ SELECT CASE $1::text WHEN 'low' THEN 0 ELSE 1 END $$;
+CREATE CAST (tide AS integer) WITH FUNCTION height(tide) AS IMPLICIT;
+SET rowbranch.branch = 'afloat';
+SELECT * FROM on_both($$INSERT INTO #ebb VALUES (2, 'low') ON CONFLICT DO NOTHING$$);
+as_on_a_plain_table|on_the_branch
+t|0 written
+(1 row)
+RESET rowbranch.branch;
+DROP TABLE ebb, plain_ebb;
+DROP FUNCTION turn_the_tide;
+DROP CAST (tide AS integer);
+DROP FUNCTION height(tide);
+SELECT count(rowbranch.drop_branch(name)) FROM unnest(ARRAY['afloat', 'under', 'beside', 'booking', 'latest', 'hosting', 'moving']) AS name;
+count
+7
+(1 row)
+SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN ('watch'::regclass, 'relief'::regclass);
+count
+2
+(1 row)
+DROP TABLE berth, plain_berth, mooring, plain_mooring, watch, relief, swap, guest, plain_guest, bed, plain_bed, late, shift, plain_shift, room, plain_room;
+ALTER EXTENSION plpgsql DROP OPERATOR CLASS turn_ops USING gist;
+ALTER EXTENSION plpgsql DROP OPERATOR CLASS enum_ops USING gist;
+DROP OPERATOR FAMILY enum_ops USING gist;
+DROP FUNCTION every_key_may_match, first_key_for_all, no_penalty, split_in_the_middle, every_key_is_the_same;
+DROP TYPE tide CASCADE;
+NOTICE:  drop cascades to type known_tide
+DROP OPERATOR FAMILY turn_ops USING gist;
+DROP OPERATOR && (turn, turn);
+DROP FUNCTION turns_overlap;
+DROP TYPE turn, clock;
+DROP FUNCTION tried, on_both;

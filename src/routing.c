@@ -66,6 +66,7 @@
 #include "utils/rel.h"
 #include "utils/relcache.h"
 #include "utils/rls.h"
+#include "utils/ruleutils.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
 #include "utils/typcache.h"
@@ -324,6 +325,7 @@ static void take_rows_in_key_order(Query *claimed_rows, Relation table, Index ta
 static void keep_one_row_per_key(Query *claimed_rows);
 static void prefer_a_row_that_changes(Query *claimed_rows);
 static ConflictTarget conflict_target_of(Query *write, Relation table);
+static bool is_over_periods(Oid key_index);
 static void refuse_index_not_held(ConflictTarget *met, Query *layer_write, Relation table);
 static Oid index_of_the_check(Query *layer_write, int nth, const char **copy_name);
 static CommonTableExpr *claim_of_given_rows(Query *write, Relation table, ConflictTarget *met, Query *layer_write, bool is_policed, RouteContext *context);
@@ -478,7 +480,7 @@ static void raise_check_of_the_table(ErrorData *raised, List *names, Oid table_o
 static char *failing_row_of_the_table(char *detail, Oid table_oid);
 static void raise_unique_of_the_table(ErrorData *raised, List *names, Oid table_oid);
 static void raise_exclusion_of_the_table(ErrorData *raised, List *names, Oid table_oid);
-static char *without_the_layer_of_a_key(char *detail, const char *layer_name, const char *ahead);
+static char *without_the_layer_of_a_key(char *detail, const char *layer_name, const char *ahead, const char *columns);
 static char *without_leading_values(const char *detail, const char *opening, int values);
 static List *claims_not_run(EState *estate);
 static List *puts_not_prepared(QueryDesc *query_desc);
@@ -1887,8 +1889,18 @@ conflict_target_of(Query *write, Relation table)
 	root->parse->onConflict = conflict;
 	indexes = infer_arbiter_indexes(root);
 	met.is_the_key = list_member_oid(indexes, key_index);
-	met.other_indexes = list_delete_oid(indexes, key_index);
+	met.other_indexes = met.is_the_key && is_over_periods(key_index) ? indexes : list_delete_oid(indexes, key_index);
 	return met;
+}
+
+static bool
+is_over_periods(Oid key_index)
+{
+	Relation	index = index_open(key_index, AccessShareLock);
+	bool		excludes = index->rd_index->indisexclusion;
+
+	index_close(index, NoLock);
+	return excludes;
 }
 
 static void
@@ -5039,11 +5051,13 @@ raise_exclusion_of_the_table(ErrorData *raised, List *names, Oid table_oid)
 	for (int nth = 3; raised->sqlerrcode == ERRCODE_EXCLUSION_VIOLATION && raised->constraint_name != NULL && nth + 1 < list_length(names); nth += 2)
 	{
 		char	   *detail = raised->detail;
+		char	   *columns;
 
 		if (strcmp(strVal(list_nth(names, nth)), raised->constraint_name) != 0)
 			continue;
+		columns = pg_get_indexdef_columns(get_relname_relid(strVal(list_nth(names, nth + 1)), get_rel_namespace(table_oid)), true);
 		for (int form = 0; detail != NULL && form < lengthof(layer_names); form++)
-			detail = without_the_layer_of_a_key(without_the_layer_of_a_key(detail, layer_names[form], " conflicts with existing key "), layer_names[form], "Key ");
+			detail = without_the_layer_of_a_key(without_the_layer_of_a_key(detail, layer_names[form], " conflicts with existing key ", columns), layer_names[form], "Key ", columns);
 		if (check_enable_rls(table_oid, InvalidOid, true) == RLS_ENABLED)
 			detail = _("Key conflicts with existing key.");
 		FlushErrorState();
@@ -5058,7 +5072,7 @@ raise_exclusion_of_the_table(ErrorData *raised, List *names, Oid table_oid)
 }
 
 static char *
-without_the_layer_of_a_key(char *detail, const char *layer_name, const char *ahead)
+without_the_layer_of_a_key(char *detail, const char *layer_name, const char *ahead, const char *columns)
 {
 	char	   *key = strstr(detail, psprintf("%s%s", ahead, layer_name));
 	char	   *names;
@@ -5066,7 +5080,7 @@ without_the_layer_of_a_key(char *detail, const char *layer_name, const char *ahe
 	if (key == NULL)
 		return detail;
 	names = key + strlen(ahead) + strlen(layer_name);
-	return psprintf("%.*s%s(%s", (int) (key - detail), detail, ahead, without_leading_values(names, ")=(", 1));
+	return psprintf("%.*s%s(%s%s", (int) (key - detail), detail, ahead, columns, strstr(without_leading_values(names, ")=(", 1), ")=("));
 }
 
 static char *
