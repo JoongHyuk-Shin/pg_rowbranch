@@ -2566,9 +2566,15 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='		if (true)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   changed_key_values_not_checked)
-    OLD='is_changed = event->old_row == NULL ||' NEW='is_changed = false ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='	if (old_row == NULL)
+		return true;' NEW='	if (old_row == NULL)
+		return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   updated_key_values_not_checked)
-    OLD='			is_changed = !is_same_value(event, key->referencing[nth], values[nth]);' NEW='			is_changed = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='is_asked = RI_FKey_fk_upd_check_required(' NEW='is_asked = false && RI_FKey_fk_upd_check_required(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  referenced_rows_deleted_without_a_check)
+    OLD='is_asked = RI_FKey_pk_upd_check_required(' NEW='is_asked = false && RI_FKey_pk_upd_check_required(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  unchanged_key_values_wait_for_a_check)
+    OLD='is_asked = RI_FKey_fk_upd_check_required(' NEW='is_asked = true || RI_FKey_fk_upd_check_required(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   match_full_with_some_nulls_taken)
     OLD='if (null_count > 0 && null_count < key->column_count &&' NEW='if (false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   referenced_rows_read_as_the_writer)
@@ -2607,7 +2613,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='	if (write_of_the_statement == ROWS_ARE_WRITTEN_AS_STATED)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_written_twice_not_checked_at_the_commit)
-    OLD=' || (OidIsValid(event->only_constraint) && event->was_old_row_written_by_this_transaction)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='rowbranch_is_written_by_this_transaction(old_layer_tuple) ? GetCurrentTransactionId() :' NEW='rowbranch_is_written_by_this_transaction(old_layer_tuple) && !followed->trigger->tgdeferrable ? GetCurrentTransactionId() :' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  rows_written_twice_not_checked_at_the_statement)
+    OLD='rowbranch_is_written_by_this_transaction(old_layer_tuple) ? GetCurrentTransactionId() :' NEW='rowbranch_is_written_by_this_transaction(old_layer_tuple) && followed->trigger->tgdeferrable ? GetCurrentTransactionId() :' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   statements_inside_an_action_taken_for_the_action)
     OLD='	relay_under_way = false;
 	return is_relayed;' NEW='	return is_relayed;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;

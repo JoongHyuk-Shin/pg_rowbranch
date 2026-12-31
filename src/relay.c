@@ -113,7 +113,6 @@ static void forget_lock_under_way(void *lock);
 static int	arguments_of_the_trigger(Oid layer_oid, Oid trigger_oid);
 static bool holds_arguments(bytea *arguments, int argument_count);
 static void change_layer_trigger(Oid layer_oid, Oid trigger_oid, int column_count, const int *columns, const Datum *values);
-static bool is_written_by_this_transaction(HeapTuple layer_row);
 static TriggerData *fired_by_a_write_of_a_layer(FunctionCallInfo fcinfo, const char *function_name, bool is_before);
 static bool open_event(RowbranchRowEvent *event, TriggerData *fired);
 static void close_event(RowbranchRowEvent *event);
@@ -132,7 +131,6 @@ static void ask_for_key_plans_of_a_branch(void);
 static void call_key_function(RowbranchRowEvent *event, Trigger *trigger, bool is_update, bool without_the_action);
 static void check_referenced_row_exists(RowbranchRowEvent *event, Oid key_oid);
 static bool has_values_to_check(RowbranchRowEvent *event, ForeignKey *key, Datum *values);
-static bool is_same_value(RowbranchRowEvent *event, AttrNumber attno, Datum value);
 static void raise_mixed_nulls(RowbranchRowEvent *event, ForeignKey *key);
 static bool is_row_there(ForeignKey *key, Datum *values);
 static SPIPlanPtr check_of_the_key(ForeignKey *key);
@@ -501,7 +499,6 @@ open_event(RowbranchRowEvent *event, TriggerData *fired)
 	event->layer = fired->tg_relation;
 	event->new_layer_row = is_update ? fired->tg_newslot : fired->tg_trigslot;
 	event->table = table_open(rowbranch_table_of_the_layer(event->layer), AccessShareLock);
-	event->only_constraint = fired->tg_trigger->tgconstraint;
 	columns = RelationGetDescr(event->table);
 	if (is_update && !rowbranch_is_dead(fired->tg_trigslot))
 		event->old_row = rowbranch_store_row_of_the_table(rowbranch_empty_row_of(event->table, columns), fired->tg_trigslot);
@@ -652,7 +649,6 @@ relay(FunctionCallInfo fcinfo, bool of_a_key_move)
 {
 	TriggerData *fired = fired_by_a_write_of_a_layer(fcinfo, of_a_key_move ? "relay_moved_key" : "relay_row", false);
 	RowbranchRowEvent event = {0};
-	bool		is_update = TRIGGER_FIRED_BY_UPDATE(fired->tg_event);
 	bool		relay_in_the_caller = relay_under_way;
 	int			settings_level = 0;
 	Trigger    *trigger;
@@ -664,8 +660,6 @@ relay(FunctionCallInfo fcinfo, bool of_a_key_move)
 		close_event(&event);
 		return PointerGetDatum(NULL);
 	}
-	if (is_update)
-		event.was_old_row_written_by_this_transaction = is_written_by_this_transaction(fired->tg_trigtuple);
 	relay_under_way = true;
 	PG_TRY();
 	{
@@ -699,8 +693,8 @@ row_asked_for(RowbranchRowEvent *event, Trigger *trigger)
 	return event->new_row;
 }
 
-static bool
-is_written_by_this_transaction(HeapTuple layer_row)
+bool
+rowbranch_is_written_by_this_transaction(HeapTuple layer_row)
 {
 	if (!TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(layer_row->t_data)))
 		return false;
@@ -843,7 +837,6 @@ check_referenced_row_exists(RowbranchRowEvent *event, Oid key_oid)
 static bool
 has_values_to_check(RowbranchRowEvent *event, ForeignKey *key, Datum *values)
 {
-	bool		is_changed = event->old_row == NULL || (OidIsValid(event->only_constraint) && event->was_old_row_written_by_this_transaction);
 	int			null_count = 0;
 
 	for (int nth = 0; nth < key->column_count; nth++)
@@ -853,22 +846,10 @@ has_values_to_check(RowbranchRowEvent *event, ForeignKey *key, Datum *values)
 		values[nth] = slot_getattr(event->new_row, key->referencing[nth], &is_null);
 		if (is_null)
 			null_count++;
-		else if (!is_changed)
-			is_changed = !is_same_value(event, key->referencing[nth], values[nth]);
 	}
 	if (null_count > 0 && null_count < key->column_count && key->form->confmatchtype == FKCONSTR_MATCH_FULL)
 		raise_mixed_nulls(event, key);
-	return null_count == 0 && is_changed;
-}
-
-static bool
-is_same_value(RowbranchRowEvent *event, AttrNumber attno, Datum value)
-{
-	CompactAttribute *column = TupleDescCompactAttr(RelationGetDescr(event->table), attno - 1);
-	bool		was_null;
-	Datum		value_before = slot_getattr(event->old_row, attno, &was_null);
-
-	return !was_null && datumIsEqual(value_before, value, column->attbyval, column->attlen);
+	return null_count == 0;
 }
 
 static void

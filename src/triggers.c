@@ -34,12 +34,14 @@ typedef struct FollowedTrigger
 	ExprContext *rows;
 	TupleTableSlot *old_row;
 	TupleTableSlot *new_row;
+	TupleTableSlot *old_row_with_its_writer;
 } FollowedTrigger;
 
 static bool is_fired_by_the_row(FunctionCallInfo asked);
 static bool is_row_of(Relation layer, TupleTableSlot *row);
 static FollowedTrigger *follow_trigger(Oid trigger_oid, ModifyTableState *writer);
-static bool is_asked_for_the_key(FollowedTrigger *followed, TupleTableSlot *old_row, TupleTableSlot *new_row);
+static bool is_asked_for_the_key(FollowedTrigger *followed, TupleTableSlot *old_layer_row, TupleTableSlot *old_row, TupleTableSlot *new_row);
+static TupleTableSlot *with_its_writer(FollowedTrigger *followed, Relation table, TupleTableSlot *old_layer_row, TupleTableSlot *old_row);
 static bool is_asked_about_the_value(FollowedTrigger *followed, ModifyTableState *writer, TupleTableSlot *old_row, TupleTableSlot *new_row);
 static bool is_of_the_write(Trigger *trigger, int16 timing, int16 written, Bitmapset *assigned);
 static bool names_an_assigned_column(Trigger *trigger, Bitmapset *assigned);
@@ -111,7 +113,7 @@ is_fired_by_the_row(FunctionCallInfo asked)
 	if (new_row != NULL)
 		(void) rowbranch_store_row_of_the_table(new_row, written_rows->ecxt_outertuple);
 	if (RI_FKey_trigger_type(followed->trigger->tgfoid) != RI_TRIGGER_NONE)
-		return is_asked_for_the_key(followed, old_row, new_row);
+		return is_asked_for_the_key(followed, written_rows->ecxt_innertuple, old_row, new_row);
 	if (followed->value != NULL)
 		return new_row != NULL && is_asked_about_the_value(followed, writer, old_row, new_row);
 	if (rowbranch_statement.is_of_a_merge)
@@ -143,6 +145,7 @@ follow_trigger(Oid trigger_oid, ModifyTableState *writer)
 	followed->rows = CreateExprContext(estate);
 	followed->old_row = rowbranch_empty_row_of(table, CreateTupleDescCopy(RelationGetDescr(table)));
 	followed->new_row = rowbranch_empty_row_of(table, CreateTupleDescCopy(RelationGetDescr(table)));
+	followed->old_row_with_its_writer = MakeSingleTupleTableSlot(followed->old_row->tts_tupleDescriptor, &TTSOpsHeapTuple);
 	if (followed->trigger != NULL && followed->trigger->tgqual != NULL)
 		followed->condition = ExecPrepareQual(make_ands_implicit((Expr *) condition_of(followed->trigger, table)), estate);
 	table_close(table, NoLock);
@@ -151,17 +154,33 @@ follow_trigger(Oid trigger_oid, ModifyTableState *writer)
 }
 
 static bool
-is_asked_for_the_key(FollowedTrigger *followed, TupleTableSlot *old_row, TupleTableSlot *new_row)
+is_asked_for_the_key(FollowedTrigger *followed, TupleTableSlot *old_layer_row, TupleTableSlot *old_row, TupleTableSlot *new_row)
 {
 	Relation	table;
 	bool		is_asked;
 
-	if (RI_FKey_trigger_type(followed->trigger->tgfoid) != RI_TRIGGER_PK)
+	if (old_row == NULL)
 		return true;
 	table = table_open(followed->table_oid, NoLock);
-	is_asked = RI_FKey_pk_upd_check_required(followed->trigger, table, old_row, new_row);
+	if (RI_FKey_trigger_type(followed->trigger->tgfoid) == RI_TRIGGER_PK)
+		is_asked = RI_FKey_pk_upd_check_required(followed->trigger, table, old_row, new_row);
+	else
+		is_asked = RI_FKey_fk_upd_check_required(followed->trigger, table, with_its_writer(followed, table, old_layer_row, old_row), new_row);
 	table_close(table, NoLock);
 	return is_asked;
+}
+
+static TupleTableSlot *
+with_its_writer(FollowedTrigger *followed, Relation table, TupleTableSlot *old_layer_row, TupleTableSlot *old_row)
+{
+	HeapTuple	old_tuple = tuple_of(table, old_row);
+	bool		is_a_copy;
+	HeapTuple	old_layer_tuple = ExecFetchSlotHeapTuple(old_layer_row, false, &is_a_copy);
+
+	HeapTupleHeaderSetXmin(old_tuple->t_data, rowbranch_is_written_by_this_transaction(old_layer_tuple) ? GetCurrentTransactionId() : FrozenTransactionId);
+	if (is_a_copy)
+		heap_freetuple(old_layer_tuple);
+	return ExecStoreHeapTuple(old_tuple, followed->old_row_with_its_writer, false);
 }
 
 static bool

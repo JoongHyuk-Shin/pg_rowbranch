@@ -57,11 +57,9 @@ typedef struct RowbranchRowEvent
 	Relation	layer;
 	TupleTableSlot *new_layer_row;
 	Relation	table;
-	Oid			only_constraint;
 	TupleTableSlot *old_row;
 	TupleTableSlot *new_row;
 	Bitmapset  *assigned;
-	bool		was_old_row_written_by_this_transaction;
 	bool		is_of_a_layer_left_behind;
 } RowbranchRowEvent;
 
@@ -192,6 +190,7 @@ extern void rowbranch_require_own_storage_table(Oid beside_oid, Oid table_oid, i
 extern Node *rowbranch_only_statement_of(const char *text, NodeTag expected, const char *shown_as);
 extern bool rowbranch_is_bound_to_table(Oid beside_oid, Oid table_oid);
 extern void rowbranch_note_a_command_that_copies(CommandId command);
+extern bool rowbranch_is_written_by_this_transaction(HeapTuple layer_row);
 extern void rowbranch_note_lock_under_way(EState *estate, int32 layer);
 extern bool rowbranch_relay_is_under_way(void);
 extern bool rowbranch_run_as_nested_in_the_relay(int *security_context);
