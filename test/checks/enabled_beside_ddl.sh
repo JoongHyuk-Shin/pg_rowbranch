@@ -151,6 +151,8 @@ renew "$prepared"
 while_enable_is_open "analyze county" ""
 renew "$key not enforced"
 while_enable_is_open "analyze shire" ""
+renew "$key not valid"
+while_enable_is_open "insert into shire values (2) returning id" "2"
 
 renew ""
 PGAPPNAME=first psql -X -q -At -d "$db" -v ON_ERROR_STOP=1 -c "begin" -c "$key not valid" -c "$until_the_second_waits" -c "commit" > "$w/first" 2>&1 &
@@ -167,6 +169,8 @@ while_open "select from rowbranch.create_branch('b')" "$off" ""
 while_open "select from rowbranch.create_branch('c')" "$on" ""
 renew "create table town_rest partition of town default"
 while_open "analyze town_1" "$off concurrently" "ERROR:  55000"
+while_open "lock table trip" "begin read only; alter table trip validate constraint trip_town_id_fkey, add column later int" "ERROR:  25006"
+while_open "lock table trip" "begin read only; $off concurrently" "ERROR:  25006"
 while_open "lock table shire" "alter table elsewhere attach partition shire for values from (0) to (10)" "ERROR:  42809"
 
 renew "create table province (id int, first_trip int references trip, second_trip int references trip) partition by range (id);

@@ -5384,12 +5384,32 @@ BEGIN
   concurrent_detach_in_a_transaction_asks_the_branches_first)
     OLD='	rowbranch_refuse_a_concurrent_detach_in_a_transaction(statement->utilityStmt, context == PROCESS_UTILITY_TOPLEVEL);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  concurrent_detach_in_a_transaction_refused_ahead_of_a_read_only_one)
+    OLD='if (XactReadOnly || !IsA(statement, AlterTableStmt))' NEW='if (!IsA(statement, AlterTableStmt))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
   table_not_enabled_called_enabled_where_a_key_is_refused)
     in_function refuse_rows_that_break_a_key "CASE WHEN EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = held.conrelid) THEN" "CASE WHEN true THEN" ;;
   altered_table_named_ahead_of_its_lock)
     OLD='altered = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));' NEW='altered = RangeVarGetRelid(alter->relation, NoLock, true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
   partition_named_ahead_of_its_lock)
-    OLD='return RangeVarGetRelid(partition->name, lock, true);' NEW='return RangeVarGetRelid(partition->name, NoLock, true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+    OLD='piece = RangeVarGetRelid(partition->name, lock, true);' NEW='piece = RangeVarGetRelid(partition->name, NoLock, true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  locks_waited_for_in_a_read_only_transaction)
+    OLD='alters_a_table && !XactReadOnly' NEW='alters_a_table' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  altered_table_looked_up_again_behind_an_event_trigger)
+    OLD='	keep_to_what_is_locked(alter->relation, altered);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_looked_up_again_behind_an_event_trigger)
+    OLD='	keep_to_what_is_locked(partition->name, piece);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  names_kept_for_a_partition_put_on_alone)
+    OLD='	keep_to_what_is_locked(alter->relation, altered);' NEW='	if (puts_on)
+		keep_to_what_is_locked(alter->relation, altered);' perl -0pi -e '$places += s/\Q$ENV{OLD}\E/$ENV{NEW}/; $places += s/\tkeep_to_what_is_locked\(partition->name, piece\);/\tif (partition->bound != NULL)\n\t\tkeep_to_what_is_locked(partition->name, piece);/; print STDOUT $places == 2 ? 1 : 0, "\n" if eof' src/partitions.c ;;
+  names_kept_for_the_next_run_of_the_statement)
+    OLD='			statement = copyObject(statement);
+			partition' NEW='			partition' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  partition_taken_off_under_the_policies_of_its_owner)
+    in_function refuse_a_broken_key "past_policies => reads_both IS NULL)" "past_policies => reads_both IS NULL AND NOT takes_a_partition_off)" ;;
+  writes_of_a_table_that_references_the_enabled_one_held_up)
+    OLD='LockRelationOid(PG_GETARG_OID(0), ShareUpdateExclusiveLock);' NEW='LockRelationOid(PG_GETARG_OID(0), ShareRowExclusiveLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   partition_locked_against_changes_alone)
     OLD='ShareUpdateExclusiveLock : AccessExclusiveLock;' NEW='ShareUpdateExclusiveLock : AccessShareLock;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
   partition_taken_off_concurrently_locked_against_readers)

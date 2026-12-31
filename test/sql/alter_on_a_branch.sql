@@ -315,6 +315,60 @@ ALTER TABLE county ATTACH PARTITION made FOR VALUES FROM (20) TO (30);
 SET LOCAL rowbranch.branch = 'w';
 SELECT id AS without_land FROM county WHERE id > 20 AND NOT EXISTS (SELECT 1 FROM land WHERE land.id = land_id);
 ROLLBACK;
+\echo == a name that finds a table goes on naming it when an event trigger makes another one of that name
+CREATE SCHEMA alter_ahead;
+CREATE FUNCTION makes_others() RETURNS event_trigger LANGUAGE plpgsql AS $$
+BEGIN
+    CREATE TABLE alter_ahead.county (id integer, land_id integer) PARTITION BY RANGE (id);
+    CREATE TABLE alter_ahead.isle (id integer, land_id integer);
+    INSERT INTO alter_ahead.isle VALUES (21, 2);
+END
+$$;
+CREATE TABLE isle (id integer, land_id integer);
+BEGIN;
+CREATE EVENT TRIGGER makes_others ON ddl_command_start WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION makes_others();
+SET LOCAL search_path = alter_ahead, alter_on_a_branch;
+ALTER TABLE county ATTACH PARTITION isle FOR VALUES FROM (20) TO (30);
+SET LOCAL search_path = alter_on_a_branch;
+SELECT inhparent::regclass, inhrelid::regclass FROM pg_inherits WHERE inhrelid IN ('isle'::regclass, 'alter_ahead.isle'::regclass);
+ROLLBACK;
+\echo == and is looked up again where a function runs the statement again
+CREATE TABLE alter_ahead.county (id integer) PARTITION BY RANGE (id);
+CREATE TABLE alter_ahead.isle (id integer);
+CREATE FUNCTION puts_the_isle_on() RETURNS void LANGUAGE plpgsql AS $$ BEGIN ALTER TABLE county ATTACH PARTITION isle FOR VALUES FROM (20) TO (30); END $$;
+SELECT puts_the_isle_on();
+SET search_path = alter_ahead, alter_on_a_branch;
+SELECT puts_the_isle_on();
+SET search_path = alter_on_a_branch;
+SELECT inhparent::regclass, inhrelid::regclass FROM pg_inherits WHERE inhrelid IN ('isle'::regclass, 'alter_ahead.isle'::regclass) ORDER BY inhrelid::regclass::text;
+\echo == nor is a partition taken off that no branch was asked about
+CREATE TABLE quay (id integer PRIMARY KEY) PARTITION BY RANGE (id);
+CREATE TABLE quay_1 PARTITION OF quay FOR VALUES FROM (0) TO (10);
+CREATE TABLE alter_ahead.unnamed (id integer PRIMARY KEY) PARTITION BY RANGE (id);
+CREATE TABLE alter_ahead.unnamed_1 PARTITION OF alter_ahead.unnamed FOR VALUES FROM (0) TO (10);
+INSERT INTO alter_ahead.unnamed VALUES (1);
+CREATE TABLE alter_ahead.boat (id integer PRIMARY KEY, quay_id integer REFERENCES alter_ahead.unnamed);
+SELECT rowbranch.enable('alter_ahead.boat'), rowbranch.create_branch('q');
+SET rowbranch.branch = 'q';
+INSERT INTO alter_ahead.boat VALUES (1, 1);
+CREATE FUNCTION names_others() RETURNS event_trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF set_config('regress.named', current_setting('regress.named', true) || '.', true) = '.' THEN
+        ALTER TABLE alter_ahead.unnamed RENAME TO quay;
+        ALTER TABLE alter_ahead.unnamed_1 RENAME TO quay_1;
+    END IF;
+END
+$$;
+BEGIN;
+SET LOCAL regress.named = '';
+CREATE EVENT TRIGGER names_others ON ddl_command_start WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION names_others();
+SET LOCAL search_path = alter_ahead, alter_on_a_branch;
+ALTER TABLE quay DETACH PARTITION quay_1;
+SELECT id AS without_quay FROM boat WHERE NOT EXISTS (SELECT 1 FROM quay WHERE quay.id = quay_id);
+SELECT inhrelid::regclass FROM pg_inherits WHERE inhrelid IN ('alter_ahead.quay_1'::regclass, 'alter_on_a_branch.quay_1'::regclass);
+ROLLBACK;
+RESET rowbranch.branch;
+DROP SCHEMA alter_ahead CASCADE;
 
 \echo == the key of one partition is asked of every branch where it is validated
 CREATE TABLE hamlet (id integer, land_id integer) PARTITION BY RANGE (id);
@@ -397,8 +451,25 @@ ROLLBACK;
 DROP EVENT TRIGGER a_turn_to_the_branch;
 RESET rowbranch.branch;
 
+\echo == a partition whose policies hide its rows from its owner is not taken off either
+CREATE ROLE regress_rb_harbour;
+GRANT CREATE, USAGE ON SCHEMA alter_on_a_branch TO regress_rb_harbour;
+SET ROLE regress_rb_harbour;
+CREATE TABLE port (id integer PRIMARY KEY) PARTITION BY RANGE (id);
+CREATE TABLE port_1 PARTITION OF port FOR VALUES FROM (0) TO (10);
+INSERT INTO port VALUES (1);
+CREATE TABLE ship (id integer PRIMARY KEY, port_id integer REFERENCES port);
+RESET ROLE;
+SELECT rowbranch.enable('ship'), rowbranch.create_branch('s');
+SET rowbranch.branch = 's';
+INSERT INTO ship VALUES (1, 1);
+ALTER TABLE port_1 ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+ALTER TABLE port DETACH PARTITION port_1;
+RESET rowbranch.branch;
+
 SELECT count(rowbranch.drop_branch(name)) AS branches FROM (SELECT name FROM rowbranch.branches() WHERE name <> 'main' ORDER BY parent = 'main') AS made;
 SELECT count(rowbranch.drop_tag(name)) AS tags FROM rowbranch.tags();
 SELECT count(rowbranch.disable(relid)) AS tables FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'alter_on_a_branch'::regnamespace);
 SET client_min_messages = warning;
 DROP SCHEMA alter_on_a_branch CASCADE;
+DROP ROLE regress_rb_harbour;

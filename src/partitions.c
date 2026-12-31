@@ -13,6 +13,7 @@
 
 static void ask_ahead_of_a_partition_taken_off(Oid piece, Oid whole);
 static Oid	lock_the_partition(PartitionCmd *partition, Oid whole);
+static void keep_to_what_is_locked(RangeVar *named, Oid relation_oid);
 static bool validates_a_constraint(AlterTableStmt *alter);
 static RowbranchPartitionGainingKeys note_valid_keys_of(Oid piece, bool is_put_on);
 
@@ -21,7 +22,7 @@ rowbranch_refuse_a_concurrent_detach_in_a_transaction(Node *statement, bool is_t
 {
 	AlterTableCmd *command;
 
-	if (!IsA(statement, AlterTableStmt))
+	if (XactReadOnly || !IsA(statement, AlterTableStmt))
 		return;
 	command = linitial_node(AlterTableCmd, ((AlterTableStmt *) statement)->cmds);
 	if (command->subtype == AT_DetachPartition && castNode(PartitionCmd, command->def)->concurrent)
@@ -40,6 +41,7 @@ rowbranch_ask_ahead_of_a_change_of_partitions(AlterTableStmt *alter)
 	if (!takes_off && !puts_on && !validates_a_constraint(alter))
 		return partition;
 	altered = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));
+	keep_to_what_is_locked(alter->relation, altered);
 	if (takes_off)
 		ask_ahead_of_a_partition_taken_off(lock_the_partition(castNode(PartitionCmd, command->def), altered), altered);
 	else if (puts_on)
@@ -75,6 +77,7 @@ lock_the_partition(PartitionCmd *partition, Oid whole)
 {
 	LOCKMODE	lock = partition->concurrent ? ShareUpdateExclusiveLock : AccessExclusiveLock;
 	Oid			default_partition;
+	Oid			piece;
 
 	if (!OidIsValid(whole) || get_rel_relkind(whole) != RELKIND_PARTITIONED_TABLE)
 		return InvalidOid;
@@ -83,7 +86,16 @@ lock_the_partition(PartitionCmd *partition, Oid whole)
 		return InvalidOid;
 	if (OidIsValid(default_partition))
 		LockRelationOid(default_partition, AccessExclusiveLock);
-	return RangeVarGetRelid(partition->name, lock, true);
+	piece = RangeVarGetRelid(partition->name, lock, true);
+	keep_to_what_is_locked(partition->name, piece);
+	return piece;
+}
+
+static void
+keep_to_what_is_locked(RangeVar *named, Oid relation_oid)
+{
+	if (OidIsValid(relation_oid))
+		named->schemaname = get_namespace_name(get_rel_namespace(relation_oid));
 }
 
 static bool

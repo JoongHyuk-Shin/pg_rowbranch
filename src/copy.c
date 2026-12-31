@@ -177,8 +177,9 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		rowbranch_begin_standing_in(&stand_in, statement->utilityStmt);
 	PG_TRY();
 	{
-		if (alters_a_table)
+		if (alters_a_table && !XactReadOnly)
 		{
+			statement = copyObject(statement);
 			partition = rowbranch_ask_ahead_of_a_change_of_partitions((AlterTableStmt *) statement->utilityStmt);
 			rowbranch_rewrite_what_is_beside(statement, query_string);
 		}
