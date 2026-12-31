@@ -619,7 +619,17 @@ REVOKE UPDATE (note) ON decided FROM regress_rb_decider;
 SET ROLE regress_rb_decider;
 SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'undecided');
 ERROR:  permission denied for table decided
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'theirs');
+ERROR:  permission denied for table decided
 RESET ROLE;
+GRANT UPDATE (note) ON decided TO regress_rb_decider;
+CREATE POLICY only_reads ON decided FOR SELECT TO regress_rb_decider USING (true);
+ALTER TABLE decided ENABLE ROW LEVEL SECURITY;
+SET ROLE regress_rb_decider;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'theirs');
+ERROR:  permission denied for table decided
+RESET ROLE;
+ALTER TABLE decided DISABLE ROW LEVEL SECURITY;
 SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'undecided');
  resolve 
 ---------

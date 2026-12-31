@@ -4398,6 +4398,7 @@ DECLARE
     conflicting text;
     kept text;
     met record;
+    taken record;
     key_given jsonb;
     key_written_back jsonb;
     was_changed_by_the_giver boolean;
@@ -4421,10 +4422,10 @@ BEGIN
         RAISE EXCEPTION 'relation with OID % does not exist', tbl::oid USING ERRCODE = '42P01';
     END IF;
     PERFORM rowbranch.refuse_a_key_compared_by_names(tbl, caller);
+    IF NOT has_any_column_privilege(caller, tbl, 'INSERT, UPDATE') AND NOT has_table_privilege(caller, tbl, 'DELETE') THEN
+        RAISE EXCEPTION 'permission denied for table %', (SELECT c.relname FROM pg_class c WHERE c.oid = tbl) USING ERRCODE = '42501';
+    END IF;
     IF keep = 'undecided' THEN
-        IF NOT has_any_column_privilege(caller, tbl, 'INSERT, UPDATE') AND NOT has_table_privilege(caller, tbl, 'DELETE') THEN
-            RAISE EXCEPTION 'permission denied for table %', (SELECT c.relname FROM pg_class c WHERE c.oid = tbl) USING ERRCODE = '42501';
-        END IF;
         IF NOT rowbranch.is_policed(tbl, caller) AND rows_shown IS NULL THEN
             SELECT found.c1 INTO key_given
               FROM rowbranch.rows_as(caller, format(
@@ -4462,9 +4463,11 @@ BEGIN
                     ELSE rowbranch.is_side_shown_sql(tbl, 'rb_one.' || mine, rows_shown[1]) || ' AND ' || rowbranch.is_side_shown_sql(tbl, 'rb_one.' || theirs, rows_shown[2]) END),
                caller_path, true) AS found(c1 boolean, c2 boolean, c3 text[], c4 jsonb, c5 boolean, c6 jsonb, c7 boolean, c8 text[]);
     IF NOT FOUND THEN
-        key_given := CASE WHEN keep = 'theirs' THEN rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path, rows_shown) END;
-        IF key_given IS NOT NULL THEN
-            DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = key_given AND NOT d.is_written_back;
+        SELECT t.recorded_key, t.is_kept_from_the_role INTO taken FROM rowbranch.row_taken(tbl, compared, taker, giver, pk, caller, caller_path, rows_shown) t WHERE keep = 'theirs';
+        IF taken.is_kept_from_the_role THEN
+            PERFORM rowbranch.refuse_rows_kept_from_the_role(tbl, format('resolve(%L) decides about', giver));
+        ELSIF taken.recorded_key IS NOT NULL THEN
+            DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = taken.recorded_key AND NOT d.is_written_back;
             RETURN;
         ELSIF rows_shown IS NULL THEN
             RAISE EXCEPTION 'row % of table % is not in conflict between "%" and "%"', pk, tbl, taker, giver USING ERRCODE = 'RB400';
@@ -4529,20 +4532,22 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.key_of_the_row_taken(tbl regclass, compared rowbranch.branch_list, taker text, giver text, pk jsonb, caller oid, caller_path text, rows_shown jsonb[]) RETURNS jsonb
+CREATE FUNCTION rowbranch.row_taken(tbl regclass, compared rowbranch.branch_list, taker text, giver text, pk jsonb, caller oid, caller_path text, rows_shown jsonb[]) RETURNS TABLE (recorded_key jsonb, is_kept_from_the_role boolean)
 LANGUAGE sql STABLE AS $$
-    SELECT found.recorded_key FROM rowbranch.rows_as(caller, format(
-        'SELECT %s FROM (SELECT %s, x.rb_was, x.rb_now, x.rb_parent, CASE WHEN x.rb_now IS NOT DISTINCT FROM NULL OR x.rb_parent IS NOT DISTINCT FROM NULL'
+    SELECT found.*
+      FROM (SELECT CASE taker WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END, CASE taker WHEN compared.name THEN 'rb_parent' ELSE 'rb_now' END) AS side(kept, given), rowbranch.rows_as(caller, format(
+        'SELECT %s, NOT CASE WHEN y.%I IS NOT DISTINCT FROM NULL THEN %s ELSE %s END FROM (SELECT %s, x.rb_was, x.rb_now, x.rb_parent, CASE WHEN x.rb_now IS NOT DISTINCT FROM NULL OR x.rb_parent IS NOT DISTINCT FROM NULL'
         ' THEN x.rb_now IS NOT DISTINCT FROM NULL AND x.rb_parent IS NOT DISTINCT FROM NULL ELSE %s END AS rb_taken FROM (%s) x'
         ' UNION ALL SELECT %s, x.rb_was, x.rb_now, x.rb_parent, %s FROM (%s) x) y WHERE CASE WHEN %s THEN y.rb_taken%s%s ELSE false END LIMIT 1',
-        rowbranch.recorded_key_sql(tbl, 'y'), rowbranch.key_list(tbl, 'x.%I', ', '),
+        rowbranch.recorded_key_sql(tbl, 'y'), side.kept, rowbranch.passes_sql(tbl, caller, 'deleted', '(y.rb_was).%I'), rowbranch.passes_sql(tbl, caller, 'updated', '(y.' || side.kept || ').%I'),
+        rowbranch.key_list(tbl, 'x.%I', ', '),
         rowbranch.each_column_sql(tbl, 'rowbranch.same_values(ROW(%1$s), ROW(%3$s)) AND NOT rowbranch.same_values(ROW(%1$s), ROW(%2$s))', ' OR ', '(x.rb_parent).%I', '(x.rb_was).%I', '(x.rb_now).%I', rowbranch.columns_by_rule(tbl, false)),
         rowbranch.changes_sql(tbl, compared, true), rowbranch.key_list(tbl, 'x.%I', ', '), rowbranch.has_values_of_sql(tbl, 'x.rb_now', 'x.rb_parent'),
         rowbranch.changes_of_a_side_sql(tbl, compared, compared.source, NULL, NULL, rowbranch.keys_decided_sql(tbl, taker, giver, true)),
         rowbranch.are_seen_sql(tbl, caller, ARRAY['y.rb_was', 'y.rb_now', 'y.rb_parent']), rowbranch.is_the_row_sql(tbl, 'y', pk),
         CASE WHEN rows_shown IS NOT NULL
-             THEN rowbranch.is_taken_as_shown_sql(tbl, CASE taker WHEN compared.name THEN 'y.rb_now' ELSE 'y.rb_parent' END, CASE taker WHEN compared.name THEN 'y.rb_parent' ELSE 'y.rb_now' END, rows_shown)
-        END), caller_path, true, past_policies => true) AS found(recorded_key jsonb)
+             THEN rowbranch.is_taken_as_shown_sql(tbl, 'y.' || side.kept, 'y.' || side.given, rows_shown)
+        END), caller_path, true, past_policies => true) AS found(recorded_key jsonb, is_kept_from_the_role boolean)
 $$;
 
 CREATE FUNCTION rowbranch.is_taken_as_shown_sql(tbl regclass, mine text, theirs text, rows_shown jsonb[]) RETURNS text

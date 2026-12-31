@@ -2455,7 +2455,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   row_given_that_left_the_conflicts_refused_as_a_wrong_key)
     in_function decide_between 'ELSIF rows_shown IS NULL THEN' 'ELSE' ;;
   row_taken_along_refused_with_the_rows_given)
-    in_function decide_between "CASE WHEN keep = 'theirs' THEN rowbranch.key" "CASE WHEN keep = 'theirs' AND rows_shown IS NULL THEN rowbranch.key" ;;
+    in_function decide_between "WHERE keep = 'theirs';" "WHERE keep = 'theirs' AND rows_shown IS NULL;" ;;
   row_taken_from_another_row_than_the_one_given)
     in_function is_taken_as_shown_sql ' AND %1$s AND CASE' ' AND (true OR %1$s) AND CASE' ;;
   row_taken_and_changed_beside_the_one_given)
@@ -6073,29 +6073,33 @@ BEGIN
   children_undecided_asked_about_beside_one_that_is_kept)
     in_function rows_taken_along 'WHEN kept_by[nth] IS NOT NULL THEN' 'WHEN false THEN' ;;
   hidden_key_cast_to_json_for_a_row_taken_already)
-    in_function key_of_the_row_taken 'rowbranch.changes_sql(tbl, compared, true)' 'rowbranch.changes_sql(tbl, compared, true, only_row => pk)' ;;
+    in_function row_taken 'rowbranch.changes_sql(tbl, compared, true)' 'rowbranch.changes_sql(tbl, compared, true, only_row => pk)' ;;
   row_gone_with_another_refused)
-    in_function key_of_the_row_taken 'THEN x.rb_now IS NOT DISTINCT FROM NULL AND x.rb_parent IS NOT DISTINCT FROM NULL ELSE' 'THEN false ELSE' ;;
+    in_function row_taken 'THEN x.rb_now IS NOT DISTINCT FROM NULL AND x.rb_parent IS NOT DISTINCT FROM NULL ELSE' 'THEN false ELSE' ;;
   row_changed_alike_refused)
-    in_function key_of_the_row_taken 'ELSE %s END AS rb_taken' 'ELSE false AND (%s) END AS rb_taken' ;;
+    in_function row_taken 'ELSE %s END AS rb_taken' 'ELSE false AND (%s) END AS rb_taken' ;;
   row_changed_in_other_columns_taken_for_one_changed_alike)
-    in_function key_of_the_row_taken " AND NOT rowbranch.same_values(ROW(%1\$s), ROW(%2\$s))'" "'" ;;
+    in_function row_taken " AND NOT rowbranch.same_values(ROW(%1\$s), ROW(%2\$s))'" "'" ;;
   row_changed_under_a_rule_taken_for_one_changed_alike)
-    in_function key_of_the_row_taken 'rowbranch.columns_by_rule(tbl, false)' 'NULL' ;;
+    in_function row_taken 'rowbranch.columns_by_rule(tbl, false)' 'NULL' ;;
   row_written_back_refused_again)
-    in_function key_of_the_row_taken 'x.rb_parent, %s FROM (%s) x) y' 'x.rb_parent, false AND %s FROM (%s) x) y' ;;
+    in_function row_taken 'x.rb_parent, %s FROM (%s) x) y' 'x.rb_parent, false AND %s FROM (%s) x) y' ;;
   row_changed_after_it_was_written_back_taken_for_taken)
-    in_function key_of_the_row_taken 'x.rb_parent, %s FROM (%s) x) y' 'x.rb_parent, true OR %s FROM (%s) x) y' ;;
+    in_function row_taken 'x.rb_parent, %s FROM (%s) x) y' 'x.rb_parent, true OR %s FROM (%s) x) y' ;;
   row_given_up_kept_without_an_error)
-    in_function decide_between "CASE WHEN keep = 'theirs' THEN rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path, rows_shown) END" 'rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path, rows_shown)' ;;
+    in_function decide_between " t WHERE keep = 'theirs';" ' t;' ;;
   decision_left_standing_beside_a_row_taken_since)
-    in_function decide_between 'd.pk = key_given AND NOT d.is_written_back;
+    in_function decide_between 'd.pk = taken.recorded_key AND NOT d.is_written_back;
             RETURN;
         ELSIF' 'false;
             RETURN;
         ELSIF' ;;
+  decision_dropped_by_a_role_that_only_reads)
+    in_function decide_between "IF NOT has_any_column_privilege(" "IF keep = 'undecided' AND NOT has_any_column_privilege(" ;;
+  decision_dropped_by_a_role_that_a_policy_lets_only_read)
+    in_function decide_between 'IF taken.is_kept_from_the_role THEN' 'IF false THEN' ;;
   rows_changed_alike_told_to_a_role_that_a_policy_keeps_them_from)
-    in_function key_of_the_row_taken 'WHERE CASE WHEN %s THEN y.rb_taken' 'WHERE CASE WHEN true OR %s THEN y.rb_taken' ;;
+    in_function row_taken 'WHERE CASE WHEN %s THEN y.rb_taken' 'WHERE CASE WHEN true OR %s THEN y.rb_taken' ;;
   undecided_forgets_a_row_written_back)
     in_function decide_between ' AND NOT d.is_written_back;
             IF FOUND THEN' ';

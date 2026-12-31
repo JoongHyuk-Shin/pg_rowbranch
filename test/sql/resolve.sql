@@ -212,7 +212,15 @@ GRANT EXECUTE ON FUNCTION rowbranch.resolve(text, regclass, jsonb, text) TO regr
 REVOKE UPDATE (note) ON decided FROM regress_rb_decider;
 SET ROLE regress_rb_decider;
 SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'undecided');
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'theirs');
 RESET ROLE;
+GRANT UPDATE (note) ON decided TO regress_rb_decider;
+CREATE POLICY only_reads ON decided FOR SELECT TO regress_rb_decider USING (true);
+ALTER TABLE decided ENABLE ROW LEVEL SECURITY;
+SET ROLE regress_rb_decider;
+SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'theirs');
+RESET ROLE;
+ALTER TABLE decided DISABLE ROW LEVEL SECURITY;
 SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'undecided');
 SELECT rowbranch.resolve('main', 'decided', '{"id": 13}', 'undecided');
 SELECT taker, giver, pk FROM rowbranch.decisions;
