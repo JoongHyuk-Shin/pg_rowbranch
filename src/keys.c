@@ -125,17 +125,20 @@ rowbranch_same_key(PG_FUNCTION_ARGS)
 Datum
 rowbranch_is_compared_by_names(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("is_compared_by_names");
 	PG_RETURN_BOOL(is_compared_by_names(PG_GETARG_OID(0)));
 }
 
 Datum
 rowbranch_is_given_to_names_by(PG_FUNCTION_ARGS)
 {
-	Oid			operand_type = getBaseType(PG_GETARG_OID(0));
+	Oid			operand_type;
 	Oid			operator_oid = PG_GETARG_OID(1);
 	Oid			taken_types[2];
 	Oid			cast_function;
 
+	rowbranch_only_the_extension_body("is_given_to_names_by");
+	operand_type = getBaseType(PG_GETARG_OID(0));
 	op_input_types(operator_oid, &taken_types[0], &taken_types[1]);
 	for (int side = 0; side < 2; side++)
 	{

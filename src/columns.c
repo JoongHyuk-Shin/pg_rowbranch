@@ -64,6 +64,7 @@ takes_a_partition_off(Node *statement)
 Datum
 rowbranch_keep_in_step_ahead_of_a_branch(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("keep_in_step_ahead_of_a_branch");
 	run_the_gate(true, true);
 	PG_RETURN_VOID();
 }
@@ -71,6 +72,7 @@ rowbranch_keep_in_step_ahead_of_a_branch(PG_FUNCTION_ARGS)
 Datum
 rowbranch_make_view_of_a_branch(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("make_view_of_a_branch");
 	run_past_the_gate(psprintf("CREATE OR REPLACE VIEW rowbranch.branch_%d AS SELECT true AS writes_wait_here", PG_GETARG_INT32(0)));
 	PG_RETURN_VOID();
 }
@@ -78,6 +80,7 @@ rowbranch_make_view_of_a_branch(PG_FUNCTION_ARGS)
 Datum
 rowbranch_drop_view_of_a_branch(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("drop_view_of_a_branch");
 	run_past_the_gate(psprintf("DROP VIEW rowbranch.branch_%d", PG_GETARG_INT32(0)));
 	PG_RETURN_VOID();
 }
@@ -121,6 +124,7 @@ rowbranch_refuse_beside_a_branch(Oid table_oid, char *refused, const char *hint)
 Datum
 rowbranch_note_rows_without_history(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("note_rows_without_history");
 	rows_without_history_since = GetTopTransactionId();
 	PG_RETURN_VOID();
 }

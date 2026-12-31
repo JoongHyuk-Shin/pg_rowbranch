@@ -725,6 +725,7 @@ rowbranch_refuse_rows_newer_than_the_snapshot(PG_FUNCTION_ARGS)
 	SysScanDesc scan;
 	HeapTuple	class_tuple;
 
+	rowbranch_only_the_extension_body("refuse_rows_newer_than_the_snapshot");
 	if (!IsolationUsesXactSnapshot())
 		PG_RETURN_VOID();
 	classes = table_open(RelationRelationId, AccessShareLock);

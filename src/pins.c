@@ -321,8 +321,10 @@ store_pin(int64 pin_seq, char *snapshot_text)
 Datum
 rowbranch_pin_reserve(PG_FUNCTION_ARGS)
 {
-	DatabasePins *pins = pins_of_this_database();
+	DatabasePins *pins;
 
+	rowbranch_only_the_extension_body("pin_reserve");
+	pins = pins_of_this_database();
 	if (pin_reserved)
 		ereport(ERROR,
 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
@@ -338,6 +340,7 @@ rowbranch_pin_reserve(PG_FUNCTION_ARGS)
 Datum
 rowbranch_take_pin(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("take_pin");
 	PG_RETURN_INT64(take_pin(NULL));
 }
 
@@ -348,6 +351,7 @@ rowbranch_take_pin_of_a_tag(PG_FUNCTION_ARGS)
 	Datum		values[2];
 	bool		nulls[2] = {false, false};
 
+	rowbranch_only_the_extension_body("take_pin_of_a_tag");
 	if (get_call_result_type(fcinfo, NULL, &result_type) != TYPEFUNC_COMPOSITE)
 		elog(ERROR, "rowbranch.take_pin_of_a_tag() must return a row");
 	values[0] = Int64GetDatum(take_pin(&values[1]));
@@ -406,6 +410,7 @@ rowbranch_next_layer(PG_FUNCTION_ARGS)
 {
 	Oid			layer_seq = get_relname_relid("layer_seq", get_namespace_oid("rowbranch", false));
 
+	rowbranch_only_the_extension_body("next_layer");
 	PG_RETURN_DATUM(DirectFunctionCall1(int84, Int64GetDatum(number_after_the_last_of(layer_seq, 0, 1))));
 }
 

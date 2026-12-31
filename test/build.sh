@@ -3337,7 +3337,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   policies_asked_ahead_of_the_wait_of_a_resolve)
     perl -0pi -e '$places += s/(    IF NOT rowbranch\.hold\(tbl, keep = .theirs.\) THEN\n.*?    END IF;\n)(.*?    kept := rowbranch\.keep_rows\(.*?past_policies => true\);\n)/$2$1/s; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   ddl_waited_for_not_noticed)
-    OLD='	bool		is_changed = wait_for_the_lock(relation_oid, mode);' NEW='	bool		is_changed = (wait_for_the_lock(relation_oid, mode), false);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+    OLD='	is_changed = wait_for_the_lock(relation_oid, mode);' NEW='	is_changed = (wait_for_the_lock(relation_oid, mode), false);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   ddl_on_a_layer_waited_for_not_noticed)
     OLD='	if (is_changed)
 		snapshot_is_outdated = true;
@@ -3403,7 +3403,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='	if (true)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   table_opened_to_compare_its_generated_column)
-    OLD='	Node	   *expression_of_table = stored_expression(table_oid, table_attnum);' NEW='	Node	   *expression_of_table = (LockRelationOid(table_oid, AccessShareLock), stored_expression(table_oid, table_attnum));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+    OLD='	expression_of_table = stored_expression(table_oid, table_attnum);' NEW='	expression_of_table = (LockRelationOid(table_oid, AccessShareLock), stored_expression(table_oid, table_attnum));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   table_opened_to_compare_its_check)
     OLD='	PG_RETURN_BOOL(expression == NULL || copy == NULL || equal(' NEW='	PG_RETURN_BOOL(expression == NULL || copy == NULL || (LockRelationOid(table_oid, AccessShareLock), false) || equal(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   branches_held_behind_the_storage)
@@ -4675,8 +4675,40 @@ BEGIN
     OLD='	rowbranch_only_the_extension_body("copy_rows");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   alter_as_the_owner_without_the_body_check)
     OLD='	rowbranch_only_the_extension_body("alter_as_the_owner");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
-  body_check_asks_for_a_superuser)
-    OLD='	if (GetUserId() != rowbranch_owner_of_the_extension_schema())' NEW='	if (!superuser())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  body_check_refuses_the_owner_of_the_schema)
+    OLD='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser()' NEW='!superuser()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  body_check_refuses_a_superuser)
+    OLD='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser()' NEW='GetUserId() != rowbranch_owner_of_the_extension_schema()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  body_check_takes_the_owner_of_the_function)
+    OLD='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser()' NEW='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser() && !object_ownercheck(ProcedureRelationId, LookupFuncName(list_make2(makeString("rowbranch"), makeString((char *) function_name)), -1, &(Oid) {InvalidOid}, false), GetUserId())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  body_check_takes_a_superuser_of_the_session)
+    OLD='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser()' NEW='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser_arg(GetSessionUserId())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  body_check_takes_a_superuser_who_calls_through_a_definer)
+    OLD='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser()' NEW='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser() && !superuser_arg(GetOuterUserId())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  body_check_takes_the_owner_who_calls_through_a_definer)
+    OLD='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser()' NEW='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser() && GetOuterUserId() != rowbranch_owner_of_the_extension_schema()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  body_check_takes_a_member_of_the_owner_of_the_schema)
+    OLD='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser()' NEW='!is_member_of_role_nosuper(GetUserId(), rowbranch_owner_of_the_extension_schema()) && !superuser()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  body_check_takes_a_changed_user)
+    OLD='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser()' NEW='GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser() && !InLocalUserIdChange()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_without_history_noted_ahead_of_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("note_rows_without_history");
+	rows_without_history_since = GetTopTransactionId();' NEW='	rows_without_history_since = GetTopTransactionId();
+	rowbranch_only_the_extension_body("note_rows_without_history");' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  layer_locked_ahead_of_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("hold_to_follow");
+	LockRelationOid(PG_GETARG_OID(0), AccessExclusiveLock);' NEW='	LockRelationOid(PG_GETARG_OID(0), AccessExclusiveLock);
+	rowbranch_only_the_extension_body("hold_to_follow");' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  hold_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("hold");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  drop_copy_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("drop_copy");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  image_of_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("image_of");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  take_pin_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("take_pin");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
+  function_without_the_body_check_kept_from_public)
+    OLD='rowbranch.image_of(record) FROM PUBLIC;' NEW='rowbranch.image_of(record), rowbranch.refuse_a_written_image(cstring) FROM PUBLIC;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

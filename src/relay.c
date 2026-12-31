@@ -139,16 +139,19 @@ static bool may_read_the_key(Relation table, ForeignKey *key);
 Datum
 rowbranch_has_pending_trigger_events(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("has_pending_trigger_events");
 	PG_RETURN_BOOL(AfterTriggerPendingOnRel(PG_GETARG_OID(0)));
 }
 
 Datum
 rowbranch_leave_layer_behind(PG_FUNCTION_ARGS)
 {
-	char	   *branch = text_to_cstring(PG_GETARG_TEXT_PP(0));
+	char	   *branch;
 	MemoryContext caller_context;
 	LayerLeftBehind *left;
 
+	rowbranch_only_the_extension_body("leave_layer_behind");
+	branch = text_to_cstring(PG_GETARG_TEXT_PP(0));
 	for (RowbranchStatement *statement = &rowbranch_statement; statement != NULL; statement = statement->caller)
 	{
 		if (statement->branch_written != NULL && strcmp(statement->branch_written, branch) == 0)
@@ -177,6 +180,7 @@ rowbranch_refuse_rows_under_a_lock(PG_FUNCTION_ARGS)
 {
 	dlist_iter	each;
 
+	rowbranch_only_the_extension_body("refuse_rows_under_a_lock");
 	dlist_foreach(each, &locks_under_way)
 	{
 		if (dlist_container(LockUnderWay, node, each.cur)->layer == PG_GETARG_INT32(0))
@@ -317,13 +321,17 @@ Datum
 rowbranch_add_layer_trigger(PG_FUNCTION_ARGS)
 {
 	Oid			layer_oid = PG_GETARG_OID(0);
-	char	   *definition = text_to_cstring(PG_GETARG_TEXT_PP(1));
+	char	   *definition;
 	Oid			constraint_oid = PG_GETARG_OID(2);
-	CreateTrigStmt *stated = castNode(CreateTrigStmt, linitial_node(RawStmt, raw_parser(definition, RAW_PARSE_DEFAULT))->stmt);
-	Datum		name = DirectFunctionCall1(namein, CStringGetDatum(stated->trigname));
+	CreateTrigStmt *stated;
+	Datum		name;
 	ObjectAddress trigger;
 
+	rowbranch_only_the_extension_body("add_layer_trigger");
 	rowbranch_require_own_storage_relation(layer_oid);
+	definition = text_to_cstring(PG_GETARG_TEXT_PP(1));
+	stated = castNode(CreateTrigStmt, linitial_node(RawStmt, raw_parser(definition, RAW_PARSE_DEFAULT))->stmt);
+	name = DirectFunctionCall1(namein, CStringGetDatum(stated->trigname));
 	trigger = CreateTriggerFiringOn(stated, definition, layer_oid, InvalidOid, constraint_oid, InvalidOid,
 									InvalidOid, InvalidOid, NULL, true, false, TRIGGER_FIRES_ALWAYS);
 	if (OidIsValid(constraint_oid))
@@ -347,6 +355,7 @@ rowbranch_drop_layer_trigger(PG_FUNCTION_ARGS)
 	Oid			layer_oid = PG_GETARG_OID(0);
 	ObjectAddress trigger = {TriggerRelationId, PG_GETARG_OID(1), 0};
 
+	rowbranch_only_the_extension_body("drop_layer_trigger");
 	rowbranch_require_own_storage_relation(layer_oid);
 	performDeletion(&trigger, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
 	PG_RETURN_VOID();
@@ -359,6 +368,7 @@ rowbranch_change_layer_trigger(PG_FUNCTION_ARGS)
 	Datum		values[] = {PG_GETARG_DATUM(2), PG_GETARG_DATUM(3), PG_GETARG_DATUM(4)};
 	Oid			layer_oid = PG_GETARG_OID(0);
 
+	rowbranch_only_the_extension_body("change_layer_trigger");
 	rowbranch_require_own_storage_relation(layer_oid);
 	change_layer_trigger(layer_oid, PG_GETARG_OID(1), lengthof(columns), columns, values);
 	PG_RETURN_VOID();

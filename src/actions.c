@@ -84,10 +84,14 @@ static void append_same_row_condition(StringInfo text, Relation table);
 Datum
 rowbranch_give_from(PG_FUNCTION_ARGS)
 {
-	MemoryContext context = AllocSetContextCreate(TopMemoryContext, "pg_rowbranch rows given by a merge", ALLOCSET_SMALL_SIZES);
-	HASHCTL		shape = {.keysize = 2 * sizeof(Oid),.entrysize = sizeof(KeptAction),.hcxt = context};
-	RowsGiven  *given = MemoryContextAlloc(context, sizeof(RowsGiven));
+	MemoryContext context;
+	HASHCTL		shape = {.keysize = 2 * sizeof(Oid),.entrysize = sizeof(KeptAction)};
+	RowsGiven  *given;
 
+	rowbranch_only_the_extension_body("give_from");
+	context = AllocSetContextCreate(TopMemoryContext, "pg_rowbranch rows given by a merge", ALLOCSET_SMALL_SIZES);
+	shape.hcxt = context;
+	given = MemoryContextAlloc(context, sizeof(RowsGiven));
 	given->context = context;
 	given->branch = MemoryContextStrdup(context, text_to_cstring(PG_GETARG_TEXT_PP(0)));
 	given->leaves_some_out = PG_GETARG_BOOL(1);
@@ -102,12 +106,14 @@ rowbranch_give_from(PG_FUNCTION_ARGS)
 Datum
 rowbranch_refuse_children_left_behind(PG_FUNCTION_ARGS)
 {
-	char	   *taker = text_to_cstring(PG_GETARG_TEXT_PP(0));
+	char	   *taker;
 	RowsGiven  *given = rowbranch_rows_given;
 	ActingKey	key;
 	Relation	referencing;
 	char	   *referencing_name;
 
+	rowbranch_only_the_extension_body("refuse_children_left_behind");
+	taker = text_to_cstring(PG_GETARG_TEXT_PP(0));
 	if (given == NULL || !OidIsValid(given->key_left_behind))
 		PG_RETURN_VOID();
 	(void) open_key(&key, given->key_left_behind);

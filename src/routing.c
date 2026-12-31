@@ -490,6 +490,7 @@ rowbranch_install_routing(void)
 Datum
 rowbranch_forget_plans(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("forget_plans");
 	if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(PG_GETARG_OID(0))))
 		CacheInvalidateRelcacheByRelid(PG_GETARG_OID(0));
 	PG_RETURN_VOID();
@@ -999,6 +1000,7 @@ branch_row_lock_walker(Node *node, void *context)
 Datum
 rowbranch_session_branch(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("session_branch");
 	PG_RETURN_TEXT_P(cstring_to_text(is_on_branch() ? session_branch : "main"));
 }
 
@@ -3377,7 +3379,7 @@ rowbranch_owner_of_the_extension_schema(void)
 void
 rowbranch_only_the_extension_body(const char *function_name)
 {
-	if (GetUserId() != rowbranch_owner_of_the_extension_schema())
+	if (GetUserId() != rowbranch_owner_of_the_extension_schema() && !superuser())
 		ereport(ERROR,
 				(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
 				 errmsg("rowbranch.%s() runs only as part of a call of the extension", function_name)));

@@ -216,9 +216,12 @@ rowbranch_hold(PG_FUNCTION_ARGS)
 {
 	Oid			relation_oid = PG_GETARG_OID(0);
 	LOCKMODE	mode = PG_GETARG_BOOL(1) ? RowExclusiveLock : AccessShareLock;
-	bool		is_changed = wait_for_the_lock(relation_oid, mode);
-	Relation	relation = try_relation_open(relation_oid, NoLock);
+	bool		is_changed;
+	Relation	relation;
 
+	rowbranch_only_the_extension_body("hold");
+	is_changed = wait_for_the_lock(relation_oid, mode);
+	relation = try_relation_open(relation_oid, NoLock);
 	if (relation != NULL)
 	{
 		if (rowbranch_is_enabled_table(relation_oid) && !shows_the_columns(GetActiveSnapshot(), relation))
@@ -239,12 +242,14 @@ rowbranch_hold(PG_FUNCTION_ARGS)
 Datum
 rowbranch_snapshot_is_outdated(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("snapshot_is_outdated");
 	PG_RETURN_BOOL(snapshot_is_outdated);
 }
 
 Datum
 rowbranch_has_rows_of(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("has_rows_of");
 	PG_RETURN_BOOL(has_rows(PG_GETARG_OID(0), PG_GETARG_INT32(1), NULL));
 }
 
@@ -282,8 +287,10 @@ rowbranch_delete_rows_of(PG_FUNCTION_ARGS)
 Datum
 rowbranch_has_rows_died_after(PG_FUNCTION_ARGS)
 {
-	RowbranchPin pin = {.seq = PG_GETARG_INT64(2),.xid = PG_GETARG_FULLTRANSACTIONID(3),.snapshot = PointerGetDatum(PG_DETOAST_DATUM(PG_GETARG_DATUM(4)))};
+	RowbranchPin pin = {.seq = PG_GETARG_INT64(2),.xid = PG_GETARG_FULLTRANSACTIONID(3)};
 
+	rowbranch_only_the_extension_body("has_rows_died_after");
+	pin.snapshot = PointerGetDatum(PG_DETOAST_DATUM(PG_GETARG_DATUM(4)));
 	PG_RETURN_BOOL(has_rows(PG_GETARG_OID(0), PG_GETARG_INT32(1), &pin));
 }
 

@@ -253,8 +253,10 @@ Datum
 rowbranch_refuse_to_outgrow_a_copy(PG_FUNCTION_ARGS)
 {
 	Oid			table_oid = PG_GETARG_OID(0);
-	Oid			outgrown = constraint_that_outgrows_its_copy(table_oid, relation_beside(&relations_beside[1], table_oid), false);
+	Oid			outgrown;
 
+	rowbranch_only_the_extension_body("refuse_to_outgrow_a_copy");
+	outgrown = constraint_that_outgrows_its_copy(table_oid, relation_beside(&relations_beside[1], table_oid), false);
 	if (OidIsValid(outgrown) && is_a_branch_there())
 		refuse_to_outgrow(table_oid, get_rel_name(outgrown));
 	PG_RETURN_VOID();

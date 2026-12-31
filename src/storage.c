@@ -200,6 +200,7 @@ rowbranch_bind_to_table(PG_FUNCTION_ARGS)
 	ObjectAddress beside = {RelationRelationId, PG_GETARG_OID(0), 0};
 	ObjectAddress table = {RelationRelationId, PG_GETARG_OID(1), 0};
 
+	rowbranch_only_the_extension_body("bind_to_table");
 	rowbranch_require_own_storage_relation(beside.objectId);
 	require_owner(table.objectId);
 	recordDependencyOn(&beside, &table, getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false) ?
@@ -259,6 +260,7 @@ rowbranch_enabled_tables(PG_FUNCTION_ARGS)
 	EnabledTable *table;
 	List	   *enabled = NIL;
 
+	rowbranch_only_the_extension_body("enabled_tables");
 	InitMaterializedSRF(fcinfo, 0);
 	find_beside(tables, "hist_", offsetof(EnabledTable, history_oid), storage_schema);
 	find_beside(tables, "layer_", offsetof(EnabledTable, layer_oid), storage_schema);
@@ -325,7 +327,7 @@ Datum
 rowbranch_look_at_columns(PG_FUNCTION_ARGS)
 {
 	int32		fixed = PG_GETARG_INT32(1);
-	Relation	attributes = table_open(AttributeRelationId, AccessShareLock);
+	Relation	attributes;
 	uint64		columns = 0;
 	uint64		not_null = 0;
 	bool		has_generated = false;
@@ -336,8 +338,10 @@ rowbranch_look_at_columns(PG_FUNCTION_ARGS)
 	SysScanDesc scan;
 	HeapTuple	attribute_tuple;
 
+	rowbranch_only_the_extension_body("look_at_columns");
 	if (get_call_result_type(fcinfo, NULL, &returned) != TYPEFUNC_COMPOSITE)
 		elog(ERROR, "rowbranch.look_at_columns() returns a row");
+	attributes = table_open(AttributeRelationId, AccessShareLock);
 	ScanKeyInit(&of_the_relation[0], Anum_pg_attribute_attrelid, BTEqualStrategyNumber, F_OIDEQ, PG_GETARG_DATUM(0));
 	ScanKeyInit(&of_the_relation[1], Anum_pg_attribute_attnum, BTGreaterStrategyNumber, F_INT2GT, Int16GetDatum(fixed));
 	scan = systable_beginscan(attributes, AttributeRelidNumIndexId, true, GetActiveSnapshot(), 2, of_the_relation);
@@ -372,9 +376,12 @@ rowbranch_look_at_columns(PG_FUNCTION_ARGS)
 Datum
 rowbranch_has_another_owner(PG_FUNCTION_ARGS)
 {
-	Oid			owner_beside = owner_of(PG_GETARG_OID(0));
-	Oid			owner = owner_of(PG_GETARG_OID(1));
+	Oid			owner_beside;
+	Oid			owner;
 
+	rowbranch_only_the_extension_body("has_another_owner");
+	owner_beside = owner_of(PG_GETARG_OID(0));
+	owner = owner_of(PG_GETARG_OID(1));
 	PG_RETURN_BOOL(OidIsValid(owner_beside) && OidIsValid(owner) && owner_beside != owner);
 }
 
@@ -396,6 +403,7 @@ rowbranch_unbind_from_table(PG_FUNCTION_ARGS)
 {
 	Oid			beside_oid = PG_GETARG_OID(0);
 
+	rowbranch_only_the_extension_body("unbind_from_table");
 	rowbranch_require_own_storage_relation(beside_oid);
 	deleteDependencyRecordsForClass(RelationRelationId, beside_oid, RelationRelationId, DEPENDENCY_INTERNAL);
 	PG_RETURN_VOID();
@@ -406,6 +414,7 @@ rowbranch_drop_beside(PG_FUNCTION_ARGS)
 {
 	ObjectAddresses *beside = new_object_addresses();
 
+	rowbranch_only_the_extension_body("drop_beside");
 	for (int nth = 0; nth < PG_NARGS(); nth++)
 	{
 		ObjectAddress relation = {RelationRelationId, PG_GETARG_OID(nth), 0};
@@ -432,10 +441,12 @@ Datum
 rowbranch_add_system_triggers(PG_FUNCTION_ARGS)
 {
 	Oid			table_oid = PG_GETARG_OID(0);
-	ArrayType  *beside = PG_GETARG_ARRAYTYPE_P(3);
+	ArrayType  *beside;
 	CreateTrigStmt *recording = trigger_calling("rowbranch_history", "record_history");
 	CreateTrigStmt *truncating = trigger_calling("rowbranch_truncate", "record_truncate");
 
+	rowbranch_only_the_extension_body("add_system_triggers");
+	beside = PG_GETARG_ARRAYTYPE_P(3);
 	recording->args = list_make2(makeString(text_to_cstring(PG_GETARG_TEXT_PP(1))), makeString(text_to_cstring(PG_GETARG_TEXT_PP(2))));
 	recording->row = true;
 	recording->timing = TRIGGER_TYPE_AFTER;
@@ -539,10 +550,13 @@ refuse_stored_expression_that_reads_tableoid(Oid table_oid, int attnum)
 Datum
 rowbranch_has_column_made_from_tableoid(PG_FUNCTION_ARGS)
 {
-	Relation	table = relation_open(PG_GETARG_OID(0), ShareRowExclusiveLock);
-	TupleConstr *constraints = RelationGetDescr(table)->constr;
+	Relation	table;
+	TupleConstr *constraints;
 	bool		is_found = false;
 
+	rowbranch_only_the_extension_body("has_column_made_from_tableoid");
+	table = relation_open(PG_GETARG_OID(0), ShareRowExclusiveLock);
+	constraints = RelationGetDescr(table)->constr;
 	for (int i = 0; constraints != NULL && i < constraints->num_defval && !is_found; i++)
 		is_found = reads_system_column(constraints->defval[i].adbin);
 	relation_close(table, NoLock);
@@ -746,6 +760,7 @@ rowbranch_is_cast_on_assignment(PG_FUNCTION_ARGS)
 	Oid			from_type = PG_GETARG_OID(0);
 	Oid			to_type = PG_GETARG_OID(1);
 
+	rowbranch_only_the_extension_body("is_cast_on_assignment");
 	PG_RETURN_BOOL(can_coerce_type(1, &from_type, &to_type, COERCION_ASSIGNMENT));
 }
 
@@ -761,6 +776,7 @@ rowbranch_copy_missing_value(PG_FUNCTION_ARGS)
 	Datum		stored_default;
 	bool		has_none;
 
+	rowbranch_only_the_extension_body("copy_missing_value");
 	rowbranch_require_own_storage_relation(beside_oid);
 	table = table_open(table_oid, AccessShareLock);
 	beside = table_open(beside_oid, AccessExclusiveLock);
@@ -793,6 +809,7 @@ rowbranch_copy_generation_expression(PG_FUNCTION_ARGS)
 	Oid			placeholder_oid;
 	bool		found_whole_row;
 
+	rowbranch_only_the_extension_body("copy_generation_expression");
 	rowbranch_require_own_storage_relation(beside_oid);
 	table = table_open(table_oid, AccessShareLock);
 	beside = table_open(beside_oid, AccessExclusiveLock);
@@ -828,9 +845,12 @@ rowbranch_generation_expression_is_copied(PG_FUNCTION_ARGS)
 	int			table_attnum = PG_GETARG_INT32(1);
 	Oid			beside_oid = PG_GETARG_OID(2);
 	int			fixed = PG_GETARG_INT32(3);
-	Node	   *expression_of_table = stored_expression(table_oid, table_attnum);
-	Node	   *expression_beside = stored_expression(beside_oid, table_attnum + fixed);
+	Node	   *expression_of_table;
+	Node	   *expression_beside;
 
+	rowbranch_only_the_extension_body("generation_expression_is_copied");
+	expression_of_table = stored_expression(table_oid, table_attnum);
+	expression_beside = stored_expression(beside_oid, table_attnum + fixed);
 	(void) move_columns_walker(expression_of_table, &fixed);
 	PG_RETURN_BOOL(expression_of_table == NULL || expression_beside == NULL || equal(expression_of_table, expression_beside));
 }
@@ -839,9 +859,11 @@ Datum
 rowbranch_expressions_are_copied(PG_FUNCTION_ARGS)
 {
 	const int	fixed[] = {0, 5, LAYER_FIXED_COLUMNS, 7};
-	Node	   *expression = stringToNode(TextDatumGetCString(PG_GETARG_DATUM(0)));
+	Node	   *expression;
 	bool		are_copied = true;
 
+	rowbranch_only_the_extension_body("expressions_are_copied");
+	expression = stringToNode(TextDatumGetCString(PG_GETARG_DATUM(0)));
 	for (int beside = 1; beside < lengthof(fixed) && are_copied; beside++)
 	{
 		int			places = fixed[beside] - fixed[beside - 1];
@@ -896,11 +918,13 @@ rowbranch_copy_check(PG_FUNCTION_ARGS)
 	Oid			constraint_oid = PG_GETARG_OID(0);
 	Oid			layer_oid = PG_GETARG_OID(1);
 	Oid			table_oid;
-	Node	   *expression = check_expression(constraint_oid, &table_oid);
+	Node	   *expression;
 	Constraint *copy = makeNode(Constraint);
 	Relation	layer;
 	HeapTuple	constraint;
 
+	rowbranch_only_the_extension_body("copy_check");
+	expression = check_expression(constraint_oid, &table_oid);
 	if (expression == NULL)
 		elog(ERROR, "cache lookup failed for constraint %u", constraint_oid);
 	rowbranch_require_own_storage_relation(layer_oid);
@@ -925,9 +949,12 @@ rowbranch_check_is_copied(PG_FUNCTION_ARGS)
 {
 	Oid			table_oid;
 	Oid			layer_oid;
-	Node	   *expression = check_expression(PG_GETARG_OID(0), &table_oid);
-	Node	   *copy = check_expression(PG_GETARG_OID(1), &layer_oid);
+	Node	   *expression;
+	Node	   *copy;
 
+	rowbranch_only_the_extension_body("check_is_copied");
+	expression = check_expression(PG_GETARG_OID(0), &table_oid);
+	copy = check_expression(PG_GETARG_OID(1), &layer_oid);
 	PG_RETURN_BOOL(expression == NULL || copy == NULL || equal(check_of_the_layer(expression, layer_oid), copy));
 }
 
@@ -990,6 +1017,7 @@ rowbranch_copy_index(PG_FUNCTION_ARGS)
 	Oid			index_oid = PG_GETARG_OID(0);
 	Oid			beside_oid = PG_GETARG_OID(1);
 
+	rowbranch_only_the_extension_body("copy_index");
 	rowbranch_require_own_storage_relation(beside_oid);
 	make_copy(index_oid, IndexGetRelation(index_oid, true), beside_oid, NameStr(*PG_GETARG_NAME(2)), PG_GETARG_BOOL(3),
 			  PG_ARGISNULL(4) ? NULL : NameStr(*PG_GETARG_NAME(4)), false);
@@ -999,6 +1027,7 @@ rowbranch_copy_index(PG_FUNCTION_ARGS)
 Datum
 rowbranch_hold_to_follow(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("hold_to_follow");
 	LockRelationOid(PG_GETARG_OID(0), AccessExclusiveLock);
 	PG_RETURN_VOID();
 }
@@ -1006,6 +1035,7 @@ rowbranch_hold_to_follow(PG_FUNCTION_ARGS)
 Datum
 rowbranch_hold_if_free(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("hold_if_free");
 	PG_RETURN_BOOL(ConditionalLockRelationOid(PG_GETARG_OID(0), ShareUpdateExclusiveLock) &&
 				   ConditionalLockRelationOid(PG_GETARG_OID(1), AccessExclusiveLock));
 }
@@ -1013,6 +1043,7 @@ rowbranch_hold_if_free(PG_FUNCTION_ARGS)
 Datum
 rowbranch_table_is_held(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("table_is_held");
 	PG_RETURN_BOOL(CheckRelationOidLockedByMe(PG_GETARG_OID(0), ShareLock, true));
 }
 
@@ -1021,9 +1052,12 @@ rowbranch_drop_copy(PG_FUNCTION_ARGS)
 {
 	Oid			table_oid = PG_GETARG_OID(0);
 	ObjectAddress copy = {RelationRelationId, PG_GETARG_OID(1), 0};
-	Oid			constraint_oid = get_index_constraint(copy.objectId);
-	Oid			beside_oid = IndexGetRelation(copy.objectId, true);
+	Oid			constraint_oid;
+	Oid			beside_oid;
 
+	rowbranch_only_the_extension_body("drop_copy");
+	constraint_oid = get_index_constraint(copy.objectId);
+	beside_oid = IndexGetRelation(copy.objectId, true);
 	if (!OidIsValid(beside_oid) || !CheckRelationOidLockedByMe(table_oid, AccessExclusiveLock, true))
 		PG_RETURN_VOID();
 	rowbranch_require_own_storage_relation(beside_oid);
@@ -1372,11 +1406,13 @@ exclude_among_one_branch(IndexStmt *copy, const char *excludes_by, Oid beside_oi
 Datum
 rowbranch_method_that_excludes(PG_FUNCTION_ARGS)
 {
-	ArrayType  *operators = PG_GETARG_ARRAYTYPE_P(0);
+	ArrayType  *operators;
 	oidvector  *classes = (oidvector *) PG_GETARG_POINTER(1);
 	Oid			access_method = PG_GETARG_OID(2);
 	const char *method = NULL;
 
+	rowbranch_only_the_extension_body("method_that_excludes");
+	operators = PG_GETARG_ARRAYTYPE_P(0);
 	if (access_method == GIST_AM_OID || access_method == BTREE_AM_OID)
 		method = access_method == GIST_AM_OID ? "gist" : "btree";
 	else if (every_operator_is_of(operators, classes, BTREE_AM_OID, BTEqualStrategyNumber))
@@ -1410,15 +1446,18 @@ every_operator_is_of(ArrayType *operators, oidvector *classes, Oid access_method
 Datum
 rowbranch_class_of_a_constraint(PG_FUNCTION_ARGS)
 {
+	rowbranch_only_the_extension_body("class_of_a_constraint");
 	PG_RETURN_OID(GetDefaultOpClass(PG_GETARG_OID(0), BTREE_AM_OID));
 }
 
 Datum
 rowbranch_is_kept_by_known_code(PG_FUNCTION_ARGS)
 {
-	HeapTuple	index = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(PG_GETARG_OID(0)));
+	HeapTuple	index;
 	bool		is_known;
 
+	rowbranch_only_the_extension_body("is_kept_by_known_code");
+	index = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(PG_GETARG_OID(0)));
 	if (!HeapTupleIsValid(index))
 		PG_RETURN_BOOL(false);
 	is_known = every_class_is_known(index) && every_type_is_known(index);

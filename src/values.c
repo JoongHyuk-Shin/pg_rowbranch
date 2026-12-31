@@ -249,10 +249,14 @@ read_as_shown(Jsonb *shown, Form_pg_attribute column, Datum *value)
 Datum
 rowbranch_image_of(PG_FUNCTION_ARGS)
 {
-	HeapTupleHeader row = PG_GETARG_HEAPTUPLEHEADER(0);
-	Size		length = HeapTupleHeaderGetDatumLength(row);
-	HeapTupleHeader image = memcpy(palloc(length), row, length);
+	HeapTupleHeader row;
+	Size		length;
+	HeapTupleHeader image;
 
+	rowbranch_only_the_extension_body("image_of");
+	row = PG_GETARG_HEAPTUPLEHEADER(0);
+	length = HeapTupleHeaderGetDatumLength(row);
+	image = memcpy(palloc(length), row, length);
 	HeapTupleHeaderSetTypMod(image, -1);
 	ItemPointerSetInvalid(&image->t_ctid);
 	PG_RETURN_POINTER(image);
