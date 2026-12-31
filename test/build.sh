@@ -5754,8 +5754,6 @@ BEGIN
     in_function refuse_the_row_for_another_parent 'rowbranch.same_key(o.%1$I, h.%1$I)' 'true' ;;
   child_not_written_back_where_both_sides_have_the_parent)
     in_function refuse_children_of_another_parent "rowbranch.key_list(held.confrelid, 'rowbranch.same_key(pk.%1\$I, (x.rb_parent).%1\$I)', ' AND '));" "CASE WHEN way_on IS NULL THEN rowbranch.key_list(held.confrelid, 'rowbranch.same_key(pk.%1\$I, (x.rb_parent).%1\$I)', ' AND ') ELSE 'false' END);" ;;
-  child_written_back_asked_about_with_main_read_as_the_branch)
-    in_function refuse_the_row_for_another_parent "PERFORM set_config('rowbranch.branch', compared.source, true);" '' ;;
   reference_written_alone_not_asked_about)
     in_function refuse_the_row_for_another_parent 'inserts OR rowbranch.is_made_of_one_of(tbl, c.conkey, updated)' 'inserts' ;;
   reference_left_alone_asked_about_by_resolve)
@@ -5808,12 +5806,43 @@ BEGIN
     in_function refuse_the_row_for_another_parent 'WHERE NOT x.rb_parent_is_base AND NOT x.rb_parent_is_branch AND cardinality(x.rb_clash) IS DISTINCT FROM 0 AND %s' 'WHERE %s' ;;
   any_conflict_leaves_a_holder_to_the_merge)
     in_function refuse_the_row_for_another_parent "rowbranch.key_list(held.confrelid, 'rowbranch.same_key(x.%1\$I, h.%1\$I)', ' AND ')" "'true'" ;;
+  row_decided_leaves_its_children_to_another)
+    in_function parents_before_resolving 'children_of := children_of || rowbranch.keep_parents(' 'children_of := children_of || NULL::text; PERFORM (' ;;
+  row_that_keeps_its_value_asked_about_its_children)
+    in_function parents_before_resolving 'deletes OR rowbranch.is_made_of_one_of(tbl, c.confkey, updated)' 'true' ;;
+  row_that_is_updated_not_asked_about_its_children)
+    in_function parents_before_resolving 'deletes OR rowbranch.is_made_of_one_of(tbl, c.confkey, updated)' 'deletes' ;;
+  children_the_other_side_has_too_asked_about)
+    in_function parents_before_resolving ', row_given_up, rowbranch.rows_of_sql(held.conrelid, giver))' ', row_given_up)' ;;
+  children_of_a_row_decided_asked_about_without_the_keys)
+    in_function parents_before_resolving "= 'replica'" "= 'none'" ;;
+  children_of_a_row_decided_not_held)
+    in_function parents_before_resolving 'PERFORM rowbranch.hold(held.conrelid, false);' '' ;;
+  children_of_a_row_decided_read_as_the_branch)
+    in_function decide_between "        PERFORM set_config('rowbranch.branch', 'main', true);
+        PERFORM rowbranch.refuse_children_of_another_parent(" '        PERFORM rowbranch.refuse_children_of_another_parent(' ;;
+  children_before_a_row_is_decided_read_as_the_branch)
+    in_function parents_before_resolving "PERFORM set_config('rowbranch.branch', 'main', true);" '' ;;
+  row_decided_with_the_hint_of_a_merge)
+    in_function decide_between "way_on => format(" "way_on => nullif('', '') || format(" ;;
   holder_that_the_branch_alone_made_left_to_the_merge)
     in_function refuse_the_row_for_another_parent 'WHERE NOT x.rb_parent_is_base AND NOT' 'WHERE NOT' ;;
   holder_in_conflict_decided_later_only_for_a_key_that_starts_deferred)
     in_function refuse_the_row_for_another_parent 'CASE WHEN held.condeferrable' 'CASE WHEN held.condeferred' ;;
+  child_both_sides_read_refused_beside_one_that_was_taken)
+    in_function parents_before_resolving 'rowbranch.rows_whose_reference_was_taken_sql(held, taker, giver, rowbranch.rows_of_sql(held.conrelid, giver))' 'rowbranch.rows_of_sql(held.conrelid, giver)' ;;
   child_taken_changed_by_another_session_not_waited_for)
     in_function take_from_branch "merged.name, caller, waits_for_others => true, way_on =>" "merged.name, caller, waits_for_others => false, way_on =>" ;;
+  row_decided_while_another_session_takes_its_child)
+    in_function decide_between "IF keep = 'theirs' THEN
+        PERFORM 1 FROM" "IF false THEN
+        PERFORM 1 FROM" ;;
+  child_taken_loses_its_reference_to_the_action)
+    in_function parents_before_resolving 'CASE WHEN rowbranch.has_references_taken(held.conrelid, taker, giver) THEN' 'CASE WHEN false THEN' ;;
+  child_taken_and_changed_since_asked_about)
+    in_function parents_before_resolving 'WHERE %s AND NOT %s OFFSET 0)' 'WHERE %s AND (true OR NOT %s) OFFSET 0)' ;;
+  child_taken_that_keeps_its_reference_refused)
+    in_function refuse_children_that_lost_their_reference 'WHERE %s AND %s OFFSET 0)' 'WHERE %s AND (true OR %s) OFFSET 0)' ;;
   checks_waiting_before_a_merge_looked_for_where_they_start_deferred)
     in_function merge_body "WHERE c.contype = 'f' AND c.condeferrable" "WHERE c.contype = 'f' AND c.condeferred" ;;
   keys_of_a_merged_table_to_itself_not_looked_for)

@@ -134,6 +134,36 @@ ALTER TABLE sailor ALTER CONSTRAINT sailor_berth_fkey DEFERRABLE INITIALLY IMMED
 SELECT * FROM tried('UPDATE sailor SET note = ''of ann'' WHERE id = 1; UPDATE berth SET boat = ''cy of main'' WHERE id = 3', 'DELETE FROM sailor WHERE id = 1; UPDATE berth SET number = 11 WHERE id = 1; UPDATE berth SET number = 10, boat = ''cy of port'' WHERE id = 3', 'port', :'sailor_of_main');
 ALTER TABLE sailor ALTER CONSTRAINT sailor_berth_fkey DEFERRABLE INITIALLY DEFERRED;
 
+\echo == a row decided does not leave its children to another row
+\set adds_a_sailor 'UPDATE sailor SET berth = 90; UPDATE berth SET boat = ''ann of here'' WHERE id = 1; INSERT INTO sailor VALUES (5, 10, ''of ann'')'
+\set replaces_ann 'UPDATE sailor SET berth = 90; DELETE FROM berth WHERE id = 1; INSERT INTO berth VALUES (8, 10, ''dee'')'
+SET shown.hints = on;
+SELECT * FROM tried(:'adds_a_sailor', :'replaces_ann', 'main', :'take_ann');
+RESET shown.hints;
+SELECT * FROM tried(:'adds_a_sailor', :'replaces_ann', 'main', :'take_ann', 'UPDATE sailor SET berth = 90 WHERE id = 5', :'take_ann', 'merge(''port'')', 'SET CONSTRAINTS ALL IMMEDIATE');
+SELECT * FROM tried(:'replaces_ann', :'adds_a_sailor', 'port', 'resolve(''main'', ''berth'', ''{"id": 1}'', ''theirs'')', 'DELETE FROM sailor WHERE id = 5', 'resolve(''main'', ''berth'', ''{"id": 1}'', ''theirs'')', 'merge_from(''main'')', 'SET CONSTRAINTS ALL IMMEDIATE');
+SELECT * FROM tried('UPDATE berth SET number = 12 WHERE id = 1; UPDATE sailor SET berth = 12 WHERE id = 1', 'UPDATE sailor SET berth = 90; UPDATE berth SET number = 11 WHERE id = 1; UPDATE berth SET number = 12 WHERE id = 3', 'main',
+                    :'take_ann', 'resolve(''port'', ''sailor'', ''{"id": 1}'', ''theirs'')', :'take_ann', 'merge(''port'')', 'SET CONSTRAINTS ALL IMMEDIATE');
+SELECT * FROM tried('UPDATE sailor SET berth = 90; UPDATE berth SET boat = ''ann of here'' WHERE id = 1; INSERT INTO sailor VALUES (5, 10, ''of ann'')', 'UPDATE sailor SET berth = 90; DELETE FROM berth WHERE id = 1', 'main', :'take_ann', 'UPDATE sailor SET berth = 90 WHERE id = 5', 'merge(''port'')');
+SELECT * FROM tried('UPDATE berth SET boat = ''ann of here'' WHERE id = 1; UPDATE sailor SET note = ''main'' WHERE id = 1', 'DELETE FROM berth WHERE id = 1; INSERT INTO berth VALUES (8, 10, ''dee'')', 'main', :'take_ann', 'merge(''port'')');
+SELECT * FROM tried(:'keeps_ann', :'gives_it_to_cy', 'main', :'sailor_of_port', :'take_ann', 'merge(''port'')', 'SET CONSTRAINTS ALL IMMEDIATE');
+SET session_replication_role = replica;
+SELECT * FROM tried(:'adds_a_sailor', :'replaces_ann', 'main', :'take_ann', 'merge(''port'')');
+RESET session_replication_role;
+\echo the key of the row decided is not given up
+SELECT * FROM tried('UPDATE sailor SET berth = 90; UPDATE berth SET boat = ''ann of main'' WHERE id = 1; INSERT INTO sailor VALUES (5, 10, ''of ann'')',
+                    'UPDATE sailor SET berth = 90; UPDATE berth SET number = 11, boat = ''ann of port'' WHERE id = 1; INSERT INTO berth VALUES (8, 10, ''dee'')', 'main', :'take_ann', 'merge(''port'')');
+
+\echo == the action of the key does not take the reference of a child that was taken
+ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) ON DELETE SET NULL;
+SELECT * FROM tried(:'keeps_ann', :'gives_it_to_cy', 'main', :'sailor_of_port', :'take_ann', 'DELETE FROM sailor WHERE id = 1', :'take_ann', 'resolve(''port'', ''sailor'', ''{"id": 1}'', ''mine'')', 'merge(''port'')');
+SELECT * FROM tried(:'keeps_ann', :'gives_it_to_cy', 'main', :'sailor_of_port', 'UPDATE sailor SET berth = 90 WHERE id = 1', :'take_ann', 'merge(''port'')');
+SELECT * FROM tried(:'adds_a_sailor', 'UPDATE sailor SET berth = 90; DELETE FROM berth WHERE id = 1', 'main', :'take_ann', 'merge(''port'')');
+SELECT * FROM tried('UPDATE berth SET boat = ''ann of here'' WHERE id = 1; UPDATE sailor SET berth = 30 WHERE id = 2', :'gives_it_to_cy' || 'UPDATE sailor SET berth = 90 WHERE id = 2', 'main', 'resolve(''port'', ''sailor'', ''{"id": 2}'', ''theirs'')', :'take_ann');
+ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) ON DELETE SET DEFAULT;
+SELECT * FROM tried(:'gives_it_to_cy', :'keeps_ann', 'port', :'sailor_of_main', 'resolve(''main'', ''berth'', ''{"id": 1}'', ''theirs'')', 'merge_from(''main'')');
+ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) DEFERRABLE INITIALLY DEFERRED;
+
 \pset format aligned
 \pset tuples_only off
 \pset fieldsep '|'

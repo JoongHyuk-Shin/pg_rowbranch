@@ -116,16 +116,19 @@ beside "insert into coat values (4, 40)" commit "select from rowbranch.merge('cl
 q > /dev/null <<SQL
 create table pier (id int primary key, number int unique, note text);
 create table boat (id int primary key, pier int references pier (number) on delete cascade, note text);
-insert into pier values (1, 10);
+insert into pier values (1, 10), (2, 20);
 insert into boat values (1, 10);
 select rowbranch.enable('pier'), rowbranch.enable('boat');
 select rowbranch.create_branch('marina');
 set rowbranch.branch = 'marina';
 update boat set note = 'marina';
+delete from pier where id = 2;
 reset rowbranch.branch;
 delete from boat;
+update pier set number = 21 where id = 2;
 SQL
 beside "alter table pier drop column note" commit "begin isolation level repeatable read; select rowbranch.resolve('marina', 'boat', '{\"id\": 1}', 'theirs')" "ERROR:  40001"
+beside "alter table boat drop column note" commit "begin isolation level repeatable read; select rowbranch.resolve('marina', 'pier', '{\"id\": 2}', 'theirs')" "ERROR:  40001"
 q > /dev/null <<SQL
 create table wharf (id int primary key, number int unique, note text);
 create table barge (id int primary key, wharf int references wharf (number) on delete set null, note text);
@@ -141,8 +144,8 @@ update barge set wharf = 10, note = 'delta';
 reset rowbranch.branch;
 delete from barge;
 update wharf set note = 'main' where id = 1;
-select rowbranch.resolve('delta', 'barge', '{"id": 1}', 'theirs');
 SQL
+beside "select from rowbranch.resolve('delta', 'barge', '{\"id\": 1}', 'theirs')" commit "select from rowbranch.resolve('delta', 'wharf', '{\"id\": 1}', 'theirs')" "ERROR:  23503"
 q -c "update wharf set number = 33 where id = 3" -c "select rowbranch.resolve('delta', 'wharf', '{\"id\": 1}', 'mine'), rowbranch.resolve('delta', 'wharf', '{\"id\": 3}', 'mine')" > /dev/null
 beside "delete from barge where id = 1" commit "select from rowbranch.merge('delta')" ""
 q > /dev/null <<SQL
