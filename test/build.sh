@@ -4936,7 +4936,14 @@ BEGIN
 		return event->old_row;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   history_recorded_in_any_relation)
-    OLD='history->rd_rel->relkind == RELKIND_RELATION;' NEW='true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+    OLD='	rowbranch_require_storage_table(history_oid, table_recorded_from(source), NO_FIXED_COLUMN);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_recorded_of_another_table)
+    OLD='rowbranch_require_storage_table(history_oid, table_recorded_from(source),' NEW='rowbranch_require_storage_table(history_oid, ANY_TABLE,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_recorded_of_another_layer)
+    OLD='rowbranch_require_storage_table(history_oid, table_recorded_from(source),' NEW='rowbranch_require_storage_table(history_oid, RelationGetNamespace(source) == get_namespace_oid("rowbranch_storage", false) ? ANY_TABLE : RelationGetRelid(source),' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_recorded_of_a_table_without_a_number)
+    OLD='	return OidIsValid(table_oid) ? table_oid : RelationGetRelid(source);' NEW='	return RelationGetNamespace(source) == get_namespace_oid("rowbranch_storage", false) ? table_oid : RelationGetRelid(source);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   history_recorded_in_columns_of_any_type)
     OLD='TupleDescAttr(columns, column)->atttypid == types[column]' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   history_found_by_an_index_of_another_table)

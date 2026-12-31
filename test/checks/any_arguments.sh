@@ -41,6 +41,26 @@ create function calls.beside(tbl regclass, kind text) returns regclass language 
     select oid::regclass from pg_class where relnamespace = 'rowbranch_storage'::regnamespace and relname = kind || '_' || tbl::oid
 $$;
 
+create function calls.named(relation regclass) returns text language sql stable as $$
+    select format('%I.%I', c.relnamespace::regnamespace, c.relname) from pg_class c where c.oid = relation
+$$;
+
+create function calls.keep_as_the_history(relation regclass) returns void language plpgsql security definer as $$
+declare
+    recorded regclass := format('%I.written', session_user);
+begin
+    execute format('alter table %s rename to hist_%s', calls.named(relation), recorded::oid);
+    execute format('alter table %s set schema rowbranch_storage', calls.named(relation));
+end
+$$;
+
+create function calls.record_written_in(history regclass, key regclass) returns void language plpgsql as $$
+begin
+    perform calls.keep_as_the_history(history);
+    perform rowbranch.add_system_triggers('written', calls.named(history), calls.named(key), '{}');
+end
+$$;
+
 create function calls.arguments(types text[], hostile integer, takes_null boolean) returns setof text language sql stable as $$
     with recursive so_far(place, list) as (
         select 0, ''
@@ -128,7 +148,7 @@ begin
         end loop;
     end loop;
     if called::text like '%record_%' then
-        perform calls.run(format('do $do$ begin perform rowbranch.add_system_triggers(''written'', ''%1$I.%2$I'', ''%1$I.%3$I'', ''{}''); %4$s; end $do$', current_user, h.relname, k.relname, write), 'main', false)
+        perform calls.run(format('do $do$ begin perform calls.record_written_in(%s::regclass, %s::regclass); %s; end $do$', h.oid, k.oid, write), 'main', false)
            from pg_class h join pg_class k on k.relnamespace = h.relnamespace and k.relname like 'key%', unnest(array['insert into written (id) values (50), (51)', 'update written set v = null', 'update written set id = id + 7', 'truncate written']) write
           where h.relnamespace = current_user::regnamespace and h.relname like 'history%';
         return;
@@ -290,7 +310,10 @@ SQL
 answers=$(psql -X -q -At -v ON_ERROR_STOP=1 2>&1 <<'SQL' || true
 set client_min_messages = error;
 create table twin (id integer primary key, v text, n integer, twice bigint generated always as (n * 2) stored);
+create table triplet (like twin including all);
+create table plain (like twin);
 select from rowbranch.enable('twin');
+select from rowbranch.enable('triplet');
 set event_triggers = off;
 create index t_text on t (v);
 create index t_text_expression on t ((v || 'x'));
@@ -403,14 +426,19 @@ insert into calls.refused values
     ('39P01', $$create trigger x after insert on written for each row execute function rowbranch.relay_row('0 0'); insert into written values (5)$$),
     ('39P01', $$select rowbranch.add_layer_trigger(:layer, 'create trigger x after insert on t for each row execute function rowbranch.relay_row()', 0); insert into rowbranch_storage.:layer_name (rb_layer, rb_dead, id, span) values (1, false, 70, 'empty')$$),
     ('39P01', $$select rowbranch.add_layer_trigger(:layer, 'create trigger x after delete on t for each row execute function rowbranch.relay_row(''0 0'')', 0); delete from rowbranch_storage.:layer_name$$),
-    ('answered', $$select rowbranch.add_system_triggers('written', ':own.history', ':own.key', '{}'); insert into written values (5)$$),
-    ('42809', $$select rowbranch.add_system_triggers('written', ':own.history_of_texts', ':own.key_of_texts', '{}'); insert into written values (5)$$),
-    ('42809', $$select rowbranch.add_system_triggers('written', ':own.history_parted', ':own.key_parted', '{}'); insert into written values (5)$$),
-    ('42809', $$select rowbranch.add_system_triggers('written', ':own.history', ':own.key_of_another', '{}'); insert into written values (5)$$),
-    ('0A000', $$select rowbranch.add_system_triggers('written', ':own.history', ':own.key_expression', '{}'); insert into written values (5)$$);
+    ('42809', $$select rowbranch.add_system_triggers('written', calls.named('history'), calls.named('key'), '{}'); insert into written values (5)$$),
+    ('answered', $$select calls.record_written_in('history', 'key'); insert into written values (5)$$),
+    ('42809', $$select calls.record_written_in('history_of_texts', 'key_of_texts'); insert into written values (5)$$),
+    ('42809', $$select calls.record_written_in('history_parted', 'key_parted'); insert into written values (5)$$),
+    ('42809', $$select calls.record_written_in('history', 'key_of_another'); insert into written values (5)$$),
+    ('0A000', $$select calls.record_written_in('history', 'key_expression'); insert into written values (5)$$),
+    ('42809', $$select rowbranch.add_system_triggers('plain', calls.named(calls.beside('twin', 'hist')), calls.named(calls.beside('twin', 'hist')) || '_key', '{}'); insert into plain values (5)$$),
+    ('42809', $$select rowbranch.add_system_triggers('plain', calls.named(calls.beside('twin', 'hist')), calls.named(calls.beside('twin', 'hist')) || '_key', '{}'); truncate plain$$),
+    ('42809', $$alter table plain set schema rowbranch_storage; select rowbranch.add_system_triggers('rowbranch_storage.plain', calls.named(calls.beside('twin', 'hist')), calls.named(calls.beside('twin', 'hist')) || '_key', '{}'); insert into rowbranch_storage.plain values (5)$$),
+    ('42809', $$do $do$ begin execute format('create trigger x after insert on %s for each row execute function rowbranch.record_history(%L, %L)', calls.beside('twin', 'layer'), calls.named(calls.beside('triplet', 'lhist')), calls.named(calls.beside('triplet', 'lhist')) || '_key'); execute format('insert into %s values (0, false, 5)', calls.beside('twin', 'layer')); end $do$; $$);
 select format('%s, not %s: %s', a.state, r.state, r.statement)
   from calls.refused r, calls.beside('t', 'layer') as layer, calls.beside('t', 'hist') as history, pg_class c,
-       calls.answer(replace(replace(replace(replace(replace(r.statement, ':layer_name', c.relname), ':layer', format('%s::regclass', layer::oid)), ':history', format('%s::regclass', history::oid)), ':kid', format('%s::regclass', calls.beside('kid', 'layer')::oid)), ':own', quote_ident(current_user))) as a(state)
+       calls.answer(replace(replace(replace(replace(r.statement, ':layer_name', c.relname), ':layer', format('%s::regclass', layer::oid)), ':history', format('%s::regclass', history::oid)), ':kid', format('%s::regclass', calls.beside('kid', 'layer')::oid))) as a(state)
  where c.oid = layer and a.state <> r.state;
 select 'asked ' || count(*) from calls.refused;
 SQL

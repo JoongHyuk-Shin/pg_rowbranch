@@ -79,7 +79,8 @@ struct Recording
 RowbranchRecordings *rowbranch_recordings = NULL;
 static HTAB *history_targets = NULL;
 
-static HistoryTarget *history_target_of(Trigger *trigger);
+static HistoryTarget *history_target_of(Trigger *trigger, Relation source);
+static Oid	table_recorded_from(Relation source);
 static Oid	relation_named(char *qualified_name);
 static Relation open_key_index(HistoryTarget *target, Trigger *trigger, Relation history);
 static Recording *recording_of(Trigger *trigger, Relation source);
@@ -251,7 +252,7 @@ rowbranch_refuse_snapshot_older_than_any_mark(Snapshot snapshot)
 }
 
 static HistoryTarget *
-history_target_of(Trigger *trigger)
+history_target_of(Trigger *trigger, Relation source)
 {
 	HistoryTarget *target;
 	Oid			history_oid;
@@ -272,10 +273,19 @@ history_target_of(Trigger *trigger)
 				(errcode(ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED),
 				 errmsg("rowbranch.record_history() takes the history relation and its key index")));
 	history_oid = relation_named(trigger->tgargs[0]);
+	rowbranch_require_storage_table(history_oid, table_recorded_from(source), NO_FIXED_COLUMN);
 	target = hash_search(history_targets, &trigger->tgoid, HASH_ENTER, NULL);
 	target->history_oid = history_oid;
 	target->key_index_oid = InvalidOid;
 	return target;
+}
+
+static Oid
+table_recorded_from(Relation source)
+{
+	Oid			table_oid = RelationGetNamespace(source) == get_namespace_oid("rowbranch_storage", false) ? rowbranch_table_of_the_layer(source) : InvalidOid;
+
+	return OidIsValid(table_oid) ? table_oid : RelationGetRelid(source);
 }
 
 static Oid
@@ -343,7 +353,7 @@ recording_of(Trigger *trigger, Relation source)
 static Recording *
 open_recording(Trigger *trigger, Relation source)
 {
-	HistoryTarget *target = history_target_of(trigger);
+	HistoryTarget *target = history_target_of(trigger, source);
 	EState	   *estate = CreateExecutorState();
 	MemoryContext caller_context = MemoryContextSwitchTo(estate->es_query_cxt);
 	Recording  *recording = palloc0(sizeof(Recording));
@@ -595,7 +605,7 @@ is_a_history(Relation history)
 {
 	static const Oid types[FIXED_COLUMNS] = {XID8OID, INT8OID, XID8OID, INT8OID, BOOLOID};
 	TupleDesc	columns = RelationGetDescr(history);
-	bool		has_the_fixed_columns = history->rd_rel->relkind == RELKIND_RELATION;
+	bool		has_the_fixed_columns = true;
 
 	for (int column = 0; has_the_fixed_columns && column < FIXED_COLUMNS; column++)
 		has_the_fixed_columns = TupleDescAttr(columns, column)->atttypid == types[column];
