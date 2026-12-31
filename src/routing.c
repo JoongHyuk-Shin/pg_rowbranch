@@ -453,6 +453,7 @@ static void meet_the_copies_first(ModifyTableState *writer, EState *estate);
 static void compute_every_generated_column(ResultRelInfo *written, EState *estate);
 static void compute_no_generated_column_of_a_deleted_row(ResultRelInfo *written, EState *estate);
 static void tell_triggers_the_columns_changed(ResultRelInfo *written, EState *estate);
+static void ask_no_exclusion_again(ResultRelInfo *written, Bitmapset *changed);
 static void take_keys_from_those_who_share_them(ModifyTableState *writer, EState *estate);
 static void ask_for_the_key_after_the_constraints(ResultRelInfo *written, EState *estate);
 static void compile_the_constraints(ResultRelInfo *written, EState *estate);
@@ -4395,10 +4396,34 @@ prepare_to_write(PlanState *node, EState *estate, bool is_path_of_another)
 		compute_no_generated_column_of_a_deleted_row(writer->resultRelInfo, estate);
 	if (rowbranch_commands_stated(writer) & 1 << CMD_UPDATE)
 		tell_triggers_the_columns_changed(writer->resultRelInfo, estate);
+	if (rowbranch_commands_stated(writer) & 1 << CMD_UPDATE && !(rowbranch_commands_stated(writer) & 1 << CMD_INSERT) &&
+		!rowbranch_trigger_may_assign(rowbranch_table_of_the_layer(writer->resultRelInfo->ri_RelationDesc)))
+		ask_no_exclusion_again(writer->resultRelInfo, ExecGetAllUpdatedCols(writer->resultRelInfo, estate));
 	take_keys_from_those_who_share_them(writer, estate);
 	if (is_path_of_another && rowbranch_is_layer(RelationGetRelid(writer->resultRelInfo->ri_RelationDesc)))
 		rowbranch_compute_under_a_safe_path(writer);
 	ask_for_the_key_after_the_constraints(writer->resultRelInfo, estate);
+}
+
+static void
+ask_no_exclusion_again(ResultRelInfo *written, Bitmapset *changed)
+{
+	if (written->ri_IndexRelationDescs == NULL)
+		ExecOpenIndices(written, written->ri_onConflictArbiterIndexes != NIL);
+	for (int nth = 0; nth < written->ri_NumIndices; nth++)
+	{
+		IndexInfo  *held_by = written->ri_IndexRelationInfo[nth];
+		Bitmapset  *read = NULL;
+
+		if (held_by->ii_ExclusionOps == NULL)
+			continue;
+		for (int place = 0; place < held_by->ii_NumIndexKeyAttrs; place++)
+			read = bms_add_member(read, held_by->ii_IndexAttrNumbers[place] - FirstLowInvalidHeapAttributeNumber);
+		pull_varattnos((Node *) held_by->ii_Expressions, 1, &read);
+		pull_varattnos((Node *) held_by->ii_Predicate, 1, &read);
+		if (!bms_overlap(read, changed))
+			held_by->ii_ExclusionOps = NULL;
+	}
 }
 
 static void
@@ -4826,6 +4851,7 @@ run_claims_of(QueryDesc *query_desc)
 
 		rowbranch_ask_no_check(claim);
 		copy_rows_as_they_are_stored(claim);
+		ask_no_exclusion_again(claim->resultRelInfo, NULL);
 		if (!is_marked(exec_rt_fetch(claim->resultRelInfo->ri_RangeTableIndex, estate), CLAIM_OF_A_TRUNCATE_MARK))
 			outerPlanState(claim)->ExecProcNode = rowbranch_each_row_to_claim;
 		(void) ExecGetAllUpdatedCols(claim->resultRelInfo, estate);

@@ -7190,6 +7190,16 @@ BEGIN
     OLD='	inherited->hasSubLinks |= checkExprHasSubLink((Node *) refused_by);' NEW='	(void) inherited->hasSubLinks;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   index_a_row_was_met_by_not_told)
     OLD='CASE WHEN tells_the_index THEN format('\'', %L::oid'\'', copy.oid) END' NEW='CASE WHEN tells_the_index THEN '\'', NULL::oid'\'' END' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  copy_of_an_inherited_row_asked_about)
+    OLD='		ask_no_exclusion_again(claim->resultRelInfo, NULL);' NEW='		(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_whose_key_stays_asked_about_again)
+    OLD='		ask_no_exclusion_again(writer->resultRelInfo, ExecGetAllUpdatedCols(writer->resultRelInfo, estate));' NEW='		(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_with_a_new_key_not_asked_about)
+    OLD='		if (!bms_overlap(read, changed))' NEW='		if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_an_upsert_inserts_beside_an_update_not_asked_about)
+    OLD=' && !(rowbranch_commands_stated(writer) & 1 << CMD_INSERT) &&' NEW=' &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_that_a_trigger_gives_not_asked_about)
+    OLD='		!rowbranch_trigger_may_assign(rowbranch_table_of_the_layer(writer->resultRelInfo->ri_RelationDesc)))' NEW='		true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

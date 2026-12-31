@@ -124,6 +124,40 @@ INSERT INTO desk VALUES (6, NULL, '[2,3)');
 SELECT tried('ALTER TABLE desk ADD CONSTRAINT desk_apart UNIQUE NULLS NOT DISTINCT (seat, during WITHOUT OVERLAPS)');
 RESET rowbranch.branch;
 
+CREATE TABLE stall (id integer PRIMARY KEY, place int4range, during int4range, note text, CONSTRAINT stall_apart UNIQUE (place, during WITHOUT OVERLAPS));
+CREATE TABLE plain_stall (id integer PRIMARY KEY, place int4range, during int4range, note text, CONSTRAINT plain_stall_apart UNIQUE (place, during WITHOUT OVERLAPS));
+CREATE INDEX stall_note ON stall (note);
+INSERT INTO stall VALUES (1, '[1,2)', '[1,5)', 'inherited'), (2, '[1,2)', '[5,9)', 'inherited');
+INSERT INTO plain_stall TABLE stall;
+SELECT rowbranch.enable('stall'), rowbranch.create_branch('trading');
+CREATE FUNCTION searches_of_the_key(statement text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+    copy oid := (SELECT i.indexrelid FROM rowbranch.enabled e JOIN pg_index i ON i.indrelid = e.layer AND i.indisexclusion WHERE e.relid = 'stall'::regclass);
+    searches bigint := pg_stat_get_xact_numscans(copy);
+BEGIN
+    EXECUTE statement;
+    RETURN pg_stat_get_xact_numscans(copy) - searches;
+END
+$$;
+SET rowbranch.branch = 'trading';
+SELECT searches_of_the_key('UPDATE stall SET note = ''own''') AS for_inherited_rows, searches_of_the_key('UPDATE stall SET note = ''own again''') AS for_own_rows,
+       searches_of_the_key('UPDATE stall SET during = ''[1,4)'' WHERE id = 1') > 0 AS for_a_new_period;
+UPDATE plain_stall SET during = '[1,4)' WHERE id = 1;
+SELECT * FROM on_both($$INSERT INTO #stall VALUES (1, '[1,2)', '[1,4)', 'given'), (3, '[1,2)', '[8,12)', 'given') ON CONFLICT (id) DO UPDATE SET note = 'met'$$);
+CREATE FUNCTION trade_longer() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.during := int4range(lower(NEW.during), upper(NEW.during) + 3);
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER trade_longer BEFORE UPDATE ON stall FOR EACH ROW EXECUTE FUNCTION trade_longer();
+CREATE TRIGGER trade_longer BEFORE UPDATE ON plain_stall FOR EACH ROW EXECUTE FUNCTION trade_longer();
+SELECT * FROM on_both($$UPDATE #stall SET note = 'longer' WHERE id = 1$$);
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('trading');
+DROP TABLE stall, plain_stall;
+DROP FUNCTION searches_of_the_key, trade_longer;
+
 CREATE TABLE bed (id int4range, during int4range, PRIMARY KEY (id, during WITHOUT OVERLAPS));
 CREATE TABLE plain_bed (LIKE bed INCLUDING ALL);
 CREATE TABLE guest (id integer PRIMARY KEY, bed int4range, during int4range, CONSTRAINT guest_bed FOREIGN KEY (bed, PERIOD during) REFERENCES bed (id, PERIOD during));
