@@ -485,10 +485,12 @@ write_as_stated(PlanState *write)
 	RowbranchWriteKind write_that_reads_it = rowbranch_statement.writes;
 	ModifyTableState *writer_that_reads_it = rowbranch_statement.writer;
 	CommandId	command_of_the_caller = write->state->es_output_cid;
+	CommandId	command_that_reads_it = rowbranch_statement.command;
 	TupleTableSlot *row;
 
 	rowbranch_statement.writes = ROWS_ARE_WRITTEN_AS_STATED;
 	rowbranch_statement.writer = castNode(ModifyTableState, write);
+	rowbranch_statement.command = command_of_the_caller;
 	if (write->instrument)
 		InstrStartNode(write->instrument);
 	row = write->ExecProcNodeReal(write);
@@ -496,6 +498,7 @@ write_as_stated(PlanState *write)
 		InstrStopNode(write->instrument, TupIsNull(row) ? 0.0 : 1.0);
 	rowbranch_statement.writes = write_that_reads_it;
 	rowbranch_statement.writer = writer_that_reads_it;
+	rowbranch_statement.command = command_that_reads_it;
 	write->state->es_output_cid = command_of_the_caller;
 	return row;
 }

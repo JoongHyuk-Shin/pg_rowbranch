@@ -20,6 +20,11 @@
 #define NOT_NULL_CHECK_PREFIX "!rb_not_null_"
 #define RIGHTS_TO_WRITE (ACL_INSERT | ACL_UPDATE | ACL_DELETE)
 #define VALUE_IS_FREE_NAME "rb_value: that no inherited row holds the unique value of the row, as named by pg_rowbranch"
+#define MET_BY_NAME "rb_met_by"
+#define TARGETS_NAME "rb_targets"
+#define REFUSED_BY_NAME "rb_refused_by"
+#define NO_CHECK_IS_ASKED 0
+#define FIRST_CHECK 1
 
 typedef enum RowbranchStorageColumns
 {
@@ -46,6 +51,7 @@ typedef struct RowbranchStatement
 	EState	   *estate;
 	ResourceOwner owner;
 	const char *branch_written;
+	CommandId	command;
 	struct RowbranchStatement *caller;
 } RowbranchStatement;
 
@@ -277,6 +283,11 @@ extern void rowbranch_compute_indexes_under_a_safe_path(ResultRelInfo *written, 
 extern IndexInfo *rowbranch_shape_under_a_safe_path(Relation index, EState *estate);
 extern void rowbranch_note_lock_under_way(EState *estate, int32 layer);
 extern void rowbranch_note_moved_row(EState *estate, Oid layer_oid, TupleTableSlot *moved);
+extern Oid	rowbranch_function_named(const char *function_name, Oid *argument_types, int argument_count);
+extern TupleTableSlot *rowbranch_each_row_to_claim(PlanState *rows);
+extern void rowbranch_take_out_the_hidden_rows(EState *estate);
+extern Expr *rowbranch_ask_whether_the_key_is_in_the_way(Oid layer_oid, Index row_index, bool key_is_the_target);
+extern Expr *rowbranch_ask_whether_the_policies_let_it_pass(Oid layer_oid, Index row_index, int nth_check);
 extern bool rowbranch_relay_is_under_way(void);
 extern bool rowbranch_run_as_nested_in_the_relay(int *security_context);
 extern void rowbranch_go_on_with_the_relay(bool is_relayed, int security_context);

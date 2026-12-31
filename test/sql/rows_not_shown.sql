@@ -110,7 +110,38 @@ INSERT INTO statements (statement) VALUES
     ('INSERT INTO accounts (id, owner, n) VALUES (2, ''regress_rb_writer'', 1000) RETURNING id'),
     ('INSERT INTO accounts (id, owner, n) VALUES (2, ''regress_rb_writer'', 600) RETURNING id'),
     ('INSERT INTO accounts (id, owner, n) VALUES (60, ''regress_rb_writer'', 600) RETURNING id'),
-    ('WITH taken AS (DELETE FROM accounts WHERE random() >= 0 RETURNING id) SELECT count(*) FROM taken');
+    ('WITH taken AS (DELETE FROM accounts WHERE random() >= 0 RETURNING id) SELECT count(*) FROM taken'),
+    ('INSERT INTO accounts (id, owner, n) VALUES (2, ''regress_rb_writer'', 1000) ON CONFLICT (id) DO UPDATE SET n = 5 RETURNING id'),
+    ('INSERT INTO accounts (id, owner, n) VALUES (2, ''regress_rb_writer'', 1000) ON CONFLICT DO NOTHING RETURNING id'),
+    ('INSERT INTO accounts (id, owner, n) VALUES (2, ''regress_rb_writer'', 6) ON CONFLICT (id) DO UPDATE SET n = 5 RETURNING id'),
+    ('INSERT INTO accounts (id, owner, n) VALUES (2, ''regress_rb_writer'', 6) ON CONFLICT DO NOTHING RETURNING id'),
+    ('INSERT INTO accounts (id, owner, u, n) VALUES (2, ''regress_rb_writer'', 11, 1000) ON CONFLICT (u) DO UPDATE SET n = 5 RETURNING id'),
+    ('INSERT INTO accounts (id, owner, u, n) VALUES (60, ''regress_rb_writer'', 11, 1) ON CONFLICT (u) DO UPDATE SET n = 1000 RETURNING id');
+INSERT INTO statements (statement)
+SELECT format('INSERT INTO accounts (id, email, owner, u, span) VALUES %s%s RETURNING id, email', given, conflict)
+  FROM (VALUES
+    ('(2, ''new'', ''regress_rb_writer'', 50, NULL)'),
+    ('(4, ''new'', ''regress_rb_writer'', 50, NULL)'),
+    ('(5, ''new'', ''regress_rb_writer'', 50, NULL)'),
+    ('(6, ''new'', ''regress_rb_writer'', 50, NULL)'),
+    ('(12, ''new'', ''regress_rb_writer'', 50, NULL)'),
+    ('(50, ''new'', ''regress_rb_writer'', 2, NULL)'),
+    ('(50, ''HIDDEN 4 UNDER'', ''regress_rb_writer'', 50, NULL)'),
+    ('(50, ''new'', ''regress_rb_writer'', 50, ''[12,13)''), (51, ''newer'', ''regress_rb_writer'', 51, NULL)'),
+    ('(50, ''new'', ''regress_rb_writer'', 2, NULL), (51, ''newer'', ''regress_rb_writer'', 5, NULL), (52, ''newest'', ''regress_rb_writer'', 6, NULL)'),
+    ('(2, ''new'', ''regress_rb_writer'', 11, NULL)'),
+    ('(12, ''new'', ''regress_rb_writer'', 2, NULL)'),
+    ('(50, ''new'', ''regress_rb_writer'', 50, NULL), (2, ''newer'', ''regress_rb_writer'', 51, NULL)')) AS g (given)
+ CROSS JOIN (VALUES
+    (''),
+    (' ON CONFLICT DO NOTHING'),
+    (' ON CONFLICT (id) DO NOTHING'),
+    (' ON CONFLICT (u) DO NOTHING'),
+    (' ON CONFLICT (noted(email)) DO NOTHING'),
+    (' ON CONFLICT (id) DO UPDATE SET n = 5'),
+    (' ON CONFLICT (u) DO UPDATE SET n = 5'),
+    (' ON CONFLICT (noted(email)) DO UPDATE SET n = 5'),
+    (' ON CONFLICT ON CONSTRAINT accounts_span_excl DO NOTHING')) AS c (conflict);
 
 CREATE TABLE answers (setting text, nr integer, place text, answer text, hidden_values_given bigint);
 GRANT ALL ON answers TO PUBLIC;
@@ -189,6 +220,7 @@ CREATE TABLE before_it AS SELECT * FROM branched.accounts;
 SET ROLE regress_rb_writer;
 SET search_path = shown;
 \set VERBOSITY terse
+INSERT INTO branched.accounts (id, email, owner) VALUES (2, 'new', 'regress_rb_writer') ON CONFLICT DO NOTHING;
 UPDATE branched.accounts SET u = 5 WHERE id = 11;
 SELECT given_by('TRUNCATE branched.accounts');
 SET ROLE regress_rb_owner;
@@ -246,6 +278,83 @@ SELECT statement, answer_of_bare('plain', statement) AS on_a_plain_table, answer
 RESET ROLE;
 RESET rowbranch.branch;
 
+SET ROLE regress_rb_owner;
+CREATE TABLE branched.asked (id integer PRIMARY KEY, body text, place text UNIQUE NULLS NOT DISTINCT);
+INSERT INTO branched.asked VALUES (1, 'hidden', 'here'), (2, 'hidden', NULL);
+CREATE FUNCTION change_when_asked_again(row_id integer) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+    IF current_setting('shown.is_asked', true) = 'yes' THEN
+        UPDATE branched.asked SET body = 'changed by the policy' WHERE id = row_id;
+        RETURN true;
+    END IF;
+    PERFORM set_config('shown.is_asked', 'yes', false);
+    RETURN false;
+END
+$$;
+ALTER TABLE branched.asked ENABLE ROW LEVEL SECURITY;
+CREATE POLICY every_row ON branched.asked FOR SELECT USING (true);
+CREATE POLICY new_rows ON branched.asked FOR INSERT WITH CHECK (true);
+CREATE POLICY asks_twice ON branched.asked FOR UPDATE USING (CASE id WHEN 1 THEN change_when_asked_again(id) ELSE false END);
+GRANT ALL ON branched.asked TO regress_rb_writer;
+SELECT rowbranch.enable('branched.asked');
+RESET ROLE;
+SET rowbranch.branch = 'under';
+SET ROLE regress_rb_writer;
+INSERT INTO branched.asked VALUES (3, 'new', NULL) ON CONFLICT (place) DO UPDATE SET body = 'met';
+INSERT INTO branched.asked VALUES (1, 'new', 'there') ON CONFLICT (id) DO UPDATE SET body = 'met' WHERE false;
+SELECT * FROM branched.asked ORDER BY id;
+RESET ROLE;
+RESET rowbranch.branch;
+SET ROLE regress_rb_owner;
+CREATE FUNCTION make_areas(place name) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('search_path', place, true);
+    CREATE TABLE areas (
+        id integer PRIMARY KEY,
+        area polygon,
+        label text,
+        owner text,
+        EXCLUDE USING gist (area WITH &&),
+        EXCLUDE USING hash (upper(label) WITH =)
+    );
+    INSERT INTO areas
+    SELECT g, format('((%s,-90),(%s,-81),(%s,-81),(%s,-90),(%s,-90),(%s,-82),(%s,-82),(%s,-90))', g * 20, g * 20, g * 20 + 9, g * 20 + 9, g * 20 + 8, g * 20 + 8, g * 20 + 1, g * 20 + 1)::polygon,
+           'a hidden label of area ' || g, 'nobody'
+      FROM generate_series(1, 3) g;
+    ALTER TABLE areas ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY own_rows ON areas TO regress_rb_writer USING (owner = 'regress_rb_writer');
+    GRANT ALL ON areas TO regress_rb_writer;
+END
+$$;
+SELECT make_areas('plain'), make_areas('branched');
+CREATE FUNCTION areas_returned(place name, statement text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+    one record;
+    returned text := '';
+BEGIN
+    FOR one IN EXECUTE format(statement, place) LOOP
+        returned := returned || one::text;
+    END LOOP;
+    RAISE EXCEPTION USING ERRCODE = 'RBOK1', MESSAGE = 'returned ' || coalesce(nullif(returned, ''), 'nothing');
+EXCEPTION
+    WHEN OTHERS THEN
+        RETURN SQLERRM;
+END
+$$;
+SELECT rowbranch.enable('branched.areas');
+RESET ROLE;
+SET rowbranch.branch = 'under';
+SET ROLE regress_rb_writer;
+SELECT given, areas_returned('plain', statement) AS on_a_plain_table, nullif(areas_returned('branched', statement), areas_returned('plain', statement)) AS on_the_branch_instead
+  FROM (VALUES
+    ('(50, ''((20,-86),(30,-86),(30,-85))'', ''new'', ''regress_rb_writer'')'),
+    ('(50, ''((23,-89),(25,-89),(25,-87))'', ''new'', ''regress_rb_writer'')'),
+    ('(50, NULL, ''A Hidden Label of Area 2'', ''regress_rb_writer'')'),
+    ('(50, ''((23,-89),(25,-89),(25,-87))'', ''new'', ''regress_rb_writer''), (51, ''((60,-86),(70,-86),(70,-85))'', ''newer'', ''regress_rb_writer''), (52, NULL, ''A Hidden Label of Area 1'', ''regress_rb_writer''), (53, NULL, ''A Hidden Label of Area 3'', ''regress_rb_writer'')')) AS g (given)
+ CROSS JOIN LATERAL (SELECT format('INSERT INTO %%I.areas VALUES %s ON CONFLICT DO NOTHING RETURNING id', given)) AS s (statement);
+RESET ROLE;
+
+RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('over');
 SELECT rowbranch.drop_branch('under');
 RESET search_path;

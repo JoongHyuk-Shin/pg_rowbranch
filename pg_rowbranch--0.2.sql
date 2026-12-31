@@ -2775,6 +2775,7 @@ DECLARE
     own_rows text := '';
     found_by_values text := '';
     stored_columns text;
+    asks_the_policies boolean;
 BEGIN
     SELECT * INTO written FROM rowbranch.branch_list b WHERE b.name = branch;
     IF NOT FOUND THEN
@@ -2797,20 +2798,22 @@ BEGIN
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
      WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
+    SELECT relrowsecurity INTO asks_the_policies FROM pg_class WHERE oid = tbl;
     SELECT coalesce(string_agg(format(', %I', attname), '' ORDER BY attnum), '')
       INTO stored_columns
       FROM pg_attribute
      WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped AND attgenerated = 's';
     IF by_values_too THEN
-        found_by_values := rowbranch.keys_met_by_values_sql(tbl, rowbranch.read_sql(tbl, written.pin, CASE WHEN with_own_rows THEN written.layer END, with_own_rows, written.layers_under, written.pins_under), key_columns);
+        found_by_values := rowbranch.keys_met_by_values_sql(tbl, rowbranch.read_sql(tbl, written.pin, CASE WHEN with_own_rows THEN written.layer END, with_own_rows, written.layers_under, written.pins_under), key_columns, asks_the_policies);
     END IF;
     IF with_own_rows THEN
-        own_rows := format(' UNION ALL SELECT true, %s FROM %s AS rb_read WHERE rb_read.rb_layer = %s AND %s', table_columns || stored_columns, storage.layer, written.layer, same_key);
+        own_rows := format(' UNION ALL SELECT true, %s FROM %s AS rb_read WHERE rb_read.rb_layer = %s AND %s', table_columns || stored_columns || CASE WHEN asks_the_policies THEN ', NULL::integer' ELSE '' END, storage.layer, written.layer, same_key);
     END IF;
     RETURN format('WITH rb_given AS (SELECT %8$s FROM %1$s WHERE false)'
                   ' INSERT INTO %1$s AS rb_claim (rb_layer, rb_dead, %2$s) SELECT %3$s, rb_inherited.rb_is_own, %6$s'
-                  ' FROM (SELECT DISTINCT %5$s FROM (SELECT %5$s FROM rb_given%9$s) AS rb_met) AS rb_key'
-                  ' CROSS JOIN LATERAL (SELECT false AS rb_is_own, %2$s%13$s FROM (%4$s) AS rb_read WHERE %7$s%10$s OFFSET 0) AS rb_inherited ORDER BY %11$s'
+                  ' FROM (' || CASE WHEN by_values_too AND asks_the_policies THEN 'SELECT %5$s, array_agg(rb_met_by) AS rb_met_by FROM (SELECT %5$s, NULL::oid AS rb_met_by FROM rb_given%9$s) AS rb_met GROUP BY %5$s'
+                                    ELSE 'SELECT DISTINCT %5$s FROM (SELECT %5$s FROM rb_given%9$s) AS rb_met' END || ') AS rb_key'
+                  ' CROSS JOIN LATERAL (SELECT false AS rb_is_own, %2$s%13$s' || CASE WHEN asks_the_policies THEN ', NULL::integer AS rb_refused_by' ELSE '' END || ' FROM (%4$s) AS rb_read WHERE %7$s%10$s OFFSET 0) AS rb_inherited ORDER BY %11$s'
                   ' ON CONFLICT (rb_layer, %5$s) DO UPDATE SET rb_dead = rb_claim.rb_dead%12$s',
                   storage.layer, table_columns, written.layer,
                   rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under), key_columns, inherited_columns, same_key,
@@ -2818,16 +2821,19 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.keys_met_by_values_sql(tbl regclass, inherited_read text, key_columns text) RETURNS text
+CREATE FUNCTION rowbranch.keys_met_by_values_sql(tbl regclass, inherited_read text, key_columns text, tells_the_index boolean) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT coalesce(string_agg(format(' UNION ALL SELECT rb_found.* FROM rb_given AS rb_one CROSS JOIN LATERAL'
-                                      ' (SELECT %1$s FROM (SELECT rb_all.*, %2$s FROM (%3$s) AS rb_all) AS rb_inherited, (SELECT %2$s) AS rb_new'
+                                      ' (SELECT %1$s%5$s FROM (SELECT rb_all.*, %2$s FROM (%3$s) AS rb_all) AS rb_inherited, (SELECT %2$s) AS rb_new'
                                       ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %4$s OFFSET 0) AS rb_found',
-                                      key_columns, rowbranch.held_values_sql(w.indexrelid, false), inherited_read, rowbranch.same_values_sql(w.indexrelid)),
+                                      key_columns, rowbranch.held_values_sql(w.indexrelid, false), inherited_read, rowbranch.same_values_sql(w.indexrelid),
+                                      CASE WHEN tells_the_index THEN format(', %L::oid', copy.oid) END),
                                '' ORDER BY w.indexrelid), '')
       FROM rowbranch.enabled e
      CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
       JOIN pg_index i ON i.indexrelid = w.indexrelid AND i.indimmediate
+      JOIN pg_class layer ON layer.oid = e.layer
+      LEFT JOIN pg_class copy ON copy.relname = w.named AND copy.relnamespace = layer.relnamespace
      WHERE e.relid = tbl AND w.unique_among_live_rows
 $$;
 
@@ -2836,6 +2842,12 @@ LANGUAGE sql STABLE AS $$ SELECT rowbranch.layer_write_sql(tbl, branch, false) $
 
 CREATE FUNCTION rowbranch.move_sql(tbl regclass, branch text) RETURNS text
 LANGUAGE sql STABLE AS $$ SELECT rowbranch.layer_write_sql(tbl, branch, true) $$;
+
+CREATE FUNCTION rowbranch.key_is_in_the_way(layer regclass, given record, key_is_the_target boolean) RETURNS boolean
+LANGUAGE c VOLATILE STRICT AS 'MODULE_PATHNAME', 'rowbranch_key_is_in_the_way';
+
+CREATE FUNCTION rowbranch.passes_the_policies(layer regclass, place tid, nth_check integer) RETURNS boolean
+LANGUAGE c VOLATILE STRICT AS 'MODULE_PATHNAME', 'rowbranch_passes_the_policies';
 
 CREATE FUNCTION rowbranch.layer_write_sql(tbl regclass, branch text, of_moved_rows boolean) RETURNS text
 LANGUAGE plpgsql STABLE AS $$

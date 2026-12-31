@@ -210,6 +210,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('keep_rewrites_from_branches', 'trigger'),
   ('keep_rows',                   'extension body only'),
   ('kept_key',                    'open to every role'),
+  ('key_is_in_the_way',           'open to every role'),
   ('key_under_fixed_settings',    'open to every role'),
   ('leave_applied_row_out',       'trigger'),
   ('leave_layer_behind',          'extension body only'),
@@ -223,6 +224,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('note_a_partition_taken_off',  'trigger'),
   ('note_changed_columns',        'open to every role'),
   ('note_rows_without_history',   'extension body only'),
+  ('passes_the_policies',         'open to every role'),
   ('pin_reserve',                 'extension body only'),
   ('pin_state',                   'open to every role'),
   ('prune',                       'documented call'),
@@ -334,6 +336,7 @@ SELECT listed.proname, listed.args, kind.kind
  keep_rewrites_from_branches         |                                                                                                                                                    | trigger
  keep_rows                           | running_role oid, statement text, path text, past_policies boolean, past_rights boolean, read_only boolean                                         | extension body only
  kept_key                            | tbl regclass, kept anyelement, given anyelement                                                                                                    | open to every role
+ key_is_in_the_way                   | layer regclass, given record, key_is_the_target boolean                                                                                            | open to every role
  key_under_fixed_settings            | record                                                                                                                                             | open to every role
  leave_applied_row_out               |                                                                                                                                                    | trigger
  leave_layer_behind                  | branch text, layer integer, newer_layer integer                                                                                                    | extension body only
@@ -347,6 +350,7 @@ SELECT listed.proname, listed.args, kind.kind
  note_a_partition_taken_off          |                                                                                                                                                    | trigger
  note_changed_columns                | internal, record, record                                                                                                                           | open to every role
  note_rows_without_history           |                                                                                                                                                    | extension body only
+ passes_the_policies                 | layer regclass, place tid, nth_check integer                                                                                                       | open to every role
  pin_reserve                         |                                                                                                                                                    | extension body only
  pin_state                           | OUT newest_pin_seq bigint, OUT pins_being_taken integer                                                                                            | open to every role
  prune                               |                                                                                                                                                    | documented call
@@ -389,7 +393,7 @@ SELECT listed.proname, listed.args, kind.kind
  wait_for_a_validation               | tbl oid                                                                                                                                            | extension body only
  was_a_child_of_the_row              | table_and_key record                                                                                                                               | open to every role
  was_a_child_of_the_row              | tbl oid, place tid, written_by xid                                                                                                                 | open to every role
-(123 rows)
+(125 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

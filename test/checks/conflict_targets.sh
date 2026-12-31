@@ -23,7 +23,7 @@ wrong=0
 answer() {
   local table=$1 first=$2 end=$3 second=$4 waiting asked waiter
   asked=$(q -c "select last_value from second_seen")
-  PGAPPNAME=first q -c "begin" -c "${first//TABLE/$table}" -c "do 'begin for i in 1 .. 400 loop exit when (select last_value from second_seen) > $asked; perform pg_sleep(0.05); end loop; end'" -c "$end" > /dev/null &
+  PGAPPNAME=first q -c "begin" -c "${first//TABLE/$table}" -c "do 'begin for i in 1 .. 400 loop exit when (select last_value from second_seen) > $asked; perform pg_sleep(0.05); end loop; end'" -c "${end//TABLE/$table}" > /dev/null &
   for i in $(seq 100); do
     [ "$(q -c "select count(*) from pg_stat_activity where application_name = 'first' and wait_event = 'PgSleep'")" = 1 ] && break
     sleep 0.05
@@ -81,6 +81,45 @@ if [ "$(tr '\n' ' ' < "$w/held")" != "read ERROR:  40001 waited=1 " ]; then
   wrong=$((wrong + 1))
 fi
 unset PGOPTIONS
+q > /dev/null <<SQL
+set client_min_messages = warning;
+drop role if exists regress_rb_writer;
+create role regress_rb_writer;
+create policy own_rows on held to regress_rb_writer using (n < 200) with check (true);
+create policy own_rows on plain to regress_rb_writer using (n < 200) with check (true);
+alter table held enable row level security;
+alter table plain enable row level security;
+grant all on held, plain to regress_rb_writer;
+insert into held (id, email, n) select g, 'h' || g, g from generate_series(201, 203) g;
+insert into plain (id, email, n) select g, 'h' || g, g from generate_series(201, 203) g;
+select rowbranch.create_branch('c');
+SQL
+export PGOPTIONS="-c rowbranch.branch=c"
+written="insert into TABLE (id, email, n)"
+beside "delete from TABLE where id = 201" commit "set role regress_rb_writer; $written values (201, 'free', 1) on conflict (id) do update set n = 7 returning old.id, new.n"
+beside "update TABLE set n = 1 where id = 202" commit "set role regress_rb_writer; $written values (202, 'seen', 1) on conflict (id) do update set n = 7 returning old.id, new.n"
+beside "update TABLE set n = 1 where id = 203" rollback "set role regress_rb_writer; $written values (203, 'hidden', 1) on conflict (id) do update set n = 7 returning old.id, new.n"
+unset PGOPTIONS
+q > /dev/null <<SQL
+create function slowly(value text) returns text language plpgsql immutable as \$\$
+begin
+  if current_setting('slowly.calls_left', true) <> '' then
+    perform set_config('slowly.calls_left', (current_setting('slowly.calls_left')::int - 1)::text, false);
+    if current_setting('slowly.calls_left') = '0' then
+      perform pg_advisory_lock_shared(7), pg_advisory_unlock_shared(7);
+    end if;
+  end if;
+  return value;
+end \$\$;
+create unique index on held (slowly(email));
+create unique index on plain (slowly(email));
+insert into held (id, email, n) values (204, 'h204', 204);
+insert into plain (id, email, n) values (204, 'h204', 204);
+SQL
+export PGOPTIONS="-c rowbranch.branch=c"
+beside "select pg_advisory_xact_lock(7)" "update TABLE set email = 'moved away', n = 1 where id = 204; commit" "set role regress_rb_writer; set slowly.calls_left = 2; $written values (304, 'h204', 1) on conflict (slowly(email)) do update set n = 7 returning id, n"
+unset PGOPTIONS
 dropdb "$db"
+psql -X -q -d postgres -c "drop role regress_rb_writer"
 echo "conflict_targets: ON CONFLICT on a unique column beside another session of the branch: wrong=$wrong rows_apart=$apart"
 if [ "$wrong" = 0 ] && [ "$apart" = 0 ]; then echo "conflict_targets: PASS"; else echo "conflict_targets: FAIL"; exit 1; fi

@@ -53,6 +53,7 @@
 #include "storage/lmgr.h"
 #include "tcop/tcopprot.h"
 #include "utils/acl.h"
+#include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
@@ -79,6 +80,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define MAIN_ARM_ALIAS "rb_main"
 #define CLAIM_ALIAS "rb_claim"
 #define INHERITED_ALIAS "rb_inherited"
+#define KEYS_MET_ALIAS "rb_key"
 #define POLICED_ALIAS "rb_policed "
 #define LAYER_PAGES_PLANNED_AT_LEAST 10
 #define GIVEN_ALIAS "rb_given"
@@ -159,6 +161,7 @@ typedef struct RouteContext
 	List	   *outer_with_queries;
 	Query	   *statement;
 	List	   *lock_claims;
+	List	   *questions_to_the_policies;
 	int			depth;
 } RouteContext;
 
@@ -318,7 +321,13 @@ static void prefer_a_row_that_changes(Query *claimed_rows);
 static ConflictTarget conflict_target_of(Query *write, Relation table);
 static void refuse_index_not_held(ConflictTarget *met, Query *layer_write, Relation table);
 static Oid index_of_the_check(Query *layer_write, int nth, const char **copy_name);
-static CommonTableExpr *claim_of_given_rows(Query *write, Relation table, bool by_values_too, RouteContext *context);
+static CommonTableExpr *claim_of_given_rows(Query *write, Relation table, ConflictTarget *met, Query *layer_write, bool is_policed, RouteContext *context);
+static void tell_rows_the_policies_hide(Query *claim, Query *write, ConflictTarget *met, Query *layer_write, RouteContext *context);
+static Expr *check_that_refuses_the_row_met(Query *write);
+static Expr *integer_constant(int32 value);
+static Expr *list_of_the_targets(ConflictTarget *met, Query *layer_write);
+static List *copies_of_the_target(ConflictTarget *met, Query *layer_write);
+static Oid	role_that_writes(Query *write);
 static void move_given_rows_to_with_query(Query *write, Relation table);
 static Bitmapset *generated_columns_of(Relation table, Bitmapset *among);
 static Query *rows_with_generated_columns(RangeTblEntry *rows, List *row_columns, Relation table, Bitmapset *generated);
@@ -350,6 +359,8 @@ static void add_branch_key_checks(Query *write, Query *layer_write, RouteContext
 static void fold_stated_conflict(Query *write, OnConflictExpr *stated, Relation table, ConflictTarget *met, Query *layer_write, RouteContext *context);
 static void act_on_the_row_found(OnConflictExpr *folded, Expr *action, ConflictTarget *met, Query *layer_write);
 static void keep_arms_of(OnConflictExpr *folded, List *indexes, Query *layer_write, Expr *action);
+static void ask_about_hidden_rows(Query *write, ConflictTarget *met);
+static Expr *first_known(Expr *answer, Expr *otherwise);
 static char *mark_of_the_insert(OnConflictExpr *stated, ConflictTarget *met, Query *layer_write);
 static AttrMap *layer_attnos_of(int table_columns);
 static Query *only_where_a_row_is(Query *rows, Index target_index);
@@ -448,7 +459,6 @@ static void take_the_key_of(TupleTableSlot *row, PlanState *rows);
 static ModifyTableState *writer_of(PlanState *rows);
 static TupleTableSlot *each_row_once_its_key_is_taken(PlanState *rows);
 static void copy_rows_as_they_are_stored(ModifyTableState *claim);
-static TupleTableSlot *each_row_to_claim(PlanState *rows);
 static TupleTableSlot *each_row_under_its_own_command(PlanState *rows);
 static TupleTableSlot *each_added_row_under_its_own_command(PlanState *rows);
 static void finish_with_the_errors_of_the_table(QueryDesc *query_desc);
@@ -802,6 +812,9 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 		route_walker((Node *) parse, &context);
 		foreach(cell, context.lock_claims)
 			route_walker(lfirst(cell), &context);
+		context.depth = 1;
+		foreach(cell, context.questions_to_the_policies)
+			route_walker(lfirst(cell), &context);
 		rowbranch_refuse_code_without_a_path_in(parse);
 	}
 	if (is_a_branch_named() && !is_on_branch())
@@ -939,6 +952,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	Oid			branch_lock;
 	LOCKMODE	lock_mode;
 	bool		moves_keys;
+	bool		is_policed = false;
 	ConflictTarget met = {false};
 	CommonTableExpr *claim_without_source = NULL;
 
@@ -977,7 +991,8 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	{
 		met = conflict_target_of(write, table);
 		refuse_index_not_held(&met, layer_write, table);
-		claim = claim_of_given_rows(write, table, !met.is_the_key || met.is_every_index || met.other_indexes != NIL, context);
+		is_policed = check_enable_rls(target->relid, role_that_writes(write), true) == RLS_ENABLED;
+		claim = claim_of_given_rows(write, table, &met, layer_write, is_policed, context);
 	}
 	if (moves_keys)
 	{
@@ -997,7 +1012,11 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 		add_branch_key_checks(write, layer_write, context);
 		hold_unique_values(write, layer_write, context);
 		if (stated != NULL)
+		{
 			fold_stated_conflict(write, stated, table, &met, layer_write, context);
+			if (is_policed)
+				ask_about_hidden_rows(write, &met);
+		}
 		else
 			keep_arms_of(write->onConflict, NIL, layer_write, NULL);
 		mark_target(write, mark_of_the_insert(stated, &met, layer_write));
@@ -1170,8 +1189,14 @@ kept_key_function(void)
 {
 	Oid			argument_types[] = {REGCLASSOID, ANYELEMENTOID, ANYELEMENTOID};
 
-	return GetSysCacheOid3(PROCNAMEARGSNSP, Anum_pg_proc_oid, CStringGetDatum("kept_key"),
-						   PointerGetDatum(buildoidvector(argument_types, lengthof(argument_types))), ObjectIdGetDatum(get_namespace_oid("rowbranch", false)));
+	return rowbranch_function_named("kept_key", argument_types, lengthof(argument_types));
+}
+
+Oid
+rowbranch_function_named(const char *function_name, Oid *argument_types, int argument_count)
+{
+	return GetSysCacheOid3(PROCNAMEARGSNSP, Anum_pg_proc_oid, CStringGetDatum(function_name),
+						   PointerGetDatum(buildoidvector(argument_types, argument_count)), ObjectIdGetDatum(get_namespace_oid("rowbranch", false)));
 }
 
 static bool
@@ -1890,8 +1915,9 @@ index_of_the_check(Query *layer_write, int nth, const char **copy_name)
 }
 
 static CommonTableExpr *
-claim_of_given_rows(Query *write, Relation table, bool by_values_too, RouteContext *context)
+claim_of_given_rows(Query *write, Relation table, ConflictTarget *met, Query *layer_write, bool is_policed, RouteContext *context)
 {
+	bool		by_values_too = !met->is_the_key || met->is_every_index || met->other_indexes != NIL;
 	bool		is_one_row = reaches_one_row_at_most(write, table);
 	Query	   *claim = template_of(RelationGetRelid(table), by_values_too ? (is_one_row ? CLAIM_GIVEN_VALUES : CLAIM_GIVEN_VALUES_WITH_OWN_ROWS) :
 									is_one_row ? CLAIM_GIVEN : CLAIM_GIVEN_WITH_OWN_ROWS);
@@ -1902,6 +1928,8 @@ claim_of_given_rows(Query *write, Relation table, bool by_values_too, RouteConte
 	move_given_rows_to_with_query(write, table);
 	claim->canSetTag = false;
 	take_stored_columns_along(claim, table);
+	if (is_policed)
+		tell_rows_the_policies_hide(claim, write, met, layer_write, context);
 	point_at_given_rows(claim);
 	context->routed_reads = lappend(context->routed_reads, claim);
 	with_query->ctename = CLAIM_ALIAS;
@@ -1909,6 +1937,114 @@ claim_of_given_rows(Query *write, Relation table, bool by_values_too, RouteConte
 	with_query->ctequery = (Node *) claim;
 	with_query->location = -1;
 	return with_query;
+}
+
+static void
+tell_rows_the_policies_hide(Query *claim, Query *write, ConflictTarget *met, Query *layer_write, RouteContext *context)
+{
+	Expr	   *refused_by = check_that_refuses_the_row_met(write);
+	Query	   *inherited = NULL;
+	bool		is_told_the_index = false;
+	const char *told[] = {MET_BY_NAME, REFUSED_BY_NAME};
+
+	foreach_node(RangeTblEntry, source, given_rows_of(claim)->rtable)
+	{
+		if (source->rtekind != RTE_SUBQUERY)
+			continue;
+		if (strcmp(source->eref->aliasname, INHERITED_ALIAS) == 0)
+			inherited = source->subquery;
+		foreach_node(String, column_name, source->eref->colnames)
+			is_told_the_index |= strcmp(strVal(column_name), MET_BY_NAME) == 0;
+	}
+	if (inherited->setOperations != NULL)
+		inherited = linitial_node(RangeTblEntry, inherited->rtable)->subquery;
+	inherited->hasSubLinks |= checkExprHasSubLink((Node *) refused_by);
+	foreach_node(TargetEntry, column, inherited->targetList)
+	{
+		if (column->resname != NULL && strcmp(column->resname, REFUSED_BY_NAME) == 0)
+			column->expr = refused_by;
+	}
+	context->questions_to_the_policies = lappend(context->questions_to_the_policies, refused_by);
+	for (int nth = is_told_the_index ? 0 : 1; nth < lengthof(told); nth++)
+	{
+		TargetEntry *carried = add_to_the_claimed_rows(claim, nth == 0 ? KEYS_MET_ALIAS : INHERITED_ALIAS, told[nth]);
+
+		carried->resno = list_length(claim->targetList) + 1;
+		carried->resjunk = true;
+		claim->targetList = lappend(claim->targetList, carried);
+	}
+	claim->targetList = lappend(claim->targetList, makeTargetEntry(list_of_the_targets(met, layer_write), list_length(claim->targetList) + 1, TARGETS_NAME, true));
+}
+
+static Expr *
+check_that_refuses_the_row_met(Query *write)
+{
+	CaseExpr   *number = makeNode(CaseExpr);
+
+	if (write->onConflict->action == ONCONFLICT_NOTHING)
+		return integer_constant(NO_CHECK_IS_ASKED);
+	number->casetype = INT4OID;
+	number->defresult = (Expr *) makeNullConst(INT4OID, -1, InvalidOid);
+	number->location = -1;
+	foreach_node(WithCheckOption, check, write->withCheckOptions)
+	{
+		BooleanTest *is_refused = makeNode(BooleanTest);
+		CaseWhen   *when_refused = makeNode(CaseWhen);
+
+		if (check->kind != WCO_RLS_CONFLICT_CHECK)
+			continue;
+		is_refused->arg = copyObject((Expr *) check->qual);
+		is_refused->booltesttype = IS_NOT_TRUE;
+		is_refused->location = -1;
+		when_refused->expr = (Expr *) is_refused;
+		when_refused->result = integer_constant(list_length(number->args) + FIRST_CHECK);
+		when_refused->location = -1;
+		number->args = lappend(number->args, when_refused);
+	}
+	ChangeVarNodes((Node *) number, write->resultRelation, 1, 0);
+	return (Expr *) number;
+}
+
+static Expr *
+integer_constant(int32 value)
+{
+	return (Expr *) makeConst(INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(value), false, true);
+}
+
+static Expr *
+list_of_the_targets(ConflictTarget *met, Query *layer_write)
+{
+	List	   *copies = copies_of_the_target(met, layer_write);
+	Datum	   *listed = palloc_array(Datum, list_length(copies));
+
+	foreach_oid(copy_oid, copies)
+		listed[foreach_current_index(copy_oid)] = ObjectIdGetDatum(copy_oid);
+	return (Expr *) makeConst(OIDARRAYOID, -1, InvalidOid, -1, PointerGetDatum(construct_array_builtin(listed, list_length(copies), OIDOID)), false, false);
+}
+
+static List *
+copies_of_the_target(ConflictTarget *met, Query *layer_write)
+{
+	Oid			storage_schema = get_namespace_oid("rowbranch_storage", false);
+	List	   *copies = NIL;
+
+	for (int nth = TEMPLATE_CHECKS_AHEAD_OF_VALUES; nth < list_length(layer_write->returningList); nth++)
+	{
+		const char *copy_name;
+		Oid			index_oid = index_of_the_check(layer_write, nth, &copy_name);
+
+		if (met->is_every_index || list_member_oid(met->other_indexes, index_oid))
+			copies = lappend_oid(copies, get_relname_relid(copy_name, storage_schema));
+	}
+	return copies;
+}
+
+static Oid
+role_that_writes(Query *write)
+{
+	RTEPermissionInfo *permission = getRTEPermissionInfo(write->rteperminfos, rt_fetch(write->resultRelation, write->rtable));
+
+	return OidIsValid(permission->checkAsUser) ? permission->checkAsUser : GetUserId();
 }
 
 static void
@@ -2785,10 +2921,44 @@ keep_arms_of(OnConflictExpr *folded, List *indexes, Query *layer_write, Expr *ac
 	applies->args = kept;
 }
 
+static void
+ask_about_hidden_rows(Query *write, ConflictTarget *met)
+{
+	OnConflictExpr *folded = write->onConflict;
+	Index		target_index = write->resultRelation;
+	Oid			layer_oid = rt_fetch(target_index, write->rtable)->relid;
+	List	   *arms = castNode(CaseExpr, folded->onConflictWhere)->args;
+	int			nth_check = FIRST_CHECK;
+
+	foreach_node(WithCheckOption, check, write->withCheckOptions)
+	{
+		if (check->polname != NULL && strcmp(check->polname, KEY_IS_FREE_NAME) == 0)
+		{
+			CaseWhen   *when_inherited = linitial_node(CaseWhen, castNode(CaseExpr, check->qual)->args);
+
+			when_inherited->expr = first_known(rowbranch_ask_whether_the_key_is_in_the_way(layer_oid, target_index, met->is_the_key), when_inherited->expr);
+		}
+		if (check->kind == WCO_RLS_CONFLICT_CHECK)
+			check->qual = (Node *) first_known(rowbranch_ask_whether_the_policies_let_it_pass(layer_oid, target_index, nth_check++), (Expr *) check->qual);
+	}
+	for (int nth = 1; nth < list_length(arms); nth++)
+		list_nth_node(CaseWhen, arms, nth)->expr = (Expr *) makeBoolConst(true, false);
+}
+
+static Expr *
+first_known(Expr *answer, Expr *otherwise)
+{
+	CoalesceExpr *known = makeNode(CoalesceExpr);
+
+	known->coalescetype = BOOLOID;
+	known->args = list_make2(answer, otherwise);
+	known->location = -1;
+	return (Expr *) known;
+}
+
 static char *
 mark_of_the_insert(OnConflictExpr *stated, ConflictTarget *met, Query *layer_write)
 {
-	Oid			storage_schema = get_namespace_oid("rowbranch_storage", false);
 	StringInfoData mark;
 
 	initStringInfo(&mark);
@@ -2796,14 +2966,8 @@ mark_of_the_insert(OnConflictExpr *stated, ConflictTarget *met, Query *layer_wri
 	appendStringInfoString(&mark, stated == NULL || stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " ");
 	if (stated == NULL)
 		return mark.data;
-	for (int nth = TEMPLATE_CHECKS_AHEAD_OF_VALUES; nth < list_length(layer_write->returningList); nth++)
-	{
-		const char *copy_name;
-		Oid			index_oid = index_of_the_check(layer_write, nth, &copy_name);
-
-		if (met->is_every_index || list_member_oid(met->other_indexes, index_oid))
-			appendStringInfo(&mark, " %u", get_relname_relid(copy_name, storage_schema));
-	}
+	foreach_oid(copy_oid, copies_of_the_target(met, layer_write))
+		appendStringInfo(&mark, " %u", copy_oid);
 	return mark.data;
 }
 
@@ -4023,6 +4187,7 @@ finish_with_the_statement_noted(QueryDesc *query_desc)
 	{
 		finish_with_the_errors_of_the_table(query_desc);
 		refuse_rows_given_to_a_partition(query_desc->estate);
+		rowbranch_take_out_the_hidden_rows(query_desc->estate);
 		rowbranch_close_recordings(&recordings);
 	}
 	PG_FINALLY();
@@ -4558,7 +4723,7 @@ run_claims_of(QueryDesc *query_desc)
 		rowbranch_ask_no_check(claim);
 		copy_rows_as_they_are_stored(claim);
 		if (!is_marked(exec_rt_fetch(claim->resultRelInfo->ri_RangeTableIndex, estate), CLAIM_OF_A_TRUNCATE_MARK))
-			outerPlanState(claim)->ExecProcNode = each_row_to_claim;
+			outerPlanState(claim)->ExecProcNode = rowbranch_each_row_to_claim;
 		(void) ExecGetAllUpdatedCols(claim->resultRelInfo, estate);
 		if (takes_keys_of_the_rows_of(claim, estate))
 			claim->resultRelInfo->ri_extraUpdatedCols = bms_add_member(claim->resultRelInfo->ri_extraUpdatedCols, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber);
@@ -5144,25 +5309,6 @@ copy_rows_as_they_are_stored(ModifyTableState *claim)
 	written->ri_newTupleSlot = table_slot_create(written->ri_RelationDesc, &estate->es_tupleTable);
 	written->ri_projectNewInfoValid = true;
 	MemoryContextSwitchTo(caller_context);
-}
-
-static TupleTableSlot *
-each_row_to_claim(PlanState *rows)
-{
-	TupleTableSlot *row;
-	bool		is_left = false;
-
-	do
-	{
-		if (rows->instrument)
-			InstrStartNode(rows->instrument);
-		row = rows->ExecProcNodeReal(rows);
-		if (rows->instrument)
-			InstrStopNode(rows->instrument, TupIsNull(row) ? 0.0 : 1.0);
-		if (!TupIsNull(row))
-			(void) slot_getattr(row, LAYER_DEAD_ATTNO, &is_left);
-	} while (!TupIsNull(row) && is_left);
-	return row;
 }
 
 static TupleTableSlot *

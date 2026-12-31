@@ -198,8 +198,8 @@ case "$mutation" in
     sed -i "s/CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE ON rowbranch_storage.%I/CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE OR DELETE ON rowbranch_storage.%I/" pg_rowbranch--0.2.sql
     grep -c "CREATE TRIGGER rowbranch_history AFTER INSERT OR UPDATE OR DELETE ON rowbranch_storage.%I" pg_rowbranch--0.2.sql ;;
   upserts_without_the_claim)
-    OLD='		claim = claim_of_given_rows(write, table, !met.is_the_key || met.is_every_index || met.other_indexes != NIL, context);
-' NEW='		(void) claim_of_given_rows(write, table, !met.is_the_key || met.is_every_index || met.other_indexes != NIL, context);
+    OLD='		claim = claim_of_given_rows(write, table, &met, layer_write, is_policed, context);
+' NEW='		(void) claim_of_given_rows(write, table, &met, layer_write, is_policed, context);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   statement_set_over_a_tombstone)
     sed -i 's/^\t\ttaken->expr = choose_by_tombstone(tombstone_flag_of(target_index, 0, VAR_RETURNING_DEFAULT), taken->expr, of_a_row);$/\t\ttaken->expr = of_a_row;/' src/routing.c
@@ -3338,7 +3338,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='	take_the_key_of(row, rows);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   deleted_row_asked_the_update_policies)
-    sed -i 's/^\t\tif (check->kind == WCO_RLS_CONFLICT_CHECK)$/\t\tif (false)/' src/routing.c
+    sed -i '/^fold_stated_conflict(/,/^}/s/^\t\tif (check->kind == WCO_RLS_CONFLICT_CHECK)$/\t\tif (false)/' src/routing.c
     grep -c '^		if (false)$' src/routing.c ;;
   row_met_asked_no_policy)
     sed -i 's/make_orclause(list_make2(tombstone_flag_of(target_index, 0, VAR_RETURNING_DEFAULT), check->qual))/makeBoolConst(true, false)/' src/routing.c
@@ -6962,6 +6962,70 @@ BEGIN
 
 	*is_null = false;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  hidden_rows_left_in_the_layer)
+    OLD='		rowbranch_take_out_the_hidden_rows(query_desc->estate);
+' NEW='		(void) rowbranch_take_out_the_hidden_rows;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  hidden_rows_taken_out_by_a_statement_within)
+    OLD='hidden->estate == estate && hidden->entered' NEW='hidden->entered' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  hidden_row_taken_out_again_after_a_savepoint_not_told)
+    OLD=' && taken_out != TM_SelfModified)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  hidden_row_met_by_one_index_only)
+    OLD='	return is_entered_in_more(hidden, met_by, layer_row, claim, estate);' NEW='	(void) is_entered_in_more;
+	return true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  hidden_row_entered_in_every_index)
+    OLD='list_member_oid(indexes, RelationGetRelid(claim->ri_IndexRelationDescs[nth])) ? ' NEW='true ? ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  hidden_row_met_past_the_target)
+    OLD='	List	   *targets_met = list_difference_oid(met_by, list_difference_oid(met_by, targets));' NEW='	List	   *targets_met = list_union_oid(met_by, targets);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  row_written_while_the_policies_were_asked_not_refused)
+    OLD='	if (held.is_of_this_transaction && (refused_by' NEW='	if (false && (refused_by' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  key_of_a_row_the_statement_deleted_in_the_way_of_do_nothing)
+    OLD=' || held.is_live))' NEW=' || true))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  refusal_of_a_hidden_row_forgotten_when_it_is_met_again)
+    OLD='	hidden->refused_by = Max(hidden->refused_by, refused_by);' NEW='	hidden->refused_by = refused_by;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  statement_does_not_see_the_hidden_row)
+    OLD='		estate->es_output_cid = COMMAND_AFTER_THAT;
+' NEW='		(void) 0;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  row_that_a_policy_wrote_not_met_by_do_nothing)
+    OLD='estate->es_output_cid = GetCurrentCommandId(true);' NEW='(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  rows_that_do_nothing_met_under_one_command)
+    OLD='estate->es_output_cid = GetCurrentCommandId(true);' NEW='estate->es_output_cid = rowbranch_statement.command;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  copy_a_policy_made_left_beside_the_claim)
+    OLD='	else if (is_a_copy_made_since(layer, &held_at, estate->es_output_cid))' NEW='	else if (false && is_a_copy_made_since(layer, &held_at, estate->es_output_cid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  row_a_policy_wrote_taken_for_a_copy)
+    OLD='	return held.is_a_copy && held.written_by >= command;' NEW='	return held.is_of_this_transaction && held.written_by >= command;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  hidden_row_not_taken_out_for_a_row_that_is_shown)
+    OLD='		take_out(layer, &held_at, COMMAND_AFTER_THAT, hidden->estate);' NEW='		(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  key_that_is_no_target_met_by_a_hidden_row)
+    OLD='is_held && !PG_GETARG_BOOL(2) && ' NEW='false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  key_in_the_way_of_the_row_met_by_another_index)
+    OLD='(others == NIL || is_free_in(others, written, given, estate, &held_at))' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  key_of_a_deleted_row_in_the_way)
+    OLD='row_held_at(layer, &held_at).is_live' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  policies_asked_again_about_a_hidden_row)
+    OLD='	if (hidden == NULL)
+		PG_RETURN_NULL();' NEW='	if (hidden == NULL || true)
+		PG_RETURN_NULL();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  first_policy_named_for_every_hidden_row)
+    OLD='PG_GETARG_INT32(2) < hidden->refused_by' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  questions_of_a_write_answered_to_anyone)
+    OLD='asked->location != CALL_OF_A_BRANCH_WRITE' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  rows_met_found_by_the_values_of_the_table)
+    OLD='		list_nth_node(CaseWhen, arms, nth)->expr = (Expr *) makeBoolConst(true, false);' NEW='		(void) arms;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  policies_of_the_session_asked_for_the_owner_of_a_view)
+    OLD='	return OidIsValid(permission->checkAsUser) ? permission->checkAsUser : GetUserId();' NEW='	(void) permission;
+	return GetUserId();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  policies_asked_by_an_upsert_that_does_nothing)
+    OLD='	if (write->onConflict->action == ONCONFLICT_NOTHING)
+		return integer_constant(NO_CHECK_IS_ASKED);' NEW='	if (write->onConflict->action == ONCONFLICT_NOTHING && write->withCheckOptions == NIL)
+		return integer_constant(NO_CHECK_IS_ASKED);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  tables_a_policy_reads_for_a_claim_read_on_main)
+    OLD='	context->questions_to_the_policies = lappend(context->questions_to_the_policies, refused_by);' NEW='	(void) context->questions_to_the_policies;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  subqueries_of_a_policy_not_told_to_a_claim)
+    OLD='	inherited->hasSubLinks |= checkExprHasSubLink((Node *) refused_by);' NEW='	(void) inherited->hasSubLinks;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  index_a_row_was_met_by_not_told)
+    OLD='CASE WHEN tells_the_index THEN format('\'', %L::oid'\'', copy.oid) END' NEW='CASE WHEN tells_the_index THEN '\'', NULL::oid'\'' END' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
