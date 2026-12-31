@@ -1853,6 +1853,106 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       JOIN pg_attribute a ON a.attrelid = r.tbl AND a.attnum = r.attnum AND NOT a.attisdropped
 $$;
 
+CREATE TYPE rowbranch.bound_role;
+
+CREATE FUNCTION rowbranch.bound_role_in(cstring) RETURNS rowbranch.bound_role
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_bound_role_in';
+
+CREATE FUNCTION rowbranch.bound_role_out(rowbranch.bound_role) RETURNS cstring
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_bound_role_out';
+
+CREATE TYPE rowbranch.bound_role (
+    INPUT = rowbranch.bound_role_in,
+    OUTPUT = rowbranch.bound_role_out,
+    ALIGNMENT = int4,
+    STORAGE = plain
+);
+
+CREATE FUNCTION rowbranch.as_bound_role(role oid) RETURNS rowbranch.bound_role
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_as_bound_role';
+
+CREATE FUNCTION rowbranch.role_of(role rowbranch.bound_role) RETURNS oid
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_role_of';
+
+CREATE FUNCTION rowbranch.goes_by_name(role rowbranch.bound_role) RETURNS boolean
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_goes_by_name';
+
+CREATE TABLE rowbranch.role_bindings (
+    role rowbranch.bound_role NOT NULL,
+    branch text NOT NULL
+);
+ALTER TABLE rowbranch.role_bindings REPLICA IDENTITY FULL;
+GRANT SELECT ON rowbranch.role_bindings TO PUBLIC;
+SELECT pg_extension_config_dump('rowbranch.role_bindings', '');
+
+CREATE FUNCTION rowbranch.forget_bindings() RETURNS trigger
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_forget_bindings';
+
+CREATE TRIGGER forget_bindings AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON rowbranch.role_bindings
+    FOR EACH STATEMENT EXECUTE FUNCTION rowbranch.forget_bindings();
+ALTER TABLE rowbranch.role_bindings ENABLE ALWAYS TRIGGER forget_bindings;
+
+CREATE FUNCTION rowbranch.bind_role(role regrole, branch text) RETURNS void
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_call_body';
+
+CREATE FUNCTION rowbranch.bind_role_body(role regrole, branch text, caller oid, caller_path text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    is_superuser boolean := (SELECT r.rolsuper FROM pg_roles r WHERE r.oid = bind_role_body.role);
+    is_tag boolean := (SELECT b.is_tag FROM rowbranch.branch_list b WHERE b.name = bind_role_body.branch);
+BEGIN
+    IF is_superuser IS NULL THEN
+        RAISE EXCEPTION 'role % does not exist', coalesce(role::text, 'NULL') USING ERRCODE = '42704';
+    END IF;
+    IF is_superuser THEN
+        RAISE EXCEPTION 'role % is a superuser, which cannot be bound to a branch', role USING ERRCODE = 'RB400';
+    END IF;
+    IF is_tag THEN
+        RAISE EXCEPTION 'tag "%" cannot be written, so no role can be bound to it', branch USING ERRCODE = 'RB400';
+    END IF;
+    IF is_tag IS NULL AND branch IS DISTINCT FROM 'main' THEN
+        RAISE EXCEPTION 'branch "%" does not exist', coalesce(branch, 'NULL') USING ERRCODE = 'RB404';
+    END IF;
+    LOCK TABLE rowbranch.role_bindings IN SHARE ROW EXCLUSIVE MODE;
+    DELETE FROM rowbranch.role_bindings b WHERE rowbranch.role_of(b.role) = bind_role_body.role;
+    UPDATE rowbranch.role_bindings b SET role = rowbranch.as_bound_role(rowbranch.role_of(b.role)) WHERE NOT rowbranch.goes_by_name(b.role);
+    INSERT INTO rowbranch.role_bindings VALUES (rowbranch.as_bound_role(bind_role_body.role), bind_role_body.branch);
+END
+$$;
+
+CREATE FUNCTION rowbranch.unbind_role(role regrole) RETURNS void
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_call_body';
+
+CREATE FUNCTION rowbranch.unbind_role_body(role regrole, caller oid, caller_path text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    DELETE FROM rowbranch.role_bindings b WHERE rowbranch.role_of(b.role) = unbind_role_body.role;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'role % is not bound to a branch', coalesce(role::text, 'NULL') USING ERRCODE = 'RB400';
+    END IF;
+END
+$$;
+
+CREATE FUNCTION rowbranch.unbind_role_by_name(role name) RETURNS void
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_call_body';
+
+CREATE FUNCTION rowbranch.unbind_role_by_name_body(role name, caller oid, caller_path text) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    DELETE FROM rowbranch.role_bindings b WHERE rowbranch.goes_by_name(b.role) AND b.role::text = unbind_role_by_name_body.role::text;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'no binding goes by the name "%"', coalesce(role, 'NULL') USING ERRCODE = 'RB400';
+    END IF;
+END
+$$;
+
+CREATE FUNCTION rowbranch.bound_roles() RETURNS TABLE (role name, branch text, goes_by_name boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    SELECT b.role::text::name, b.branch, rowbranch.goes_by_name(b.role)
+      FROM rowbranch.role_bindings b
+     ORDER BY 1, 2, 3
+$$;
+
 CREATE FUNCTION rowbranch.is_decided_sql(taker text, giver text, tbl regclass, read_as text, row_of_the_giver text, goes_by_the_rules boolean DEFAULT true) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT format('EXISTS (SELECT 1 FROM rowbranch.decisions rb_d WHERE NOT rb_d.is_written_back AND rb_d.taker = %L AND rb_d.giver = %L AND rb_d.tbl = %s'
@@ -4572,7 +4672,7 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_branch(text), rowbranch.merge(text), rowbranch.merge_from(text), rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.conflicts_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve(text, regclass, jsonb, text, jsonb, jsonb), rowbranch.branches(), rowbranch.merge_rules(), rowbranch.set_merge_rule_body(regclass, name, text, oid, text), rowbranch.find_the_column_of_a_rule(), rowbranch.follow_columns_under_a_rule() FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.create_branch_body(text, text, oid, text), rowbranch.create_tag_body(text, oid, text), rowbranch.drop_tag_body(text, oid, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.bind_role(regrole, text), rowbranch.unbind_role(regrole), rowbranch.unbind_role_by_name(name), rowbranch.bound_roles(), rowbranch.forget_bindings(), rowbranch.as_bound_role(oid), rowbranch.role_of(rowbranch.bound_role), rowbranch.goes_by_name(rowbranch.bound_role), rowbranch.create_branch_body(text, text, oid, text), rowbranch.create_tag_body(text, oid, text), rowbranch.drop_tag_body(text, oid, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_a_key_compared_by_names(regclass, oid), rowbranch.refuse_keys_compared_by_names_beside(regclass, oid, text, text, boolean, boolean, text[]), rowbranch.refuse_the_key(regclass), rowbranch.is_read_past(regclass, oid), rowbranch.columns_of_the_key(regclass), rowbranch.may_set_one_of(regclass, smallint[], smallint[], boolean), rowbranch.is_compared_by_names(oid), rowbranch.is_given_to_names_by(oid, oid), rowbranch.refuse_children_left_behind(text), rowbranch.parent_of_a_child_sql(pg_constraint, text), rowbranch.has_references_taken(regclass, text, text), rowbranch.columns_of_the_reference(pg_constraint), rowbranch.leave_the_decisions_behind(text, text), rowbranch.rows_whose_reference_was_taken_sql(pg_constraint, text, text, text), rowbranch.way_on_from_a_child_taken(regclass, text), rowbranch.refuse_a_reference_with_a_period(regclass, boolean, text[]), rowbranch.parents_before_resolving(regclass, text, text, text, boolean, text[]), rowbranch.refuse_children_that_lost_their_reference(pg_constraint, text, text, text, text, oid), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, jsonb, jsonb, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text, jsonb[]) FROM PUBLIC;

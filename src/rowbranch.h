@@ -18,6 +18,7 @@
 #define LAYER_FIXED_COLUMNS 2
 #define ANY_TABLE InvalidOid
 #define NOT_NULL_CHECK_PREFIX "!rb_not_null_"
+#define RIGHTS_TO_WRITE (ACL_INSERT | ACL_UPDATE | ACL_DELETE)
 
 typedef enum RowbranchStorageColumns
 {
@@ -202,6 +203,12 @@ extern void rowbranch_drop_rows_kept_after(uint64 number);
 extern Datum rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments);
 extern void rowbranch_install_routing(void);
 extern void rowbranch_install_copy_routing(void);
+extern void rowbranch_install_bindings(void);
+extern void rowbranch_ask_the_bindings_about_a_truncate(Oid table_oid, const char *branch);
+extern void rowbranch_ask_the_bindings_about_a_call(const char *function_name);
+extern bool rowbranch_is_kept_by_the_extension(Oid relation_oid);
+extern const char *rowbranch_branch_planned_for(RangeTblEntry *reference);
+extern void rowbranch_note_planned_for_the_branch(RangeTblEntry *reference);
 extern const char *rowbranch_branch_of_the_session(void);
 extern void rowbranch_refuse_write_of_main(char *table_name);
 extern void rowbranch_require_the_preload(void);

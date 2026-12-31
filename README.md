@@ -218,6 +218,10 @@ All functions are in schema `rowbranch`.
 | `resolve(branch text, tbl regclass, pk jsonb, keep text, session_row jsonb, branch_row jsonb)` | `void` | The same, if the two rows are still those that `conflicts_from` listed |
 | `set_merge_rule(tbl regclass, column_name name, rule text)` | `void` | `'mine'` takes a column out of conflicts; NULL takes that back. See [Columns that never clash](#columns-that-never-clash) |
 | `merge_rules()` | `TABLE (tbl regclass, column_name name, rule text)` | The columns that have a rule |
+| `bind_role(role regrole, branch text)` | `void` | Lets a role write enabled tables on that branch only. See [A role that writes on one branch](#a-role-that-writes-on-one-branch) |
+| `unbind_role(role regrole)` | `void` | Takes that back |
+| `unbind_role_by_name(role name)` | `void` | Takes back a binding that goes by a name, also while no role has it. The name is written as `bound_roles()` shows it, without quoting |
+| `bound_roles()` | `TABLE (role name, branch text, goes_by_name boolean)` | The roles that are bound, each with its branch. `goes_by_name` is true where only the name is known, see [A role that writes on one branch](#a-role-that-writes-on-one-branch) |
 | `create_tag(tag text)`, `drop_tag(tag text)` | `void` | Names what `main` holds now, and drops such a name |
 | `tags()` | `TABLE (name text, taken_at timestamptz, taken_by name)` | The tags |
 | `history(tbl regclass, pk jsonb)` | `TABLE (tag text, taken_at timestamptz, taken_by name, row_seen jsonb)` | One row as each tag saw it and as `main` has it now |
@@ -244,6 +248,61 @@ A side that changed nothing of a row but such columns counts as not having chang
 The rule needs the rights of `ALTER TABLE`: the owner of the table, a member of that role, or a superuser. It is for the whole table and every branch, and counts from the next call on: `set_merge_rule` waits for the transactions of the `merge`, `merge_from` and `resolve` calls that are under way, and such calls wait for its transaction. It follows the column when it or the table is renamed, goes with a dropped column, and stays through `disable` and a new `enable`. `set_merge_rule` with NULL takes it back, and `merge_rules()` lists the rules. A column of the primary key, a generated column and a table that is not enabled are refused.
 
 `'mine'` is the only rule. There is none for sums: two sides that each add 10 to one balance still end with one 10, with the rule and without it.
+
+## A role that writes on one branch
+
+`rowbranch.branch` is a setting any role may change. `bind_role` holds a role to one branch whatever it is set to, so that a program writes there and another role decides what is merged. The blocks go on from the [walkthrough](#walkthrough), in the same way.
+
+```sql
+SELECT rowbranch.enable('accounts');
+SELECT rowbranch.create_branch('agent1');
+CREATE ROLE agent LOGIN;
+GRANT SELECT, INSERT, UPDATE, DELETE ON accounts TO agent;
+SELECT rowbranch.bind_role('agent', 'agent1');
+ALTER ROLE agent SET rowbranch.branch = 'agent1';
+```
+
+The last line is where the sessions of `agent` start. It binds nothing.
+
+```sql
+SET ROLE agent;
+SET rowbranch.branch = 'agent1';
+UPDATE accounts SET balance = 0 WHERE id = 3;
+SET rowbranch.branch = 'main';
+UPDATE accounts SET balance = 0 WHERE id = 1;
+SELECT * FROM accounts ORDER BY id;
+```
+
+```text
+ERROR:  42501
+1|Ana|90
+3|cy|75
+```
+
+```sql
+SELECT pk, op, new_row FROM rowbranch.diff('agent1');
+SELECT rowbranch.merge('agent1');
+```
+
+```text
+{"id": 3}|update|{"id": 3, "owner": "cy", "balance": 0}
+1
+```
+
+These raise `42501` for a bound role and change nothing:
+
+- A statement that needs `INSERT`, `UPDATE`, `DELETE` or `TRUNCATE` on an enabled table, `SELECT ... FOR UPDATE` and the other row locks, `COPY ... FROM` and `EXPLAIN` of such a statement included, on any other branch. What counts is the branch the statement was planned for, which is where it writes, also when it changes `rowbranch.branch` while it runs
+- An `UPDATE`, a `DELETE`, a `MERGE` that does either or a row lock of a table that is not enabled and has an enabled table as an inheritance child, without `ONLY`: it reaches the rows of the child on `main`
+- A write to a table that the extension keeps in the schemas `rowbranch` and `rowbranch_storage`, `TRUNCATE` included, on every branch
+- `merge`, `drop_branch`, `create_branch`, `create_tag`, `drop_tag`, `prune`, `bind_role`, `unbind_role` and `unbind_role_by_name`, also with `EXECUTE` on them, and `merge_from` and `resolve` in a session on another branch. The functions that only read work as they are granted
+
+A bound role reads every branch and tag as before, and `LOCK TABLE` goes through as it is granted.
+
+The binding counts for the role that is asked for the right to write. A role with the privileges of a bound role, as a member that inherits them, is held too, and one that has those of two roles bound to different branches writes on none. A view, a rule or a `SECURITY DEFINER` function of another role writes with that role's rights and is held by that role's binding only, and so is a statement after `SET ROLE` to a role that the bound one is a member of. The action of a foreign key, and what it sets off, is asked as the owner of the table that it changes. A superuser is not held and cannot be bound. A bound role that owns an enabled table can still alter or drop it and set its merge rules, for all branches, and with `USAGE` on schema `rowbranch_storage` change what the extension keeps for it: bind a role that owns none. `TRIGGER` on a table lets a role run its code in the statements of other roles, and no binding holds it there: do not grant it to a bound role. What a subscription applies is not asked either: one with `run_as_owner = true` that a bound role owns writes to `main`. On a server that does not preload the library a bound role can still lock rows on `main` with `SELECT ... FOR UPDATE`, and a role that was granted `DELETE` or `TRUNCATE` on `rowbranch.role_bindings` can empty it.
+
+`bind_role`, `unbind_role` and `unbind_role_by_name` count for every statement that starts after they commit, in sessions, transactions and prepared statements that are open already too. A statement that is running, and a cursor that is open, go on. A second `bind_role` replaces the first. All three are for superusers and roles that were granted `EXECUTE` on them, and `bound_roles()` shows the bindings to every role that is granted it.
+
+A binding names the branch. After `drop_branch` the role writes nowhere, until a branch of that name is made or the role is bound to another. `pg_dump` carries the bindings and not the branches, so the role writes on no enabled table of the restored database until then. A restored table is an ordinary one until `enable` is called for it again, and the role can write it meanwhile. A binding follows its role when that is renamed, also from another database. When the role is dropped, or does not exist where the dump is restored, the binding goes by a name, which `bound_roles()` shows in `goes_by_name`, and holds whatever role has that name: a role that is dropped and made again under that name is still bound. Call `bind_role` for that role then: a binding that goes by a name is lost to a role that is renamed. The name is the one the role had when `bind_role` was last called, for this role or another, and not the one it was dropped under. So when a bound role is renamed and dropped, a role made under its last name is not bound, and one that has or takes its old name is, though nobody bound it: `goes_by_name` shows that too. Call `bind_role` for a bound role after it is renamed, and its binding goes by the new name. `unbind_role_by_name` takes such a binding back, and leaves one that holds a role of the same name.
 
 ## What works
 

@@ -17,5 +17,6 @@ _PG_init(void)
 	rowbranch_install_routing();
 	rowbranch_install_recheck_nodes();
 	rowbranch_install_copy_routing();
+	rowbranch_install_bindings();
 	rowbranch_follow_catalog_changes();
 }

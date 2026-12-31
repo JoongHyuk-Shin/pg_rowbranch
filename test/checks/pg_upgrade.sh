@@ -55,8 +55,14 @@ UPDATE t SET v = 'branch' WHERE id = 2;
 UPDATE rowbranch.branch_list SET made_in_cluster = 1;
 SELECT rowbranch.merge('b');
 UPDATE t SET v = 'branch again' WHERE id = 1;
+RESET rowbranch.branch;
+CREATE ROLE regress_former;
+SELECT rowbranch.bind_role('regress_former', 'b');
+ALTER ROLE regress_former RENAME TO regress_bound;
 SQL
 upgrade first second
+
+expect 'regress_bound|b|f' -c 'SELECT * FROM rowbranch.bound_roles()'
 
 left='ERROR:  branch "b" did not come through pg_upgrade'
 left_table='ERROR:  the branches of table "t" did not come through pg_upgrade'

@@ -536,6 +536,7 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 					(errmsg("truncate cascades to table \"%s\"", get_rel_name(lfirst_oid(cell)))));
 		if (allowed != ACLCHECK_OK)
 			aclcheck_error(allowed, OBJECT_TABLE, get_rel_name(lfirst_oid(cell)));
+		rowbranch_ask_the_bindings_about_a_truncate(lfirst_oid(cell), branch);
 		rowbranch_refuse_while_checks_wait(lfirst_oid(cell), "TRUNCATE");
 	}
 	if (truncate->behavior != DROP_CASCADE)
@@ -781,6 +782,7 @@ check_role_may_insert(ParseState *parse_state, ParseNamespaceItem *table_item, R
 	RTEPermissionInfo *permission = table_item->p_perminfo;
 	ListCell   *cell;
 
+	rowbranch_note_planned_for_the_branch(table_item->p_rte);
 	permission->requiredPerms = ACL_INSERT;
 	foreach(cell, CopyGetAttnums(RelationGetDescr(table), table, given_columns))
 		permission->insertedCols = bms_add_member(permission->insertedCols,

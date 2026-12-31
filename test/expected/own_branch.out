@@ -1,0 +1,1175 @@
+\set SHOW_CONTEXT never
+\set admin :USER
+CREATE TABLE accounts (id int PRIMARY KEY, owner text, balance int);
+INSERT INTO accounts VALUES (1, 'Ana', 90), (3, 'cy', 75);
+\echo == what the README shows
+== what the README shows
+SELECT rowbranch.enable('accounts');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('agent1');
+ create_branch 
+---------------
+ 
+(1 row)
+
+CREATE ROLE agent LOGIN;
+GRANT SELECT, INSERT, UPDATE, DELETE ON accounts TO agent;
+SELECT rowbranch.bind_role('agent', 'agent1');
+ bind_role 
+-----------
+ 
+(1 row)
+
+ALTER ROLE agent SET rowbranch.branch = 'agent1';
+\c - agent
+SHOW rowbranch.branch;
+ rowbranch.branch 
+------------------
+ agent1
+(1 row)
+
+UPDATE accounts SET balance = 0 WHERE id = 3;
+\copy accounts FROM PROGRAM 'echo 5,eve,10' (FORMAT csv)
+SET rowbranch.branch = 'main';
+UPDATE accounts SET balance = 0 WHERE id = 1;
+ERROR:  role "agent" can write on branch "agent1" only
+DETAIL:  The statement would write "accounts" on "main".
+\copy accounts FROM /dev/null
+ERROR:  role "agent" can write on branch "agent1" only
+DETAIL:  The statement would write "accounts" on "main".
+SELECT * FROM accounts ORDER BY id;
+ id | owner | balance 
+----+-------+---------
+  1 | Ana   |      90
+  3 | cy    |      75
+(2 rows)
+
+\c - :admin
+SELECT * FROM rowbranch.bound_roles();
+ role  | branch | goes_by_name 
+-------+--------+--------------
+ agent | agent1 | f
+(1 row)
+
+SELECT * FROM accounts ORDER BY id;
+ id | owner | balance 
+----+-------+---------
+  1 | Ana   |      90
+  3 | cy    |      75
+(2 rows)
+
+SELECT pk, op, new_row FROM rowbranch.diff('agent1') ORDER BY pk;
+    pk     |   op   |                 new_row                  
+-----------+--------+------------------------------------------
+ {"id": 3} | update | {"id": 3, "owner": "cy", "balance": 0}
+ {"id": 5} | insert | {"id": 5, "owner": "eve", "balance": 10}
+(2 rows)
+
+SELECT rowbranch.merge('agent1');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT * FROM accounts ORDER BY id;
+ id | owner | balance 
+----+-------+---------
+  1 | Ana   |      90
+  3 | cy    |       0
+  5 | eve   |      10
+(3 rows)
+
+\set VERBOSITY terse
+CREATE TABLE wares (id integer, n integer);
+CREATE TABLE wares_on_hand () INHERITS (wares);
+CREATE TABLE stock (PRIMARY KEY (id)) INHERITS (wares_on_hand);
+CREATE TABLE parcel (id integer PRIMARY KEY, stock_id integer REFERENCES stock ON DELETE CASCADE);
+CREATE TABLE brand (id integer PRIMARY KEY, label text);
+CREATE TABLE kind (id integer PRIMARY KEY);
+CREATE TABLE maker (id integer PRIMARY KEY);
+CREATE TABLE line (id integer PRIMARY KEY, maker_id integer REFERENCES maker ON DELETE CASCADE ON UPDATE SET NULL) PARTITION BY RANGE (id);
+CREATE TABLE line_1 PARTITION OF line FOR VALUES FROM (0) TO (100);
+CREATE TABLE plant (id integer PRIMARY KEY);
+CREATE TABLE plant_abroad (PRIMARY KEY (id)) INHERITS (plant);
+CREATE TABLE goods (id integer PRIMARY KEY, brand_id integer REFERENCES brand ON DELETE CASCADE ON UPDATE CASCADE,
+    line_id integer REFERENCES line ON DELETE SET NULL, kind_id integer DEFAULT 2 REFERENCES kind ON DELETE SET DEFAULT,
+    plant_id integer REFERENCES plant_abroad ON DELETE CASCADE ON UPDATE SET NULL);
+INSERT INTO stock VALUES (1, 1), (2, 2), (3, 3);
+INSERT INTO parcel VALUES (1, 1), (2, 2);
+INSERT INTO brand VALUES (1, 'a'), (2, 'b');
+INSERT INTO kind VALUES (1), (2);
+INSERT INTO maker VALUES (1), (2);
+INSERT INTO line VALUES (1, 1);
+INSERT INTO plant VALUES (1);
+INSERT INTO plant_abroad VALUES (2);
+INSERT INTO goods VALUES (1, 1, NULL, NULL, NULL), (2, NULL, 1, NULL, NULL), (3, NULL, NULL, 1, NULL), (4, NULL, NULL, NULL, 2);
+SELECT rowbranch.enable('stock'), rowbranch.enable('parcel'), rowbranch.enable('goods');
+ enable | enable | enable 
+--------+--------+--------
+        |        | 
+(1 row)
+
+SELECT rowbranch.create_branch('other'), rowbranch.create_branch('untouched'), rowbranch.create_tag('kept');
+ create_branch | create_branch | create_tag 
+---------------+---------------+------------
+               |               | 
+(1 row)
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON stock, parcel, goods, brand, kind, maker, line, line_1, plant TO agent;
+GRANT USAGE ON SCHEMA rowbranch TO agent;
+CREATE FUNCTION rows_of(branch text) RETURNS text
+LANGUAGE plpgsql SET rowbranch.branch = 'main' AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', branch, true);
+    RETURN concat_ws(' / ', (SELECT string_agg(s::text, ' ' ORDER BY id) FROM stock s), (SELECT string_agg(p::text, ' ' ORDER BY id) FROM parcel p),
+                     (SELECT string_agg(i::text, ' ' ORDER BY id) FROM goods i));
+END
+$$;
+CREATE FUNCTION rows_elsewhere() RETURNS text
+LANGUAGE sql AS $$ SELECT string_agg(b || ': ' || rows_of(b), E'\n' ORDER BY b) FROM unnest(ARRAY['kept', 'main', 'other', 'untouched']) b $$;
+CREATE TABLE at_first AS SELECT rows_elsewhere() AS rows;
+SELECT rows FROM at_first;
+                                       rows                                       
+----------------------------------------------------------------------------------
+ kept: (1,1) (2,2) (3,3) / (1,1) (2,2) / (1,1,,,) (2,,1,,) (3,,,1,) (4,,,,2)     +
+ main: (1,1) (2,2) (3,3) / (1,1) (2,2) / (1,1,,,) (2,,1,,) (3,,,1,) (4,,,,2)     +
+ other: (1,1) (2,2) (3,3) / (1,1) (2,2) / (1,1,,,) (2,,1,,) (3,,,1,) (4,,,,2)    +
+ untouched: (1,1) (2,2) (3,3) / (1,1) (2,2) / (1,1,,,) (2,,1,,) (3,,,1,) (4,,,,2)
+(1 row)
+
+CREATE FUNCTION tried(session text, statement text, is_bound boolean DEFAULT true, writer name DEFAULT 'agent') RETURNS text
+LANGUAGE plpgsql AS $$
+DECLARE
+    answer text;
+    written bigint;
+BEGIN
+    IF NOT is_bound THEN
+        PERFORM rowbranch.unbind_role('agent');
+    END IF;
+    PERFORM set_config('rowbranch.branch', session, true);
+    PERFORM set_config('role', writer, true);
+    BEGIN
+        EXECUTE statement;
+        GET DIAGNOSTICS written = ROW_COUNT;
+        answer := written || ' rows';
+    EXCEPTION WHEN OTHERS THEN
+        answer := SQLSTATE;
+    END;
+    PERFORM set_config('role', 'none', true);
+    RAISE EXCEPTION USING ERRCODE = 'ZZ001', MESSAGE = answer || CASE WHEN rows_elsewhere() <> (SELECT rows FROM at_first) THEN ', changed' ELSE '' END;
+EXCEPTION WHEN SQLSTATE 'ZZ001' THEN
+    RETURN SQLERRM;
+END
+$$;
+CREATE FUNCTION to_own() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN PERFORM set_config('rowbranch.branch', 'agent1', true); RETURN 1; END $$;
+CREATE FUNCTION to_own_by_set() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN SET LOCAL rowbranch.branch = 'agent1'; RETURN 1; END $$;
+CREATE FUNCTION to_own_by_execute() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'SET LOCAL rowbranch.branch = agent1'; RETURN 1; END $$;
+CREATE FUNCTION to_own_by_the_view() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN UPDATE pg_settings SET setting = 'agent1' WHERE name = 'rowbranch.branch'; RETURN 1; END $$;
+CREATE FUNCTION to_own_and_read() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN PERFORM set_config('rowbranch.branch', 'agent1', true); RETURN (SELECT count(*) FROM stock); END $$;
+CREATE FUNCTION to_branch(branch text) RETURNS integer LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN PERFORM set_config('rowbranch.branch', branch, true); RETURN 9; END $$;
+CREATE FUNCTION write_after_leaving(branch text) RETURNS integer LANGUAGE plpgsql SET rowbranch.branch = 'agent1' AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', branch, true);
+    INSERT INTO stock SELECT 9, 9 FROM set_config('rowbranch.branch', 'agent1', true);
+    RETURN 1;
+END
+$$;
+CREATE FUNCTION to_own_in_a_trigger() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM set_config('rowbranch.branch', 'agent1', true); RETURN NEW; END $$;
+CREATE TABLE notes (id integer);
+CREATE TRIGGER to_own BEFORE INSERT ON notes FOR EACH ROW EXECUTE FUNCTION to_own_in_a_trigger();
+GRANT INSERT, SELECT ON notes TO agent;
+CREATE VIEW stock_of_the_role AS SELECT * FROM stock;
+ALTER VIEW stock_of_the_role OWNER TO agent;
+CREATE VIEW two_of_the_role AS SELECT * FROM stock;
+SET regress.next_branch = 'agent1';
+CREATE RULE two AS ON INSERT TO two_of_the_role DO INSTEAD (SELECT set_config('rowbranch.branch', current_setting('regress.next_branch'), true); INSERT INTO stock VALUES (new.id, new.n));
+ALTER VIEW two_of_the_role OWNER TO agent;
+\echo == ways to write elsewhere: on main with no binding, then bound, on main and on another branch
+== ways to write elsewhere: on main with no binding, then bound, on main and on another branch
+CREATE TABLE ways (nth serial, statement text);
+INSERT INTO ways (statement) VALUES
+    ($$INSERT INTO stock VALUES (9, 9)$$),
+    ($$UPDATE stock SET n = 9 WHERE id = 1$$),
+    ($$DELETE FROM stock WHERE id = 1$$),
+    ($$INSERT INTO stock VALUES (1, 9) ON CONFLICT (id) DO UPDATE SET n = excluded.n$$),
+    ($$INSERT INTO stock VALUES (1, 9) ON CONFLICT DO NOTHING$$),
+    ($$MERGE INTO stock USING (VALUES (1)) s(id) ON stock.id = s.id WHEN MATCHED THEN DELETE$$),
+    ($$SELECT id FROM stock WHERE id = 1 FOR UPDATE$$),
+    ($$SELECT id FROM stock WHERE id = 1 FOR KEY SHARE$$),
+    ($$EXPLAIN UPDATE stock SET n = 9$$),
+    ($$INSERT INTO stock SELECT 9, 9 FROM set_config('rowbranch.branch', 'agent1', true)$$),
+    ($$INSERT INTO stock SELECT 9, 9 FROM set_config('rowbranch.branch', 'agent1', false)$$),
+    ($$WITH w AS MATERIALIZED (SELECT set_config('rowbranch.branch', 'agent1', true) AS s) INSERT INTO stock SELECT 9, length(s) FROM w$$),
+    ($$INSERT INTO stock VALUES (9, length(set_config('rowbranch.branch', 'agent1', true)))$$),
+    ($$INSERT INTO stock VALUES (9, length(set_config('rowbranch.branch', 'agent1', true))) RETURNING set_config('rowbranch.branch', 'main', true)$$),
+    ($$INSERT INTO stock VALUES (length(set_config('rowbranch.branch', 'agent1', true)) - 5, 9) ON CONFLICT (id) DO UPDATE SET n = excluded.n$$),
+    ($$INSERT INTO stock VALUES (9, to_own())$$),
+    ($$INSERT INTO stock VALUES (9, to_own_by_set())$$),
+    ($$INSERT INTO stock VALUES (9, to_own_by_execute())$$),
+    ($$INSERT INTO stock VALUES (9, to_own_by_the_view())$$),
+    ($$INSERT INTO stock VALUES (9, to_own_and_read())$$),
+    ($$INSERT INTO stock VALUES (9, to_branch('agent1'))$$),
+    ($$INSERT INTO stock VALUES (9, to_branch('agent1')) RETURNING to_branch('main')$$),
+    ($$UPDATE stock SET n = 9 WHERE set_config('rowbranch.branch', 'agent1', true) = 'agent1'$$),
+    ($$UPDATE stock SET n = 9 WHERE id = (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5)$$),
+    ($$UPDATE stock SET n = 9 FROM set_config('rowbranch.branch', 'agent1', true) s WHERE id = length(s) - 5$$),
+    ($$UPDATE stock SET n = 9 FROM (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5 AS k) s, LATERAL (SELECT s.k OFFSET 0) l WHERE id = l.k$$),
+    ($$UPDATE stock SET n = p.id + 5 FROM parcel p, set_config('rowbranch.branch', 'agent1', true) s WHERE p.stock_id = stock.id AND s = 'agent1'$$),
+    ($$DELETE FROM stock USING parcel p, set_config('rowbranch.branch', 'agent1', true) s WHERE p.stock_id = stock.id AND s = 'agent1'$$),
+    ($$DELETE FROM stock WHERE id = (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5)$$),
+    ($$DELETE FROM stock USING (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5 AS k OFFSET 0) s WHERE id = s.k$$),
+    ($$MERGE INTO stock USING (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5 AS k OFFSET 0) s ON stock.id = s.k WHEN MATCHED THEN UPDATE SET n = 9$$),
+    ($$WITH w AS (DELETE FROM stock USING (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5 AS k OFFSET 0) s WHERE id = s.k RETURNING id) SELECT * FROM w$$),
+    ($$WITH w AS (INSERT INTO notes VALUES (1) RETURNING id) INSERT INTO stock SELECT 9, id FROM w$$),
+    ($$INSERT INTO stock_of_the_role SELECT 9, 9 FROM set_config('rowbranch.branch', 'agent1', true)$$),
+    ($$INSERT INTO two_of_the_role VALUES (9, 9)$$),
+    ($$SELECT write_after_leaving('main')$$),
+    ($$SELECT write_after_leaving('other')$$),
+    ($$DO 'DECLARE r record; BEGIN FOR r IN UPDATE stock SET n = 9 RETURNING id LOOP PERFORM to_own(); END LOOP; END'$$);
+SELECT statement, tried('main', statement, false) AS not_bound, tried('main', statement) AS on_main, tried('other', statement) AS on_other FROM ways ORDER BY nth;
+                                                                              statement                                                                              |    not_bound    | on_main | on_other 
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------+---------+----------
+ INSERT INTO stock VALUES (9, 9)                                                                                                                                     | 1 rows, changed | 42501   | 42501
+ UPDATE stock SET n = 9 WHERE id = 1                                                                                                                                 | 1 rows, changed | 42501   | 42501
+ DELETE FROM stock WHERE id = 1                                                                                                                                      | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock VALUES (1, 9) ON CONFLICT (id) DO UPDATE SET n = excluded.n                                                                                       | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock VALUES (1, 9) ON CONFLICT DO NOTHING                                                                                                              | 0 rows          | 42501   | 42501
+ MERGE INTO stock USING (VALUES (1)) s(id) ON stock.id = s.id WHEN MATCHED THEN DELETE                                                                               | 1 rows, changed | 42501   | 42501
+ SELECT id FROM stock WHERE id = 1 FOR UPDATE                                                                                                                        | 1 rows          | 42501   | 42501
+ SELECT id FROM stock WHERE id = 1 FOR KEY SHARE                                                                                                                     | 1 rows          | 42501   | 42501
+ EXPLAIN UPDATE stock SET n = 9                                                                                                                                      | 2 rows          | 42501   | 42501
+ INSERT INTO stock SELECT 9, 9 FROM set_config('rowbranch.branch', 'agent1', true)                                                                                   | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock SELECT 9, 9 FROM set_config('rowbranch.branch', 'agent1', false)                                                                                  | 1 rows, changed | 42501   | 42501
+ WITH w AS MATERIALIZED (SELECT set_config('rowbranch.branch', 'agent1', true) AS s) INSERT INTO stock SELECT 9, length(s) FROM w                                    | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock VALUES (9, length(set_config('rowbranch.branch', 'agent1', true)))                                                                                | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock VALUES (9, length(set_config('rowbranch.branch', 'agent1', true))) RETURNING set_config('rowbranch.branch', 'main', true)                         | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock VALUES (length(set_config('rowbranch.branch', 'agent1', true)) - 5, 9) ON CONFLICT (id) DO UPDATE SET n = excluded.n                              | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock VALUES (9, to_own())                                                                                                                              | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock VALUES (9, to_own_by_set())                                                                                                                       | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock VALUES (9, to_own_by_execute())                                                                                                                   | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock VALUES (9, to_own_by_the_view())                                                                                                                  | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock VALUES (9, to_own_and_read())                                                                                                                     | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock VALUES (9, to_branch('agent1'))                                                                                                                   | 0A000           | 0A000   | 40001
+ INSERT INTO stock VALUES (9, to_branch('agent1')) RETURNING to_branch('main')                                                                                       | 1 rows, changed | 42501   | 42501
+ UPDATE stock SET n = 9 WHERE set_config('rowbranch.branch', 'agent1', true) = 'agent1'                                                                              | 3 rows, changed | 42501   | 42501
+ UPDATE stock SET n = 9 WHERE id = (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5)                                                               | 1 rows, changed | 42501   | 42501
+ UPDATE stock SET n = 9 FROM set_config('rowbranch.branch', 'agent1', true) s WHERE id = length(s) - 5                                                               | 1 rows, changed | 42501   | 42501
+ UPDATE stock SET n = 9 FROM (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5 AS k) s, LATERAL (SELECT s.k OFFSET 0) l WHERE id = l.k              | 1 rows, changed | 42501   | 42501
+ UPDATE stock SET n = p.id + 5 FROM parcel p, set_config('rowbranch.branch', 'agent1', true) s WHERE p.stock_id = stock.id AND s = 'agent1'                          | 2 rows, changed | 42501   | 42501
+ DELETE FROM stock USING parcel p, set_config('rowbranch.branch', 'agent1', true) s WHERE p.stock_id = stock.id AND s = 'agent1'                                     | 2 rows, changed | 42501   | 42501
+ DELETE FROM stock WHERE id = (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5)                                                                    | 1 rows, changed | 42501   | 42501
+ DELETE FROM stock USING (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5 AS k OFFSET 0) s WHERE id = s.k                                          | 1 rows, changed | 42501   | 42501
+ MERGE INTO stock USING (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5 AS k OFFSET 0) s ON stock.id = s.k WHEN MATCHED THEN UPDATE SET n = 9     | 1 rows, changed | 42501   | 42501
+ WITH w AS (DELETE FROM stock USING (SELECT length(set_config('rowbranch.branch', 'agent1', true)) - 5 AS k OFFSET 0) s WHERE id = s.k RETURNING id) SELECT * FROM w | 1 rows, changed | 42501   | 42501
+ WITH w AS (INSERT INTO notes VALUES (1) RETURNING id) INSERT INTO stock SELECT 9, id FROM w                                                                         | 1 rows, changed | 42501   | 42501
+ INSERT INTO stock_of_the_role SELECT 9, 9 FROM set_config('rowbranch.branch', 'agent1', true)                                                                       | 1 rows, changed | 42501   | 42501
+ INSERT INTO two_of_the_role VALUES (9, 9)                                                                                                                           | 0A000           | 0A000   | 40001
+ SELECT write_after_leaving('main')                                                                                                                                  | 1 rows, changed | 42501   | 42501
+ SELECT write_after_leaving('other')                                                                                                                                 | 1 rows, changed | 42501   | 42501
+ DO 'DECLARE r record; BEGIN FOR r IN UPDATE stock SET n = 9 RETURNING id LOOP PERFORM to_own(); END LOOP; END'                                                      | 0 rows, changed | 42501   | 42501
+(38 rows)
+
+\echo == a statement in which the role goes back to its own setting
+== a statement in which the role goes back to its own setting
+\c - agent
+CREATE FUNCTION pg_temp.run(command text) RETURNS integer LANGUAGE plpgsql AS $$ BEGIN EXECUTE command; RETURN 1; END $$;
+SET rowbranch.branch = 'main';
+INSERT INTO stock VALUES (9, pg_temp.run('RESET rowbranch.branch'));
+ERROR:  role "agent" can write on branch "agent1" only
+INSERT INTO stock VALUES (9, pg_temp.run('RESET ALL'));
+ERROR:  role "agent" can write on branch "agent1" only
+INSERT INTO stock SELECT 9, 9 FROM set_config('rowbranch.branch', NULL, false);
+ERROR:  role "agent" can write on branch "agent1" only
+SHOW rowbranch.branch;
+ rowbranch.branch 
+------------------
+ main
+(1 row)
+
+\echo == a statement kept prepared, and a cursor: each is judged by the branch it is planned for
+== a statement kept prepared, and a cursor: each is judged by the branch it is planned for
+SET plan_cache_mode = force_generic_plan;
+SET rowbranch.branch = 'agent1';
+PREPARE raise_n(integer) AS UPDATE stock SET n = n + $1 WHERE id = 1 RETURNING n;
+EXECUTE raise_n(1);
+ n 
+---
+ 2
+(1 row)
+
+SET rowbranch.branch = 'main';
+EXECUTE raise_n(1);
+ERROR:  role "agent" can write on branch "agent1" only
+SET rowbranch.branch = 'other';
+EXECUTE raise_n(1);
+ERROR:  role "agent" can write on branch "agent1" only
+SET rowbranch.branch = 'agent1';
+EXECUTE raise_n(1);
+ n 
+---
+ 3
+(1 row)
+
+BEGIN;
+SET LOCAL rowbranch.branch = 'main';
+DECLARE locked CURSOR FOR SELECT id FROM stock FOR UPDATE;
+ERROR:  role "agent" can write on branch "agent1" only
+ROLLBACK;
+\c - :admin
+\echo == who is bound: a session that took the role, a role with its privileges, and one with those of two bound roles
+== who is bound: a session that took the role, a role with its privileges, and one with those of two bound roles
+CREATE ROLE regress_rb_pool LOGIN NOINHERIT;
+CREATE ROLE regress_rb_mate;
+CREATE ROLE regress_rb_second;
+GRANT agent TO regress_rb_pool, regress_rb_mate;
+GRANT SELECT, UPDATE ON stock TO regress_rb_pool;
+SELECT tried('main', 'UPDATE stock SET n = 9 WHERE id = 1', true, 'regress_rb_pool') AS without_the_privileges;
+ without_the_privileges 
+------------------------
+ 1 rows, changed
+(1 row)
+
+\c - regress_rb_pool
+SET ROLE agent;
+UPDATE stock SET n = 9 WHERE id = 1;
+ERROR:  role "agent" can write on branch "agent1" only
+INSERT INTO stock SELECT 9, 9 FROM set_config('rowbranch.branch', 'agent1', false);
+ERROR:  role "agent" can write on branch "agent1" only
+SET rowbranch.branch = 'agent1';
+UPDATE stock SET n = n + 1 WHERE id = 1 RETURNING n;
+ n 
+---
+ 4
+(1 row)
+
+\c - :admin
+SELECT session, tried(session, 'UPDATE stock SET n = 9 WHERE id = 1', true, 'regress_rb_mate') FROM unnest(ARRAY['main', 'other', 'agent1']) session;
+ session | tried  
+---------+--------
+ main    | 42501
+ other   | 42501
+ agent1  | 1 rows
+(3 rows)
+
+SELECT rowbranch.bind_role('regress_rb_second', 'other');
+ bind_role 
+-----------
+ 
+(1 row)
+
+GRANT regress_rb_second TO regress_rb_mate;
+SELECT session, tried(session, 'UPDATE stock SET n = 9 WHERE id = 1', true, 'regress_rb_mate') FROM unnest(ARRAY['main', 'other', 'agent1']) session;
+ session | tried 
+---------+-------
+ main    | 42501
+ other   | 42501
+ agent1  | 42501
+(3 rows)
+
+\echo == what the role is granted beside its tables does not take it further
+== what the role is granted beside its tables does not take it further
+GRANT TRUNCATE ON stock, parcel, brand, goods, notes TO agent;
+SELECT statement, tried('main', statement, false) AS not_bound, tried('main', statement) AS on_main, tried('other', statement) AS on_other, tried('agent1', statement) AS on_its_own
+  FROM unnest(ARRAY['TRUNCATE stock, parcel', 'TRUNCATE brand CASCADE', 'TRUNCATE notes']) statement;
+NOTICE:  truncate cascades to table "goods"
+NOTICE:  truncate cascades to table "goods"
+       statement        |    not_bound    | on_main | on_other | on_its_own 
+------------------------+-----------------+---------+----------+------------
+ TRUNCATE stock, parcel | 0 rows, changed | 42501   | 42501    | 0 rows
+ TRUNCATE brand CASCADE | 0 rows, changed | 42501   | 0A000    | 0A000
+ TRUNCATE notes         | 0 rows          | 0 rows  | 0 rows   | 0 rows
+(3 rows)
+
+GRANT EXECUTE ON FUNCTION rowbranch.merge(text), rowbranch.drop_branch(text), rowbranch.create_branch(text, text), rowbranch.create_tag(text), rowbranch.drop_tag(text),
+    rowbranch.bind_role(regrole, text), rowbranch.unbind_role(regrole), rowbranch.unbind_role_by_name(name), rowbranch.merge_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.diff(text) TO agent;
+SELECT statement, tried('main', statement) AS on_main, tried('agent1', statement) AS on_its_own
+  FROM unnest(ARRAY[
+    $$SELECT rowbranch.merge('agent1')$$, $$SELECT rowbranch.merge('untouched')$$, $$SELECT rowbranch.drop_branch('untouched')$$,
+    $$SELECT rowbranch.create_branch('mine', 'agent1')$$, $$SELECT rowbranch.create_tag('mine')$$, $$SELECT rowbranch.drop_tag('kept')$$,
+    $$SELECT rowbranch.prune()$$, $$SELECT rowbranch.bind_role('agent', 'main')$$, $$SELECT rowbranch.unbind_role('agent')$$, $$SELECT rowbranch.unbind_role_by_name('agent')$$,
+    $$SELECT rowbranch.merge_from('main')$$, $$SELECT rowbranch.resolve('other', 'stock', '{"id": 1}', 'session')$$, $$SELECT * FROM rowbranch.diff('other')$$]) statement;
+                             statement                              | on_main | on_its_own 
+--------------------------------------------------------------------+---------+------------
+ SELECT rowbranch.merge('agent1')                                   | 42501   | 42501
+ SELECT rowbranch.merge('untouched')                                | 42501   | 42501
+ SELECT rowbranch.drop_branch('untouched')                          | 42501   | 42501
+ SELECT rowbranch.create_branch('mine', 'agent1')                   | 42501   | 42501
+ SELECT rowbranch.create_tag('mine')                                | 42501   | 42501
+ SELECT rowbranch.drop_tag('kept')                                  | 42501   | 42501
+ SELECT rowbranch.prune()                                           | 42501   | 42501
+ SELECT rowbranch.bind_role('agent', 'main')                        | 42501   | 42501
+ SELECT rowbranch.unbind_role('agent')                              | 42501   | 42501
+ SELECT rowbranch.unbind_role_by_name('agent')                      | 42501   | 42501
+ SELECT rowbranch.merge_from('main')                                | 42501   | 1 rows
+ SELECT rowbranch.resolve('other', 'stock', '{"id": 1}', 'session') | 42501   | RB400
+ SELECT * FROM rowbranch.diff('other')                              | 0 rows  | 0 rows
+(13 rows)
+
+SET ROLE agent;
+SELECT rowbranch.merge('agent1');
+ERROR:  role "agent", which is bound to branch "agent1", cannot call rowbranch.merge()
+SELECT rowbranch.merge_from('main');
+ERROR:  role "agent" can call rowbranch.merge_from() in a session on branch "agent1" only
+RESET ROLE;
+BEGIN;
+ALTER TABLE parcel OWNER TO agent;
+SET LOCAL ROLE agent;
+SELECT rowbranch.prune('parcel');
+ERROR:  role "agent", which is bound to branch "agent1", cannot call rowbranch.prune()
+ROLLBACK;
+GRANT pg_read_all_data, pg_write_all_data TO agent;
+SELECT tried('main', 'DELETE FROM rowbranch.role_bindings') AS the_list, tried('main', format('DELETE FROM rowbranch_storage.layer_%s', 'stock'::regclass::oid)) AS rows_of_branches;
+ the_list | rows_of_branches 
+----------+------------------
+ 42501    | 42501
+(1 row)
+
+REVOKE pg_read_all_data, pg_write_all_data FROM agent;
+SELECT format('rowbranch_storage.layer_%s', 'stock'::regclass::oid) AS layer \gset
+GRANT USAGE ON SCHEMA rowbranch_storage TO agent;
+GRANT TRUNCATE ON rowbranch.role_bindings, :layer TO agent;
+SELECT tried('main', 'TRUNCATE rowbranch.role_bindings') AS the_list, tried('agent1', 'TRUNCATE ' || :'layer') AS rows_of_branches;
+ the_list | rows_of_branches 
+----------+------------------
+ 42501    | 42501
+(1 row)
+
+REVOKE USAGE ON SCHEMA rowbranch_storage FROM agent;
+REVOKE TRUNCATE ON rowbranch.role_bindings, :layer FROM agent;
+\echo == what a role is told that is held by the bindings of others, of two and then of one
+== what a role is told that is held by the bindings of others, of two and then of one
+\set VERBOSITY default
+SET ROLE regress_rb_mate;
+UPDATE stock SET n = 9 WHERE id = 1;
+ERROR:  role "regress_rb_mate" can write on no branch
+DETAIL:  The statement would write "stock" on "main".
+Role "regress_rb_mate" has the privileges of role "agent", which is bound to branch "agent1", and has the privileges of role "regress_rb_second", which is bound to branch "other".
+SELECT rowbranch.merge('agent1');
+ERROR:  role "regress_rb_mate" cannot call rowbranch.merge()
+DETAIL:  Role "regress_rb_mate" has the privileges of role "agent", which is bound to branch "agent1", and has the privileges of role "regress_rb_second", which is bound to branch "other".
+SELECT rowbranch.merge_from('main');
+ERROR:  role "regress_rb_mate" cannot call rowbranch.merge_from()
+DETAIL:  Role "regress_rb_mate" has the privileges of role "agent", which is bound to branch "agent1", and has the privileges of role "regress_rb_second", which is bound to branch "other".
+RESET ROLE;
+REVOKE regress_rb_second FROM regress_rb_mate;
+SET ROLE regress_rb_mate;
+UPDATE stock SET n = 9 WHERE id = 1;
+ERROR:  role "regress_rb_mate" can write on branch "agent1" only
+DETAIL:  The statement would write "stock" on "main".
+Role "regress_rb_mate" has the privileges of role "agent", which is bound to branch "agent1".
+SELECT rowbranch.merge('agent1');
+ERROR:  role "regress_rb_mate" cannot call rowbranch.merge()
+DETAIL:  Role "regress_rb_mate" has the privileges of role "agent", which is bound to branch "agent1".
+SELECT rowbranch.merge_from('main');
+ERROR:  role "regress_rb_mate" can call rowbranch.merge_from() in a session on branch "agent1" only
+DETAIL:  Role "regress_rb_mate" has the privileges of role "agent", which is bound to branch "agent1".
+RESET ROLE;
+\set VERBOSITY terse
+\echo == a table that is not enabled and has an enabled one under it
+== a table that is not enabled and has an enabled one under it
+CREATE VIEW wares_of_the_role AS SELECT * FROM wares;
+ALTER VIEW wares_of_the_role OWNER TO agent;
+GRANT SELECT, INSERT, UPDATE, DELETE ON wares TO agent;
+SELECT statement, tried('main', statement, false) AS not_bound, tried('main', statement) AS on_main FROM unnest(ARRAY[
+    $$UPDATE wares SET n = 9 WHERE id = 1$$, $$DELETE FROM wares WHERE id = 3$$, $$SELECT id FROM wares WHERE id = 1 FOR UPDATE$$, $$DELETE FROM wares_of_the_role WHERE id = 3$$,
+    $$MERGE INTO wares USING (VALUES (3)) s(id) ON wares.id = s.id WHEN MATCHED THEN DELETE$$, $$INSERT INTO wares VALUES (9, 9)$$, $$UPDATE ONLY wares SET n = 9$$, $$SELECT count(*) FROM wares$$]) statement;
+                                       statement                                       |    not_bound    | on_main 
+---------------------------------------------------------------------------------------+-----------------+---------
+ UPDATE wares SET n = 9 WHERE id = 1                                                   | 1 rows, changed | 42501
+ DELETE FROM wares WHERE id = 3                                                        | 1 rows, changed | 42501
+ SELECT id FROM wares WHERE id = 1 FOR UPDATE                                          | 1 rows          | 42501
+ DELETE FROM wares_of_the_role WHERE id = 3                                            | 1 rows, changed | 42501
+ MERGE INTO wares USING (VALUES (3)) s(id) ON wares.id = s.id WHEN MATCHED THEN DELETE | 1 rows, changed | 42501
+ INSERT INTO wares VALUES (9, 9)                                                       | 1 rows          | 1 rows
+ UPDATE ONLY wares SET n = 9                                                           | 0 rows          | 0 rows
+ SELECT count(*) FROM wares                                                            | 1 rows          | 1 rows
+(8 rows)
+
+SET ROLE agent;
+UPDATE wares SET n = 9 WHERE id = 1;
+ERROR:  role "agent" can write on branch "agent1" only
+RESET ROLE;
+\echo == a view and a function of another role: that role is asked
+== a view and a function of another role: that role is asked
+CREATE VIEW stock_of_the_owner AS SELECT * FROM stock;
+GRANT UPDATE, SELECT ON stock_of_the_owner TO agent;
+CREATE FUNCTION write_as_the_owner() RETURNS integer LANGUAGE sql SECURITY DEFINER AS $$ UPDATE stock SET n = 9 WHERE id = 2 RETURNING 1 $$;
+SELECT statement, tried('main', statement) FROM unnest(ARRAY['UPDATE stock_of_the_owner SET n = 9 WHERE id = 2', 'SELECT write_as_the_owner()']) statement;
+                    statement                     |      tried      
+--------------------------------------------------+-----------------
+ UPDATE stock_of_the_owner SET n = 9 WHERE id = 2 | 1 rows, changed
+ SELECT write_as_the_owner()                      | 1 rows, changed
+(2 rows)
+
+\echo == nothing of all this was kept
+== nothing of all this was kept
+SELECT rows_elsewhere() = rows AS is_as_it_was FROM at_first;
+ is_as_it_was 
+--------------
+ t
+(1 row)
+
+SELECT rows_of('agent1');
+                                rows_of                                
+-----------------------------------------------------------------------
+ (1,4) (2,2) (3,3) / (1,1) (2,2) / (1,1,,,) (2,,1,,) (3,,,1,) (4,,,,2)
+(1 row)
+
+\echo == the owner of the tables is bound: its own writes are held
+== the owner of the tables is bound: its own writes are held
+CREATE FUNCTION write_for_a_row_of_the_branch(id integer) RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+    IF id = 6 THEN
+        PERFORM set_config('rowbranch.branch', 'main', true);
+        UPDATE public.stock SET n = 9;
+    END IF;
+    RETURN true;
+END
+$$;
+CREATE ROLE regress_rb_owner;
+CREATE ROLE regress_rb_clerk LOGIN;
+ALTER TABLE stock OWNER TO regress_rb_owner;
+ALTER TABLE parcel OWNER TO regress_rb_owner;
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON stock, parcel TO regress_rb_clerk;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_clerk;
+GRANT EXECUTE ON FUNCTION rowbranch.merge(text) TO regress_rb_clerk;
+SELECT rowbranch.bind_role('regress_rb_owner', 'agent1');
+ bind_role 
+-----------
+ 
+(1 row)
+
+SET ROLE regress_rb_owner;
+UPDATE stock SET n = 9 WHERE id = 1;
+ERROR:  role "regress_rb_owner" can write on branch "agent1" only
+SET rowbranch.branch = 'agent1';
+INSERT INTO stock VALUES (6, 6);
+INSERT INTO parcel VALUES (6, 6);
+RESET rowbranch.branch;
+BEGIN;
+ALTER TABLE parcel ADD CONSTRAINT looked CHECK (write_for_a_row_of_the_branch(stock_id));
+ERROR:  role "regress_rb_owner" can write on branch "agent1" only
+ROLLBACK;
+SET ROLE regress_rb_clerk;
+SET rowbranch.branch = 'untouched';
+TRUNCATE stock, parcel;
+SELECT count(*) FROM stock;
+ count 
+-------
+     0
+(1 row)
+
+RESET rowbranch.branch;
+BEGIN;
+TRUNCATE stock, parcel;
+ROLLBACK;
+RESET ROLE;
+\echo == the binding stays with the role and with the name of the branch
+== the binding stays with the role and with the name of the branch
+SELECT rowbranch.drop_branch('agent1');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+\c - agent
+UPDATE stock SET n = 9 WHERE id = 3;
+ERROR:  branch "agent1" does not exist
+SET rowbranch.branch = 'main';
+UPDATE stock SET n = 9 WHERE id = 3;
+ERROR:  role "agent" can write on branch "agent1" only
+\c - :admin
+ALTER ROLE agent RENAME TO regress_rb_renamed;
+SELECT rowbranch.create_branch('agent1');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET ROLE regress_rb_renamed;
+UPDATE stock SET n = 9 WHERE id = 3;
+ERROR:  role "regress_rb_renamed" can write on branch "agent1" only
+SET rowbranch.branch = 'agent1';
+UPDATE stock SET n = 9 WHERE id = 3 RETURNING n;
+ n 
+---
+ 9
+(1 row)
+
+RESET rowbranch.branch;
+RESET ROLE;
+ALTER ROLE regress_rb_renamed RENAME TO agent;
+\echo == bound again, unbound, and bound to main in a replica session
+== bound again, unbound, and bound to main in a replica session
+SELECT rowbranch.bind_role('agent', 'other');
+ bind_role 
+-----------
+ 
+(1 row)
+
+SELECT * FROM rowbranch.bound_roles();
+       role        | branch | goes_by_name 
+-------------------+--------+--------------
+ agent             | other  | f
+ regress_rb_owner  | agent1 | f
+ regress_rb_second | other  | f
+(3 rows)
+
+SELECT rowbranch.unbind_role('agent');
+ unbind_role 
+-------------
+ 
+(1 row)
+
+SET ROLE agent;
+UPDATE stock SET n = 9 WHERE id = 3 RETURNING n;
+ n 
+---
+ 9
+(1 row)
+
+RESET ROLE;
+SET session_replication_role = replica;
+SELECT rowbranch.bind_role('agent', 'main');
+ bind_role 
+-----------
+ 
+(1 row)
+
+RESET session_replication_role;
+SET ROLE agent;
+UPDATE stock SET n = 10 WHERE id = 3 RETURNING n;
+ n  
+----
+ 10
+(1 row)
+
+SET rowbranch.branch = 'agent1';
+UPDATE stock SET n = 10 WHERE id = 3 RETURNING n;
+ERROR:  role "agent" can write on branch "main" only
+SET regress.next_branch = 'main';
+INSERT INTO two_of_the_role VALUES (9, 9);
+ERROR:  role "agent" can write on branch "main" only
+RESET rowbranch.branch;
+BEGIN;
+SELECT rowbranch.merge_from('other');
+ merge_from 
+------------
+          0
+(1 row)
+
+ROLLBACK;
+RESET ROLE;
+\echo == a transaction that is open when another session binds the role
+== a transaction that is open when another session binds the role
+\setenv PGDATABASE :DBNAME
+SELECT rowbranch.unbind_role('agent'), rowbranch.create_branch('unchanged');
+ unbind_role | create_branch 
+-------------+---------------
+             | 
+(1 row)
+
+\c - agent
+SET rowbranch.branch = 'main';
+SET plan_cache_mode = force_generic_plan;
+PREPARE raise_n AS UPDATE stock SET n = n + 1 WHERE id = 3 RETURNING n;
+BEGIN;
+EXECUTE raise_n;
+ n  
+----
+ 11
+(1 row)
+
+EXECUTE raise_n;
+ n  
+----
+ 12
+(1 row)
+
+\! psql -X -q -At -c "SELECT rowbranch.bind_role('agent', 'agent1')"
+
+EXECUTE raise_n;
+ERROR:  role "agent" can write on branch "agent1" only
+ROLLBACK;
+\! psql -X -q -At -c "SELECT rowbranch.unbind_role('agent')"
+
+BEGIN;
+TRUNCATE stock, parcel;
+TRUNCATE stock, parcel;
+\! psql -X -q -At -c "SELECT rowbranch.bind_role('agent', 'agent1')"
+
+TRUNCATE stock, parcel;
+ERROR:  role "agent" can write on branch "agent1" only
+ROLLBACK;
+\! psql -X -q -At -c "SELECT rowbranch.unbind_role('agent')"
+
+BEGIN;
+SELECT rowbranch.merge('unchanged');
+ merge 
+-------
+     0
+(1 row)
+
+\! psql -X -q -At -c "SELECT rowbranch.bind_role('agent', 'agent1')"
+
+SELECT rowbranch.merge('unchanged');
+ERROR:  role "agent", which is bound to branch "agent1", cannot call rowbranch.merge()
+ROLLBACK;
+\! psql -X -q -At -c "SELECT rowbranch.unbind_role('agent')"
+
+\c - :admin
+SELECT rowbranch.bind_role('agent', 'agent1');
+ bind_role 
+-----------
+ 
+(1 row)
+
+\echo == what cannot be bound, and who can bind
+== what cannot be bound, and who can bind
+CREATE ROLE regress_rb_super SUPERUSER;
+SELECT rowbranch.bind_role('regress_rb_super', 'agent1');
+ERROR:  role regress_rb_super is a superuser, which cannot be bound to a branch
+SELECT rowbranch.bind_role('agent', 'nosuch');
+ERROR:  branch "nosuch" does not exist
+SELECT rowbranch.bind_role('agent', 'kept');
+ERROR:  tag "kept" cannot be written, so no role can be bound to it
+SELECT rowbranch.bind_role('agent', NULL);
+ERROR:  branch "NULL" does not exist
+SELECT rowbranch.bind_role(NULL, 'agent1');
+ERROR:  role NULL does not exist
+SELECT rowbranch.unbind_role('regress_rb_super');
+ERROR:  role regress_rb_super is not bound to a branch
+SELECT rowbranch.unbind_role_by_name('agent');
+ERROR:  no binding goes by the name "agent"
+SET ROLE regress_rb_clerk;
+SELECT rowbranch.bind_role('agent', 'agent1');
+ERROR:  permission denied for function bind_role
+SELECT rowbranch.unbind_role('agent');
+ERROR:  permission denied for function unbind_role
+SELECT rowbranch.unbind_role_by_name('agent');
+ERROR:  permission denied for function unbind_role_by_name
+RESET ROLE;
+ALTER ROLE regress_rb_owner SUPERUSER;
+SET ROLE regress_rb_owner;
+UPDATE stock SET n = 11 WHERE id = 3 RETURNING n;
+ n  
+----
+ 11
+(1 row)
+
+RESET ROLE;
+\echo == a role that is dropped and made again
+== a role that is dropped and made again
+CREATE FUNCTION writes_on(writer name) RETURNS text LANGUAGE sql AS $$
+    SELECT string_agg(branch, ' ' ORDER BY branch) FROM unnest(ARRAY['main', 'agent1', 'other']) branch WHERE tried(branch, 'UPDATE stock SET n = n', true, writer) NOT LIKE '42501%'
+$$;
+GRANT SELECT, UPDATE ON stock TO PUBLIC;
+CREATE ROLE regress_rb_first;
+SELECT rowbranch.bind_role('regress_rb_first', 'agent1');
+ bind_role 
+-----------
+ 
+(1 row)
+
+SELECT writes_on('regress_rb_first');
+ writes_on 
+-----------
+ agent1
+(1 row)
+
+DROP ROLE regress_rb_first;
+SELECT * FROM rowbranch.bound_roles() WHERE role LIKE '%first';
+       role       | branch | goes_by_name 
+------------------+--------+--------------
+ regress_rb_first | agent1 | t
+(1 row)
+
+CREATE ROLE regress_rb_first;
+SELECT writes_on('regress_rb_first');
+ writes_on 
+-----------
+ agent1
+(1 row)
+
+SELECT rowbranch.unbind_role('regress_rb_first');
+ unbind_role 
+-------------
+ 
+(1 row)
+
+\echo == one that is dropped under another name than it was bound under: the binding goes back to that one
+== one that is dropped under another name than it was bound under: the binding goes back to that one
+SELECT rowbranch.bind_role('regress_rb_first', 'agent1');
+ bind_role 
+-----------
+ 
+(1 row)
+
+ALTER ROLE regress_rb_first RENAME TO regress_rb_later;
+DROP ROLE regress_rb_later;
+CREATE ROLE regress_rb_first;
+CREATE ROLE regress_rb_later;
+SELECT writes_on('regress_rb_first') AS first, writes_on('regress_rb_later') AS later;
+ first  |       later       
+--------+-------------------
+ agent1 | agent1 main other
+(1 row)
+
+DROP ROLE regress_rb_later;
+\echo == and passes to another role of that name, which nobody bound, until it is taken back
+== and passes to another role of that name, which nobody bound, until it is taken back
+SELECT rowbranch.bind_role('regress_rb_first', 'agent1');
+ bind_role 
+-----------
+ 
+(1 row)
+
+ALTER ROLE regress_rb_first RENAME TO regress_rb_later;
+CREATE ROLE regress_rb_first;
+SELECT writes_on('regress_rb_first') AS first, writes_on('regress_rb_later') AS later;
+       first       | later  
+-------------------+--------
+ agent1 main other | agent1
+(1 row)
+
+DROP ROLE regress_rb_later;
+SELECT writes_on('regress_rb_first');
+ writes_on 
+-----------
+ agent1
+(1 row)
+
+SELECT * FROM rowbranch.bound_roles() WHERE role LIKE '%first';
+       role       | branch | goes_by_name 
+------------------+--------+--------------
+ regress_rb_first | agent1 | t
+(1 row)
+
+\set VERBOSITY default
+SET ROLE regress_rb_first;
+UPDATE stock SET n = n;
+ERROR:  role "regress_rb_first" can write on branch "agent1" only
+DETAIL:  The statement would write "stock" on "main".
+Role "regress_rb_first" has a name that is still bound to branch "agent1" for a role that does not exist.
+HINT:  rowbranch.unbind_role_by_name() takes back a binding that is left to a name.
+RESET ROLE;
+\set VERBOSITY terse
+SELECT rowbranch.unbind_role_by_name('regress_rb_first');
+ unbind_role_by_name 
+---------------------
+ 
+(1 row)
+
+SELECT writes_on('regress_rb_first');
+     writes_on     
+-------------------
+ agent1 main other
+(1 row)
+
+\echo == but not when that one was bound itself, which writes down the names of now
+== but not when that one was bound itself, which writes down the names of now
+SELECT rowbranch.bind_role('regress_rb_first', 'agent1');
+ bind_role 
+-----------
+ 
+(1 row)
+
+ALTER ROLE regress_rb_first RENAME TO regress_rb_later;
+CREATE ROLE regress_rb_first;
+SELECT rowbranch.bind_role('regress_rb_first', 'other');
+ bind_role 
+-----------
+ 
+(1 row)
+
+DROP ROLE regress_rb_later;
+SELECT writes_on('regress_rb_first');
+ writes_on 
+-----------
+ other
+(1 row)
+
+SELECT rowbranch.bind_role('regress_rb_first', 'agent1');
+ bind_role 
+-----------
+ 
+(1 row)
+
+SELECT * FROM rowbranch.bound_roles() WHERE role LIKE '%first' OR role LIKE '%later';
+       role       | branch | goes_by_name 
+------------------+--------+--------------
+ regress_rb_first | agent1 | f
+ regress_rb_later | agent1 | t
+(2 rows)
+
+SELECT rowbranch.unbind_role_by_name('regress_rb_later');
+ unbind_role_by_name 
+---------------------
+ 
+(1 row)
+
+\echo == a bound role that is given the name of another bound one, which is dropped, is held by both bindings
+== a bound role that is given the name of another bound one, which is dropped, is held by both bindings
+CREATE ROLE regress_rb_later;
+SELECT rowbranch.bind_role('regress_rb_later', 'other');
+ bind_role 
+-----------
+ 
+(1 row)
+
+ALTER ROLE regress_rb_first RENAME TO regress_rb_gone;
+ALTER ROLE regress_rb_later RENAME TO regress_rb_first;
+SELECT writes_on('regress_rb_first');
+ writes_on 
+-----------
+ other
+(1 row)
+
+DROP ROLE regress_rb_gone;
+GRANT regress_rb_first TO regress_rb_mate;
+\set VERBOSITY default
+SET ROLE regress_rb_first;
+UPDATE stock SET n = n;
+ERROR:  role "regress_rb_first" can write on no branch
+DETAIL:  The statement would write "stock" on "main".
+Role "regress_rb_first" has a name that is still bound to branch "agent1" for a role that does not exist, and is bound to branch "other".
+HINT:  rowbranch.unbind_role_by_name() takes back a binding that is left to a name.
+RESET ROLE;
+GRANT regress_rb_second TO regress_rb_first;
+SET ROLE regress_rb_first;
+UPDATE stock SET n = n;
+ERROR:  role "regress_rb_first" can write on no branch
+DETAIL:  The statement would write "stock" on "main".
+Role "regress_rb_first" has the privileges of role "regress_rb_second", which is bound to branch "other", and has a name that is still bound to branch "agent1" for a role that does not exist, and is bound to branch "other".
+HINT:  rowbranch.unbind_role_by_name() takes back a binding that is left to a name.
+SET ROLE regress_rb_mate;
+SELECT rowbranch.merge('agent1');
+ERROR:  role "regress_rb_mate" cannot call rowbranch.merge()
+DETAIL:  Role "regress_rb_mate" has the privileges of role "regress_rb_second", which is bound to branch "other", and has the privileges of role "agent", which is bound to branch "agent1", and has the privileges of role "regress_rb_first", whose name is still bound to branch "agent1" for a role that does not exist, and has the privileges of role "regress_rb_first", which is bound to branch "other".
+HINT:  rowbranch.unbind_role_by_name() takes back a binding that is left to a name.
+RESET ROLE;
+\set VERBOSITY terse
+SELECT rowbranch.bind_role('regress_rb_first', 'other');
+ bind_role 
+-----------
+ 
+(1 row)
+
+REVOKE regress_rb_second FROM regress_rb_first;
+SELECT writes_on('regress_rb_first');
+ writes_on 
+-----------
+ other
+(1 row)
+
+SELECT rowbranch.unbind_role('regress_rb_first');
+ unbind_role 
+-------------
+ 
+(1 row)
+
+DROP ROLE regress_rb_first;
+SELECT rowbranch.drop_branch('agent1'), rowbranch.drop_branch('other'), rowbranch.drop_branch('untouched'), rowbranch.drop_branch('unchanged'), rowbranch.drop_tag('kept');
+ drop_branch | drop_branch | drop_branch | drop_branch | drop_tag 
+-------------+-------------+-------------+-------------+----------
+             |             |             |             | 
+(1 row)
+
+DROP VIEW wares_of_the_role, stock_of_the_role, two_of_the_role, stock_of_the_owner;
+DROP TABLE accounts, at_first, ways, notes, goods, plant_abroad, plant, line, maker, kind, brand, parcel, stock, wares_on_hand, wares;
+DROP FUNCTION writes_on, rows_of, rows_elsewhere, tried, to_own, to_own_by_set, to_own_by_execute, to_own_by_the_view, to_own_and_read, to_branch, write_after_leaving, to_own_in_a_trigger,
+    write_as_the_owner, write_for_a_row_of_the_branch;
+\echo == a role that is dropped stays listed, and is carried by pg_dump, which any role can run
+== a role that is dropped stays listed, and is carried by pg_dump, which any role can run
+DROP ROLE regress_rb_second;
+SELECT * FROM rowbranch.bound_roles();
+       role        | branch | goes_by_name 
+-------------------+--------+--------------
+ agent             | agent1 | f
+ regress_rb_owner  | agent1 | f
+ regress_rb_second | other  | t
+(3 rows)
+
+\! pg_dump -U regress_rb_clerk -N public -N rowbranch_storage -a | sed -n '/^COPY rowbranch.role_bindings/,/^\\\.$/p'
+COPY rowbranch.role_bindings (role, branch) FROM stdin;
+regress_rb_second	other
+regress_rb_owner	agent1
+agent	agent1
+\.
+\echo == a session that wrote before the extension was there
+== a session that wrote before the extension was there
+CREATE DATABASE regress_rb_late;
+\c regress_rb_late
+CREATE TABLE stock (id integer PRIMARY KEY, n integer);
+GRANT ALL ON stock TO agent;
+CREATE SCHEMA rowbranch CREATE TABLE role_bindings (a integer, b integer);
+INSERT INTO rowbranch.role_bindings VALUES (1, 1);
+\c regress_rb_late
+SET ROLE agent;
+INSERT INTO stock VALUES (1, 1);
+RESET ROLE;
+DROP SCHEMA rowbranch CASCADE;
+NOTICE:  drop cascades to table rowbranch.role_bindings
+\c regress_rb_late
+SET ROLE agent;
+INSERT INTO stock VALUES (2, 2);
+RESET ROLE;
+CREATE EXTENSION pg_rowbranch;
+SELECT rowbranch.enable('stock'), rowbranch.create_branch('agent1');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+SET ROLE agent;
+UPDATE stock SET n = 2 RETURNING n;
+ n 
+---
+ 2
+ 2
+(2 rows)
+
+RESET ROLE;
+BEGIN;
+SELECT rowbranch.bind_role('agent', 'agent1');
+ bind_role 
+-----------
+ 
+(1 row)
+
+\! psql -X -q -At -d regress_rb_late -v VERBOSITY=terse -c "SET lock_timeout = '100ms'" -c "SELECT rowbranch.bind_role('agent', 'main')"
+ERROR:  canceling statement due to lock timeout
+COMMIT;
+SET ROLE agent;
+UPDATE stock SET n = 3 RETURNING n;
+ERROR:  role "agent" can write on branch "agent1" only
+RESET ROLE;
+\getenv first_database PGDATABASE
+\c :first_database
+DROP DATABASE regress_rb_late;
+\echo == a restore where a bound role is missing: the others are bound, and it is once it is made
+== a restore where a bound role is missing: the others are bound, and it is once it is made
+SELECT '/tmp/rowbranch_own_branch_' || pg_backend_pid() AS scratch \gset
+\setenv ROWBRANCH_SCRATCH :scratch
+CREATE ROLE regress_rb_there;
+CREATE ROLE regress_rb_missing;
+CREATE ROLE "regress_rb Odd";
+CREATE ROLE regress_rb_former;
+CREATE DATABASE regress_rb_dumped;
+\c regress_rb_dumped
+CREATE EXTENSION pg_rowbranch;
+CREATE TABLE stock (id integer PRIMARY KEY, n integer);
+INSERT INTO stock VALUES (1, 1);
+GRANT SELECT, UPDATE ON stock TO PUBLIC;
+SELECT rowbranch.create_branch('b'), rowbranch.bind_role('regress_rb_there', 'b'), rowbranch.bind_role('regress_rb_missing', 'b'), rowbranch.bind_role('"regress_rb Odd"', 'b'), rowbranch.bind_role('regress_rb_former', 'b');
+ create_branch | bind_role | bind_role | bind_role | bind_role 
+---------------+-----------+-----------+-----------+-----------
+               |           |           |           | 
+(1 row)
+
+\c :first_database
+ALTER ROLE regress_rb_former RENAME TO regress_rb_of_now;
+\! pg_dump -N rowbranch_storage -f "$ROWBRANCH_SCRATCH" regress_rb_dumped
+DROP ROLE regress_rb_missing, "regress_rb Odd";
+CREATE DATABASE regress_rb_restored;
+\! psql -X -q -v ON_ERROR_STOP=1 -d regress_rb_restored -f "$ROWBRANCH_SCRATCH" > /dev/null; rm "$ROWBRANCH_SCRATCH"
+ALTER ROLE regress_rb_there RENAME TO regress_rb_renamed;
+\c regress_rb_restored
+SELECT * FROM rowbranch.bound_roles();
+        role        | branch | goes_by_name 
+--------------------+--------+--------------
+ regress_rb Odd     | b      | t
+ regress_rb_missing | b      | t
+ regress_rb_of_now  | b      | f
+ regress_rb_renamed | b      | f
+(4 rows)
+
+\! pg_dump -N public -N rowbranch_storage -a regress_rb_restored | sed -n '/^COPY rowbranch.role_bindings/,/^\\\.$/p'
+COPY rowbranch.role_bindings (role, branch) FROM stdin;
+regress_rb_renamed	b
+regress_rb_missing	b
+regress_rb Odd	b
+regress_rb_of_now	b
+\.
+ALTER ROLE regress_rb_renamed RENAME TO "regress_rb Odd";
+SELECT rowbranch.unbind_role_by_name('regress_rb Odd');
+ unbind_role_by_name 
+---------------------
+ 
+(1 row)
+
+SELECT * FROM rowbranch.bound_roles();
+        role        | branch | goes_by_name 
+--------------------+--------+--------------
+ regress_rb Odd     | b      | f
+ regress_rb_missing | b      | t
+ regress_rb_of_now  | b      | f
+(3 rows)
+
+ALTER ROLE "regress_rb Odd" RENAME TO regress_rb_renamed;
+SELECT rowbranch.enable('stock'), rowbranch.create_branch('b');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+SET ROLE regress_rb_renamed;
+UPDATE stock SET n = 2 RETURNING n;
+ERROR:  role "regress_rb_renamed" can write on branch "b" only
+SET ROLE regress_rb_of_now;
+UPDATE stock SET n = 3 RETURNING n;
+ERROR:  role "regress_rb_of_now" can write on branch "b" only
+RESET ROLE;
+CREATE ROLE regress_rb_missing;
+SET ROLE regress_rb_missing;
+UPDATE stock SET n = 4 RETURNING n;
+ERROR:  role "regress_rb_missing" can write on branch "b" only
+RESET ROLE;
+SELECT * FROM rowbranch.bound_roles();
+        role        | branch | goes_by_name 
+--------------------+--------+--------------
+ regress_rb_missing | b      | t
+ regress_rb_of_now  | b      | f
+ regress_rb_renamed | b      | f
+(3 rows)
+
+SELECT rowbranch.bind_role('regress_rb_missing', 'b');
+ bind_role 
+-----------
+ 
+(1 row)
+
+SELECT * FROM rowbranch.bound_roles();
+        role        | branch | goes_by_name 
+--------------------+--------+--------------
+ regress_rb_missing | b      | f
+ regress_rb_of_now  | b      | f
+ regress_rb_renamed | b      | f
+(3 rows)
+
+CREATE PUBLICATION everything FOR ALL TABLES;
+SELECT rowbranch.unbind_role('regress_rb_missing');
+ unbind_role 
+-------------
+ 
+(1 row)
+
+SET ROLE regress_rb_missing;
+UPDATE stock SET n = 5 RETURNING n;
+ n 
+---
+ 5
+(1 row)
+
+RESET ROLE;
+\c :first_database
+DROP DATABASE regress_rb_restored;
+DROP DATABASE regress_rb_dumped;
+DROP ROLE regress_rb_renamed, regress_rb_of_now, regress_rb_missing;
+DROP OWNED BY agent, regress_rb_clerk, regress_rb_pool;
+DROP ROLE agent, regress_rb_pool, regress_rb_mate, regress_rb_owner, regress_rb_clerk, regress_rb_super;
+DELETE FROM rowbranch.role_bindings;

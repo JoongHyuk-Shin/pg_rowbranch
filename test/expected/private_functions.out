@@ -33,7 +33,7 @@ GRANT SELECT ON private_functions, not_refused TO regress_rb_guard;
 SELECT count(*) FROM private_functions;
  count 
 -------
-    57
+    60
 (1 row)
 
 BEGIN;
@@ -145,7 +145,12 @@ SELECT listed.proname, listed.args, kind.kind
   ('add_layer_trigger',           'extension body only'),
   ('add_system_triggers',         'extension body only'),
   ('alter_as_the_owner',          'extension body only'),
+  ('as_bound_role',               'extension body only'),
+  ('bind_role',                   'documented call'),
   ('bind_to_table',               'extension body only'),
+  ('bound_role_in',               'open to every role'),
+  ('bound_role_out',              'open to every role'),
+  ('bound_roles',                 'documented call'),
   ('branches',                    'documented call'),
   ('change_layer_trigger',        'extension body only'),
   ('changed_columns_noted',       'open to every role'),
@@ -173,9 +178,11 @@ SELECT listed.proname, listed.args, kind.kind
   ('enabled_tables',              'extension body only'),
   ('expressions_are_copied',      'extension body only'),
   ('fires_triggers',              'open to every role'),
+  ('forget_bindings',             'trigger'),
   ('forget_plans',                'extension body only'),
   ('generation_expression_is_copied', 'extension body only'),
   ('give_from',                   'extension body only'),
+  ('goes_by_name',                'extension body only'),
   ('has_another_owner',           'extension body only'),
   ('has_column_made_from_tableoid', 'extension body only'),
   ('has_pending_trigger_events',  'extension body only'),
@@ -231,6 +238,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('relay_row',                   'trigger'),
   ('relay_to_transition_tables',  'trigger'),
   ('resolve',                     'documented call'),
+  ('role_of',                     'extension body only'),
   ('row_as_listed',               'open to every role'),
   ('row_as_seen',                 'open to every role'),
   ('rows_as',                     'extension body only'),
@@ -247,6 +255,8 @@ SELECT listed.proname, listed.args, kind.kind
   ('take_pin',                    'extension body only'),
   ('take_pin_of_a_tag',           'extension body only'),
   ('unbind_from_table',           'extension body only'),
+  ('unbind_role',                 'documented call'),
+  ('unbind_role_by_name',         'documented call'),
   ('values_are_asked_about_later', 'open to every role'),
   ('wait_for_a_validation',       'extension body only'),
   ('was_a_child_of_the_row',      'open to every role')
@@ -257,7 +267,12 @@ SELECT listed.proname, listed.args, kind.kind
  add_layer_trigger                   | layer regclass, definition text, held_by oid                                                                                          | extension body only
  add_system_triggers                 | tbl regclass, history_name text, history_key_name text, beside regclass[]                                                             | extension body only
  alter_as_the_owner                  | beside regclass, change text                                                                                                          | extension body only
+ as_bound_role                       | role oid                                                                                                                              | extension body only
+ bind_role                           | role regrole, branch text                                                                                                             | documented call
  bind_to_table                       | beside regclass, tbl regclass                                                                                                         | extension body only
+ bound_role_in                       | cstring                                                                                                                               | open to every role
+ bound_role_out                      | rowbranch.bound_role                                                                                                                  | open to every role
+ bound_roles                         |                                                                                                                                       | documented call
  branches                            |                                                                                                                                       | documented call
  change_layer_trigger                | layer regclass, layer_trigger oid, named name, is_deferred boolean, arguments bytea                                                   | extension body only
  changed_columns_noted               | internal                                                                                                                              | open to every role
@@ -285,9 +300,11 @@ SELECT listed.proname, listed.args, kind.kind
  enabled_tables                      |                                                                                                                                       | extension body only
  expressions_are_copied              | of_table pg_node_tree, of_history pg_node_tree, of_layer pg_node_tree, of_layer_history pg_node_tree                                  | extension body only
  fires_triggers                      |                                                                                                                                       | open to every role
+ forget_bindings                     |                                                                                                                                       | trigger
  forget_plans                        | layer_relation regclass                                                                                                               | extension body only
  generation_expression_is_copied     | tbl regclass, table_attnum integer, beside regclass, fixed integer                                                                    | extension body only
  give_from                           | branch text, leaves_some_out boolean                                                                                                  | extension body only
+ goes_by_name                        | role rowbranch.bound_role                                                                                                             | extension body only
  has_another_owner                   | beside regclass, tbl regclass                                                                                                         | extension body only
  has_column_made_from_tableoid       | tbl regclass                                                                                                                          | extension body only
  has_pending_trigger_events          | relation regclass                                                                                                                     | extension body only
@@ -345,6 +362,7 @@ SELECT listed.proname, listed.args, kind.kind
  relay_to_transition_tables          |                                                                                                                                       | trigger
  resolve                             | branch text, tbl regclass, pk jsonb, keep text                                                                                        | documented call
  resolve                             | branch text, tbl regclass, pk jsonb, keep text, session_row jsonb, branch_row jsonb                                                   | documented call
+ role_of                             | role rowbranch.bound_role                                                                                                             | extension body only
  row_as_listed                       | record                                                                                                                                | open to every role
  row_as_seen                         | record                                                                                                                                | open to every role
  rows_as                             | running_role oid, statement text, path text, read_only boolean, checks_keys_later boolean, past_policies boolean, past_rights boolean | extension body only
@@ -361,11 +379,13 @@ SELECT listed.proname, listed.args, kind.kind
  take_pin                            |                                                                                                                                       | extension body only
  take_pin_of_a_tag                   | OUT pin bigint, OUT tables_enabled oid[]                                                                                              | extension body only
  unbind_from_table                   | beside regclass                                                                                                                       | extension body only
+ unbind_role                         | role regrole                                                                                                                          | documented call
+ unbind_role_by_name                 | role name                                                                                                                             | documented call
  values_are_asked_about_later        | tbl regclass                                                                                                                          | open to every role
  wait_for_a_validation               | tbl oid                                                                                                                               | extension body only
  was_a_child_of_the_row              | table_and_key record                                                                                                                  | open to every role
  was_a_child_of_the_row              | tbl oid, place tid, written_by xid                                                                                                    | open to every role
-(111 rows)
+(121 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

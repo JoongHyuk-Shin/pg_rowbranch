@@ -126,6 +126,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("rowbranch.%s() runs under READ COMMITTED only", branch_given.call)));
+	rowbranch_ask_the_bindings_about_a_call(branch_given.call);
 	if (strcmp(body_name_of(fcinfo), "merge_from_body") == 0)
 		rowbranch_refuse_write_of_a_branch_given(rowbranch_branch_of_the_session());
 	(void) get_func_signature(fcinfo->flinfo->fn_oid, &given_types, &declared);

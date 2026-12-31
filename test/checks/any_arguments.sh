@@ -257,6 +257,8 @@ select current_user, type, is_likely, value from (
         ('internal', true, 'null'),
         ('tid', true, '''(0,1)''::tid'), ('tid', false, '''(0,0)''::tid'), ('tid', false, '''(4294967295,65535)''::tid'), ('tid', false, 'null::tid'),
         ('xid', true, '''3''::xid'), ('xid', true, 'pg_current_xact_id()::xid'), ('xid', false, '''0''::xid'), ('xid', false, '''4294967295''::xid'), ('xid', false, 'null::xid'),
+        ('regrole', true, '''granted''::regrole'), ('regrole', false, '0::regrole'), ('regrole', false, '4294967295::regrole'), ('regrole', false, 'null::regrole'),
+        ('rowbranch.bound_role', true, '''granted''::rowbranch.bound_role'), ('rowbranch.bound_role', false, '''''::rowbranch.bound_role'), ('rowbranch.bound_role', false, 'repeat(''x'', 100)::rowbranch.bound_role'), ('rowbranch.bound_role', false, 'null::rowbranch.bound_role'),
         ('xid8', true, '''3''::xid8'), ('xid8', false, '''18446744073709551615''::xid8'), ('xid8', false, 'null::xid8'),
         ('pg_snapshot', true, 'pg_current_snapshot()'), ('pg_snapshot', false, '''1:1:''::pg_snapshot'), ('pg_snapshot', false, 'null::pg_snapshot'),
         ('jsonb', true, '''{"id": 1, "v": "one"}''::jsonb'), ('jsonb', false, '''[]''::jsonb'), ('jsonb', false, '''1''::jsonb'), ('jsonb', false, '''{}''::jsonb'), ('jsonb', false, 'null::jsonb'),

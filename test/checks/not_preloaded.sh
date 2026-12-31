@@ -79,9 +79,11 @@ echo "not_preloaded: a partition that main references taken off from a session o
 echo "not_preloaded: a partition with no key to it taken off and then temporary keys dropped with their transaction: asked=$asked"
 echo "not_preloaded: statements that join an enabled table, and three that join nothing, each the first of its session: said='$joined' links=$links"
 echo "not_preloaded: a row for an enabled partition from a session on a branch: said='$written'"
+bound=$(psql -X -q -At -d "$enabled" -c 'select count(*) from rowbranch.bound_roles()' 2>&1 || true)
+echo "not_preloaded: bound roles listed by the statement that loads the library: said='$bound'"
 if [ "$(head -n 1 <<< "$said")" != "$wanted" ] || [ "${joined//ERROR:  /}" != '42809 42809 42809 42809 42809 42809 done done done ' ] || [ "$links" != 8 ] || [ "$written" != 'ERROR:  55000' ] || \
   [ "$taken_off" != 'ERROR:  23503 ERROR:  23503 ERROR:  23503 done done ERROR:  39P03 ' ] || \
-  [ "$on_the_branch" != 'ERROR:  23503 ERROR:  23503 1 1 1 ' ] || [ "$asked" != 0 ]; then
+  [ "$on_the_branch" != 'ERROR:  23503 ERROR:  23503 1 1 1 ' ] || [ "$asked" != 0 ] || [ "$bound" != 0 ]; then
   echo "not_preloaded: FAIL"
   exit 1
 fi

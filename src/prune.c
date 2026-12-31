@@ -32,6 +32,7 @@ rowbranch_prune(PG_FUNCTION_ARGS)
 	Snapshot	ahead_of_the_pins;
 	TransactionId seen_by_every_pin;
 
+	rowbranch_ask_the_bindings_about_a_call("prune");
 	PreventCommandIfReadOnly("rowbranch.prune()");
 	if (get_rel_name(table_oid) == NULL)
 		ereport(ERROR,
@@ -55,6 +56,7 @@ rowbranch_prune_every_table(PG_FUNCTION_ARGS)
 	Snapshot	ahead_of_the_pins;
 	TransactionId seen_by_every_pin;
 
+	rowbranch_ask_the_bindings_about_a_call("prune");
 	PreventCommandIfReadOnly("rowbranch.prune()");
 	ahead_of_the_pins = rowbranch_snapshot_ahead_of_the_pins(true, &seen_by_every_pin);
 	foreach_oid(table_oid, enabled_tables())

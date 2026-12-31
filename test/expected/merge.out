@@ -794,6 +794,8 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  ORDER BY 1;
  acts_unchecked_and_open_to_every_role 
 ---------------------------------------
+ bound_role_in
+ bound_role_out
  changed_columns_noted
  disable
  enable
@@ -822,7 +824,7 @@ SELECT p.proname AS acts_unchecked_and_open_to_every_role
  values_are_asked_about_later
  was_a_child_of_the_row
  was_a_child_of_the_row
-(28 rows)
+(30 rows)
 
 SELECT rowbranch.changed_columns(row_now, row_was)
   FROM (VALUES (ROW(1, 2), ROW(1, 3)), (ROW('x'::text), ROW('y'::text))) pairs(row_now, row_was);

@@ -518,6 +518,8 @@ follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, in
 		keep_trigger_firing(object_oid);
 	if (access == OAT_POST_ALTER && class_oid == InheritsRelationId)
 		refuse_enabled_tables_joined(object_oid, ((ObjectAccessPostAlter *) argument)->auxiliary_id);
+	if (access == OAT_TRUNCATE && class_oid == RelationRelationId)
+		rowbranch_ask_the_bindings_about_a_truncate(object_oid, "main");
 }
 
 static void

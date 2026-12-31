@@ -2410,8 +2410,21 @@ permission_holder_of(Oid table_oid, Index permission_index)
 	holder->perminfoindex = permission_index;
 	holder->inh = false;
 	holder->inFromCl = false;
-	holder->eref = makeAlias(PERMISSION_HOLDER_MARK, NIL);
+	rowbranch_note_planned_for_the_branch(holder);
 	return holder;
+}
+
+void
+rowbranch_note_planned_for_the_branch(RangeTblEntry *reference)
+{
+	reference->alias = makeAlias(session_branch, NIL);
+	reference->eref = makeAlias(PERMISSION_HOLDER_MARK, NIL);
+}
+
+const char *
+rowbranch_branch_planned_for(RangeTblEntry *reference)
+{
+	return is_marked(reference, PERMISSION_HOLDER_MARK) ? reference->alias->aliasname : "main";
 }
 
 static List *

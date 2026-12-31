@@ -6124,6 +6124,156 @@ BEGIN
     OLD='		return rowbranch_statement.is_part_of_a_merge;' NEW='		return is_of_a_merge(query_desc);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   last_question_of_a_merge_left_for_later)
     OLD='		return rowbranch_statement.is_part_of_a_merge;' NEW='		return is_of_a_merge(query_desc) || rowbranch_statement.is_part_of_a_merge;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  bound_role_asked_about_no_statement)
+    OLD='if ((permission->requiredPerms & RIGHTS_TO_WRITE) == 0)' NEW='if (OidIsValid(permission->relid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_asked_about_the_branch_of_the_session)
+    OLD='return is_marked(reference, PERMISSION_HOLDER_MARK) ? reference->alias->aliasname : "main";' NEW='return rowbranch_branch_of_the_session() != NULL ? rowbranch_branch_of_the_session() : "main";' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  bound_role_copies_into_main_only)
+    OLD='	rowbranch_note_planned_for_the_branch(table_item->p_rte);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  bound_role_asked_as_the_caller_of_a_view)
+    OLD='asked_role = OidIsValid(permission->checkAsUser) ? permission->checkAsUser : GetUserId();' NEW='asked_role = GetUserId();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_kept_from_tables_not_enabled)
+    OLD='return rowbranch_is_enabled_table(written_oid) ? binding_that_keeps(asked_role, branch) : NULL;' NEW='return binding_that_keeps(asked_role, branch);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_writes_what_the_extension_keeps)
+    OLD='	if (rowbranch_is_kept_by_the_extension(written_oid))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_writes_an_enabled_table_through_its_parent)
+    OLD='reaches_heirs ? enabled_table_under(permission->relid) : permission->relid;' NEW='reaches_heirs ? permission->relid : permission->relid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_writes_an_enabled_table_through_the_parent_of_its_parent)
+    OLD='find_all_inheritors(table_oid, NoLock, NULL)' NEW='find_inheritance_children(table_oid, NoLock)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_kept_from_the_rows_of_a_parent_alone)
+    OLD='reference->inh && (permission->requiredPerms' NEW='(permission->requiredPerms' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_kept_from_an_insert_into_a_parent)
+    OLD='reference->inh && (permission->requiredPerms & (ACL_UPDATE | ACL_DELETE)) != 0;' NEW='true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_owner_kept_from_its_own_branch)
+    OLD='return rowbranch_is_kept_by_the_extension(written_oid) && user == rowbranch_owner_of_relation(written_oid);' NEW='return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bindings_hold_a_superuser)
+    OLD='if (superuser_arg(asked_role))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bindings_hold_the_named_role_only)
+    OLD='OidIsValid(bound_role) && has_privs_of_role(asked_role, bound_role)' NEW='OidIsValid(bound_role) && asked_role == bound_role' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bindings_hold_a_member_without_the_privileges)
+    OLD='OidIsValid(bound_role) && has_privs_of_role(asked_role, bound_role)' NEW='OidIsValid(bound_role) && is_member_of_role(asked_role, bound_role)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  first_binding_decides_for_a_role_with_two)
+    OLD='			continue;
+		bound_role = role_bound_by(binding->bound);' NEW='			return has_privs_of_role(asked_role, role_bound_by(binding->bound)) ? NULL : binding;
+		bound_role = role_bound_by(binding->bound);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_truncates_any_branch)
+    OLD='		rowbranch_ask_the_bindings_about_a_truncate(lfirst_oid(cell), branch);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  bound_role_truncates_main)
+    OLD='	if (access == OAT_TRUNCATE && class_oid == RelationRelationId)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  bound_role_truncates_what_the_extension_keeps)
+    OLD='binding = binding_broken_on(GetUserId(), table_oid, branch);' NEW='binding = rowbranch_is_enabled_table(table_oid) ? binding_that_keeps(GetUserId(), branch) : NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  truncate_asked_as_the_bound_owner)
+    OLD='if (rowbranch_rows_are_truncated)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  role_held_to_two_branches_told_of_one)
+    OLD='binding_that_keeps(asked_role, kept_to) == NULL ? errmsg(' NEW='true ? errmsg(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  role_held_to_two_branches_told_where_to_call)
+    OLD='writes_the_session_branch && binding_that_keeps(asked_role, kept_to) == NULL;' NEW='writes_the_session_branch;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  role_not_told_whose_binding_holds_it)
+    OLD='return is_not_plain ? psprintf(' NEW='return false ? psprintf(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_told_that_it_has_its_own_privileges)
+    OLD='return is_not_plain ? psprintf(' NEW='return true ? psprintf(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  binding_left_to_a_name_told_as_any_other)
+    OLD='is_left_to_a_name = goes_by_name(binding->bound);' NEW='is_left_to_a_name = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_calls_what_it_is_granted)
+    OLD='	rowbranch_ask_the_bindings_about_a_call(branch_given.call);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  bound_role_prunes_a_table)
+    OLD='	rowbranch_ask_the_bindings_about_a_call("prune");
+	PreventCommandIfReadOnly("rowbranch.prune()");
+	if' NEW='	PreventCommandIfReadOnly("rowbranch.prune()");
+	if' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/prune.c ;;
+  bound_role_prunes_every_table)
+    OLD='	rowbranch_ask_the_bindings_about_a_call("prune");
+	PreventCommandIfReadOnly("rowbranch.prune()");
+	ahead' NEW='	PreventCommandIfReadOnly("rowbranch.prune()");
+	ahead' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/prune.c ;;
+  bound_role_unbinds_itself)
+    OLD=', "bind_role", "unbind_role", "unbind_role_by_name"}' NEW=', "unbind_role_by_name"}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_unbinds_itself_by_name)
+    OLD=', "unbind_role_by_name"}' NEW='}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_merges_into_any_branch)
+    OLD='{"merge_from", "resolve"}' NEW='{""}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bound_role_merges_into_no_branch)
+    OLD='!writes_the_session_branch ? NULL : branch != NULL ? branch : "main"' NEW='NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  session_on_main_taken_for_one_on_no_branch)
+    OLD='!writes_the_session_branch ? NULL : branch != NULL ? branch : "main"' NEW='!writes_the_session_branch ? NULL : branch' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  binding_not_seen_by_a_write_in_an_open_transaction)
+    OLD='!is_a_role_bound && !is_any_role_bound()' NEW='!is_a_role_bound && bindings == NIL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  binding_not_seen_by_a_truncate_in_an_open_transaction)
+    OLD='!is_any_role_bound() || is_the_extension_at_work' NEW='bindings == NIL || is_the_extension_at_work' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  binding_not_seen_by_a_call_in_an_open_transaction)
+    OLD='	if (!is_any_role_bound())
+		return;
+	binding = binding_that_keeps' NEW='	if (bindings == NIL)
+		return;
+	binding = binding_that_keeps' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  binding_not_told_to_sessions)
+    OLD='	CacheInvalidateRelcache(((TriggerData *) fcinfo->context)->tg_relation);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  binding_not_told_by_a_replica_session)
+    OLD='ALTER TABLE rowbranch.role_bindings ENABLE ALWAYS TRIGGER forget_bindings;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  bindings_of_a_new_extension_not_read)
+    OLD='OidIsValid(bindings_read_from) && relation_oid != bindings_read_from' NEW='relation_oid != bindings_read_from' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  bindings_read_from_any_table_of_that_name)
+    OLD='OidIsValid(list_oid) && is_of_the_extension(list_oid)' NEW='OidIsValid(list_oid)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  dropped_role_frees_the_one_made_again)
+    OLD='return !SearchSysCacheExists1(AUTHOID, ObjectIdGetDatum(bound->role));' NEW='return !OidIsValid(bound->role);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  other_bindings_keep_the_name_of_then)
+    in_function bind_role_body '    UPDATE rowbranch.role_bindings b SET role = rowbranch.as_bound_role(rowbranch.role_of(b.role)) WHERE NOT rowbranch.goes_by_name(b.role);
+' '' ;;
+  waiting_bindings_written_again_too)
+    in_function bind_role_body ' WHERE NOT rowbranch.goes_by_name(b.role)' '' ;;
+  binding_of_a_dropped_role_not_carried_by_pg_dump)
+    OLD="pg_extension_config_dump('rowbranch.role_bindings', '')" NEW="pg_extension_config_dump('rowbranch.role_bindings', 'WHERE NOT rowbranch.goes_by_name(role)')" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  bindings_read_by_superusers_only)
+    OLD='GRANT SELECT ON rowbranch.role_bindings TO PUBLIC;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  binding_of_a_missing_role_not_listed)
+    in_function bound_roles 'FROM rowbranch.role_bindings b' 'FROM rowbranch.role_bindings b JOIN pg_roles r ON r.oid = rowbranch.role_of(b.role)' ;;
+  waiting_binding_listed_as_one_that_holds)
+    in_function bound_roles 'rowbranch.goes_by_name(b.role)' 'false' ;;
+  binding_that_holds_listed_as_a_waiting_one)
+    in_function bound_roles 'rowbranch.goes_by_name(b.role)' 'true' ;;
+  binding_carried_under_the_name_of_then)
+    OLD='name_of_now != NULL ? name_of_now : pstrdup(bound->name_when_written)' NEW='pstrdup(bound->name_when_written)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  binding_goes_by_the_name)
+    OLD='return goes_by_name(bound) ? get_role_oid(bound->name_when_written, true) : bound->role;' NEW='return get_role_oid(bound->name_when_written, true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  binding_does_not_hold_a_role_made_after_the_restore)
+    OLD='return goes_by_name(bound) ? get_role_oid(bound->name_when_written, true) : bound->role;' NEW='return bound->role;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  restored_binding_goes_by_the_name)
+    OLD='make_bound_role(get_role_oid(name, true), name)' NEW='make_bound_role(InvalidOid, name)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  missing_role_stops_the_restore_of_all_bindings)
+    OLD='make_bound_role(get_role_oid(name, true), name)' NEW='make_bound_role(get_role_oid(name, false), name)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  role_bound_to_two_branches)
+    in_function bind_role_body '    DELETE FROM rowbranch.role_bindings b WHERE rowbranch.role_of(b.role) = bind_role_body.role;
+' '' ;;
+  role_bound_by_two_sessions_at_once)
+    in_function bind_role_body '    LOCK TABLE rowbranch.role_bindings IN SHARE ROW EXCLUSIVE MODE;
+' '' ;;
+  published_binding_not_taken_back)
+    OLD='ALTER TABLE rowbranch.role_bindings REPLICA IDENTITY FULL;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  superuser_bound)
+    in_function bind_role_body 'IF is_superuser THEN' 'IF false THEN' ;;
+  role_bound_to_a_tag)
+    in_function bind_role_body 'IF is_tag THEN' 'IF false THEN' ;;
+  role_bound_to_no_branch)
+    in_function bind_role_body 'IF is_tag IS NULL AND' 'IF false AND' ;;
+  unbinding_tells_nothing_of_a_role_not_bound)
+    in_function unbind_role_body 'IF NOT FOUND THEN' 'IF false THEN' ;;
+  unbinding_by_name_frees_a_role_that_is_held)
+    in_function unbind_role_by_name_body 'rowbranch.goes_by_name(b.role) AND ' '' ;;
+  unbinding_by_name_takes_every_waiting_binding)
+    in_function unbind_role_by_name_body ' AND b.role::text = unbind_role_by_name_body.role::text' '' ;;
+  unbinding_by_name_tells_nothing_of_a_name_none_has)
+    in_function unbind_role_by_name_body 'IF NOT FOUND THEN' 'IF false THEN' ;;
+  any_role_unbinds_by_name)
+    OLD='rowbranch.unbind_role(regrole), rowbranch.unbind_role_by_name(name), ' NEW='rowbranch.unbind_role(regrole), ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  any_role_binds)
+    OLD='rowbranch.bind_role(regrole, text), rowbranch.unbind_role(regrole), rowbranch.unbind_role_by_name(name)' NEW='rowbranch.unbind_role_by_name(name)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
