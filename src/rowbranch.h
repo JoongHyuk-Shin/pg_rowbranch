@@ -349,6 +349,7 @@ extern void rowbranch_renew_the_decisions(void);
 extern void rowbranch_note_a_write(Oid relation_oid);
 extern bool rowbranch_is_getting_values(Oid relation_oid);
 extern void rowbranch_refuse_a_write_while_values_are_given(void);
+extern void rowbranch_refuse_a_write_inside_a_rewrite(Oid relation_oid);
 extern void rowbranch_bring_in_step_behind_a_rewrite(void);
 extern void rowbranch_bring_in_step(void);
 extern void rowbranch_run_the_gate_behind(Node *statement);

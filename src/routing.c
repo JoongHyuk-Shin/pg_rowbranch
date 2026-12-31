@@ -402,6 +402,7 @@ static bool is_started_by_a_key(QueryDesc *query_desc, int eflags);
 static bool is_table_arm(RangeTblEntry *reference, int64 *planned_pin);
 static bool snapshot_shows_pin(Snapshot snapshot, int64 pin);
 static bool read_listed_branch(Snapshot snapshot, int64 *listed_pin, int32 *listed_layer, bool *is_tag);
+static void refuse_writes_of_a_branch_inside_a_rewrite(PlannedStmt *statement);
 static void refuse_writes_of_a_branch_given(PlannedStmt *statement);
 static void refuse_write_on_a_tag(void);
 static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
@@ -3586,6 +3587,8 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 	refuse_snapshot_older_than_the_rows(query_desc);
 	if (is_on_main_for_a_statement && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)
 		refuse_writes_on_main_for_a_statement(query_desc->plannedstmt);
+	if (rowbranch_rewrite.watch != NULL && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 && !is_started_by_a_key(query_desc, eflags))
+		refuse_writes_of_a_branch_inside_a_rewrite(query_desc->plannedstmt);
 	if (!claims_as_it_starts && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)
 		refuse_writes_of_a_branch_given(query_desc->plannedstmt);
 	if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))
@@ -3675,6 +3678,18 @@ refuse_writes_on_main_for_a_statement(PlannedStmt *statement)
 
 		if (rowbranch_is_enabled_table(table_oid))
 			rowbranch_refuse_a_write_on_main_for_a_statement(table_oid);
+	}
+}
+
+static void
+refuse_writes_of_a_branch_inside_a_rewrite(PlannedStmt *statement)
+{
+	foreach_int(written, statement->resultRelations)
+	{
+		Oid			relation_oid = rt_fetch(written, statement->rtable)->relid;
+
+		if (rowbranch_is_layer(relation_oid))
+			rowbranch_refuse_a_write_inside_a_rewrite(relation_oid);
 	}
 }
 

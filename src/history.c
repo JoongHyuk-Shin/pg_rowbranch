@@ -363,6 +363,7 @@ open_recording(Trigger *trigger, Relation source)
 	Recording  *recording = palloc0(sizeof(Recording));
 	Relation	history = table_open(target->history_oid, RowExclusiveLock);
 
+	rowbranch_refuse_a_write_inside_a_rewrite(RelationGetRelid(source));
 	if (!has_columns_of(history, source))
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),

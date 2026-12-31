@@ -481,6 +481,50 @@ ALTER TABLE fault ALTER COLUMN note TYPE varchar(9999) USING CASE note WHEN 'is'
 SELECT columns_not_in_step('fault');
 SELECT * FROM seen('fault') WHERE rows_seen LIKE '(4,%';
 
+\echo == a function called for a row that only a branch reads (20) or for a row of main (1), and what it writes meanwhile
+CREATE FUNCTION strike(v text, at text, run_on text, stated text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    IF v = at THEN
+        PERFORM set_config('rowbranch.branch', run_on, true);
+        EXECUTE stated;
+        PERFORM set_config('rowbranch.branch', '', true);
+    END IF;
+    RETURN v;
+END
+$$;
+CREATE TABLE holder (id integer PRIMARY KEY);
+CREATE TABLE score (id integer PRIMARY KEY, v text, note text, holder integer REFERENCES holder ON DELETE CASCADE);
+CREATE TABLE other_score (id integer PRIMARY KEY, v text);
+INSERT INTO holder VALUES (1), (2), (3);
+INSERT INTO score VALUES (1, '1', 'n', 1), (2, '2', 'n', 1);
+INSERT INTO other_score VALUES (1, 'o');
+SELECT rowbranch.enable('holder'), rowbranch.enable('score'), rowbranch.enable('other_score');
+SELECT rowbranch.create_branch('g');
+SET rowbranch.branch = 'g';
+UPDATE score SET v = '20' WHERE id = 2;
+SELECT rowbranch.create_branch('h', 'g');
+RESET rowbranch.branch;
+INSERT INTO score VALUES (3, '3', 'n', 1);
+\set VERBOSITY default
+ALTER TABLE score ALTER COLUMN v TYPE text USING strike(v, '1', 'main', 'DELETE FROM public.score WHERE id = 1');
+ALTER TABLE score ALTER COLUMN v TYPE text USING strike(v, '20', 'main', 'DELETE FROM public.score WHERE id = 1');
+\set VERBOSITY terse
+ALTER TABLE score ALTER COLUMN v TYPE text USING strike(v, '20', 'main', 'TRUNCATE public.score');
+ALTER TABLE score ALTER COLUMN v TYPE text USING strike(v, '20', 'g', 'SELECT rowbranch.merge_from(''main'')');
+ALTER TABLE score ALTER COLUMN v TYPE integer USING strike(v, '1', 'g', 'UPDATE public.score SET note = ''w'' WHERE id = 1')::integer;
+ALTER TABLE score ALTER COLUMN v TYPE text USING strike(v, '1', 'g', 'SELECT FROM public.score WHERE id = 1 FOR UPDATE');
+ALTER TABLE score ALTER COLUMN v TYPE text USING strike(v, '1', 'main', 'ALTER TABLE public.other_score ALTER COLUMN v TYPE text USING public.strike(v, ''o'', ''main'', ''DELETE FROM public.score WHERE id = 1'')');
+ALTER TABLE score ADD CONSTRAINT strikes CHECK (strike(v, '1!', 'main', 'DELETE FROM public.score WHERE id = 1') <> '');
+ALTER TABLE score ALTER COLUMN v TYPE text USING v || '!';
+ALTER TABLE score DROP CONSTRAINT strikes;
+ALTER TABLE score ALTER COLUMN v TYPE text USING strike(strike(strike(v, '1', 'main', 'UPDATE public.other_score SET v = ''w'''), '2', 'main', 'DELETE FROM public.score WHERE id = 0'), '20', 'g', 'DELETE FROM public.holder WHERE id = 3') || '?';
+SELECT id, v FROM score ORDER BY id;
+SELECT v FROM other_score;
+SET rowbranch.branch = 'g';
+SELECT id, v FROM score ORDER BY id;
+SELECT id FROM holder ORDER BY id;
+RESET rowbranch.branch;
+
 \c :home :boot
 DROP DATABASE regress_rb_rewrite;
 DROP ROLE regress_rb_keeper, regress_rb_reader;

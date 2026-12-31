@@ -131,6 +131,7 @@ static const Beside relations_beside[RELATIONS_BESIDE] = {
 };
 
 static const char write_while_values_are_given[] = "a function called while a new column of \"%s\" gets its values cannot write \"%s\"";
+static const char write_inside_a_rewrite[] = "a function called while \"%s\" is rewritten cannot write \"%s\" or lock its rows on a branch";
 
 RowbranchRewrite rowbranch_rewrite = {0};
 
@@ -140,6 +141,8 @@ static char *name_given_again(Oid index_oid);
 static bool is_noted_around_the_statement(Oid index_oid);
 static bool is_held_by_a_copy(Oid index_oid);
 static void keep_the_decisions(Rewrite *rewrite);
+static bool is_being_rewritten(Oid table_oid);
+static bool has_new_storage_under_way(Oid relation_oid);
 static void note_drawing(Oid table_oid);
 static void draw_for(RowbranchDrawing *drawing);
 static void give_what_was_drawn(Rewrite *rewrite, List *readers);
@@ -166,6 +169,7 @@ static ErrorData *run_apart(Rewrite *rewrite, List *readers, bool is_kept);
 static void bring_in_step_for(Rewrite *rewrite, List *readers);
 static bool names_a_reader(ErrorData *raised, List *readers);
 static bool is_of_a_write_while_values_are_given(ErrorData *raised);
+static bool is_of_a_write_inside_a_rewrite(ErrorData *raised);
 static void raise_for_the_reader(Rewrite *rewrite, ErrorData *raised, List *readers);
 static void tell_whose_row_it_is(ErrorData *raised, Reader *reader, Oid table_oid);
 static bool asks_the_rows_of_a_domain(Node *statement);
@@ -246,7 +250,7 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 	PG_TRY();
 	{
 		raised = run_apart(&rewrite, readers, true);
-		if (raised != NULL && rowbranch_is_of_the_server(raised))
+		if (raised != NULL && (rowbranch_is_of_the_server(raised) || is_of_a_write_inside_a_rewrite(raised)))
 			ReThrowError(raised);
 		if (raised == NULL)
 			follow(rewrite.table_oid);
@@ -475,6 +479,39 @@ rowbranch_refuse_a_write_while_values_are_given(void)
 			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 			 errmsg(write_while_values_are_given, table_name, table_name),
 			 errhint("Add the column first, and change the rows in a statement of its own.")));
+}
+
+void
+rowbranch_refuse_a_write_inside_a_rewrite(Oid relation_oid)
+{
+	for (RowbranchWatch *watch = rowbranch_rewrite.watch; watch != NULL; watch = watch->outer)
+	{
+		const char *table_name;
+
+		if ((relation_oid != watch->table_oid && relation_oid != watch->layer_oid) || !is_being_rewritten(watch->table_oid))
+			continue;
+		table_name = get_rel_name(watch->table_oid);
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg(write_inside_a_rewrite, table_name, table_name),
+				 errhint("Change the rows in a statement of its own.")));
+	}
+}
+
+static bool
+is_being_rewritten(Oid table_oid)
+{
+	bool		is_written_anew = has_new_storage_under_way(table_oid);
+
+	for (int nth = 0; nth < RELATIONS_BESIDE && !is_written_anew; nth++)
+		is_written_anew = has_new_storage_under_way(relation_beside(&relations_beside[nth], table_oid));
+	return is_written_anew;
+}
+
+static bool
+has_new_storage_under_way(Oid relation_oid)
+{
+	return OidIsValid(get_relname_relid(psprintf("pg_temp_%u", relation_oid), get_rel_namespace(relation_oid)));
 }
 
 void
@@ -1119,6 +1156,12 @@ static bool
 is_of_a_write_while_values_are_given(ErrorData *raised)
 {
 	return raised->message_id != NULL && strcmp(raised->message_id, write_while_values_are_given) == 0;
+}
+
+static bool
+is_of_a_write_inside_a_rewrite(ErrorData *raised)
+{
+	return raised->message_id != NULL && strcmp(raised->message_id, write_inside_a_rewrite) == 0;
 }
 
 static void

@@ -661,6 +661,35 @@ case "$mutation" in
     OLD='!(TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_is_a_copy(trigdata->tg_trigtuple))' NEW='!TRIGGER_FIRED_BY_INSERT(trigdata->tg_event)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   reader_of_the_key_named_for_a_write_of_a_default)
     OLD=' && !is_of_a_write_while_values_are_given(raised))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  write_inside_the_rewrite_of_main_lost)
+    OLD='is_written_anew = has_new_storage_under_way(table_oid);' NEW='is_written_anew = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  write_inside_the_rewrite_of_what_is_beside_lost)
+    OLD='nth < RELATIONS_BESIDE && !is_written_anew;' NEW='nth < 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  write_inside_the_rewrite_of_an_outer_statement_lost)
+    OLD='watch != NULL; watch = watch->outer)
+	{
+		const char *table_name;' NEW='watch != NULL; watch = NULL)
+	{
+		const char *table_name;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  write_to_another_table_inside_a_rewrite_refused)
+    OLD='if ((relation_oid != watch->table_oid && relation_oid != watch->layer_oid) || !is_being_rewritten(' NEW='if (!is_being_rewritten(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  write_after_a_rewrite_refused)
+    OLD=' || !is_being_rewritten(watch->table_oid))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  lock_on_a_branch_inside_a_rewrite_lost)
+    OLD='(relation_oid != watch->table_oid && relation_oid != watch->layer_oid)' NEW='relation_oid != watch->table_oid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  branch_named_for_a_write_inside_a_rewrite)
+    OLD='(rowbranch_is_of_the_server(raised) || is_of_a_write_inside_a_rewrite(raised))' NEW='rowbranch_is_of_the_server(raised)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  write_inside_a_rewrite_recorded)
+    OLD='	rowbranch_refuse_a_write_inside_a_rewrite(RelationGetRelid(source));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  write_on_a_branch_started_inside_a_rewrite)
+    OLD='			rowbranch_refuse_a_write_inside_a_rewrite(relation_oid);' NEW='			(void) relation_oid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  write_of_no_row_inside_a_rewrite_refused)
+    OLD='		if (rowbranch_is_layer(relation_oid))
+			rowbranch_refuse_a_write_inside_a_rewrite(' NEW='		if (true)
+			rowbranch_refuse_a_write_inside_a_rewrite(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  action_of_a_key_inside_a_rewrite_refused)
+    OLD='rowbranch_rewrite.watch != NULL && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 && !is_started_by_a_key(query_desc, eflags))' NEW='rowbranch_rewrite.watch != NULL && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   new_column_filled_twice_at_once)
     OLD='		if (drawing->is_under_way || ' NEW='		if (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   new_value_drawn_beside_other_actions)
