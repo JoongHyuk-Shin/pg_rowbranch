@@ -469,7 +469,7 @@ SELECT tried(:'gives_it_to_bob', :'points_at_the_new_one' || 'UPDATE berth SET n
 ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) ON DELETE SET NULL;
 SELECT tried(:'gives_it_to_bob', :'points_at_the_new_one' || 'DELETE FROM berth WHERE id = 2', 'main', :'of_port', :'bob_of_port') AS holder_deleted_with_set_null;
 ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) DEFERRABLE INITIALLY DEFERRED;
-SELECT tried(:'gives_it_to_bob', :'points_at_the_new_one' || 'UPDATE berth SET number = 21 WHERE id = 2', 'main', :'of_port', :'bob_of_port', :'of_port', 'merge(''port'')') AS holder_decided_first;
+SELECT tried(:'gives_it_to_bob', :'points_at_the_new_one' || 'UPDATE berth SET number = 21 WHERE id = 2', 'main', :'of_port', :'bob_of_port', 'merge(''port'')') AS holder_decided_last;
 ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) ON UPDATE CASCADE ON DELETE CASCADE;
 SET session_replication_role = replica;
 SELECT tried('DELETE FROM sailor; ' || :'hands_over', 'UPDATE sailor SET note = ''port''', 'main', :'of_port', 'merge(''port'')') AS no_key_asked;

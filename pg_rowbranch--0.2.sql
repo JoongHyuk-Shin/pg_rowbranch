@@ -4125,10 +4125,14 @@ BEGIN
         PERFORM rowbranch.hold(held.confrelid, false);
         parent_beside_a_new_holder := format(
             'SELECT p.* FROM (%s) fk CROSS JOIN LATERAL (SELECT * FROM (%s) pk WHERE %s) p'
-            ' WHERE NOT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) pk WHERE %s) h CROSS JOIN LATERAL (SELECT 1 FROM (%s) o WHERE %s AND NOT %s OFFSET 0) held_it_before)',
+            ' WHERE NOT EXISTS (SELECT 1 FROM (SELECT * FROM (%s) pk WHERE %s) h WHERE CASE WHEN EXISTS (SELECT 1 FROM (%s) o WHERE %s AND NOT %s OFFSET 0) THEN true ELSE %s END)',
             row_of_the_giver, rowbranch.rows_of_sql(held.confrelid, giver), rowbranch.same_key_values_sql(held, 'fk', 'pk'),
             rowbranch.rows_of_sql(held.confrelid, taker), rowbranch.same_key_values_sql(held, 'fk', 'pk'), rowbranch.common_point_sql(held.confrelid, compared),
-            rowbranch.key_list(held.confrelid, 'rowbranch.same_key(o.%1$I, h.%1$I)', ' AND '), rowbranch.differs_in_columns_sql(held.confrelid, held.confkey, 'o.%I', 'h.%I'));
+            rowbranch.key_list(held.confrelid, 'rowbranch.same_key(o.%1$I, h.%1$I)', ' AND '), rowbranch.differs_in_columns_sql(held.confrelid, held.confkey, 'o.%I', 'h.%I'),
+            CASE WHEN held.condeferrable
+                 THEN format('EXISTS (SELECT 1 FROM (%s) x WHERE NOT x.rb_parent_is_base AND NOT x.rb_parent_is_branch AND cardinality(x.rb_clash) IS DISTINCT FROM 0 AND %s OFFSET 0)',
+                             rowbranch.changes_sql(held.confrelid, compared, true), rowbranch.key_list(held.confrelid, 'rowbranch.same_key(x.%1$I, h.%1$I)', ' AND '))
+                 ELSE 'false' END);
         PERFORM rowbranch.refuse_children_of_another_parent(
             held, rowbranch.keep_parents(held, rowbranch.children_and_parents_sql(held, row_of_the_giver, parent_beside_a_new_holder)),
             rowbranch.rows_of_sql(tbl, taker), rowbranch.rows_of_sql(held.confrelid, taker), giver, caller,

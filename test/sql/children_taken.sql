@@ -101,6 +101,39 @@ RESET shown.hints;
 ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) ON UPDATE CASCADE;
 SELECT * FROM tried('DELETE FROM sailor WHERE id = 1;' || :'moves_cy', replace(:'gives_it_to_cy', 'DELETE FROM berth', 'UPDATE berth SET number = 11'), 'main', :'sailor_of_port', 'merge(''port'')');
 
+\echo == two rows that need each other decided first
+ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) DEFERRABLE INITIALLY DEFERRED;
+CREATE TABLE node (id integer PRIMARY KEY, code integer UNIQUE, up integer REFERENCES node (code) DEFERRABLE INITIALLY DEFERRED);
+INSERT INTO node VALUES (1, 10), (2, 20), (3, 30), (4, 40);
+SELECT rowbranch.enable('node');
+CREATE FUNCTION nodes() RETURNS text LANGUAGE sql AS $$
+    SELECT string_agg(concat_ws(' ', a.id, 'under', coalesce(b.id::text, 'code ' || a.up)), ', ' ORDER BY a.id) FROM node a LEFT JOIN node b ON b.code = a.up WHERE a.up IS NOT NULL
+$$;
+CREATE FUNCTION tried_nodes(called_on text, on_main text, on_port text, VARIADIC calls text[]) RETURNS TABLE (called text, answer text) LANGUAGE sql AS $$
+    SELECT t.called, CASE WHEN t.answer ~ '^[0-9A-Z]{5} ' THEN t.answer ELSE substr(t.answer, strpos(t.answer, '; ') + 2) END FROM tried(on_main, on_port, called_on, VARIADIC calls) t
+$$;
+CREATE OR REPLACE FUNCTION crew() RETURNS text LANGUAGE sql AS $$
+    SELECT concat_ws('; ', string_agg(concat_ws(' ', sailor.id, coalesce('of ' || boat, 'at ' || berth, 'free')), ', ' ORDER BY sailor.id), nodes()) FROM sailor LEFT JOIN berth ON number = berth
+$$;
+\set ring_of_one 'UPDATE node SET code = 3 WHERE id = 2; UPDATE node SET code = 2 WHERE id = 4; UPDATE node SET code = 1, up = 3 WHERE id = 1; UPDATE node SET code = 4, up = 2 WHERE id = 3'
+\set ring_of_the_other 'UPDATE node SET code = 2, up = 2 WHERE id = 1; UPDATE node SET code = 3, up = 3 WHERE id = 3'
+SELECT * FROM tried_nodes('port', '', :'ring_of_one', 'SELECT');
+SELECT * FROM tried_nodes('main', :'ring_of_the_other', :'ring_of_one', 'resolve(''port'', ''node'', ''{"id": 1}'', ''theirs'')', 'resolve(''port'', ''node'', ''{"id": 3}'', ''theirs'')', 'merge(''port'')', 'SET CONSTRAINTS ALL IMMEDIATE');
+SELECT * FROM tried_nodes('main', :'ring_of_the_other', :'ring_of_one', 'resolve(''port'', ''node'', ''{"id": 3}'', ''theirs'')', 'resolve(''port'', ''node'', ''{"id": 1}'', ''theirs'')', 'merge_from(''port'')', 'SET CONSTRAINTS ALL IMMEDIATE');
+SELECT * FROM tried_nodes('port', :'ring_of_one', :'ring_of_the_other', 'resolve(''main'', ''node'', ''{"id": 1}'', ''theirs'')', 'resolve(''main'', ''node'', ''{"id": 3}'', ''theirs'')', 'merge_from(''main'')', 'SET CONSTRAINTS ALL IMMEDIATE');
+\echo the row that has the value is decided the other way afterwards
+\set hands_to_bob 'DELETE FROM sailor WHERE id = 1; UPDATE sailor SET berth = 90; UPDATE berth SET number = 11 WHERE id = 1; UPDATE berth SET number = 10 WHERE id = 2;'
+\set hands_to_cy 'UPDATE sailor SET berth = 90; UPDATE berth SET number = 11 WHERE id = 1; UPDATE berth SET number = 21 WHERE id = 2; UPDATE berth SET number = 10 WHERE id = 3; UPDATE sailor SET berth = 10, note = ''of cy'' WHERE id = 1;'
+SELECT * FROM tried(:'hands_to_bob', :'hands_to_cy', 'main', :'sailor_of_port', 'resolve(''port'', ''berth'', ''{"id": 2}'', ''theirs'')', 'merge(''port'')', 'SET CONSTRAINTS ALL IMMEDIATE');
+SELECT * FROM tried(:'hands_to_bob' || :'moves_cy', :'hands_to_cy', 'main', :'sailor_of_port', 'resolve(''port'', ''berth'', ''{"id": 2}'', ''mine'')', :'keep_cy', 'merge(''port'')');
+\echo a row in no conflict has the value
+SELECT * FROM tried(:'hands_to_bob' || 'UPDATE berth SET boat = ''zoe of main'' WHERE id = 9', replace(:'hands_to_cy', 'number = 21 WHERE', 'boat = ''bob of port'' WHERE') || 'UPDATE berth SET boat = ''zoe of port'' WHERE id = 9', 'main', :'sailor_of_port');
+SELECT * FROM tried('UPDATE sailor SET note = ''of ann'' WHERE id = 1', 'DELETE FROM sailor WHERE id = 1; UPDATE berth SET number = 11 WHERE id = 1; INSERT INTO berth VALUES (5, 10, ''eve'')', 'port', :'sailor_of_main');
+\echo a key that starts immediate can be deferred too
+ALTER TABLE sailor ALTER CONSTRAINT sailor_berth_fkey DEFERRABLE INITIALLY IMMEDIATE;
+SELECT * FROM tried('UPDATE sailor SET note = ''of ann'' WHERE id = 1; UPDATE berth SET boat = ''cy of main'' WHERE id = 3', 'DELETE FROM sailor WHERE id = 1; UPDATE berth SET number = 11 WHERE id = 1; UPDATE berth SET number = 10, boat = ''cy of port'' WHERE id = 3', 'port', :'sailor_of_main');
+ALTER TABLE sailor ALTER CONSTRAINT sailor_berth_fkey DEFERRABLE INITIALLY DEFERRED;
+
 \pset format aligned
 \pset tuples_only off
 \pset fieldsep '|'

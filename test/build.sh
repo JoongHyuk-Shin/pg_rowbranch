@@ -5800,6 +5800,18 @@ BEGIN
     in_function take_from_source ', way_on => way_on_of[nth]' '' ;;
   parents_of_the_children_taken_read_whole)
     in_function parent_of_a_child_sql ' OFFSET 0' '' ;;
+  two_rows_that_need_each_other_not_decided)
+    in_function refuse_the_row_for_another_parent 'CASE WHEN held.condeferrable' 'CASE WHEN false' ;;
+  holder_in_conflict_decided_later_for_a_key_checked_at_once)
+    in_function refuse_the_row_for_another_parent 'CASE WHEN held.condeferrable' 'CASE WHEN true' ;;
+  holder_in_no_conflict_left_to_the_merge)
+    in_function refuse_the_row_for_another_parent 'WHERE NOT x.rb_parent_is_base AND NOT x.rb_parent_is_branch AND cardinality(x.rb_clash) IS DISTINCT FROM 0 AND %s' 'WHERE %s' ;;
+  any_conflict_leaves_a_holder_to_the_merge)
+    in_function refuse_the_row_for_another_parent "rowbranch.key_list(held.confrelid, 'rowbranch.same_key(x.%1\$I, h.%1\$I)', ' AND ')" "'true'" ;;
+  holder_that_the_branch_alone_made_left_to_the_merge)
+    in_function refuse_the_row_for_another_parent 'WHERE NOT x.rb_parent_is_base AND NOT' 'WHERE NOT' ;;
+  holder_in_conflict_decided_later_only_for_a_key_that_starts_deferred)
+    in_function refuse_the_row_for_another_parent 'CASE WHEN held.condeferrable' 'CASE WHEN held.condeferred' ;;
   child_taken_changed_by_another_session_not_waited_for)
     in_function take_from_branch "merged.name, caller, waits_for_others => true, way_on =>" "merged.name, caller, waits_for_others => false, way_on =>" ;;
   checks_waiting_before_a_merge_looked_for_where_they_start_deferred)
