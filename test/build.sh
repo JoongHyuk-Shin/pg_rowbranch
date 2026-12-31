@@ -5859,6 +5859,14 @@ BEGIN
     in_function refuse_a_reference_with_a_period 'JOIN rowbranch.enabled' 'LEFT JOIN rowbranch.enabled' ;;
   row_referenced_with_a_period_refused)
     in_function refuse_a_reference_with_a_period 'c.conrelid = tbl AND' '(c.conrelid = tbl OR c.confrelid = tbl) AND' ;;
+  foreign_keys_looked_for_by_merge_from_the_source_where_there_are_none)
+    in_function take_from_source 'with_keys := EXISTS (' 'with_keys := true OR EXISTS (' ;;
+  keys_that_reference_a_table_taken_not_looked_for)
+    in_function take_from_source " OR c.confrelid = ANY (changed_by_the_taker || changed_by_the_source)));" '));' ;;
+  keys_of_a_table_taken_not_looked_for)
+    in_function take_from_source '(c.conrelid = ANY (changed_by_the_taker || changed_by_the_source) OR ' '(' ;;
+  checks_waiting_looked_for_in_no_table_by_merge_from_the_source)
+    in_function take_from_source "WHERE c.contype = 'f' AND c.condeferrable" 'WHERE false' ;;
   checks_waiting_before_a_merge_looked_for_where_they_start_deferred)
     in_function merge_body "WHERE c.contype = 'f' AND c.condeferrable" "WHERE c.contype = 'f' AND c.condeferred" ;;
   keys_of_a_merged_table_to_itself_not_looked_for)

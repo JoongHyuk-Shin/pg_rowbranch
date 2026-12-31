@@ -3598,6 +3598,7 @@ DECLARE
     keeps_rows_from_the_role regclass;
     given record;
     beside record;
+    with_keys boolean;
     held pg_constraint;
     handed_over oid[] := '{}';
     children_of text[] := '{}';
@@ -3669,7 +3670,9 @@ BEGIN
     IF keeps_rows_from_the_role IS NOT NULL THEN
         PERFORM rowbranch.refuse_rows_kept_from_the_role(keeps_rows_from_the_role, format('merge_from(%L) would write or delete', taker.source));
     END IF;
-    FOR held IN SELECT * FROM rowbranch.keys_a_parent_can_hand_over(changed_by_the_taker || changed_by_the_source, changed_by_the_taker || changed_by_the_source) LOOP
+    with_keys := EXISTS (SELECT 1 FROM pg_constraint c WHERE c.contype = 'f' AND (c.conrelid = ANY (changed_by_the_taker || changed_by_the_source) OR c.confrelid = ANY (changed_by_the_taker || changed_by_the_source)));
+    FOR held IN SELECT c.* FROM (SELECT WHERE with_keys) AS asked
+                 CROSS JOIN LATERAL rowbranch.keys_a_parent_can_hand_over(changed_by_the_taker || changed_by_the_source, changed_by_the_taker || changed_by_the_source) AS c LOOP
         SELECT rowbranch.read_sql(held.conrelid, taker.pin, taker.layer, true, taker.layers_under, taker.pins_under) AS children,
                rowbranch.read_sql(held.confrelid, taker.pin, taker.layer, true, taker.layers_under, taker.pins_under) AS parents,
                rowbranch.read_sql(held.conrelid, new_pin, NULL, true, new_layers, new_pins_under) AS children_of_the_source,
@@ -3731,7 +3734,9 @@ BEGIN
     FOR storage IN SELECT * FROM rowbranch.enabled e WHERE e.relid = ANY (holding) ORDER BY e.relid LOOP
         PERFORM rowbranch.refuse_values_inherited_too(storage, new_pin, new_layer, new_layers, new_pins_under, caller, caller_path, with_deferrable_ones => true);
     END LOOP;
-    PERFORM rowbranch.refuse_keys_broken_by_taking(taker, new_pin, new_layer, new_layers, new_pins_under, changed_by_the_taker, changed_by_the_source, kept_of, caller);
+    IF with_keys THEN
+        PERFORM rowbranch.refuse_keys_broken_by_taking(taker, new_pin, new_layer, new_layers, new_pins_under, changed_by_the_taker, changed_by_the_source, kept_of, caller);
+    END IF;
     PERFORM rowbranch.refuse_children_of_another_parent(c, children_of[nth], rowbranch.read_sql(c.conrelid, new_pin, new_layer, true, new_layers, new_pins_under),
                                                         rowbranch.read_sql(c.confrelid, new_pin, new_layer, true, new_layers, new_pins_under), giver_of[nth], caller, way_on => way_on_of[nth])
        FROM generate_subscripts(handed_over, 1) AS nth JOIN pg_constraint c ON c.oid = handed_over[nth];
@@ -3745,7 +3750,9 @@ BEGIN
     UPDATE rowbranch.branch_list b
        SET pin = new_pin, layer = new_layer, layers_under = new_layers, pins_under = new_pins_under, common_pin = NULL
      WHERE b.name = take_from_source.branch;
-    PERFORM rowbranch.refuse_keys_left_to_the_commit(taker.name);
+    IF EXISTS (SELECT 1 FROM pg_constraint c WHERE c.contype = 'f' AND c.condeferrable) THEN
+        PERFORM rowbranch.refuse_keys_left_to_the_commit(taker.name);
+    END IF;
     PERFORM rowbranch.refuse_values_left_to_the_commit(taker.name);
     PERFORM rowbranch.leave_the_decisions_behind(taker.name, taker.source);
     PERFORM rowbranch.drop_what_no_branch_reads(CASE WHEN new_layer <> taker.layer THEN taker.layer || taker.layers_under ELSE taker.layers_under END,

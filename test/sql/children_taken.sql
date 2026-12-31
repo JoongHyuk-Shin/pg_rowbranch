@@ -19,6 +19,32 @@ SELECT rowbranch.merge('bay');
 ROLLBACK;
 SELECT rowbranch.merge('bay');
 
+BEGIN;
+SET LOCAL track_functions = 'all';
+SET LOCAL rowbranch.branch = 'bay';
+UPDATE buoy SET note = 'bay';
+SELECT rowbranch.merge_from('main');
+SELECT count(*) AS functions_that_look_for_foreign_keys FROM pg_stat_xact_user_functions WHERE funcname IN ('keys_a_parent_can_hand_over', 'refuse_keys_broken_by_taking');
+ROLLBACK;
+BEGIN;
+SET CONSTRAINTS ALL DEFERRED;
+SET LOCAL rowbranch.branch = 'bay';
+INSERT INTO boat VALUES (7, 77, 'of no pier');
+SELECT rowbranch.merge_from('main');
+ROLLBACK;
+CREATE TABLE plot (a integer, b integer, PRIMARY KEY (a, b));
+CREATE TABLE shed (id integer PRIMARY KEY, a integer, b integer, FOREIGN KEY (a, b) REFERENCES plot);
+INSERT INTO plot VALUES (1, 1), (1, 2), (2, 1);
+INSERT INTO shed VALUES (1, 1, 1);
+SELECT rowbranch.enable('plot'), rowbranch.enable('shed'), rowbranch.create_branch('yard');
+SET rowbranch.branch = 'yard';
+UPDATE shed SET b = 2;
+SELECT rowbranch.merge_from('main');
+RESET rowbranch.branch;
+UPDATE shed SET a = 2;
+SET rowbranch.branch = 'yard';
+SELECT rowbranch.merge_from('main');
+RESET rowbranch.branch;
 
 CREATE TABLE berth (id integer PRIMARY KEY, number integer UNIQUE, boat text);
 CREATE TABLE sailor (id integer PRIMARY KEY, berth integer DEFAULT 90 REFERENCES berth (number), note text);
@@ -399,7 +425,7 @@ SELECT rowbranch.resolve('clock', 'hand', '{"id": 1}', 'mine'), rowbranch.resolv
 SELECT rowbranch.resolve('clock', 'dial', '{"id": 4}', 'mine'), rowbranch.resolve('clock', 'dial', '{"id": 5}', 'mine');
 SELECT rowbranch.merge('clock');
 
-SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('port', 'inn', 'bay', 'tree', 'sea', 'creek', 'clock', 'strait', 'sound', 'gulf');
+SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('port', 'inn', 'bay', 'tree', 'sea', 'creek', 'clock', 'yard', 'strait', 'sound', 'gulf');
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'quay'::regnamespace);
 RESET search_path;
 SET client_min_messages = warning;
