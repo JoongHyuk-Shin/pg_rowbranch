@@ -1,0 +1,384 @@
+\set VERBOSITY terse
+SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS pg_rowbranch;
+RESET client_min_messages;
+
+CREATE TABLE address (id integer PRIMARY KEY, customer integer NOT NULL, label text, is_default boolean NOT NULL);
+CREATE UNIQUE INDEX one_default_address ON address (customer) WHERE is_default;
+CREATE UNIQUE INDEX one_label ON address (customer, lower(label));
+INSERT INTO address VALUES (1, 10, 'Home', true), (2, 10, 'Work', false);
+CREATE TABLE seat (id integer PRIMARY KEY, place integer UNIQUE, note text);
+INSERT INTO seat SELECT i, i * 10, 'row ' || i FROM generate_series(1, 5) i;
+SELECT rowbranch.enable('address'), rowbranch.enable('seat');
+SELECT rowbranch.create_branch('moving');
+SET rowbranch.branch = 'moving';
+SELECT rowbranch.create_branch('moving_more', 'moving');
+SET rowbranch.branch = 'moving_more';
+UPDATE address SET is_default = false, label = 'was home' WHERE id = 1;
+UPDATE address SET is_default = true, label = 'HOME' WHERE id = 2;
+UPDATE address SET label = 'work' WHERE id = 1;
+UPDATE seat SET place = -1 WHERE id = 1;
+UPDATE seat SET place = 10 WHERE id = 2;
+UPDATE seat SET place = 20 WHERE id = 3;
+UPDATE seat SET place = 30 WHERE id = 1;
+DELETE FROM seat WHERE id = 4;
+INSERT INTO seat VALUES (6, 40, 'takes the place of a deleted row');
+SET rowbranch.branch = 'moving';
+SELECT rowbranch.merge('moving_more');
+SELECT * FROM address ORDER BY id;
+SELECT * FROM seat ORDER BY id;
+RESET rowbranch.branch;
+UPDATE seat SET note = 'of main' WHERE id = 3;
+SELECT rowbranch.merge_from('moving');
+SELECT * FROM address ORDER BY id;
+SELECT * FROM seat ORDER BY id;
+SET rowbranch.branch = 'moving';
+UPDATE seat SET note = 'of the branch' WHERE id = 1;
+RESET rowbranch.branch;
+UPDATE seat SET place = -1 WHERE id = 1;
+UPDATE seat SET place = 30 WHERE id = 2;
+UPDATE seat SET place = 10 WHERE id = 1;
+SET rowbranch.branch = 'moving';
+SELECT rowbranch.merge_from('main');
+SELECT * FROM seat ORDER BY id;
+SET rowbranch.branch = 'moving_more';
+SELECT id, place FROM seat ORDER BY id;
+SELECT rowbranch.drop_branch('moving_more');
+RESET rowbranch.branch;
+SELECT rowbranch.merge('moving');
+UPDATE seat SET place = -1 WHERE id = 1;
+UPDATE seat SET place = 10 WHERE id = 2;
+UPDATE seat SET place = 30 WHERE id = 1;
+SET rowbranch.branch = 'moving';
+UPDATE seat SET note = 'of the branch again' WHERE id = 1;
+SELECT rowbranch.merge_from('main');
+SELECT * FROM seat ORDER BY id;
+UPDATE seat SET place = 70 WHERE id = 1;
+RESET rowbranch.branch;
+UPDATE seat SET place = 70 WHERE id = 5;
+SET rowbranch.branch = 'moving';
+SELECT rowbranch.merge_from('main');
+SELECT id, place FROM seat ORDER BY id;
+RESET rowbranch.branch;
+UPDATE seat SET place = 50 WHERE id = 5;
+SET rowbranch.branch = 'moving';
+
+UPDATE seat SET place = -1 WHERE id = 1;
+UPDATE seat SET place = 10 WHERE id = 2;
+UPDATE seat SET place = 60 WHERE id = 1;
+RESET rowbranch.branch;
+INSERT INTO seat VALUES (7, 60, 'holds the place already');
+SELECT rowbranch.merge('moving');
+SELECT id, place FROM seat ORDER BY id;
+INSERT INTO seat VALUES (8, 60, 'asked at once');
+
+DELETE FROM seat WHERE id = 7;
+SELECT rowbranch.merge('moving');
+SELECT id, place FROM seat ORDER BY id;
+
+CREATE TABLE stay (id integer PRIMARY KEY, nights int4range, EXCLUDE USING gist (nights WITH &&));
+INSERT INTO stay VALUES (1, '[1,5)'), (2, '[5,9)');
+CREATE TABLE rent (room int4range, nights int4range, note text UNIQUE, PRIMARY KEY (room, nights WITHOUT OVERLAPS));
+INSERT INTO rent VALUES ('[1,2)', '[1,5)', 'of main');
+SELECT rowbranch.enable('stay'), rowbranch.enable('rent');
+SET rowbranch.branch = 'moving';
+UPDATE rent SET note = 'of the branch';
+RESET rowbranch.branch;
+SELECT rowbranch.merge('moving');
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SELECT * FROM rent WHERE nights && '[2,3)';
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+SET rowbranch.branch = 'moving';
+UPDATE stay SET nights = '[90,91)' WHERE id = 1;
+UPDATE stay SET nights = '[1,5)' WHERE id = 2;
+UPDATE stay SET nights = '[5,9)' WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('moving');
+DO $$ BEGIN PERFORM rowbranch.merge('moving'); EXCEPTION WHEN exclusion_violation THEN INSERT INTO stay VALUES (2, '[30,31)'); END $$;
+SELECT rowbranch.drop_branch('moving');
+
+CREATE TABLE code (id integer PRIMARY KEY, code text UNIQUE, note text);
+INSERT INTO code VALUES (1, 'a'), (2, 'b'), (3, 'c');
+CREATE TABLE coded_twice (id integer PRIMARY KEY, code text REFERENCES code (code) ON UPDATE CASCADE, of_two text REFERENCES code (code) ON UPDATE CASCADE);
+CREATE TABLE coded_once (note text PRIMARY KEY, code text UNIQUE REFERENCES code (code) ON UPDATE CASCADE, of_two text REFERENCES code (code) ON UPDATE CASCADE, UNIQUE (code, of_two));
+CREATE TABLE under_coded (id integer PRIMARY KEY, code text, of_two text, FOREIGN KEY (code, of_two) REFERENCES coded_once (code, of_two) ON UPDATE CASCADE);
+CREATE TABLE plain_coded (note text, code text REFERENCES code (code) ON UPDATE CASCADE) PARTITION BY LIST (note);
+CREATE TABLE plain_coded_part PARTITION OF plain_coded DEFAULT;
+CREATE TABLE plain_once (note text, code text UNIQUE REFERENCES code (code) ON UPDATE CASCADE);
+CREATE TABLE plain_under (note text, code text REFERENCES plain_once (code) ON UPDATE CASCADE);
+CREATE FUNCTION tries_a_code() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO plain_once VALUES ('by the trigger', 'c');
+    RETURN new;
+EXCEPTION WHEN unique_violation THEN
+    RETURN new;
+END
+$$;
+CREATE TRIGGER tries_a_code BEFORE UPDATE ON plain_once FOR EACH ROW EXECUTE FUNCTION tries_a_code();
+SELECT rowbranch.enable('code'), rowbranch.enable('coded_twice'), rowbranch.enable('coded_once'), rowbranch.enable('under_coded');
+CREATE FUNCTION children() RETURNS TABLE (child text, reads text) LANGUAGE sql AS $$
+    SELECT 'coded_twice', string_agg(format('%s:%s,%s', id, code, of_two), ' ' ORDER BY id) FROM coded_twice
+    UNION ALL SELECT 'coded_once', string_agg(format('%s:%s,%s', note, code, of_two), ' ' ORDER BY note) FROM coded_once
+    UNION ALL SELECT 'under_coded', string_agg(format('%s:%s,%s', id, code, of_two), ' ' ORDER BY id) FROM under_coded
+    UNION ALL SELECT 'plain_coded', string_agg(format('%s:%s', note, code), ' ' ORDER BY note) FROM plain_coded
+    UNION ALL SELECT 'plain_once', string_agg(format('%s:%s', note, code), ' ' ORDER BY note) FROM plain_once
+    UNION ALL SELECT 'plain_under', string_agg(format('%s:%s', note, code), ' ' ORDER BY note) FROM plain_under
+$$;
+INSERT INTO coded_once VALUES ('second', 'b', 'a');
+SELECT rowbranch.create_branch('recoding');
+SET rowbranch.branch = 'recoding';
+UPDATE code SET code = 'x' WHERE id = 1;
+UPDATE code SET code = 'a' WHERE id = 2;
+UPDATE code SET code = 'b' WHERE id = 1;
+INSERT INTO coded_twice VALUES (1, 'b', 'a');
+RESET rowbranch.branch;
+INSERT INTO coded_twice VALUES (11, 'a', 'b'), (12, 'b', 'a'), (13, 'c', 'a');
+INSERT INTO coded_once VALUES ('first', 'a', 'b');
+INSERT INTO under_coded VALUES (1, 'a', 'b'), (2, 'b', 'a');
+INSERT INTO plain_coded VALUES ('first', 'a'), ('second', 'b');
+INSERT INTO plain_once VALUES ('first', 'a'), ('second', 'b'), ('third', 'c');
+INSERT INTO plain_under VALUES ('first', 'a'), ('second', 'b');
+SELECT rowbranch.merge('recoding');
+SELECT * FROM code ORDER BY id;
+SELECT * FROM children();
+DELETE FROM plain_coded;
+DELETE FROM plain_under;
+DELETE FROM plain_once;
+DELETE FROM under_coded;
+DELETE FROM coded_once;
+SELECT rowbranch.create_branch('between');
+SET rowbranch.branch = 'between';
+SELECT rowbranch.create_branch('under_between', 'between');
+INSERT INTO coded_once VALUES ('first', 'a', 'b'), ('second', 'b', 'a');
+INSERT INTO under_coded VALUES (1, 'a', 'b'), (2, 'b', 'a');
+SET rowbranch.branch = 'under_between';
+UPDATE code SET code = 'x' WHERE id = 1;
+UPDATE code SET code = 'b' WHERE id = 2;
+UPDATE code SET code = 'a' WHERE id = 1;
+SET rowbranch.branch = 'between';
+SELECT rowbranch.merge('under_between');
+SELECT * FROM children() WHERE child IN ('coded_once', 'under_coded');
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('under_between'), rowbranch.drop_branch('between'), rowbranch.drop_branch('recoding');
+
+SELECT rowbranch.create_branch('recoding');
+SET rowbranch.branch = 'recoding';
+UPDATE code SET code = 'd' WHERE id = 1;
+UPDATE code SET code = 'b' WHERE id = 2;
+UPDATE code SET note = 'written after the one that took its code' WHERE id = 1;
+UPDATE code SET code = 'e' WHERE id = 3;
+RESET rowbranch.branch;
+INSERT INTO coded_twice VALUES (14, 'b', 'a');
+CREATE TABLE plain_default (code text DEFAULT 'c' REFERENCES code (code) ON UPDATE SET DEFAULT);
+INSERT INTO plain_default VALUES ('c');
+SELECT rowbranch.merge('recoding');
+DROP TABLE plain_default;
+SELECT rowbranch.merge('recoding');
+SELECT * FROM children();
+SELECT rowbranch.drop_branch('recoding');
+DROP FUNCTION children();
+DROP FUNCTION tries_a_code() CASCADE;
+DROP TABLE plain_under, plain_once, plain_coded, under_coded, coded_once, coded_twice, code, rent, stay, seat, address;
+
+CREATE TABLE code (id integer PRIMARY KEY, code text UNIQUE, place integer UNIQUE);
+INSERT INTO code VALUES (1, 'a', 10), (2, 'b', 20), (3, 'c', 30);
+SELECT rowbranch.enable('code');
+SELECT rowbranch.create_branch('recoding');
+SET rowbranch.branch = 'recoding';
+UPDATE code SET code = 'x', place = -1 WHERE id = 1;
+UPDATE code SET code = 'a', place = 10 WHERE id = 2;
+UPDATE code SET code = 'b', place = 20 WHERE id = 1;
+RESET rowbranch.branch;
+CREATE TABLE writes_coded (id integer, code text REFERENCES code (code) ON UPDATE CASCADE);
+CREATE TABLE recoded (id integer, code text REFERENCES code (code) ON UPDATE CASCADE, place integer REFERENCES code (place) ON UPDATE CASCADE, side integer) PARTITION BY RANGE (side, code);
+CREATE TABLE coded_first PARTITION OF recoded FOR VALUES FROM (1, 'a') TO (1, 'b');
+CREATE TABLE coded_second PARTITION OF recoded FOR VALUES FROM (1, 'b') TO (2, 'a');
+CREATE TABLE coded_third PARTITION OF recoded FOR VALUES FROM (2, 'a') TO (4, 'a');
+CREATE TABLE coded_by_two (id integer, code text REFERENCES code (code) ON UPDATE CASCADE, of_two text REFERENCES code (code) ON UPDATE CASCADE, UNIQUE (code, of_two));
+CREATE TABLE under_two (id integer, code text, of_two text, FOREIGN KEY (code, of_two) REFERENCES coded_by_two (code, of_two) ON UPDATE CASCADE);
+INSERT INTO recoded VALUES (1, 'a', 10, 1), (2, 'b', 20, 1), (3, 'b', 10, 1);
+INSERT INTO coded_by_two VALUES (1, 'a', 'a'), (2, 'a', 'b'), (3, 'b', 'a'), (4, 'b', 'b');
+INSERT INTO under_two SELECT * FROM coded_by_two;
+INSERT INTO writes_coded VALUES (4, 'a'), (5, 'b');
+CREATE FUNCTION moves_coded() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN UPDATE recoded SET side = 3; RETURN new; END';
+CREATE TRIGGER writes BEFORE UPDATE ON writes_coded FOR EACH ROW EXECUTE FUNCTION moves_coded();
+SELECT rowbranch.merge('recoding');
+DROP FUNCTION moves_coded() CASCADE;
+CREATE FUNCTION writes_coded() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE recoded SET side = side;
+    INSERT INTO recoded VALUES (new.id, new.code, NULL, 3);
+    RETURN new;
+END
+$$;
+CREATE TRIGGER writes BEFORE UPDATE ON writes_coded FOR EACH ROW EXECUTE FUNCTION writes_coded();
+CREATE FUNCTION writes_below() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN UPDATE coded_by_two SET id = id WHERE id = new.id; RETURN new; END';
+CREATE TRIGGER writes AFTER UPDATE OF code, of_two ON coded_by_two FOR EACH ROW EXECUTE FUNCTION writes_below();
+SELECT rowbranch.merge('recoding');
+SELECT * FROM code ORDER BY id;
+SELECT id, code, place FROM recoded ORDER BY id;
+SELECT id, two.code, two.of_two, under.code, under.of_two FROM coded_by_two two JOIN under_two under USING (id) ORDER BY id;
+DROP FUNCTION writes_coded() CASCADE;
+DROP FUNCTION writes_below() CASCADE;
+DROP TABLE under_two, coded_by_two, recoded, writes_coded;
+CREATE TABLE coded_by_two (id integer PRIMARY KEY, code text REFERENCES code (code) ON UPDATE CASCADE, of_two text REFERENCES code (code) ON UPDATE CASCADE, UNIQUE (code, of_two));
+CREATE TABLE under_two (id integer PRIMARY KEY, code text, of_two text, FOREIGN KEY (code, of_two) REFERENCES coded_by_two (code, of_two) ON UPDATE CASCADE);
+SELECT rowbranch.enable('coded_by_two'), rowbranch.enable('under_two');
+SET rowbranch.branch = 'recoding';
+SELECT rowbranch.create_branch('recoding_more', 'recoding');
+INSERT INTO coded_by_two SELECT row_number() OVER (ORDER BY one.id, two.id), one.code, two.code FROM code one, code two WHERE one.id < 3 AND two.id < 3;
+INSERT INTO under_two SELECT * FROM coded_by_two;
+UPDATE code SET place = 11 WHERE id = 1;
+SELECT rowbranch.merge('recoding');
+SET rowbranch.branch = 'recoding_more';
+UPDATE code SET code = 'x' WHERE id = 1;
+UPDATE code SET code = 'b' WHERE id = 2;
+UPDATE code SET code = 'a' WHERE id = 1;
+SET rowbranch.branch = 'recoding';
+SELECT count(*) FROM rowbranch.conflicts_from('recoding_more');
+SELECT rowbranch.merge('recoding_more');
+SELECT * FROM code ORDER BY id;
+SELECT id, two.code, two.of_two, under.code, under.of_two FROM coded_by_two two JOIN under_two under USING (id) ORDER BY id;
+RESET rowbranch.branch;
+INSERT INTO code VALUES (4, 'd', 40);
+SET rowbranch.branch = 'recoding';
+SELECT rowbranch.merge_from('main');
+SET rowbranch.branch = 'recoding_more';
+UPDATE code SET code = 'd' WHERE id = 3;
+SET rowbranch.branch = 'recoding';
+SELECT rowbranch.merge('recoding_more');
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('recoding_more'), rowbranch.drop_branch('recoding');
+DROP TABLE under_two, coded_by_two, code;
+CREATE TABLE code (id integer PRIMARY KEY, code text UNIQUE);
+INSERT INTO code VALUES (1, 'a'), (2, 'b');
+SELECT rowbranch.enable('code');
+SELECT rowbranch.create_branch('recoding');
+SET rowbranch.branch = 'recoding';
+UPDATE code SET code = 'x' WHERE id = 1;
+UPDATE code SET code = 'a' WHERE id = 2;
+UPDATE code SET code = 'b' WHERE id = 1;
+RESET rowbranch.branch;
+CREATE TABLE coded_apart (code text REFERENCES code (code) ON UPDATE CASCADE, line integer, UNIQUE (code, line)) PARTITION BY LIST (code);
+CREATE TABLE coded_a PARTITION OF coded_apart FOR VALUES IN ('a');
+CREATE TABLE coded_b PARTITION OF coded_apart FOR VALUES IN ('b');
+CREATE TABLE under_apart (code text, line integer, FOREIGN KEY (code, line) REFERENCES coded_apart (code, line) ON UPDATE CASCADE);
+INSERT INTO coded_apart VALUES ('a', 1), ('b', 2);
+INSERT INTO under_apart VALUES ('a', 1), ('b', 2);
+SELECT rowbranch.merge('recoding');
+DROP TABLE under_apart;
+SELECT rowbranch.merge('recoding');
+SELECT * FROM coded_apart ORDER BY line;
+SELECT rowbranch.drop_branch('recoding');
+DROP TABLE coded_apart, code;
+
+CREATE TABLE code (id integer PRIMARY KEY, code text UNIQUE, note text);
+CREATE TABLE coded_here (id integer PRIMARY KEY, code text UNIQUE REFERENCES code (code) ON UPDATE CASCADE, moves integer DEFAULT 0);
+CREATE FUNCTION counts_moves() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN new.moves := new.moves + 1; RETURN new; END';
+CREATE TRIGGER counts_moves BEFORE UPDATE ON coded_here FOR EACH ROW EXECUTE FUNCTION counts_moves();
+INSERT INTO code VALUES (1, 'a'), (2, 'b');
+SELECT rowbranch.enable('code'), rowbranch.enable('coded_here');
+SELECT rowbranch.create_branch('recoding');
+SET rowbranch.branch = 'recoding';
+UPDATE code SET note = 'of the branch' WHERE id = 1;
+INSERT INTO coded_here VALUES (1, 'a');
+RESET rowbranch.branch;
+UPDATE code SET code = 'x' WHERE id = 1;
+UPDATE code SET code = 'a' WHERE id = 2;
+UPDATE code SET code = 'b' WHERE id = 1;
+SET rowbranch.branch = 'recoding';
+SELECT rowbranch.merge_from('main');
+SELECT code.id, code, coded.id AS coded FROM code LEFT JOIN coded_here AS coded USING (code) ORDER BY code.id;
+DELETE FROM coded_here;
+SELECT rowbranch.merge_from('main');
+UPDATE code SET code = 'x' WHERE id = 1;
+UPDATE code SET code = 'b' WHERE id = 2;
+UPDATE code SET code = 'a' WHERE id = 1;
+RESET rowbranch.branch;
+INSERT INTO coded_here VALUES (1, 'b'), (2, 'a');
+SELECT rowbranch.merge('recoding');
+SELECT code.id, code, coded.id AS coded, moves FROM code JOIN coded_here AS coded USING (code) ORDER BY code.id;
+SELECT rowbranch.drop_branch('recoding');
+DROP TABLE coded_here, code;
+DROP FUNCTION counts_moves();
+
+CREATE TABLE stool (id integer PRIMARY KEY, place integer UNIQUE);
+INSERT INTO stool VALUES (1, 10), (2, 20);
+SELECT rowbranch.enable('stool');
+SELECT rowbranch.create_branch('moving');
+SELECT rowbranch.create_branch('moving_more', 'moving');
+INSERT INTO stool VALUES (3, 30);
+SET rowbranch.branch = 'moving';
+SELECT rowbranch.merge_from('main');
+SET rowbranch.branch = 'moving_more';
+UPDATE stool SET place = 30 WHERE id = 1;
+SET rowbranch.branch = 'moving';
+SELECT rowbranch.merge('moving_more');
+SELECT * FROM stool ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('moving_more'), rowbranch.drop_branch('moving');
+DROP TABLE stool;
+
+CREATE TABLE cart (id integer PRIMARY KEY, code text UNIQUE);
+CREATE TABLE line (id integer PRIMARY KEY, cart text REFERENCES cart (code) ON UPDATE CASCADE);
+CREATE TABLE stock (id integer PRIMARY KEY, place integer UNIQUE);
+CREATE TABLE seen (is_held boolean);
+INSERT INTO cart VALUES (1, 'a'), (2, 'b');
+INSERT INTO stock VALUES (1, 10), (2, 20);
+SELECT rowbranch.enable('cart'), rowbranch.enable('line'), rowbranch.enable('stock');
+SELECT rowbranch.create_branch('shop');
+SELECT rowbranch.create_branch('shop_more', 'shop');
+CREATE FUNCTION locks_stock() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    stock_of_the_line CURSOR FOR SELECT * FROM stock WHERE id = 1 FOR UPDATE;
+BEGIN
+    BEGIN
+        PERFORM FROM stock WHERE id = 2 FOR UPDATE;
+        PERFORM 1 / 0;
+    EXCEPTION WHEN division_by_zero THEN
+        INSERT INTO seen SELECT EXISTS (SELECT FROM pg_locks WHERE pid = pg_backend_pid() AND mode = 'RowExclusiveLock'
+                                                               AND relation = (SELECT layer FROM rowbranch.enabled WHERE relid = 'stock'::regclass));
+    END;
+    OPEN stock_of_the_line;
+    CLOSE stock_of_the_line;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER locks_stock AFTER UPDATE ON line FOR EACH ROW EXECUTE FUNCTION locks_stock();
+SET rowbranch.branch = 'shop_more';
+UPDATE cart SET code = 'x' WHERE id = 1;
+UPDATE cart SET code = 'a' WHERE id = 2;
+UPDATE cart SET code = 'b' WHERE id = 1;
+SET rowbranch.branch = 'shop';
+INSERT INTO line VALUES (1, 'a'), (2, 'b');
+SELECT rowbranch.merge('shop_more');
+SELECT * FROM seen;
+SELECT line.id, code, cart.id AS cart FROM line JOIN cart ON line.cart = code ORDER BY line.id;
+SELECT * FROM stock ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('shop_more'), rowbranch.drop_branch('shop');
+DROP TRIGGER locks_stock ON line;
+DROP TABLE seen, stock;
+
+CREATE FUNCTION asks_as_the_merge_does() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE NOTICE 'line %: %', NEW.id, ARRAY[rowbranch.was_a_child_of_the_row('cart'::regclass, '(0,0)', '0'), rowbranch.was_a_child_of_the_row(ROW(1, 8::bigint)),
+                                            rowbranch.was_a_child_of_the_row(ROW()), rowbranch.was_a_child_of_the_row(NULL::record)];
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER asks BEFORE UPDATE ON line FOR EACH ROW EXECUTE FUNCTION asks_as_the_merge_does();
+SELECT rowbranch.create_branch('shop');
+SET rowbranch.branch = 'shop';
+UPDATE cart SET code = 'x' WHERE id = 1;
+UPDATE cart SET code = 'a' WHERE id = 2;
+UPDATE cart SET code = 'b' WHERE id = 1;
+RESET rowbranch.branch;
+INSERT INTO line VALUES (1, 'a'), (2, 'b');
+SELECT rowbranch.merge('shop');
+SELECT * FROM line ORDER BY id;
+SELECT rowbranch.drop_branch('shop');
+DROP TABLE line, cart;
+DROP FUNCTION locks_stock(), asks_as_the_merge_does();

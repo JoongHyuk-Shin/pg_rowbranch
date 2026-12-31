@@ -10,6 +10,7 @@
 #include "nodes/plannodes.h"
 #include "tcop/dest.h"
 #include "tcop/utility.h"
+#include "utils/resowner.h"
 #include "utils/snapshot.h"
 
 #define LAYER_NUMBER_ATTNO 1
@@ -39,6 +40,9 @@ typedef struct RowbranchStatement
 	bool		writes_as_stated;
 	ModifyTableState *writer;
 	bool		is_of_a_merge;
+	bool		is_part_of_a_merge;
+	EState	   *estate;
+	ResourceOwner owner;
 	const char *branch_written;
 	struct RowbranchStatement *caller;
 } RowbranchStatement;
@@ -51,6 +55,7 @@ typedef enum TableReads
 } TableReads;
 
 typedef struct RowsGiven RowsGiven;
+typedef struct UniqueIndexesAskedLate UniqueIndexesAskedLate;
 
 typedef struct RowbranchRowEvent
 {
@@ -220,6 +225,12 @@ extern bool rowbranch_is_key_still_there(Relation table, TupleTableSlot *old_row
 extern void rowbranch_leave_rows_given_to_their_parents(EState *estate);
 extern void rowbranch_end_giving(RowsGiven *given_next);
 extern void rowbranch_call_key_action(TriggerData *fired, Oid function_oid);
+extern void rowbranch_note_that_values_met(void);
+extern bool rowbranch_have_values_met(void);
+extern UniqueIndexesAskedLate *rowbranch_ask_unique_indexes_late(EState *estate, bool goes_on);
+extern void rowbranch_ask_unique_indexes_at_once(UniqueIndexesAskedLate *late);
+extern void rowbranch_leave_unique_indexes_to_the_end(UniqueIndexesAskedLate *late);
+extern void rowbranch_ask_unique_indexes_again(UniqueIndexesAskedLate *late);
 extern void rowbranch_ask_no_check(ModifyTableState *writer);
 extern int	rowbranch_commands_stated(ModifyTableState *writer);
 extern TriggerData *rowbranch_fired_for_a_row(FunctionCallInfo fcinfo, const char *function_name, bool is_before);

@@ -2476,6 +2476,12 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION rowbranch.values_are_asked_about_later(tbl regclass) RETURNS boolean
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_values_are_asked_about_later';
+
+CREATE FUNCTION rowbranch.is_to_be_asked_about(tbl regclass) RETURNS boolean
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_is_to_be_asked_about';
+
 CREATE FUNCTION rowbranch.free_values_sql(tbl regclass, inherited_read text, read_for_deferrable_ones text DEFAULT NULL) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT coalesce(string_agg(format(CASE WHEN i.indisexclusion
@@ -2485,12 +2491,12 @@ LANGUAGE sql STABLE AS $$
                                            ELSE ', CASE WHEN EXISTS (SELECT 1 FROM (SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited,'
                                       ' (SELECT %1$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new'
                                       ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s)'
-                                      ' THEN rowbranch.taken_value(%4$L::regclass, (SELECT ARRAY[%5$s] FROM (SELECT rb_row.*) AS rb_one), NULL,'
+                                      ' THEN rowbranch.values_are_asked_about_later(%10$L::regclass) OR rowbranch.taken_value(%4$L::regclass, (SELECT ARRAY[%5$s] FROM (SELECT rb_row.*) AS rb_one), NULL,'
                                       ' rowbranch.key_names(%4$L::regclass, %7$s))'
                                       ' ELSE true END AS %6$I' END,
                                       rowbranch.held_values_sql(w.indexrelid, false), CASE WHEN i.indimmediate THEN inherited_read ELSE read_for_deferrable_ones END,
                                       rowbranch.same_values_sql(w.indexrelid) || CASE WHEN i.indimmediate THEN '' ELSE format(' AND NOT (%s)', rowbranch.key_list(tbl, 'rowbranch.same_key(rb_inherited.%1$I, rb_row.%1$I)', ' AND ')) END,
-                                      w.indexrelid, held.shown, w.indexrelid::text || ' ' || w.named, i.indnkeyatts, held.inherited, held.given),
+                                      w.indexrelid, held.shown, w.indexrelid::text || ' ' || w.named, i.indnkeyatts, held.inherited, held.given, tbl),
                                '' ORDER BY w.indexrelid), '')
       FROM rowbranch.enabled e
      CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
@@ -3018,6 +3024,24 @@ LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_has_run_an_action';
 CREATE FUNCTION rowbranch.refuse_children_left_behind(taker text) RETURNS void
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_refuse_children_left_behind';
 
+CREATE FUNCTION rowbranch.was_a_child_of_the_row(tbl oid, place tid, written_by xid) RETURNS boolean
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_was_a_child_of_the_row';
+
+CREATE FUNCTION rowbranch.was_a_child_of_the_row(table_and_key record) RETURNS boolean
+LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_was_a_child_by_its_key';
+
+CREATE FUNCTION rowbranch.refuse_values_inherited_too(storage rowbranch.enabled, pin bigint, layer integer, layers_under integer[], pins_under bigint[], caller oid, caller_path text, with_deferrable_ones boolean DEFAULT false) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM 1 FROM rowbranch.rows_as(caller, format(
+        'SELECT count(rb_checked) FROM (SELECT rb_row.*%s FROM (SELECT %s FROM %s l WHERE l.rb_layer = %s AND NOT l.rb_dead) AS rb_row) AS rb_checked',
+        rowbranch.free_values_sql(storage.relid, rowbranch.read_sql(storage.relid, pin, refuse_values_inherited_too.layer, false, layers_under, pins_under),
+                                  read_for_deferrable_ones => CASE WHEN with_deferrable_ones THEN rowbranch.read_sql(storage.relid, pin, refuse_values_inherited_too.layer, true, layers_under, pins_under) END),
+        rowbranch.column_list(storage.relid, 'l.%I', 'carried'), storage.layer, refuse_values_inherited_too.layer),
+        rowbranch.path_over_hidden_rows(storage.relid, caller, caller_path), false, past_policies => true) AS checked(c1 bigint);
+END
+$$;
+
 CREATE FUNCTION rowbranch.take_from_branch(branch text, call text, caller oid, caller_path text, OUT listed bigint, OUT applied bigint, OUT changed regclass[], OUT kept_of text[]) RETURNS record
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -3118,6 +3142,12 @@ BEGIN
     IF unwritable > 0 THEN
         RAISE EXCEPTION 'branch "%" changed a GENERATED ALWAYS identity column in % row(s), which rowbranch.%() does not write yet', take_from_branch.branch, unwritable, call
             USING ERRCODE = '0A000';
+    END IF;
+    IF merged.source <> 'main' THEN
+        PERFORM set_config('rowbranch.branch', 'main', true);
+        PERFORM rowbranch.refuse_values_inherited_too(e, parent.pin, parent.layer, parent.layers_under, parent.pins_under, caller, caller_path)
+           FROM rowbranch.enabled e WHERE rowbranch.is_to_be_asked_about(e.relid);
+        PERFORM set_config('rowbranch.branch', merged.source, true);
     END IF;
     PERFORM rowbranch.refuse_children_left_behind(merged.source);
     PERFORM rowbranch.refuse_children_of_another_parent(c, parents_of.children_of[nth], rowbranch.rows_of_sql(c.conrelid, merged.source), rowbranch.rows_of_sql(c.confrelid, merged.source), merged.name, caller, waits_for_others => true),
@@ -3613,18 +3643,22 @@ BEGIN
     FOR nth IN 1 .. cardinality(kept_of) LOOP
         SELECT * INTO storage FROM rowbranch.enabled e WHERE e.relid = changed_by_the_taker[nth];
         kept := kept_of[nth];
+        IF new_layer = taker.layer OR combined_of[nth] > 0 THEN
+            PERFORM 1 FROM rowbranch.rows_as(caller, format(
+                CASE WHEN new_layer = taker.layer THEN 'WITH d AS (DELETE FROM %1$s l WHERE' ELSE 'WITH d AS (UPDATE %1$s l SET rb_dead = true WHERE NOT l.rb_dead AND' END
+                || ' l.rb_layer = %2$s AND NOT EXISTS (SELECT 1 FROM %3$I x WHERE %4$s) RETURNING 1) SELECT count(*) FROM d',
+                storage.layer, taker.layer, kept, rowbranch.key_list(storage.relid, 'rowbranch.same_key(x.%1$I, l.%1$I)', ' AND ') || format(' AND %s IS NOT TRUE', holds_no_change)), caller_path, false) AS counted(c1 bigint);
+        END IF;
+        IF new_layer = taker.layer THEN
+            PERFORM rowbranch.delete_rows_of(storage.layer_history, taker.layer, but_those_that_died_now => true);
+        END IF;
         IF combined_of[nth] > 0 THEN
             PERFORM set_config('rowbranch.branch', taker.name, true);
             PERFORM rowbranch.combine_rows_of_the_branch(storage.relid, kept, is_combined, combined_of[nth], combined_columns_of[nth]::text[], taker.name, caller,
                                                          CASE WHEN rowbranch.has_index_that_looks_names_up(storage.relid) THEN rowbranch.path_over_hidden_rows(storage.relid, caller, caller_path) ELSE caller_path END);
             PERFORM set_config('rowbranch.branch', 'main', true);
         END IF;
-        IF new_layer = taker.layer THEN
-            PERFORM 1 FROM rowbranch.rows_as(caller, format(
-                'WITH d AS (DELETE FROM %1$s l WHERE l.rb_layer = %2$s AND NOT EXISTS (SELECT 1 FROM %3$I x WHERE %4$s) RETURNING 1) SELECT count(*) FROM d',
-                storage.layer, taker.layer, kept, rowbranch.key_list(storage.relid, 'rowbranch.same_key(x.%1$I, l.%1$I)', ' AND ') || format(' AND %s IS NOT TRUE', holds_no_change)), caller_path, false) AS counted(c1 bigint);
-            PERFORM rowbranch.delete_rows_of(storage.layer_history, taker.layer, but_those_that_died_now => true);
-        ELSE
+        IF new_layer <> taker.layer THEN
             PERFORM rowbranch.copy_rows(storage.layer, found.rows_kept, new_layer, caller, rowbranch.path_over_hidden_rows(storage.relid, caller, caller_path))
                FROM rowbranch.rows_as(caller, format('SELECT array_agg(l.ctid) FROM %s l WHERE l.rb_layer = %s AND EXISTS (SELECT 1 FROM %I x WHERE %s AND %s IS NOT TRUE)', storage.layer, taker.layer, kept,
                                                      rowbranch.key_list(storage.relid, 'rowbranch.same_key(x.%1$I, l.%1$I)', ' AND '), holds_no_change), caller_path, false) AS found(rows_kept tid[])
@@ -3632,12 +3666,7 @@ BEGIN
         END IF;
     END LOOP;
     FOR storage IN SELECT * FROM rowbranch.enabled e WHERE e.relid = ANY (holding) ORDER BY e.relid LOOP
-        PERFORM 1 FROM rowbranch.rows_as(caller, format(
-            'SELECT count(rb_checked) FROM (SELECT rb_row.*%s FROM (SELECT %s FROM %s l WHERE l.rb_layer = %s AND NOT l.rb_dead) AS rb_row) AS rb_checked',
-            rowbranch.free_values_sql(storage.relid, rowbranch.read_sql(storage.relid, new_pin, new_layer, false, new_layers, new_pins_under),
-                                      read_for_deferrable_ones => rowbranch.read_sql(storage.relid, new_pin, new_layer, true, new_layers, new_pins_under)),
-            rowbranch.column_list(storage.relid, 'l.%I', 'carried'), storage.layer, new_layer),
-            rowbranch.path_over_hidden_rows(storage.relid, caller, caller_path), false, past_policies => true) AS checked(c1 bigint);
+        PERFORM rowbranch.refuse_values_inherited_too(storage, new_pin, new_layer, new_layers, new_pins_under, caller, caller_path, with_deferrable_ones => true);
     END LOOP;
     PERFORM rowbranch.refuse_keys_broken_by_taking(taker, new_pin, new_layer, new_layers, new_pins_under, changed_by_the_taker, changed_by_the_source, kept_of, caller);
     PERFORM rowbranch.refuse_children_of_another_parent(c, children_of[nth], rowbranch.read_sql(c.conrelid, new_pin, new_layer, true, new_layers, new_pins_under),
@@ -4359,6 +4388,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, 
 REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_a_key_compared_by_names(regclass, oid), rowbranch.refuse_keys_compared_by_names_beside(regclass, oid, text, text, boolean, boolean, text[]), rowbranch.refuse_the_key(regclass), rowbranch.is_read_past(regclass, oid), rowbranch.columns_of_the_key(regclass), rowbranch.may_set_one_of(regclass, smallint[], smallint[], text), rowbranch.is_compared_by_names(oid), rowbranch.is_given_to_names_by(oid, oid), rowbranch.refuse_children_left_behind(text), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, jsonb, jsonb, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text, jsonb[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_rows_newer_than_the_snapshot(text, integer), rowbranch.hold(regclass, boolean), rowbranch.snapshot_is_outdated(), rowbranch.hold_changed_tables(text, boolean, boolean), rowbranch.has_rows_of(regclass, integer), rowbranch.has_rows_died_after(regclass, integer, bigint, xid8, pg_snapshot), rowbranch.is_changed_under(rowbranch.enabled, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean, boolean) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.is_to_be_asked_about(regclass), rowbranch.refuse_values_inherited_too(rowbranch.enabled, bigint, integer, integer[], bigint[], oid, text, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_in_conflict(rowbranch.branch_list, text, text, oid, text, text, regclass, jsonb, boolean), rowbranch.rows_taken_along(rowbranch.branch_list, text, text, oid, regclass[], text[], bigint, regclass[], regclass, jsonb, boolean), rowbranch.decided_rows_taken_along(rowbranch.branch_list, text, text, oid, text, bigint), rowbranch.has_kept_rows(oid, text), rowbranch.refuse_rows_that_followed_the_row(regclass, rowbranch.branch_list, text, text, text, text[], oid), rowbranch.count_changes_left_out(regclass, text, oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.answered_changes_sql(regclass, text, text, text, oid, boolean), rowbranch.computes_from_rows(regclass), rowbranch.copy_rows(regclass, tid[], integer, oid, text), rowbranch.changes_of_the_source_sql(regclass, text, rowbranch.branch_list, bigint, integer[], bigint[], text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text), rowbranch.image_of(record) FROM PUBLIC;

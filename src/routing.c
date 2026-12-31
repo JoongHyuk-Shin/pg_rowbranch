@@ -413,6 +413,7 @@ static void finish_with_the_statement_noted(QueryDesc *query_desc);
 static RowbranchStatement statement_of(QueryDesc *query_desc, RowbranchStatement *caller);
 static bool writes_a_layer(PlannedStmt *statement);
 static bool is_of_a_merge(QueryDesc *query_desc);
+static bool is_part_of_a_merge(QueryDesc *query_desc);
 static void watch_writes_of(QueryDesc *query_desc);
 static void claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void run_claims_of(QueryDesc *query_desc);
@@ -894,7 +895,8 @@ every_index_that_holds(Oid layer_oid)
 	{
 		Relation	index = index_open(index_oid, AccessShareLock);
 
-		if ((index->rd_index->indisunique || index->rd_index->indisexclusion) && index->rd_index->indimmediate)
+		if (index->rd_index->indimmediate && (index->rd_index->indisexclusion || index->rd_index->indisprimary ||
+											   (index->rd_index->indisunique && rowbranch_rows_given == NULL)))
 			holding = lappend_oid(holding, index_oid);
 		index_close(index, NoLock);
 	}
@@ -3641,10 +3643,9 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 	if (is_asked_as_of_now)
 		PopActiveSnapshot();
 	if (is_of_a_merge(query_desc))
-	{
 		rowbranch_silence_triggers(query_desc->estate);
+	if (is_part_of_a_merge(query_desc))
 		rowbranch_leave_rows_given_to_their_parents(query_desc->estate);
-	}
 	if (claims_as_it_starts)
 	{
 		run_claims_of(query_desc);
@@ -3976,6 +3977,9 @@ statement_of(QueryDesc *query_desc, RowbranchStatement *caller)
 	RowbranchStatement statement = {
 		.writes = is_on_branch() && !rowbranch_writes_are_copies ? ROWS_ARE_WRITTEN_AS_STATED : ROWS_ARE_COPIED,
 		.is_of_a_merge = is_of_a_merge(query_desc),
+		.is_part_of_a_merge = is_part_of_a_merge(query_desc),
+		.estate = estate,
+		.owner = CurrentResourceOwner,
 		.branch_written = is_on_branch() && writes_a_layer(query_desc->plannedstmt) ? MemoryContextStrdup(estate->es_query_cxt, session_branch) : NULL,
 		.caller = caller,
 	};
@@ -4001,6 +4005,14 @@ static bool
 is_of_a_merge(QueryDesc *query_desc)
 {
 	return query_desc->dest != NULL && query_desc->dest == rowbranch_destination_of_a_merge;
+}
+
+static bool
+is_part_of_a_merge(QueryDesc *query_desc)
+{
+	if (query_desc->estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)
+		return rowbranch_statement.is_part_of_a_merge;
+	return is_of_a_merge(query_desc);
 }
 
 static void
@@ -4050,9 +4062,11 @@ static void
 claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 {
 	MemoryContext caller_context = CurrentMemoryContext;
+	UniqueIndexesAskedLate *volatile late = NULL;
 
 	PG_TRY();
 	{
+		late = rowbranch_ask_unique_indexes_late(query_desc->estate, false);
 		run_claims_of(query_desc);
 		if (previous_executor_run_hook)
 			previous_executor_run_hook(query_desc, direction, count);
@@ -4063,9 +4077,11 @@ claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 					 errmsg("UPDATE of a key column from a session on branch \"%s\" cannot be stopped after " UINT64_FORMAT " rows",
 							session_branch, count)));
+		rowbranch_leave_unique_indexes_to_the_end(late);
 	}
 	PG_CATCH();
 	{
+		rowbranch_ask_unique_indexes_at_once(late);
 		raise_as_of_the_table(query_desc, caller_context);
 		PG_RE_THROW();
 	}
@@ -4386,16 +4402,20 @@ static void
 finish_with_the_errors_of_the_table(QueryDesc *query_desc)
 {
 	MemoryContext caller_context = CurrentMemoryContext;
+	UniqueIndexesAskedLate *volatile late = NULL;
 
 	PG_TRY();
 	{
+		late = rowbranch_ask_unique_indexes_late(query_desc->estate, true);
 		if (previous_executor_finish_hook)
 			previous_executor_finish_hook(query_desc);
 		else
 			standard_ExecutorFinish(query_desc);
+		rowbranch_ask_unique_indexes_again(late);
 	}
 	PG_CATCH();
 	{
+		rowbranch_ask_unique_indexes_at_once(late);
 		raise_as_of_the_table(query_desc, caller_context);
 		PG_RE_THROW();
 	}

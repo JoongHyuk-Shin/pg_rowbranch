@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `diff` and `conflicts` write the dates in ranges in the ISO style whatever `DateStyle` is, as they write all other dates.
 - The statements that `diff`, `conflicts`, `conflicts_from`, `merge`, `merge_from`, `resolve`, `history` and `drop_branch` run are not compiled with JIT, whatever `jit` is in the session.
 - Adding or validating a `CHECK` no longer asks the row a branch started from, once the branch has changed that row.
+- A merge goes through where the branch exchanged values under a unique index between rows, or gave one row's value to another.
 
 ## [0.1.2] - 2026-12-14
 

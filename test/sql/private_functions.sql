@@ -141,6 +141,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('is_policed',                  'open to every role'),
   ('is_row_of_image',             'open to every role'),
   ('is_row_shown',                'open to every role'),
+  ('is_to_be_asked_about',        'extension body only'),
   ('keep_in_step',                'trigger'),
   ('keep_in_step_ahead_of_a_branch', 'extension body only'),
   ('keep_rewrites_from_branches', 'trigger'),
@@ -190,7 +191,9 @@ SELECT listed.proname, listed.args, kind.kind
   ('take_pin',                    'extension body only'),
   ('take_pin_of_a_tag',           'extension body only'),
   ('unbind_from_table',           'extension body only'),
-  ('wait_for_a_validation',       'extension body only')
+  ('values_are_asked_about_later', 'open to every role'),
+  ('wait_for_a_validation',       'extension body only'),
+  ('was_a_child_of_the_row',      'open to every role')
   ) AS kind(proname, kind) ON kind.proname = listed.proname
  ORDER BY listed.proname, listed.args;
 

@@ -1673,9 +1673,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   constraint_that_can_be_deferred_not_asked_about_under_another_key)
     in_function layer_triggers_wanted ' OR t.tgfoid = '"'"'unique_key_recheck'"'"'::regproc' '' ;;
   constraint_that_can_be_deferred_not_asked_about_by_merge_from)
-    in_function take_from_source 'read_for_deferrable_ones => rowbranch.read_sql(storage.relid, new_pin, new_layer, true, new_layers, new_pins_under)' 'read_for_deferrable_ones => NULL' ;;
+    in_function take_from_source ', with_deferrable_ones => true' '' ;;
   deferrable_values_among_the_rows_of_the_branch_taken_by_merge_from)
-    in_function take_from_source 'read_for_deferrable_ones => rowbranch.read_sql(storage.relid, new_pin, new_layer, true,' 'read_for_deferrable_ones => rowbranch.read_sql(storage.relid, new_pin, new_layer, false,' ;;
+    in_function refuse_values_inherited_too 'refuse_values_inherited_too.layer, true, layers_under' 'refuse_values_inherited_too.layer, false, layers_under' ;;
   copy_of_a_deferrable_constraint_compares_a_domain_of_an_enum)
     sed -i 's/rd_opcintype\[place\] == ANYENUMOID)$/rd_opcintype[place] == InvalidOid)/' src/storage.c
     grep -c 'rd_opcintype\[place\] == InvalidOid)$' src/storage.c ;;
@@ -2084,7 +2084,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   pin_kept_when_the_branch_takes)
     in_function take_from_source 'SET pin = new_pin, layer' 'SET layer' ;;
   rows_of_the_source_kept_in_the_layer)
-    in_function take_from_source 'WHERE l.rb_layer = %2$s AND NOT EXISTS (SELECT 1' 'WHERE l.rb_layer = %2$s AND false AND NOT EXISTS (SELECT 1' ;;
+    in_function take_from_source ' l.rb_layer = %2$s AND NOT EXISTS (SELECT 1' ' l.rb_layer = %2$s AND false AND NOT EXISTS (SELECT 1' ;;
   rows_that_stay_left_in_the_old_layer)
     in_function take_from_source 'WHERE l.rb_layer = %s AND EXISTS (SELECT 1' 'WHERE l.rb_layer = %s AND false AND EXISTS (SELECT 1' ;;
   layer_a_branch_reads_rewritten_in_place)
@@ -2773,7 +2773,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   merges_into_main_fire_triggers)
     OLD='		rowbranch_silence_triggers(query_desc->estate);
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+' NEW='		;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merges_into_a_branch_fire_triggers)
     OLD=' && !rowbranch_statement.is_of_a_merge);
 }' NEW=');
@@ -3441,7 +3442,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_given_follow_their_old_parent)
     OLD='!is_action(function_oid) || !act_past_the_rows_given(fired)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   rows_given_on_main_follow_their_old_parent)
-    OLD='			written->ri_TrigFunctions[nth].fn_addr = act_on_the_children_there_were;
+    OLD='		written->ri_TrigFunctions[nth].fn_addr = act_on_the_children_there_were;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   no_child_follows_a_key_handed_over)
     OLD='is_done = run_action(&key, fired) == 0 || !only_asks(&key)' NEW='is_done = true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
@@ -3469,9 +3470,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   action_undone_by_a_rule_not_told)
     OLD='InvalidSnapshot, false, false, 0) != expected' NEW='InvalidSnapshot, false, false, 0) < 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   children_of_a_change_decided_against_moved)
-    OLD='if (!is_key_there && !rowbranch_rows_given->leaves_some_out)' NEW='if (!is_key_there)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+    OLD='if (!is_key_there && !rowbranch_rows_given->leaves_some_out && ' NEW='if (!is_key_there && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   children_of_a_change_decided_against_left_alone)
-    OLD='if (is_done && !is_key_there)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+    OLD='if (is_done && !is_key_there && (' NEW='if (false && (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   library_not_loaded_at_start_not_told)
     OLD='	if (shared_state == NULL)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   null_key_deleted_on_a_branch_asked)
@@ -3664,7 +3665,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='(%s, rb_died_seq DESC) WITH (deduplicate_items = off)'"'"', history_name' NEW='(%s, rb_died_seq DESC)'"'"', history_name' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   text_of_an_action_read_under_the_path_of_the_caller)
     OLD='	(void) set_config_option("search_path", "pg_catalog, pg_temp", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
-	text = action_text(key);' NEW='	text = action_text(key);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+	text = action_text(key, asked_for);' NEW='	text = action_text(key, asked_for);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   functions_of_an_action_run_under_a_fixed_path)
     OLD='rowbranch_mark_next_statement_own(true, path_of_the_caller, running_role, READS_AS_THE_ROLE);' NEW='rowbranch_mark_next_statement_own(true, NULL, running_role, READS_AS_THE_ROLE);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   action_kept_under_another_path)
@@ -3776,7 +3777,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   children_in_plain_tables_asked_of_the_branch)
     OLD='has_a_new_holder = rowbranch_is_enabled_table(trigger->tgconstrrelid) &&' NEW='has_a_new_holder =' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   children_in_partitions_not_told)
-    OLD='table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY "' NEW='"ONLY "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+    OLD='"SELECT 1 FROM %s%s x", table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY "' NEW='"SELECT 1 FROM %s%s x", "ONLY "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   value_left_behind_shown_past_the_policies)
     OLD='	if (check_enable_rls(key->form->conrelid, InvalidOid, true) == RLS_ENABLED)
 ' NEW='	if (false)
@@ -4164,7 +4165,7 @@ BEGIN
   virtual_column_of_a_row_taken_over_computed)
     in_function changes_of_the_source_sql ''"'"'rb_mine.%I'"'"', '"'"'carried'"'"'' ''"'"'rb_mine.%I'"'"', '"'"'all'"'"'' ;;
   virtual_column_of_a_row_kept_computed)
-    in_function take_from_source ''"'"'l.%I'"'"', '"'"'carried'"'"'' ''"'"'l.%I'"'"', '"'"'all'"'"'' ;;
+    in_function refuse_values_inherited_too ''"'"'l.%I'"'"', '"'"'carried'"'"'' ''"'"'l.%I'"'"', '"'"'all'"'"'' ;;
   virtual_column_shown_as_null)
     OLD='->attgenerated == kind)' NEW='->attgenerated == kind && has_every_column)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   virtual_column_computed_from_the_columns_counted_without_the_dropped)
@@ -4276,7 +4277,7 @@ BEGIN
   rows_combined_under_no_path_of_the_caller)
     in_function take_from_source 'CASE WHEN rowbranch.has_index_that_looks_names_up(storage.relid) THEN rowbranch.path_over_hidden_rows(storage.relid, caller, caller_path) ELSE caller_path END' 'rowbranch.path_over_hidden_rows(storage.relid, caller, caller_path)' ;;
   rows_checked_under_the_path_of_the_caller)
-    in_function take_from_source 'rowbranch.path_over_hidden_rows(storage.relid, caller, caller_path), false, past_policies' 'caller_path, false, past_policies' ;;
+    in_function refuse_values_inherited_too 'rowbranch.path_over_hidden_rows(storage.relid, caller, caller_path), false, past_policies' 'caller_path, false, past_policies' ;;
   temporary_types_found_by_the_expression_of_an_index)
     in_function path_over_hidden_rows 'IF EXISTS (SELECT 1 FROM pg_type t' 'IF false AND EXISTS (SELECT 1 FROM pg_type t' ;;
   every_index_refused_beside_temporary_types)
@@ -4872,6 +4873,8 @@ BEGIN
     OLD='	rowbranch_only_the_extension_body("take_pin");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   actions_run_told_without_the_body_check)
     OLD='	rowbranch_only_the_extension_body("has_run_an_action");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  tables_to_ask_about_told_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("is_to_be_asked_about");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   function_without_the_body_check_kept_from_public)
     OLD='rowbranch.image_of(record) FROM PUBLIC;' NEW='rowbranch.image_of(record), rowbranch.refuse_a_written_image(cstring) FROM PUBLIC;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   prune_deletes_versions_that_are_read)
@@ -5301,6 +5304,15 @@ BEGIN
   key_kept_of_no_table)
     OLD='		rowbranch_require_relation(table_oid);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  values_of_no_table_asked_about_later)
+    OLD='	rowbranch_require_relation(PG_GETARG_OID(0));
+	if (!rowbranch_statement' NEW='	if (!rowbranch_statement' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  no_table_told_to_be_asked_about)
+    OLD='	rowbranch_require_relation(PG_GETARG_OID(0));
+	PG_RETURN_BOOL' NEW='	PG_RETURN_BOOL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  child_looked_for_in_no_table)
+    OLD='	rowbranch_require_relation(PG_GETARG_OID(0));
+	if (children' NEW='	if (children' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   rows_copied_in_no_relation)
     OLD='	rowbranch_require_relation(PG_GETARG_OID(0));
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
@@ -5774,6 +5786,115 @@ BEGIN
     in_function decide_between "'pg_catalog, pg_temp', true) AS found(c1 jsonb, c2 boolean)" 'caller_path, true) AS found(c1 jsonb, c2 boolean)' ;;
   tables_beside_a_child_asked_for_by_resolve)
     in_function rows_in_conflict 'caller, call, asked) LOOP' 'caller, call) LOOP' ;;
+  merge_asks_unique_indexes_at_once)
+    OLD='late = rowbranch_ask_unique_indexes_late(query_desc->estate, false);' NEW='late = NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  merge_asks_no_unique_index_again)
+    OLD='if (late_index->entries_that_met_another != NIL)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  merge_asks_unique_indexes_before_its_actions)
+    OLD='if (!late->has_entries_to_ask_about)' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  trigger_under_a_merge_asks_late)
+    OLD='check == UNIQUE_CHECK_YES && rowbranch_statement.is_part_of_a_merge;' NEW='check == UNIQUE_CHECK_YES;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  merge_puts_two_entries_without_overlaps)
+    OLD=' || index->rd_index->indisexclusion' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  merge_asks_about_rows_it_replaced)
+    OLD='if (!is_row_still_there(late->table, entry->t_tid, row))' NEW='if (is_row_still_there(late->table, entry->t_tid, row) && false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  key_of_a_child_read_as_its_place)
+    OLD='	place = bytes_of(PG_GETARG_HEAPTUPLEHEADER(0));
+	PG_RETURN_BOOL' NEW='	{
+		HeapTupleHeader given = PG_GETARG_HEAPTUPLEHEADER(0);
+		bool		is_null;
+		PlaceOfARow row = {.tid = *DatumGetItemPointer(GetAttributeByNum(given, 2, &is_null))};
+
+		place = bytes_of_place(InvalidOid, &row);
+	}
+	PG_RETURN_BOOL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  indexes_asked_late_held_by_the_statement_within)
+    OLD='	CurrentResourceOwner = asked_late->owner;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  indexes_asked_late_without_the_lock_of_their_table)
+    OLD='table_open(RelationGetRelid(table), RowExclusiveLock)' NEW='table_open(RelationGetRelid(table), NoLock)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  triggers_of_an_action_held_by_the_statement_within)
+    OLD='			CurrentResourceOwner = rowbranch_statement.owner;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  indexes_asked_late_after_an_error)
+    OLD='		rowbranch_leave_unique_indexes_to_the_end(late);
+	}
+	PG_CATCH();
+	{
+		rowbranch_ask_unique_indexes_at_once(late);
+' NEW='		rowbranch_leave_unique_indexes_to_the_end(late);
+	}
+	PG_CATCH();
+	{
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  child_in_a_plain_table_moved_twice)
+    OLD='!rowbranch_have_values_met() && !rowbranch_is_enabled_table(trigger->tgconstrrelid)' NEW='!rowbranch_is_enabled_table(trigger->tgconstrrelid)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  value_no_row_took_moved_without_a_note)
+    OLD=' && !rowbranch_have_values_met())
+		return false;' NEW=')
+		return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  children_of_a_child_moved_twice)
+    OLD='if (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  children_in_partitions_not_moved)
+    OLD='"UPDATE %s%s x SET ", table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY "' NEW='"UPDATE %s%s x SET ", "ONLY "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  default_without_a_parent_left_by_an_exchange)
+    OLD=' || key.action == F_RI_FKEY_SETDEFAULT_UPD' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  children_between_two_values_asked_about)
+    OLD=' && (rowbranch_rows_given->leaves_some_out || key.action == F_RI_FKEY_SETDEFAULT_UPD)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  child_of_an_exchanged_value_moved_twice)
+    OLD='	place = bytes_of_place(InvalidOid, &row);
+	PG_RETURN_BOOL(hash_search(children->places, &place, HASH_FIND, NULL) != NULL);' NEW='	PG_RETURN_BOOL(true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  child_of_an_exchanged_value_moved_twice_on_a_branch)
+    OLD='	place = bytes_of(PG_GETARG_HEAPTUPLEHEADER(0));
+	PG_RETURN_BOOL(hash_search(children->places, &place, HASH_FIND, NULL) != NULL);' NEW='	PG_RETURN_BOOL(true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  child_of_a_parent_that_moved_twice_left_behind)
+    OLD='	MovedParent *before = moved_before(key, fired);' NEW='	MovedParent *before = moved_before(key, fired) == NULL ? NULL : NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  child_written_by_a_trigger_left_behind)
+    OLD='			row->tid = header->t_ctid;' NEW='			break;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  child_added_by_a_trigger_moved)
+    OLD='	GetActiveSnapshot()->curcid = rowbranch_rows_given->first_command;
+	if (SPI_execute' NEW='	if (SPI_execute' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  parent_written_by_a_trigger_forgotten)
+    OLD='	follow_moved_parents();
+	return' NEW='	return' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  child_the_merge_moved_between_partitions_forgotten)
+    OLD='		if (from.table_oid != to.table_oid)' NEW='		if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  parent_moved_between_partitions_not_refused)
+    OLD='	if (place == NULL && key->column_count > 1)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  child_a_trigger_moved_between_partitions_left_behind)
+    OLD='	if (!follow_row(&row))' NEW='	if (!follow_row(&row) && false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  moves_of_a_parent_by_two_keys_confused)
+    OLD='		return bytes_of_place(key->form->oid, row);' NEW='		return bytes_of_place(InvalidOid, row);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  parents_of_a_branch_confused)
+    OLD='		append_value(&bytes, value, TupleDescCompactAttr(parent->tts_tupleDescriptor, attno - 1));' NEW='		(void) value;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  child_another_session_wrote_left_behind)
+    OLD='	if (children->are_of_the_value_acted_on &&' NEW='	if (false &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  inherited_value_asked_about_at_once)
+    OLD='		PG_RETURN_BOOL(true);
+	if (given == NULL)' NEW='		PG_RETURN_BOOL(true);
+	if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  inherited_value_not_asked_about_again)
+    OLD='list_member_oid(rowbranch_rows_given->tables_to_ask_about, PG_GETARG_OID(0))' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  copy_of_an_inherited_row_meets_a_value_in_a_merge)
+    OLD=' && rowbranch_rows_given == NULL)))
+			holding' NEW=')))
+			holding' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  value_exchanged_before_the_taking_refused)
+    OLD='	if (rowbranch_writes_are_copies)
+		PG_RETURN_BOOL(true);' NEW='	if (rowbranch_writes_are_copies)
+		PG_RETURN_BOOL(false);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  value_of_two_rows_left_by_the_taking)
+    OLD='	if (!rowbranch_statement.is_part_of_a_merge)
+		PG_RETURN_BOOL(false);' NEW='	if (!rowbranch_statement.is_part_of_a_merge)
+		PG_RETURN_BOOL(true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  rows_taken_before_meet_the_taking)
+    OLD='IF new_layer = taker.layer OR combined_of[nth] > 0 THEN' NEW='IF new_layer = taker.layer THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  rows_another_branch_reads_deleted_by_the_taking)
+    in_function take_from_source 'UPDATE %1$s l SET rb_dead = true WHERE NOT l.rb_dead AND' 'DELETE FROM %1$s l WHERE' ;;
+  actions_of_a_merge_ask_unique_indexes_at_once)
+    OLD='		return rowbranch_statement.is_part_of_a_merge;' NEW='		return is_of_a_merge(query_desc);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  last_question_of_a_merge_left_for_later)
+    OLD='		return rowbranch_statement.is_part_of_a_merge;' NEW='		return is_of_a_merge(query_desc) || rowbranch_statement.is_part_of_a_merge;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

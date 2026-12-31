@@ -113,6 +113,21 @@ q -c "set rowbranch.branch = cloakroom" -c "update hook set place = 93 where id 
 beside "select from hook where id = 3 for update" "select from hook where id = 4 for update" "select from rowbranch.merge('cloakroom')" ""
 q -c "set rowbranch.branch = cloakroom" -c "update hook set place = 96 where id = 6" -c "update hook set place = 40 where id = 7"
 beside "insert into coat values (4, 40)" commit "select from rowbranch.merge('cloakroom')" "ERROR:  23503"
+q > /dev/null <<SQL
+create table code (id int primary key, code text unique);
+insert into code values (1, 'a'), (2, 'b');
+create table coded (id int primary key, code text references code (code) on update cascade, note text);
+select rowbranch.enable('code');
+set rowbranch.branch = 'b';
+select rowbranch.merge_from('main');
+update code set code = 'x' where id = 1;
+update code set code = 'a' where id = 2;
+update code set code = 'b' where id = 1;
+reset rowbranch.branch;
+insert into coded values (1, 'a'), (2, 'b');
+SQL
+beside "update coded set note = 'of the first session'" commit "select from rowbranch.merge('b')" ""
+kept=$(q -c "select string_agg(id || code || note, ',' order by id) from coded")
 dropdb "$db"
-echo "foreign_keys: a child and the delete of its parent by two sessions of a branch: wrong=$wrong orphans=$orphans children=$rows"
-if [ "$wrong" = 0 ] && [ "$orphans" = 0 ] && [ "$rows" = 4 ]; then echo "foreign_keys: PASS"; else echo "foreign_keys: FAIL"; exit 1; fi
+echo "foreign_keys: a child and the delete of its parent by two sessions of a branch: wrong=$wrong orphans=$orphans children=$rows written beside a merge: $kept"
+if [ "$wrong" = 0 ] && [ "$orphans" = 0 ] && [ "$rows" = 4 ] && [ "$kept" = "1bof the first session,2aof the first session" ]; then echo "foreign_keys: PASS"; else echo "foreign_keys: FAIL"; exit 1; fi
