@@ -102,6 +102,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define DELETE_MARK "rb_gone: the rows a DELETE on a branch marks as deleted, as named by pg_rowbranch"
 #define UPSERT_MARK "rb_upsert: the rows an INSERT ... ON CONFLICT DO UPDATE writes, as named by pg_rowbranch"
 #define MERGE_MARK "rb_merge: the rows a MERGE on a branch writes, as named by pg_rowbranch"
+#define KEY_IS_FREE_NAME "rb_key: that no inherited row holds the key of the row, as named by pg_rowbranch"
 #define ROWS_THAT_MEET " each under its own command"
 #define NEW_KEYS_MARK "rb_row: the rows an UPDATE of a key puts at their new keys, as named by pg_rowbranch"
 
@@ -141,6 +142,15 @@ typedef struct OwnStatement
 	Oid			role_to_run_as;
 	TableReads	table_reads;
 } OwnStatement;
+
+typedef struct KeyQuestion
+{
+	ExprState  *key_is_free;
+	ExprState  *constraint;
+	ResultRelInfo *written;
+	EState	   *estate;
+	bool		is_put_off;
+} KeyQuestion;
 
 typedef struct RouteContext
 {
@@ -425,6 +435,12 @@ static void compute_every_generated_column(ResultRelInfo *written, EState *estat
 static void compute_no_generated_column_of_a_deleted_row(ResultRelInfo *written, EState *estate);
 static void tell_triggers_the_columns_changed(ResultRelInfo *written, EState *estate);
 static void take_keys_from_those_who_share_them(ModifyTableState *writer, EState *estate);
+static void ask_for_the_key_after_the_constraints(ResultRelInfo *written, EState *estate);
+static void compile_the_constraints(ResultRelInfo *written, EState *estate);
+static ExprState *answered_by(ExprStateEvalFunc function, KeyQuestion *question, uint8 flags, EState *estate);
+static Datum refuse_a_null_and_then_ask_for_the_key(ExprState *asked, ExprContext *row_read, bool *is_null);
+static Datum put_the_key_question_off(ExprState *asked, ExprContext *row_read, bool *is_null);
+static Datum ask_the_constraint_and_then_the_key(ExprState *asked, ExprContext *row_read, bool *is_null);
 static bool may_change_a_key(ModifyTableState *writer, EState *estate);
 static bool takes_keys(ResultRelInfo *written);
 static bool takes_keys_of_the_rows_of(ModifyTableState *claim, EState *estate);
@@ -2098,9 +2114,10 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	context->routed_reads = lappend(context->routed_reads, linitial_node(RangeTblEntry, key_probe->rtable)->subquery);
 	key_is_free->kind = WCO_RLS_INSERT_CHECK;
 	key_is_free->relname = pstrdup(RelationGetRelationName(table));
+	key_is_free->polname = pstrdup(KEY_IS_FREE_NAME);
 	key_is_free->qual = inherits_key;
-	put->withCheckOptions = list_make1(key_is_free);
 	check_as_an_inserted_row(put, write->withCheckOptions, target_index);
+	put->withCheckOptions = lappend(put->withCheckOptions, key_is_free);
 	hold_unique_values(put, put, context);
 	carried = return_from_the_put(write, put);
 	if (tells_places)
@@ -2653,8 +2670,9 @@ add_branch_key_checks(Query *write, Query *layer_write, RouteContext *context)
 	ChangeVarNodes(inherits_key, template_target, target_index, 0);
 	key_is_free->kind = WCO_RLS_INSERT_CHECK;
 	key_is_free->relname = get_rel_name(excluded->relid);
+	key_is_free->polname = pstrdup(KEY_IS_FREE_NAME);
 	key_is_free->qual = inherits_key;
-	write->withCheckOptions = lcons(key_is_free, write->withCheckOptions);
+	write->withCheckOptions = lappend(write->withCheckOptions, key_is_free);
 	write->hasSubLinks = true;
 }
 
@@ -4174,6 +4192,7 @@ prepare_to_write(PlanState *node, EState *estate, bool is_path_of_another)
 	take_keys_from_those_who_share_them(writer, estate);
 	if (is_path_of_another && rowbranch_is_layer(RelationGetRelid(writer->resultRelInfo->ri_RelationDesc)))
 		rowbranch_compute_under_a_safe_path(writer);
+	ask_for_the_key_after_the_constraints(writer->resultRelInfo, estate);
 }
 
 static void
@@ -4187,6 +4206,95 @@ take_keys_from_those_who_share_them(ModifyTableState *writer, EState *estate)
 	written->ri_extraUpdatedCols = bms_add_member(written->ri_extraUpdatedCols, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber);
 	if (writer->operation != CMD_INSERT && rows->ExecProcNode != each_added_row_under_its_own_command)
 		rows->ExecProcNode = each_row_once_its_key_is_taken;
+}
+
+static void
+ask_for_the_key_after_the_constraints(ResultRelInfo *written, EState *estate)
+{
+	TupleConstr *constraints = RelationGetDescr(written->ri_RelationDesc)->constr;
+	ListCell   *stated;
+	ListCell   *compiled;
+
+	if (constraints == NULL)
+		return;
+	forboth(stated, written->ri_WithCheckOptions, compiled, written->ri_WithCheckOptionExprs)
+	{
+		const char *name = lfirst_node(WithCheckOption, stated)->polname;
+		KeyQuestion *question;
+		ExprState **last_constraint;
+
+		if (name == NULL || strcmp(name, KEY_IS_FREE_NAME) != 0)
+			continue;
+		question = MemoryContextAllocZero(estate->es_query_cxt, sizeof(KeyQuestion));
+		question->key_is_free = lfirst(compiled);
+		if (constraints->num_check == 0)
+		{
+			question->written = written;
+			question->estate = estate;
+			lfirst(compiled) = answered_by(refuse_a_null_and_then_ask_for_the_key, question, EEO_FLAG_IS_QUAL, estate);
+			continue;
+		}
+		compile_the_constraints(written, estate);
+		last_constraint = &written->ri_CheckConstraintExprs[constraints->num_check - 1];
+		question->constraint = *last_constraint;
+		lfirst(compiled) = answered_by(put_the_key_question_off, question, EEO_FLAG_IS_QUAL, estate);
+		*last_constraint = answered_by(ask_the_constraint_and_then_the_key, question, 0, estate);
+	}
+}
+
+static void
+compile_the_constraints(ResultRelInfo *written, EState *estate)
+{
+	Relation	layer = written->ri_RelationDesc;
+	TupleConstr *constraints = RelationGetDescr(layer)->constr;
+	MemoryContext caller_context = MemoryContextSwitchTo(estate->es_query_cxt);
+
+	written->ri_CheckConstraintExprs = palloc0_array(ExprState *, constraints->num_check);
+	for (int nth = 0; nth < constraints->num_check; nth++)
+		written->ri_CheckConstraintExprs[nth] = ExecPrepareExpr((Expr *) expand_generated_columns_in_expr(stringToNode(constraints->check[nth].ccbin), layer, 1), estate);
+	MemoryContextSwitchTo(caller_context);
+}
+
+static ExprState *
+answered_by(ExprStateEvalFunc function, KeyQuestion *question, uint8 flags, EState *estate)
+{
+	MemoryContext caller_context = MemoryContextSwitchTo(estate->es_query_cxt);
+	ExprState  *asked = makeNode(ExprState);
+
+	asked->evalfunc = function;
+	asked->evalfunc_private = question;
+	asked->flags = flags;
+	MemoryContextSwitchTo(caller_context);
+	return asked;
+}
+
+static Datum
+refuse_a_null_and_then_ask_for_the_key(ExprState *asked, ExprContext *row_read, bool *is_null)
+{
+	KeyQuestion *question = asked->evalfunc_private;
+
+	ExecConstraints(question->written, row_read->ecxt_scantuple, question->estate);
+	return ExecEvalExpr(question->key_is_free, row_read, is_null);
+}
+
+static Datum
+put_the_key_question_off(ExprState *asked, ExprContext *row_read, bool *is_null)
+{
+	((KeyQuestion *) asked->evalfunc_private)->is_put_off = true;
+	*is_null = false;
+	return BoolGetDatum(true);
+}
+
+static Datum
+ask_the_constraint_and_then_the_key(ExprState *asked, ExprContext *row_read, bool *is_null)
+{
+	KeyQuestion *question = asked->evalfunc_private;
+	Datum		is_met = ExecEvalExpr(question->constraint, row_read, is_null);
+
+	if ((!*is_null && !DatumGetBool(is_met)) || !question->is_put_off)
+		return is_met;
+	question->is_put_off = false;
+	return ExecEvalExpr(question->key_is_free, row_read, is_null);
 }
 
 static bool

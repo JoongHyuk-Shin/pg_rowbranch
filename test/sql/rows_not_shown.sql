@@ -34,7 +34,8 @@ BEGIN
         u integer UNIQUE,
         span int4range,
         noted text GENERATED ALWAYS AS (noted(email)) STORED,
-        EXCLUDE USING gist (span WITH &&)
+        EXCLUDE USING gist (span WITH &&),
+        CONSTRAINT not_enforced CHECK (n < 500) NOT ENFORCED
     );
     CREATE UNIQUE INDEX accounts_email ON accounts (noted(email));
     CREATE UNIQUE INDEX accounts_partial ON accounts (u, n) WHERE noted(email) LIKE '%n%';
@@ -101,7 +102,16 @@ INSERT INTO statements (statement) VALUES
     ('MERGE INTO accounts a USING (VALUES (2), (4), (5), (11)) v (id) ON a.id = v.id AND random() >= 0 WHEN MATCHED THEN UPDATE SET n = 5 RETURNING a.n'),
     ('SELECT id FROM accounts WHERE random() >= 0 ORDER BY id FOR UPDATE'),
     ('SELECT id FROM accounts WHERE random() >= 0 ORDER BY id FOR SHARE'),
+    ('UPDATE accounts SET id = 2, n = 6 WHERE id = 11 RETURNING id'),
+    ('UPDATE accounts SET id = 2, n = 1000 WHERE id = 11 RETURNING id'),
+    ('MERGE INTO accounts a USING (VALUES (2), (11)) v (id) ON a.id = v.id AND random() >= 0 WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT (id, email) VALUES (v.id, ''new'') RETURNING a.id'),
+    ('MERGE INTO accounts a USING (VALUES (2)) v (id) ON a.id = v.id WHEN NOT MATCHED THEN INSERT (id, owner, n) VALUES (v.id, ''regress_rb_writer'', 1000) RETURNING a.id'),
+    ('INSERT INTO accounts (id, owner, n) VALUES (2, ''regress_rb_writer'', 6) RETURNING id'),
+    ('INSERT INTO accounts (id, owner, n) VALUES (2, ''regress_rb_writer'', 1000) RETURNING id'),
+    ('INSERT INTO accounts (id, owner, n) VALUES (2, ''regress_rb_writer'', 600) RETURNING id'),
+    ('INSERT INTO accounts (id, owner, n) VALUES (60, ''regress_rb_writer'', 600) RETURNING id'),
     ('WITH taken AS (DELETE FROM accounts WHERE random() >= 0 RETURNING id) SELECT count(*) FROM taken');
+
 CREATE TABLE answers (setting text, nr integer, place text, answer text, hidden_values_given bigint);
 GRANT ALL ON answers TO PUBLIC;
 CREATE FUNCTION answer_every(setting text) RETURNS void LANGUAGE plpgsql AS $$
@@ -160,6 +170,18 @@ BEGIN
     RETURN CASE TG_OP WHEN 'DELETE' THEN OLD ELSE NEW END;
 END
 $$;
+CREATE FUNCTION times_a_part_runs(statement text) RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE
+    line text;
+    times integer := 0;
+BEGIN
+    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || statement LOOP
+        times := greatest(times, substring(line FROM 'loops=([0-9]+)')::integer);
+    END LOOP;
+    RETURN times;
+END
+$$;
+SELECT times_a_part_runs('INSERT INTO branched.accounts (id) VALUES (5) ON CONFLICT (id) DO UPDATE SET n = 5');
 CREATE TRIGGER let_through BEFORE UPDATE OR DELETE ON plain.accounts FOR EACH ROW EXECUTE FUNCTION let_through();
 CREATE TRIGGER let_through BEFORE UPDATE OR DELETE ON branched.accounts FOR EACH ROW EXECUTE FUNCTION let_through();
 SELECT given_by('DELETE FROM plain.accounts WHERE id = 5') AS on_a_plain_table, given_by('DELETE FROM branched.accounts WHERE id = 5') AS on_the_branch;
@@ -182,7 +204,48 @@ SELECT rowbranch.merge('over');
 SELECT rowbranch.merge('under');
 SELECT count(*) FROM branched.accounts;
 
+SET ROLE regress_rb_owner;
+CREATE FUNCTION make_bare(place name) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('search_path', place, true);
+    CREATE TABLE bare (id integer PRIMARY KEY, n integer NOT NULL, part integer GENERATED ALWAYS AS (nullif(n, 0)) VIRTUAL NOT NULL);
+    INSERT INTO bare VALUES (1, 1), (2, 2);
+    CREATE POLICY small ON bare TO regress_rb_writer USING (id = (SELECT max(id) FROM pg_catalog.generate_series(1, 2) id)) WITH CHECK (n < 5 OR n IS NULL);
+    ALTER TABLE bare ENABLE ROW LEVEL SECURITY;
+    GRANT ALL ON bare TO regress_rb_writer;
+END
+$$;
+CREATE FUNCTION answer_of_bare(place name, statement text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('search_path', place, true);
+    EXECUTE statement;
+    RAISE EXCEPTION 'goes through';
+EXCEPTION
+    WHEN OTHERS THEN
+        RETURN SQLERRM;
+END
+$$;
+SELECT make_bare('plain'), make_bare('branched');
+SELECT rowbranch.enable('branched.bare');
+RESET ROLE;
+SET rowbranch.branch = 'under';
+SET ROLE regress_rb_writer;
+SELECT statement, answer_of_bare('plain', statement) AS on_a_plain_table, answer_of_bare('branched', statement) AS on_the_branch
+  FROM (VALUES
+    ('INSERT INTO bare VALUES (1, 6)'),
+    ('INSERT INTO bare VALUES (1, 4)'),
+    ('INSERT INTO bare VALUES (1, NULL)'),
+    ('INSERT INTO bare VALUES (1, 0)'),
+    ('INSERT INTO bare VALUES (1, 6) ON CONFLICT DO NOTHING'),
+    ('UPDATE bare SET id = 1, n = 6'),
+    ('UPDATE bare SET id = 1, n = 4'),
+    ('UPDATE bare SET id = 1, n = NULL'),
+    ('UPDATE bare SET n = 4 WHERE random() >= 0'),
+    ('MERGE INTO bare USING (VALUES (1)) v (id) ON bare.id = v.id WHEN NOT MATCHED THEN INSERT VALUES (v.id, 6)'),
+    ('MERGE INTO bare USING (VALUES (1)) v (id) ON bare.id = v.id WHEN NOT MATCHED THEN INSERT VALUES (v.id, 4)')) AS v (statement);
+RESET ROLE;
 RESET rowbranch.branch;
+
 SELECT rowbranch.drop_branch('over');
 SELECT rowbranch.drop_branch('under');
 RESET search_path;

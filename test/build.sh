@@ -406,7 +406,7 @@ case "$mutation" in
     sed -i 's/CASE WHEN count(\*) OVER (PARTITION BY %2\$s) > 1 THEN/CASE WHEN false THEN/' pg_rowbranch--0.2.sql
     grep -c 'CASE WHEN false THEN rowbranch.taken_value(%3' pg_rowbranch--0.2.sql ;;
   row_moved_onto_an_inherited_key)
-    sed -i 's/^\tput->withCheckOptions = list_make1(key_is_free);$/\t(void) key_is_free;/' src/routing.c
+    sed -i 's/^\tput->withCheckOptions = lappend(put->withCheckOptions, key_is_free);$/\t(void) key_is_free;/' src/routing.c
     grep -c '^	(void) key_is_free;$' src/routing.c ;;
   checks_of_a_policy_left_with_the_move)
     sed -i 's/^\tcheck_as_an_inserted_row(put, write->withCheckOptions, target_index);$/\t(void) check_as_an_inserted_row;/' src/routing.c
@@ -480,7 +480,7 @@ case "$mutation" in
     sed -i 's/^\twrite->rtable = lappend(write->rtable, holder);$/\t(void) holder;/' src/routing.c
     grep -c '(void) holder;' src/routing.c ;;
   insert_over_inherited_key)
-    sed -i 's/^\twrite->withCheckOptions = lcons(key_is_free, write->withCheckOptions);$/\t(void) key_is_free;/' src/routing.c
+    sed -i 's/^\twrite->withCheckOptions = lappend(write->withCheckOptions, key_is_free);$/\t(void) key_is_free;/' src/routing.c
     grep -c '(void) key_is_free;' src/routing.c ;;
   insert_over_own_row)
     sed -i 's/ELSE rowbranch.taken_value(%7$L::regclass, .*) END'"'"'$/ELSE false END'"'"'/' pg_rowbranch--0.2.sql
@@ -6946,6 +6946,22 @@ BEGIN
     OLD='	claimed_rows->hasSubLinks |= write->hasSubLinks;
 	query_tree_walker(claimed_rows, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);' NEW='	claimed_rows->hasSubLinks |= write->hasSubLinks;
 	(void) levels;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  taken_key_told_ahead_of_the_policies_and_the_constraints)
+    OLD='	ask_for_the_key_after_the_constraints(writer->resultRelInfo, estate);' NEW='	(void) ask_for_the_key_after_the_constraints;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  taken_key_told_ahead_of_a_null)
+    OLD='	ExecConstraints(question->written, row_read->ecxt_scantuple, question->estate);' NEW='	(void) question->written;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_asked_of_a_row_that_is_changed)
+    OLD=' || !question->is_put_off)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  inserted_key_asked_ahead_of_the_policies)
+    OLD='write->withCheckOptions = lappend(write->withCheckOptions, key_is_free);' NEW='write->withCheckOptions = lcons(key_is_free, write->withCheckOptions);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  moved_key_asked_ahead_of_the_policies)
+    OLD='put->withCheckOptions = lappend(put->withCheckOptions, key_is_free);' NEW='put->withCheckOptions = lcons(key_is_free, put->withCheckOptions);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  constraint_beside_the_key_not_asked)
+    OLD='	Datum		is_met = ExecEvalExpr(question->constraint, row_read, is_null);
+' NEW='	Datum		is_met = BoolGetDatum(true);
+
+	*is_null = false;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
