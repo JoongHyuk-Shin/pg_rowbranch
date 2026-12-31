@@ -209,6 +209,7 @@ ROLLBACK;
 INSERT INTO trip VALUES (2, 11);
 SELECT rowbranch.create_tag('trip_on_main');
 SELECT rowbranch.create_branch('late');
+SELECT rowbranch.create_branch('of_w', 'w');
 DELETE FROM trip;
 SET rowbranch.branch = 'w';
 DELETE FROM trip;
@@ -216,6 +217,10 @@ ALTER TABLE town DETACH PARTITION town_2;
 SET rowbranch.branch = 'late';
 DELETE FROM trip;
 SET rowbranch.branch = 'w';
+\set VERBOSITY default
+ALTER TABLE town DETACH PARTITION town_2;
+\set VERBOSITY terse
+SELECT rowbranch.drop_branch('of_w');
 BEGIN;
 ALTER TABLE town DETACH PARTITION town_2;
 ROLLBACK;
@@ -240,6 +245,9 @@ ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
 ROLLBACK;
 DELETE FROM land WHERE id = 2;
 \set VERBOSITY default
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
+ROLLBACK;
 ALTER TABLE plain_county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
 ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
 SET rowbranch.branch = 'main';
@@ -286,6 +294,21 @@ CREATE FUNCTION turn_to_the_branch() RETURNS event_trigger LANGUAGE plpgsql AS $
 \set VERBOSITY default
 ALTER TABLE drawn_for ADD COLUMN drawn text DEFAULT writes_side();
 ALTER TABLE drawn_for ADD COLUMN drawn text DEFAULT runs('INSERT INTO drawn_for VALUES (2)');
+\echo == a write of the altered table is told as one behind another ALTER TABLE inside too
+CREATE FUNCTION alters_side_and_writes() RETURNS event_trigger LANGUAGE plpgsql SET search_path = alter_on_a_branch AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'side'::regclass AND attname = 'drawn') THEN
+        ALTER TABLE side ADD COLUMN drawn text DEFAULT parents();
+        INSERT INTO drawn_for VALUES (3);
+    END IF;
+END
+$$;
+CREATE EVENT TRIGGER alters_side_and_writes ON ddl_command_end WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION alters_side_and_writes();
+BEGIN;
+INSERT INTO side VALUES (1);
+ALTER TABLE drawn_for ADD COLUMN plain text;
+ROLLBACK;
+DROP EVENT TRIGGER alters_side_and_writes;
 \set VERBOSITY terse
 CREATE EVENT TRIGGER a_turn_to_the_branch ON ddl_command_end WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION turn_to_the_branch();
 ALTER TABLE drawn_for ADD COLUMN drawn text DEFAULT writes_side();

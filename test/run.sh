@@ -78,7 +78,7 @@ check() {
   bash "$run/src/test/checks/$1.sh" "${@:2}" || status=1
   echo "$1: took $((SECONDS - started)) s"
 }
-for name in branch_writers branches_of_branches foreign_keys conflict_targets ddl_beside_enable calls_beside_drop following_beside_ddl rows_in_key_order \
+for name in branch_writers branches_of_branches foreign_keys partitions conflict_targets ddl_beside_enable calls_beside_drop following_beside_ddl rows_in_key_order \
   vacuum_beside_a_write merge_sources prune many_databases subscriptions pg_upgrade single_user any_arguments; do
   if is_of_this_part; then check "$name"; fi
 done

@@ -1,6 +1,5 @@
 #include "postgres.h"
 
-#include "access/xact.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_type.h"
 #include "commands/tablecmds.h"
@@ -16,8 +15,6 @@ rowbranch_ask_ahead_of_a_change_of_partitions(AlterTableStmt *alter)
 	RowbranchPartitionPutOn put_on = {InvalidOid};
 	AlterTableCmd *command = linitial_node(AlterTableCmd, alter->cmds);
 
-	if (alter->objtype != OBJECT_TABLE)
-		return put_on;
 	if (command->subtype == AT_DetachPartition)
 		ask_ahead_of_a_partition_taken_off(alter, castNode(PartitionCmd, command->def)->name);
 	if (command->subtype == AT_AttachPartition)
@@ -33,7 +30,6 @@ rowbranch_ask_behind_a_partition_put_on(RowbranchPartitionPutOn put_on)
 
 	if (!OidIsValid(put_on.piece) || put_on.keys_valid_before == (Datum) 0)
 		return;
-	CommandCounterIncrement();
 	rowbranch_call_as_the_owner_of_the_schema("refuse_rows_of_a_partition_put_on", 2, argument_types, arguments);
 }
 

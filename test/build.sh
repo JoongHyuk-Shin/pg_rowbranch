@@ -2588,9 +2588,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   keys_added_later_not_followed)
     in_function is_out_of_step 'OR EXISTS (SELECT 1 FROM rowbranch.layer_triggers_out_of_step(ARRAY[storage]))' '' ;;
   keys_asked_under_an_old_snapshot)
-    OLD='    IF current_setting('"'"'transaction_isolation'"'"') NOT IN ('"'"'read committed'"'"', '"'"'read uncommitted'"'"') THEN
-        RAISE EXCEPTION '"'"'table %, enabled for branching, cannot have a foreign key' NEW='    IF false THEN
-        RAISE EXCEPTION '"'"'table %, enabled for branching, cannot have a foreign key' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    in_function refuse_rows_that_break_a_key "IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN" "IF false THEN" ;;
   taken_rows_not_asked_for_their_parents)
     OLD='        IF held.conrelid = ANY (changed_by_the_taker) THEN
 ' NEW='        IF false THEN
@@ -5256,6 +5254,18 @@ BEGIN
     OLD='table_oid == altered_by_the_statement ? 0 : errhint' NEW='true ? 0 : errhint' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   branch_named_for_a_write_refused_while_its_row_is_drawn)
     OLD=' && !rowbranch_is_of_a_write_on_main_for_a_statement(raised))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  table_of_a_key_not_locked_for_a_partition_taken_off)
+    in_function refuse_to_take_a_partition_off "EXECUTE format('LOCK TABLE %s IN SHARE MODE', held.conrelid::regclass);" "PERFORM 1;" ;;
+  new_branches_not_waited_for_by_a_partition_taken_off)
+    in_function refuse_to_take_a_partition_off "    LOCK TABLE rowbranch.branch_list IN SHARE MODE;
+" "" ;;
+  branches_of_branches_not_asked_about_a_partition_taken_off)
+    in_function refuse_to_take_a_partition_off "WHERE NOT b.is_tag" "WHERE NOT b.is_tag AND cardinality(b.layers_under) = 0" ;;
+  partition_put_on_at_an_old_snapshot_told_as_a_key_added)
+    in_function refuse_rows_of_a_partition_put_on "c.oid, format('table %s, which references table %s, enabled for branching, cannot be attached as a partition', piece::regclass, c.confrelid::regclass)" "c.oid" ;;
+  altered_table_not_told_again_behind_one_inside)
+    OLD='	altered_by_the_statement = ((BranchSetting *) extra)->altered_oid;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

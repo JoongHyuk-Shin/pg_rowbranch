@@ -447,6 +447,12 @@ SELECT rowbranch.create_branch('late');
  
 (1 row)
 
+SELECT rowbranch.create_branch('of_w', 'w');
+ create_branch 
+---------------
+ 
+(1 row)
+
 DELETE FROM trip;
 SET rowbranch.branch = 'w';
 DELETE FROM trip;
@@ -455,6 +461,17 @@ ERROR:  removing partition "town_2" violates foreign key constraint "trip_town_i
 SET rowbranch.branch = 'late';
 DELETE FROM trip;
 SET rowbranch.branch = 'w';
+\set VERBOSITY default
+ALTER TABLE town DETACH PARTITION town_2;
+ERROR:  removing partition "town_2" violates foreign key constraint "trip_town_id_fkey_2"
+DETAIL:  Branch "of_w" reads such a row.
+\set VERBOSITY terse
+SELECT rowbranch.drop_branch('of_w');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 BEGIN;
 ALTER TABLE town DETACH PARTITION town_2;
 ROLLBACK;
@@ -489,6 +506,10 @@ ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
 ROLLBACK;
 DELETE FROM land WHERE id = 2;
 \set VERBOSITY default
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
+ERROR:  table alter_on_a_branch.shire, which references table alter_on_a_branch.land, enabled for branching, cannot be attached as a partition in a transaction above READ COMMITTED
+ROLLBACK;
 ALTER TABLE plain_county ATTACH PARTITION shire FOR VALUES FROM (0) TO (10);
 ERROR:  insert or update on table "shire" violates foreign key constraint "plain_county_land_id_fkey"
 DETAIL:  Key (land_id)=(2) is not present in table "plain_land".
@@ -564,6 +585,24 @@ HINT:  Run the ALTER TABLE from a session on main, or give the function that wri
 ALTER TABLE drawn_for ADD COLUMN drawn text DEFAULT runs('INSERT INTO drawn_for VALUES (2)');
 ERROR:  "drawn_for" cannot be written inside an ALTER TABLE from a session on a branch
 DETAIL:  An ALTER TABLE runs on main, so the write would go there.
+\echo == a write of the altered table is told as one behind another ALTER TABLE inside too
+== a write of the altered table is told as one behind another ALTER TABLE inside too
+CREATE FUNCTION alters_side_and_writes() RETURNS event_trigger LANGUAGE plpgsql SET search_path = alter_on_a_branch AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'side'::regclass AND attname = 'drawn') THEN
+        ALTER TABLE side ADD COLUMN drawn text DEFAULT parents();
+        INSERT INTO drawn_for VALUES (3);
+    END IF;
+END
+$$;
+CREATE EVENT TRIGGER alters_side_and_writes ON ddl_command_end WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION alters_side_and_writes();
+BEGIN;
+INSERT INTO side VALUES (1);
+ALTER TABLE drawn_for ADD COLUMN plain text;
+ERROR:  "drawn_for" cannot be written inside an ALTER TABLE from a session on a branch
+DETAIL:  An ALTER TABLE runs on main, so the write would go there.
+ROLLBACK;
+DROP EVENT TRIGGER alters_side_and_writes;
 \set VERBOSITY terse
 CREATE EVENT TRIGGER a_turn_to_the_branch ON ddl_command_end WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION turn_to_the_branch();
 ALTER TABLE drawn_for ADD COLUMN drawn text DEFAULT writes_side();
