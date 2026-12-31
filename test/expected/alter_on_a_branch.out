@@ -326,6 +326,51 @@ SELECT id, tag FROM log ORDER BY id;
 (1 row)
 
 DROP EVENT TRIGGER write_down;
+\echo == each statement that PostgreSQL parses as an ALTER TABLE is on main, and those beside them are not
+== each statement that PostgreSQL parses as an ALTER TABLE is on main, and those beside them are not
+CREATE TABLE plain (id integer PRIMARY KEY);
+CREATE SEQUENCE numbers;
+CREATE VIEW seen AS SELECT id FROM plain;
+CREATE MATERIALIZED VIEW stored AS SELECT id FROM plain;
+CREATE TYPE pair AS (one integer);
+CREATE FOREIGN DATA WRAPPER nowhere;
+CREATE SERVER nobody FOREIGN DATA WRAPPER nowhere;
+CREATE FOREIGN TABLE far (id integer) SERVER nobody;
+CREATE TABLE told (id integer GENERATED ALWAYS AS IDENTITY, tag text, branch text);
+CREATE FUNCTION tell() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO alter_on_a_branch.told (tag, branch) VALUES (tg_tag, current_setting('rowbranch.branch')); END $$;
+CREATE EVENT TRIGGER tell ON ddl_command_end WHEN TAG IN ('ALTER TABLE', 'ALTER INDEX', 'ALTER VIEW', 'ALTER MATERIALIZED VIEW', 'ALTER FOREIGN TABLE', 'ALTER SEQUENCE', 'ALTER TYPE') EXECUTE FUNCTION tell();
+SET rowbranch.branch = 'b';
+ALTER TABLE plain SET (fillfactor = 90);
+ALTER INDEX plain_pkey SET (fillfactor = 80);
+ALTER VIEW seen SET (security_barrier);
+ALTER MATERIALIZED VIEW stored SET (fillfactor = 90);
+ALTER FOREIGN TABLE far ADD COLUMN more integer;
+ALTER SEQUENCE numbers OWNER TO CURRENT_USER;
+ALTER SEQUENCE numbers SET UNLOGGED;
+ALTER TYPE pair ADD ATTRIBUTE two integer;
+ALTER SEQUENCE numbers RESTART;
+ALTER TYPE pair OWNER TO CURRENT_USER;
+ALTER INDEX plain_pkey DEPENDS ON EXTENSION plpgsql;
+SELECT tag, branch FROM told ORDER BY id;
+           tag           | branch 
+-------------------------+--------
+ ALTER TABLE             | main
+ ALTER INDEX             | main
+ ALTER VIEW              | main
+ ALTER MATERIALIZED VIEW | main
+ ALTER FOREIGN TABLE     | main
+ ALTER SEQUENCE          | main
+ ALTER SEQUENCE          | main
+ ALTER TYPE              | main
+ ALTER SEQUENCE          | b
+ ALTER TYPE              | b
+ ALTER INDEX             | b
+(11 rows)
+
+RESET rowbranch.branch;
+DROP EVENT TRIGGER tell;
+DROP FOREIGN DATA WRAPPER nowhere CASCADE;
+NOTICE:  drop cascades to 2 other objects
 \echo == a branch set inside for the session
 == a branch set inside for the session
 SET rowbranch.branch = 'b';
@@ -556,6 +601,20 @@ SELECT count(*) AS partitions FROM pg_inherits WHERE inhparent = 'county'::regcl
           1
 (1 row)
 
+\echo == nor is a table asked about that an event trigger makes for the statement
+== nor is a table asked about that an event trigger makes for the statement
+CREATE FUNCTION makes_a_table() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN CREATE TABLE made (id integer, land_id integer); INSERT INTO made VALUES (21, 2); END $$;
+BEGIN;
+CREATE EVENT TRIGGER makes_a_table ON ddl_command_start WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION makes_a_table();
+ALTER TABLE county ATTACH PARTITION made FOR VALUES FROM (20) TO (30);
+SET LOCAL rowbranch.branch = 'w';
+SELECT id AS without_land FROM county WHERE id > 20 AND NOT EXISTS (SELECT 1 FROM land WHERE land.id = land_id);
+ without_land 
+--------------
+           21
+(1 row)
+
+ROLLBACK;
 \echo == the key of one partition is asked of every branch where it is validated
 == the key of one partition is asked of every branch where it is validated
 CREATE TABLE hamlet (id integer, land_id integer) PARTITION BY RANGE (id);
