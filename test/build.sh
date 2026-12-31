@@ -5070,8 +5070,13 @@ BEGIN
   rows_copied_for_a_role_that_is_not_there)
     OLD='if (!SearchSysCacheExists1(AUTHOID, PG_GETARG_DATUM(3)))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   row_copied_from_no_place)
-    OLD='!ItemPointerIsValid(DatumGetItemPointer(places[nth])) ||
-			' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+    OLD='!ItemPointerIsValid(place) || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  row_copied_from_a_block_that_the_copies_added)
+    OLD='>= blocks_ahead_of_the_copies' NEW='>= RelationGetNumberOfBlocks(layer_table)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  row_copied_from_past_the_last_block)
+    OLD=' || ItemPointerGetBlockNumber(place) >= blocks_ahead_of_the_copies' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  row_copied_from_the_block_behind_the_last)
+    OLD='>= blocks_ahead_of_the_copies' NEW='> blocks_ahead_of_the_copies' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

@@ -240,7 +240,7 @@ select current_user, type, is_likely, value from (
         ('smallint[]', true, '''{1}''::smallint[]'), ('smallint[]', false, '''{NULL}''::smallint[]'), ('smallint[]', false, '''{}''::smallint[]'),
         ('oid[]', true, '''{96}''::oid[]'), ('oid[]', true, '''{96,98}''::oid[]'), ('oid[]', false, '''{}''::oid[]'), ('oid[]', false, '''{NULL,96}''::oid[]'), ('oid[]', false, '''{{96,96},{96,96}}''::oid[]'), ('oid[]', false, 'null::oid[]'),
         ('oidvector', true, '''1978''::oidvector'), ('oidvector', true, '''1978 3126''::oidvector'), ('oidvector', false, '''''::oidvector'), ('oidvector', false, 'null::oidvector'),
-        ('tid[]', true, '''{"(0,1)"}''::tid[]'), ('tid[]', false, '''{}''::tid[]'), ('tid[]', false, '''{"(0,0)"}''::tid[]'), ('tid[]', false, '''{NULL}''::tid[]'), ('tid[]', false, '''{"(4294967295,65535)"}''::tid[]'), ('tid[]', false, '''{"(9999,1)"}''::tid[]'),
+        ('tid[]', true, '''{"(0,1)"}''::tid[]'), ('tid[]', false, '''{}''::tid[]'), ('tid[]', false, '''{"(0,0)"}''::tid[]'), ('tid[]', false, '''{NULL}''::tid[]'), ('tid[]', false, '''{"(4294967295,65535)"}''::tid[]'), ('tid[]', false, '''{"(9999,1)"}''::tid[]'), ('tid[]', false, '''{"(4294967295,1)"}''::tid[]'),
         ('regclass[]', true, 'array[''t'']::regclass[]'), ('regclass[]', false, '''{}''::regclass[]'), ('regclass[]', false, 'array[null, ''t'']::regclass[]'), ('regclass[]', false, 'array[0]::regclass[]'), ('regclass[]', false, 'array[''shown'']::regclass[]'),
         ('record', true, '(select t from t order by id limit 1)'), ('record', true, 'row()'), ('record', true, 'row(1, ''one''::text)'), ('record', false, 'row(''one''::text, 1)'), ('record', false, 'row(1)'), ('record', false, 'row(null::text, null::integer)'),
         ('record', false, '(select a from apart a)'), ('record', false, 'row(1, ''one'')::pair'), ('record', false, 'null::record'),
@@ -289,6 +289,8 @@ create table computed (a integer, b text, c text, d bigint generated always as (
 create table spelled (a integer, b text, c integer, d text generated always as (b || 'x') stored);
 create index apart_expression on apart ((v + 1));
 create index apart_predicate on apart (id) where v > 0;
+create table filled as select i as a, repeat('j', 40) as b from generate_series(1, 200000) i;
+drop table filled;
 create function calls.answer(statement text) returns text language plpgsql as $$
 begin
     execute statement;
@@ -349,6 +351,11 @@ insert into calls.refused values
     ('42804', $$select rowbranch.copy_generation_expression('spelled', 4, :layer, 2)$$),
     ('42809', $$select rowbranch.copy_rows('t', '{}', 2, 10, '')$$),
     ('42704', $$select rowbranch.copy_rows(:layer, '{}', 2, 4294967295, '')$$),
+    ('P0002', $$select rowbranch.copy_rows(:layer, '{"(0,0)"}', 2, 10, '')$$),
+    ('P0002', $$insert into rowbranch_storage.:layer_name (rb_layer, rb_dead, id, span) select 1, false, i, 'empty' from generate_series(100, 700) i;
+        select rowbranch.copy_rows(:layer, array(select l.ctid from rowbranch_storage.:layer_name l where l.id >= 100) || format('(%s,1)', pg_relation_size(:layer) / 8192)::tid, 1000, 10, '')$$),
+    ('P0002', $$select rowbranch.copy_rows(:layer, array[format('(%s,1)', pg_relation_size(:layer) / 8192)::tid], 2, 10, '')$$),
+    ('P0002', $$select rowbranch.copy_rows(:layer, '{"(4294967295,1)"}', 2, 10, '')$$),
     ('42804', $$select rowbranch.is_row_of_image(rowbranch.image_of(row(1, 'one'::text)), row(1, 'one'::text), '{}')$$),
     ('39P03', $$create event trigger x on ddl_command_start execute function rowbranch.keep_in_step(); set local event_triggers = on; create table made ()$$),
     ('39P01', $$create trigger x after insert on written for each row execute function rowbranch.leave_applied_row_out(); insert into written values (5)$$),

@@ -20,6 +20,7 @@
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
+#include "storage/bufmgr.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/datum.h"
@@ -699,6 +700,7 @@ rowbranch_copy_rows(PG_FUNCTION_ARGS)
 	int			settings_level = NewGUCNestLevel();
 	Datum	   *places;
 	int			place_count;
+	BlockNumber blocks_ahead_of_the_copies;
 	Oid			owner;
 	int			security_context;
 	Recording  *recording;
@@ -719,11 +721,16 @@ rowbranch_copy_rows(PG_FUNCTION_ARGS)
 	(void) set_config_option("search_path", text_to_cstring(PG_GETARG_TEXT_PP(4)), PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 	ExecOpenIndices(layer_info, false);
 	recording = open_recording(history_trigger_of(layer_table), layer_table);
+	blocks_ahead_of_the_copies = RelationGetNumberOfBlocks(layer_table);
 	for (int nth = 0; nth < place_count; nth++)
 	{
-		if (!ItemPointerIsValid(DatumGetItemPointer(places[nth])) ||
-			!table_tuple_fetch_row_version(layer_table, DatumGetItemPointer(places[nth]), SnapshotAny, kept))
-			elog(ERROR, "a row to copy is gone from \"%s\"", RelationGetRelationName(layer_table));
+		ItemPointer place = DatumGetItemPointer(places[nth]);
+
+		if (!ItemPointerIsValid(place) || ItemPointerGetBlockNumber(place) >= blocks_ahead_of_the_copies ||
+			!table_tuple_fetch_row_version(layer_table, place, SnapshotAny, kept))
+			ereport(ERROR,
+					(errcode(ERRCODE_NO_DATA_FOUND),
+					 errmsg("a row to copy is gone from \"%s\"", RelationGetRelationName(layer_table))));
 		copy_row(recording, layer_info, estate, kept, copied, PG_GETARG_DATUM(2));
 	}
 	close_recording(recording);
