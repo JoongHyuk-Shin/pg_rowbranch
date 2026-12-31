@@ -233,6 +233,56 @@ INSERT INTO only_on_b VALUES (1);
 RESET rowbranch.branch;
 ALTER TABLE only_on_b ADD COLUMN made integer DEFAULT makes_a_table();
 
+\echo == a default that writes, once the rows of main have their values and the key of a branch gets its own
+CREATE TABLE tally (id integer PRIMARY KEY, v text);
+CREATE TABLE beside_it (id integer PRIMARY KEY, v text);
+INSERT INTO tally VALUES (1, 'main'), (2, 'main');
+INSERT INTO beside_it VALUES (1, 'main');
+SELECT rowbranch.enable('tally');
+SELECT rowbranch.enable('beside_it');
+SET rowbranch.branch = 'b';
+INSERT INTO tally VALUES (3, 'b alone');
+RESET rowbranch.branch;
+CREATE SEQUENCE drawn;
+CREATE FUNCTION at_the_third(run_on text, stated text) RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE
+    nth integer := nextval('drawn');
+BEGIN
+    IF nth % 3 = 0 THEN
+        PERFORM set_config('rowbranch.branch', run_on, true);
+        EXECUTE stated;
+        PERFORM set_config('rowbranch.branch', '', true);
+    END IF;
+    RETURN nth;
+END
+$$;
+CREATE TABLE locked (id integer PRIMARY KEY);
+INSERT INTO locked SELECT generate_series(1, 200);
+SELECT rowbranch.enable('locked');
+\set VERBOSITY default
+BEGIN;
+ALTER TABLE tally ADD COLUMN no integer DEFAULT at_the_third('main', 'DELETE FROM tally WHERE id = 1');
+ROLLBACK;
+\set VERBOSITY terse
+BEGIN;
+ALTER TABLE tally ADD COLUMN no integer DEFAULT at_the_third('b', 'UPDATE tally SET v = ''written'' WHERE id = 1');
+ROLLBACK;
+SET rowbranch.branch = 'b';
+DO $$ BEGIN FOR nth IN 1..200 LOOP PERFORM FROM locked WHERE id = nth FOR UPDATE; END LOOP; END $$;
+RESET rowbranch.branch;
+BEGIN;
+ALTER TABLE tally ADD COLUMN no integer DEFAULT at_the_third('b', 'INSERT INTO tally (id, v, no) VALUES (4, ''written'', 0)');
+ROLLBACK;
+ALTER TABLE tally ADD COLUMN locks integer DEFAULT at_the_third('b', 'SELECT FROM tally WHERE id = 1 FOR UPDATE');
+ALTER TABLE tally ADD COLUMN writes integer DEFAULT at_the_third('b', 'UPDATE beside_it SET v = ''written''');
+SELECT * FROM seen('tally') WHERE read_on IN ('main', 'b');
+SELECT * FROM seen('beside_it') WHERE read_on IN ('main', 'b');
+CREATE EVENT TRIGGER a_first ON ddl_command_end WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION run_it();
+INSERT INTO to_run VALUES ('CREATE TABLE public.given (); DELETE FROM public.tally WHERE id = 1');
+ALTER TABLE tally ADD COLUMN no serial;
+DROP EVENT TRIGGER a_first;
+SELECT * FROM seen('tally') WHERE read_on IN ('main', 'b');
+
 \echo == a value that breaks a constraint on a branch alone, and what is refused
 CREATE SEQUENCE counter;
 CREATE FUNCTION until_two() RETURNS integer LANGUAGE sql AS $$ SELECT nullif(least(nextval('counter'), 3), 3)::integer $$;

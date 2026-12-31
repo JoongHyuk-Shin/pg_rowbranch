@@ -710,10 +710,15 @@ row_asked_for(RowbranchRowEvent *event, Trigger *trigger)
 bool
 rowbranch_is_written_by_this_transaction(HeapTuple layer_row)
 {
-	if (!TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(layer_row->t_data)))
-		return false;
-	return commands_that_copied.transaction != MyProc->vxid.lxid ||
-		!bms_is_member((int) HeapTupleHeaderGetCmin(layer_row->t_data), commands_that_copied.numbers);
+	return TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(layer_row->t_data)) && !rowbranch_is_a_copy(layer_row);
+}
+
+bool
+rowbranch_is_a_copy(HeapTuple layer_row)
+{
+	return TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(layer_row->t_data)) &&
+		commands_that_copied.transaction == MyProc->vxid.lxid &&
+		bms_is_member((int) HeapTupleHeaderGetCmin(layer_row->t_data), commands_that_copied.numbers);
 }
 
 static bool

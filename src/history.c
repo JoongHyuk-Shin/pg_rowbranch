@@ -114,6 +114,9 @@ rowbranch_record_history(PG_FUNCTION_ARGS)
 		rowbranch_require_the_preload();
 		rowbranch_refuse_write_of_main(RelationGetRelationName(source));
 	}
+	if (rowbranch_is_getting_values(RelationGetRelid(source)) &&
+		!(TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_is_a_copy(trigdata->tg_trigtuple)))
+		rowbranch_refuse_a_write_while_values_are_given();
 	recording = recording_of(trigdata->tg_trigger, source);
 	recording->is_in_use = true;
 	if (TRIGGER_FIRED_BY_INSERT(trigdata->tg_event))

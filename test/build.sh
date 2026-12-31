@@ -634,6 +634,24 @@ case "$mutation" in
     OLD=' || tells_of_no_row(beside, row, RelationGetDescr(relation)))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   new_column_filled_while_the_table_is_written)
     OLD=' || storage_of(drawing->table_oid) == drawing->stored_in)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  write_of_a_default_to_main_lost)
+    OLD='(relation_oid == drawing->table_oid || relation_oid == relation_beside' NEW='(relation_oid == relation_beside' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  write_of_a_default_to_a_branch_lost)
+    OLD='(relation_oid == drawing->table_oid || relation_oid == relation_beside(&relations_beside[1], drawing->table_oid));' NEW='relation_oid == drawing->table_oid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  write_of_a_default_to_another_table_refused)
+    OLD='drawing->is_under_way &&
+		(relation_oid == drawing->table_oid || relation_oid == relation_beside(&relations_beside[1], drawing->table_oid));' NEW='drawing->is_under_way;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  write_after_the_values_are_given_refused)
+    OLD='drawing != NULL && drawing->is_under_way &&' NEW='drawing != NULL &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  lock_of_a_default_refused)
+    OLD=' &&
+		!(TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_is_a_copy(trigdata->tg_trigtuple)))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  change_of_a_default_taken_for_a_lock)
+    OLD='!(TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_is_a_copy(trigdata->tg_trigtuple))' NEW='!rowbranch_is_a_copy(trigdata->tg_trigtuple)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  insert_of_a_default_taken_for_a_lock)
+    OLD='!(TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_is_a_copy(trigdata->tg_trigtuple))' NEW='!TRIGGER_FIRED_BY_INSERT(trigdata->tg_event)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  reader_of_the_key_named_for_a_write_of_a_default)
+    OLD=' && !is_of_a_write_while_values_are_given(raised))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   new_column_filled_twice_at_once)
     OLD='		if (drawing->is_under_way || ' NEW='		if (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   new_value_drawn_beside_other_actions)
@@ -3241,7 +3259,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   branch_dropped_without_a_right_on_the_schema)
     OLD='IF NOT has_schema_privilege(caller,' NEW='IF false AND NOT has_schema_privilege(caller,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   copied_row_taken_for_a_written_one)
-    OLD='!bms_is_member((int) HeapTupleHeaderGetCmin(layer_row->t_data), commands_that_copied.numbers)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='bms_is_member((int) HeapTupleHeaderGetCmin(layer_row->t_data), commands_that_copied.numbers)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   row_copied_by_an_earlier_statement_taken_for_a_written_one)
     OLD='	if (commands_that_copied.transaction != MyProc->vxid.lxid)
 	{
@@ -3249,7 +3267,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	{
 		bms_free' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   copies_of_an_earlier_transaction_counted)
-    OLD='commands_that_copied.transaction != MyProc->vxid.lxid ||' NEW='false ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='commands_that_copied.transaction == MyProc->vxid.lxid &&' NEW='true &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   restricted_delete_refused_as_no_action)
     OLD=' && trigger->tgfoid != F_RI_FKEY_RESTRICT_DEL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   restricted_update_refused_as_no_action)
@@ -5298,7 +5316,7 @@ BEGIN
   hint_kept_from_a_write_of_another_table)
     OLD='table_oid == altered_by_the_statement ? 0 : errhint' NEW='true ? 0 : errhint' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   branch_named_for_a_write_refused_while_its_row_is_drawn)
-    OLD=' && !rowbranch_is_of_a_write_on_main_for_a_statement(raised))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+    OLD=' && !rowbranch_is_of_a_write_on_main_for_a_statement(raised)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   table_of_a_key_not_locked_for_a_partition_taken_off)
     in_function refuse_to_take_a_partition_off "EXECUTE format('LOCK TABLE %s IN SHARE MODE', held.conrelid::regclass);" "PERFORM 1;" ;;
   new_branches_not_waited_for_by_a_partition_taken_off)

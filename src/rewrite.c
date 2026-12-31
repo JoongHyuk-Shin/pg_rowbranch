@@ -128,6 +128,8 @@ static const Beside relations_beside[RELATIONS_BESIDE] = {
 	{"lhist_", 7, 6, 7, true, "A branch has or had such a row."}
 };
 
+static const char write_while_values_are_given[] = "a function called while a new column of \"%s\" gets its values cannot write \"%s\"";
+
 RowbranchRewrite rowbranch_rewrite = {0};
 
 static bool takes_a_class_of_another(Oid table_oid, Oid index_oid);
@@ -157,6 +159,7 @@ static ErrorData *run_apart(Rewrite *rewrite, List *readers, bool is_kept);
 static void bring_in_step_for(Rewrite *rewrite, List *readers);
 static bool names_a_reader(ErrorData *raised, List *readers);
 static bool is_of_the_server(ErrorData *raised);
+static bool is_of_a_write_while_values_are_given(ErrorData *raised);
 static void raise_for_the_reader(Rewrite *rewrite, ErrorData *raised, List *readers);
 static void tell_whose_row_it_is(ErrorData *raised, Reader *reader, Oid table_oid);
 static bool asks_the_rows_of_a_domain(Node *statement);
@@ -332,6 +335,26 @@ rowbranch_note_a_write(Oid relation_oid)
 		watch->is_written |= !OidIsValid(relation_oid) || relation_oid == watch->table_oid || relation_oid == watch->layer_oid;
 }
 
+bool
+rowbranch_is_getting_values(Oid relation_oid)
+{
+	RowbranchDrawing *drawing = rowbranch_rewrite.drawing;
+
+	return drawing != NULL && drawing->is_under_way &&
+		(relation_oid == drawing->table_oid || relation_oid == relation_beside(&relations_beside[1], drawing->table_oid));
+}
+
+void
+rowbranch_refuse_a_write_while_values_are_given(void)
+{
+	const char *table_name = get_rel_name(rowbranch_rewrite.drawing->table_oid);
+
+	ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg(write_while_values_are_given, table_name, table_name),
+			 errhint("Add the column first, and change the rows in a statement of its own.")));
+}
+
 void
 rowbranch_renew_the_decisions(void)
 {
@@ -395,7 +418,7 @@ draw_for(RowbranchDrawing *drawing)
 	readers = readers_of_the_branches(drawing->table_oid);
 	raised = run_apart(&rewrite, readers, true);
 	drawing->is_under_way = false;
-	if (raised != NULL && ItemPointerIsValid(&drawing->drawn_at) && !is_of_the_server(raised) && !rowbranch_is_of_a_write_on_main_for_a_statement(raised))
+	if (raised != NULL && ItemPointerIsValid(&drawing->drawn_at) && !is_of_the_server(raised) && !rowbranch_is_of_a_write_on_main_for_a_statement(raised) && !is_of_a_write_while_values_are_given(raised))
 		name_whoever_reads_the_key(drawing, raised, readers);
 	if (raised != NULL)
 		ReThrowError(raised);
@@ -935,6 +958,12 @@ is_of_the_server(ErrorData *raised)
 
 	return category == ERRCODE_OPERATOR_INTERVENTION || category == ERRCODE_INSUFFICIENT_RESOURCES || category == ERRCODE_TRANSACTION_ROLLBACK ||
 		category == ERRCODE_SYSTEM_ERROR || category == ERRCODE_INTERNAL_ERROR || raised->sqlerrcode == ERRCODE_LOCK_NOT_AVAILABLE;
+}
+
+static bool
+is_of_a_write_while_values_are_given(ErrorData *raised)
+{
+	return raised->message_id != NULL && strcmp(raised->message_id, write_while_values_are_given) == 0;
 }
 
 static void
