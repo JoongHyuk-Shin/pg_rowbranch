@@ -144,6 +144,8 @@ static bool find_in_every_cast_to_json(FoundFunction *found);
 static bool find_in_the_casts_of_the_columns(Oid relation_oid, FoundFunction *found);
 static bool find_in_the_defaults(FuncExpr *call, FoundFunction *found);
 static bool lacks_a_path(Oid function_oid, void *found_function);
+static bool gives_columns_nobody_names(HeapTuple function_tuple);
+static bool can_be_a_record(Oid type_oid);
 static bool find_in_what_it_names(Oid catalog_oid, Oid object_oid, FoundFunction *found);
 static bool find_in_the_relation(Oid relation_oid, FoundFunction *found);
 static bool find_in_the_view(Relation view, FoundFunction *found);
@@ -764,9 +766,8 @@ lacks_a_path(Oid function_oid, void *found_function)
 	body_as_text = SysCacheGetAttr(PROCOID, function_tuple, Anum_pg_proc_prosqlbody, &has_no_body);
 	body = has_no_body ? NULL : stringToNode(TextDatumGetCString(body_as_text));
 	is_made_of_others = body != NULL || ((Form_pg_proc) GETSTRUCT(function_tuple))->prokind == PROKIND_AGGREGATE;
-	if (!is_made_of_others && ((Form_pg_proc) GETSTRUCT(function_tuple))->prorettype == RECORDOID && heap_attisnull(function_tuple, Anum_pg_proc_proallargtypes, NULL))
-		found->makes_columns_nobody_names = true;
 	path = path_set_by(function_tuple);
+	found->makes_columns_nobody_names |= (path != NULL || !is_made_of_others) && gives_columns_nobody_names(function_tuple);
 	runs_as = ((Form_pg_proc) GETSTRUCT(function_tuple))->prosecdef ? ((Form_pg_proc) GETSTRUCT(function_tuple))->proowner : found->roles.runs_as;
 	ReleaseSysCache(function_tuple);
 	if (path != NULL && puts_temporary_objects_last(with_temporary_objects_last(path)))
@@ -783,6 +784,27 @@ lacks_a_path(Oid function_oid, void *found_function)
 		return false;
 	found->oid = function_oid;
 	return true;
+}
+
+static bool
+gives_columns_nobody_names(HeapTuple function_tuple)
+{
+	TupleDesc	columns = build_function_result_tupdesc_t(function_tuple);
+
+	if (columns == NULL)
+		return can_be_a_record(((Form_pg_proc) GETSTRUCT(function_tuple))->prorettype);
+	for (int nth = 0; nth < columns->natts; nth++)
+	{
+		if (can_be_a_record(TupleDescAttr(columns, nth)->atttypid))
+			return true;
+	}
+	return false;
+}
+
+static bool
+can_be_a_record(Oid type_oid)
+{
+	return type_oid == RECORDOID || IsPolymorphicType(type_oid);
 }
 
 static bool

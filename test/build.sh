@@ -6749,6 +6749,16 @@ BEGIN
     OLD='{.runs_as = role_oid,.reads_as = role_oid}' NEW='{.runs_as = GetUserId(),.reads_as = GetUserId()}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   cast_of_a_column_nobody_names_missed)
     OLD='found->makes_columns_nobody_names && ' NEW='false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  unnamed_row_behind_a_path_missed)
+    OLD='(path != NULL || !is_made_of_others) && ' NEW='!is_made_of_others && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  row_of_a_body_that_is_read_taken_for_unnamed)
+    OLD='(path != NULL || !is_made_of_others) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  unnamed_row_in_an_out_parameter_missed)
+    OLD='return can_be_a_record(((Form_pg_proc)' NEW='return heap_attisnull(function_tuple, Anum_pg_proc_proallargtypes, NULL) && can_be_a_record(((Form_pg_proc)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  unnamed_row_beside_another_column_missed)
+    OLD='if (can_be_a_record(TupleDescAttr(columns, nth)->atttypid))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  unnamed_row_of_a_polymorphic_function_missed)
+    OLD=' || IsPolymorphicType(type_oid)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   every_cast_asked_where_the_columns_are_known)
     OLD='found->makes_columns_nobody_names && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   cast_of_a_direct_argument_missed)
