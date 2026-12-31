@@ -48,6 +48,18 @@ SELECT rowbranch.merge('agent1');
 1
 ```
 
+### Functions for a bound role
+
+A bound role needs no function to read and write its branch. To see its changes, take those of `main` and decide conflicts by itself, it needs these:
+
+```sql
+GRANT USAGE ON SCHEMA rowbranch TO agent;
+GRANT EXECUTE ON FUNCTION rowbranch.diff(text), rowbranch.merge_from(text), rowbranch.conflicts_from(text),
+  rowbranch.resolve(text, regclass, jsonb, text) TO agent;
+```
+
+`merge_from` asks for the right to write every table that `main` changed. A role that may only read one of them, such as a log that a `SECURITY DEFINER` trigger fills, gets `42501`, and another role has to call `merge_from` on that branch.
+
 ### What a bound role cannot do
 
 These raise `42501` for a bound role and change nothing:
@@ -282,6 +294,8 @@ A path set by `set_config` or `SET` in a function's body does not count.
 - A name inside a text that a built-in function reads is not looked at. A query given to `ts_rewrite` in a `BEGIN ATOMIC` function, or a type given to `pg_input_is_valid`, should name its schemas, or it can find a temporary object of the session in a write with the rights of another role
 - Nor are the policies of a table that a built-in function reads by its name or `regclass`, as `table_to_xml` does: their functions need a `search_path` of their own
 - The functions that compare, order or hash the type of a column in a key, or of values that an expression compares inside an array or a row or with `GREATEST` or `LEAST`, are not asked for a `search_path`, and look names up under the session's in a write with the rights of another role. The superuser who makes such an operator class should give each of them that is in SQL or PL/pgSQL a `SET search_path` clause that ends in `pg_temp`
+
+An enabled table calls the comparison functions of its primary key where a plain table calls none, on `main` too. The action of a foreign key that deletes or changes a row of the table calls them with the rights of the table's owner, so an unqualified name in them can find a function of the session's role, which then runs with those rights.
 
 ### How a search_path clause is read on a branch
 

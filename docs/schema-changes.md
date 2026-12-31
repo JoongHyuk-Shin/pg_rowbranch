@@ -305,6 +305,8 @@ Without `CONCURRENTLY` so can a transaction that has read a table that reference
 
 The history of an enabled table has the table's columns. So a constraint or `NOT NULL` of a domain that a row deleted or changed since `enable` breaks fails on it also while there is no branch and no tag. It goes through after `disable`, or after `prune` where no branch and no tag reads that row.
 
+A value that a row was inserted with on `main` stays longer, even if the row was changed or deleted since: as long as there is a branch or a tag from before the insert, `prune` keeps it in the record that the row was not there yet. Drop those, and it goes through after `prune`. An `UPDATE` that gives a row another key counts as an insert here.
+
 `NOT NULL` of a domain, and a `CHECK` of one that a NULL breaks, can fail on the history although no row ever had a NULL. A rewrite of the table while there is a branch or a tag leaves in the history only the key of a row that was inserted, or got that key, after the branch or the tag was made.
 
 ### Finding the row an ALTER DOMAIN fails on
@@ -335,7 +337,9 @@ A DDL event trigger of the database does not fire for the statements the extensi
 - Where the function of an event trigger runs an `ALTER TABLE` that rewrites an enabled table beside a branch, a `table_rewrite` trigger fires for those relations too
 - Among what a `DROP TABLE` of an enabled table dropped, a `sql_drop` trigger finds those relations and the extension's triggers on the table
 
-The extension keeps branches in step with DDL from event triggers of its own. Where the server fires none, with `event_triggers = off` and in single-user mode, the library does the same for each statement and leaves the event triggers of others alone, so the setting changes nothing for an enabled table.
+The extension keeps branches in step with DDL from event triggers of its own. Where the server fires none, with `event_triggers = off` and in single-user mode, the library does the same for each statement and leaves the event triggers of others alone. So on a server that preloads the library the setting changes nothing for an enabled table.
+
+On a server that [does not preload it](operations.md#a-server-that-does-not-preload-the-library), DDL under `event_triggers = off` in a session that has not loaded the library does not reach the branches. After an `ADD COLUMN` made so, a read on a branch fails in a session that has loaded it, and a write on `main` once the server preloads it, until another `ALTER TABLE` of the table brings the branches in step.
 
 ## Getting past an error that every DDL statement raises
 

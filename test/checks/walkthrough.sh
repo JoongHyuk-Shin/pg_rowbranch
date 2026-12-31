@@ -29,7 +29,7 @@ for block in "$w"/*.sql; do
 done
 dropdb "$db"
 dropuser agent
-if [ "$wrong" = 0 ] && [ "$blocks" -ge 16 ]; then
+if [ "$wrong" = 0 ] && [ "$blocks" -ge 17 ]; then
   echo "walkthrough: PASS, $blocks blocks print what the README and docs say"
 else
   echo "walkthrough: FAIL, of $blocks blocks"

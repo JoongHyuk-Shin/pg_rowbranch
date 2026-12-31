@@ -60,6 +60,8 @@ A join, `IN (SELECT ...)`, `ORDER BY` with `LIMIT`, `max` and `min` read the who
 
 A session plans its first statement of each kind on a branch in some milliseconds more than on a plain table, and again after a branch is made or dropped.
 
+A statement that is sent as text is planned each time, as on a plain table. On a branch the planning takes most of the time of a read of one row by its key, and a prepared statement or one in a PL/pgSQL function, whose plan the session keeps, takes a fraction of it.
+
 It keeps about 25 kB for each branch and table it has read together, until a branch is made or dropped or the session ends.
 
 ## Drops and merges

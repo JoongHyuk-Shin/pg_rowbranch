@@ -20,6 +20,8 @@ A table enabled after the tag was made raises `55000` there, since what it held 
 
 A tag cannot be written, and no branch can be made from one.
 
+What a session that reads a tag gets when another drops it is under [Making and dropping branches](reading-and-writing.md#making-and-dropping-branches).
+
 ## The history of one row
 
 `history(table, key)` shows the row as each tag made since the table was enabled saw it, and as it is now on `main`, also when the session is on a branch.

@@ -21,7 +21,7 @@ SELECT * FROM prices ORDER BY item;
 SELECT rowbranch.drop_branch('sale');
 ```
 
-The first `SELECT` on `main` still shows tea at 4. `diff` shows what the branch changed, and after the merge `main` has it.
+The first `SELECT` on `main` still shows tea at 4. `diff` shows what the branch changed, and after the merge `main` has it. `psql -q -A -t` prints this, besides empty lines:
 
 ```text
 coffee|5

@@ -5,6 +5,7 @@ What `pg_dump`, `pg_upgrade` and logical replication do with branches, how parti
 - [pg_dump](#pg_dump)
 - [pg_upgrade](#pg_upgrade)
 - [Logical replication](#logical-replication)
+- [Standby servers and read-only transactions](#standby-servers-and-read-only-transactions)
 - [Partitioned tables and inheritance](#partitioned-tables-and-inheritance)
 - [A server that does not preload the library](#a-server-that-does-not-preload-the-library)
 
@@ -43,6 +44,14 @@ A publication `FOR ALL TABLES` publishes the extension's own tables too, under n
 A copy of the whole database, as `pg_createsubscriber` makes one, has the same names. Where a superuser owns the subscription, it leaves the rows of these tables out and its branches are its own, until a table is enabled on the publisher or disabled on the subscriber.
 
 A published `TRUNCATE ... RESTART IDENTITY` of an enabled table restarts the sequence of the subscriber.
+
+## Standby servers and read-only transactions
+
+On a hot standby that preloads the library a session reads branches and tags as on the primary, and `diff`, `conflicts`, `history`, `branches` and `tags` answer.
+
+Branches and tags are made on the primary. On the standby `create_branch` and `enable` raise `55000`, and `create_tag`, `drop_branch`, `merge`, `prune` and every write to an enabled table `25006`.
+
+In a `READ ONLY` transaction of any server `create_branch`, `create_tag` and `merge` raise `25006`.
 
 ## Partitioned tables and inheritance
 

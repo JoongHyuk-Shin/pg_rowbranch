@@ -52,7 +52,10 @@ An enabled table takes a shorter key than a plain table does. A key of one `byte
 
 The history keeps a row in about 32 bytes more than the table does, and that of a branch in about 40. A row that fits a page of the table with less room to spare raises `54000` when it is inserted, updated, deleted or truncated on a branch, and on `main` too once the table is enabled.
 
-The storage does not take the `STORAGE` and `COMPRESSION` settings of the columns, so a row that is too long for a column set to `STORAGE PLAIN` can be taken there.
+The storage does not take the `STORAGE` and `COMPRESSION` settings of the columns. This changes no value that is read or merged, only how it is kept:
+
+- A row that is too long for a column set to `STORAGE PLAIN` can be taken on a branch. `merge` into `main` then raises `54000` for it, unless the value fits compressed
+- A long value of a column set to `STORAGE EXTERNAL` is compressed on a branch, and stays so in `main` after a merge until it is written there again
 
 ## Key types with functions in SQL or PL/pgSQL
 
@@ -64,6 +67,8 @@ A key type whose equality function calls another function without naming its sch
 - on `main`, an `UPDATE` of a row that has history
 
 A read or a write on a branch by a role under row-level security can hand a key that the policies hide to a function the role made and put first in its `search_path`. The calls are refused to such a role, see [Policies and key types that the calls refuse](roles.md#policies-and-key-types-that-the-calls-refuse).
+
+The same function can run with the rights of the table's owner, on `main` too, see [Functions that this does not cover](roles.md#functions-that-this-does-not-cover).
 
 ## What enable waits for
 

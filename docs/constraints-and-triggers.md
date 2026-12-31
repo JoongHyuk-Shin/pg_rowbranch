@@ -43,7 +43,7 @@ Held in the same way are:
 
 An exclusion constraint is held with `23P01`. That is so also where it needs the operator classes of an extension, such as `EXCLUDE USING gist (room WITH =, during WITH &&)` with `btree_gist`.
 
-A unique index made on a table is refused, with the branch named, while a branch reads two rows with one value.
+A unique index that branches hold is refused when it is made, with the branch named, while a branch reads two rows with one value.
 
 [Constraints that a branch does not hold](#constraints-that-a-branch-does-not-hold) lists the exceptions.
 
@@ -77,6 +77,10 @@ These unique indexes and exclusion constraints are not held on a branch. `merge`
 - a `UNIQUE NULLS NOT DISTINCT` constraint that is `DEFERRABLE` and has 32 columns or more when each key column of an array type is counted twice
 - an exclusion constraint `USING hash` or `USING spgist` with an operator that neither the default btree equality nor the default gist operator class of its type has
 
+No branch is asked when such an index or constraint is made. It is made also where a branch reads two rows with one value, and the merge of that branch into `main` raises `23505` or `23P01` until one of the two is changed.
+
+A `merge` into another branch does not ask it either.
+
 ## Foreign keys on a branch
 
 A foreign key is held among the rows a branch reads, with its `ON DELETE` actions, `MATCH FULL`, `DEFERRABLE` and `SET CONSTRAINTS` as on a plain table.
@@ -109,7 +113,11 @@ From a session on a branch, an action that would move a row into an enabled part
 
 Adding or validating the key and `ATTACH PARTITION` are stricter and ask every branch, as under [Adding and validating constraints](schema-changes.md#adding-and-validating-constraints).
 
-A branch cannot delete a row that the other table references or change the key of one, whatever the actions of the key are.
+A branch cannot delete a row that the other table references or change the key of one, whatever the actions of the key are (`23503`).
+
+Where the other table gets a row that references one the branch had deleted before, `merge` of the branch raises `23503` until one of the two is undone.
+
+A row of the other table cannot reference a row that only a branch has (`23503`): merge the branch first.
 
 The other table has no branches, so a row deleted from it is gone for a branch too. A row that references it stays on the branch, whether the branch wrote it or still reads it from before `main` deleted it. Neither `merge` nor `resolve` writes such a row to `main` (`23503`).
 

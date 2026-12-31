@@ -31,6 +31,8 @@ A branch made before a table was enabled reads the table with the rows `main` ha
 
 `drop_branch` waits for a transaction that has written on the branch.
 
+`drop_branch` and `drop_tag` do not wait for a transaction that only reads the branch or the tag. Its next statement there raises `RB404`, in `REPEATABLE READ` and `SERIALIZABLE` too. A cursor that is open reads on to its end.
+
 `diff`, `merge`, `merge_from` and `drop_branch` look at every enabled table for rows of the branch. They wait for a transaction with an open `ALTER TABLE` of any of them, and take longer the more there are.
 
 ## Statements that work on a branch
@@ -123,7 +125,9 @@ These raise an error on a branch:
 
 - `MERGE` with an `UPDATE` action that changes a key
 - `MERGE` with both `UPDATE` and `DELETE` actions by a role whose row-level security policies differ between the two commands. A policy `FOR ALL` is the same for both
-- `MERGE` with both a `WHEN NOT MATCHED` and a `WHEN NOT MATCHED BY SOURCE` action that joins on a type PostgreSQL cannot hash, such as `money`, `bit` or `tsvector`
+- `MERGE` with both a `WHEN NOT MATCHED` and a `WHEN NOT MATCHED BY SOURCE` action that joins `ON true`, or on a type PostgreSQL cannot hash, such as `money`, `bit` or `tsvector`
+
+The condition of a `WHEN NOT MATCHED BY SOURCE` that updates or deletes is computed on a branch for rows that have a match too. `6 / n > 2` fails there for a matched row whose `n` is 0, where a plain table does not compute it. `CASE WHEN n = 0 THEN false ELSE 6 / n > 2 END` works on both.
 
 A `MERGE` on a branch with a `WHEN NOT MATCHED BY SOURCE` action that inserts at a key which another transaction deleted while the statement waited can raise `27000`, where a plain table inserts the row. It changes nothing then, and goes through when it is run again.
 

@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- An enabled table stays the table it was, with its own indexes and constraints, instead of becoming a view.
+- An enabled table stays the table it was, with its own indexes and constraints, instead of becoming a view. So `ctid` and the other system columns, `TABLESAMPLE` and `WHERE CURRENT OF` work on `main`.
 - A merge combines a row that both sides changed column by column. It is a conflict only where both gave one column different values, where one side deleted the row, or where both inserted it. With a row that one side deleted, the rows that `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT` took along are in conflict too. Values that PostgreSQL shows as the same text are the same, also where it stores them in different ways.
 - A table can be enabled while branches exist.
 - An `ALTER TABLE` that rewrites an enabled table while branches exist takes the tags along with the branches and, but for [three kinds](docs/schema-changes.md#decisions-through-a-rewrite), keeps the decisions of `resolve`: another type for a column, a stored generated column added, changed or made a plain one, another access method, and a new column with a volatile default, `serial` or an identity.
@@ -32,7 +32,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The statements that `diff`, `conflicts`, `conflicts_from`, `merge`, `merge_from`, `resolve`, `history` and `drop_branch` run are not compiled with JIT, whatever `jit` is in the session.
 - The DDL event triggers of a database no longer fire for the statements the extension runs on its own relations, but for [two exceptions](docs/schema-changes.md#event-triggers-of-your-own).
 - Adding or validating a `CHECK` no longer asks the row a branch started from, once the branch has changed that row.
-- A merge goes through where the branch exchanged values under a unique index between rows, or gave one row's value to another.
+- On a server that does not preload the library, a session with `rowbranch.branch` set reads `main` without an error until something in it loads the library. In 0.1 every read of an enabled table failed there. A write still does.
+- A unique index or an exclusion constraint on a type of yours, such as `citext` or a composite type, and [some others](docs/constraints-and-triggers.md#constraints-that-a-branch-does-not-hold) are not held on a branch. The merge into `main` applies them, and raises `23505`, `23P01` or the error of the index's expression where a row of the branch breaks one.
+- Where only one table of a foreign key is enabled, a write to the other one is checked against `main` alone, and an `ON DELETE` action no longer reaches the rows that branches read. The merge raises `23503` for a row that is left without its parent. See [Foreign keys where only one table is enabled](docs/constraints-and-triggers.md#foreign-keys-where-only-one-table-is-enabled).
+- `merge` in a session with `session_replication_role = replica` asks no foreign key.
+- `merge` of rows that exchanged their values under an exclusion constraint can raise `23P01`, as one `UPDATE` that does so can on a plain table.
+- `merge` needs `SELECT` on a table also where it only inserts rows there.
+- On a branch, a `DELETE` of several rows can take the rows of a foreign key's `ON DELETE CASCADE` in another order, and an `UPDATE` of a row's own key checks what the row references again. Either can raise `23503` where 0.1 did not.
+- While a check or a trigger waits for the commit on a branch, [some `ALTER TABLE` and `CREATE INDEX` statements](docs/constraints-and-triggers.md#what-goes-through-where-a-plain-table-refuses-it) go through that 0.1 refused with `55006`. What waits is still checked.
+- Another type for a column fails also on a value that cannot be converted in a row that a branch wrote and deleted.
+- A read or a write on a branch raises `42883` where the equality function of a key's type calls a function that the session's `search_path` does not find.
+- The rows of a branch do not take the `STORAGE` and `COMPRESSION` settings of the table's columns.
+- `ALTER TABLE ... DISABLE TRIGGER ALL` on an enabled table needs a superuser.
+
+### Removed
+
+- `pg_dump` and `pg_upgrade` no longer carry branches. A table restored from a dump is a plain one with the rows of `main`, which a session that sets `rowbranch.branch` to the old name of a branch reads too. After `pg_upgrade` such a session gets `55000`. See [Backup, upgrade and replication](docs/operations.md).
+- On a branch these raise `0A000`: an `UPDATE` of a key that an enabled table references with `ON UPDATE CASCADE`, `SET NULL` or `SET DEFAULT`, or of a key of a table with a trigger on `UPDATE`; a `BEFORE UPDATE` trigger that gives the row another key; an `INSERT ... ON CONFLICT DO UPDATE` or a `MERGE` that changes a key; a `FOR EACH ROW` trigger that names a transition table; and a `TRUNCATE` of an enabled table together with one that is not.
+- `merge` above `READ COMMITTED` raises `0A000`.
+- `enable` refuses an unlogged table, a `DEFERRABLE` primary key, a column whose name starts with `rb_` and a generated column that reads `tableoid`.
 
 ## [0.1.2] - 2026-12-14
 

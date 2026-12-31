@@ -183,6 +183,12 @@ Where the branch deleted a row that a row of the other side still references, on
 
 To go on, delete the referencing row or let it reference another one, and merge again.
 
+### In a session with session_replication_role = replica
+
+`merge`, and `resolve` with `'theirs'`, ask no foreign key in such a session, as PostgreSQL asks none there for a plain write. They can leave a row whose parent is missing: `merge` in `main` or in the branch it merges into, `resolve` on the session's branch.
+
+Unique indexes and exclusion constraints hold there too, and `merge_from` still raises `23503` where the branch would read a row without its parent.
+
 ### A key that another row took
 
 Where a referenced row gave up its key on a branch and another row took it, `merge` leaves the rows that the branch reads with that key where they are. A row that the branch does not read with it, such as one that only the other side has, follows the row it referenced by the key's `ON UPDATE` action. With `RESTRICT` the merge raises `23001` only for such a row, and with `NO ACTION` `23503`.
