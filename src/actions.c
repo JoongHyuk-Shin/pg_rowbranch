@@ -141,7 +141,6 @@ static uint32 hash_of_place(const void *place, Size size);
 static int	compare_places(const void *place, const void *other, Size size);
 static bool only_asks(ActingKey *key);
 static SPIPlanPtr plan_of_the_action(ActingKey *key, ChildrenAskedFor asked_for);
-static bool is_plan_for_now(SPIPlanPtr plan);
 static SPIPlanPtr prepare_action(ActingKey *key, ChildrenAskedFor asked_for);
 static void refuse_another_analysis(List *queries, void *unused);
 static char *action_text(ActingKey *key, ChildrenAskedFor asked_for);
@@ -841,7 +840,7 @@ plan_of_the_action(ActingKey *key, ChildrenAskedFor children_asked_for)
 	kept = hash_search(rowbranch_rows_given->actions, asked_for, HASH_ENTER, &is_kept);
 	if (!is_kept)
 		kept->plan = NULL;
-	if (kept->plan != NULL && !is_plan_for_now(kept->plan))
+	if (kept->plan != NULL && !rowbranch_is_plan_for_now(kept->plan))
 	{
 		MemoryContext caller_context = MemoryContextSwitchTo(rowbranch_rows_given->context);
 
@@ -854,12 +853,13 @@ plan_of_the_action(ActingKey *key, ChildrenAskedFor children_asked_for)
 	return kept->plan;
 }
 
-static bool
-is_plan_for_now(SPIPlanPtr plan)
+bool
+rowbranch_is_plan_for_now(SPIPlanPtr plan)
 {
 	CachedPlanSource *source = linitial(SPI_plan_get_plan_sources(plan));
 
-	return SPI_plan_is_valid(plan) && SearchPathMatchesCurrentEnvironment(source->search_path);
+	return SPI_plan_is_valid(plan) && SearchPathMatchesCurrentEnvironment(source->search_path) &&
+		(!source->dependsOnRLS || (source->rewriteRoleId == GetUserId() && source->rewriteRowSecurity == row_security));
 }
 
 static SPIPlanPtr

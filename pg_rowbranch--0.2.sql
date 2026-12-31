@@ -2923,6 +2923,39 @@ LANGUAGE sql STABLE AS $$
      WHERE e.relid = tbl AND w.unique_among_live_rows
 $$;
 
+CREATE FUNCTION rowbranch.rows_met_sql(tbl regclass, layer_index oid, asked_about oid) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    SELECT format(CASE WHEN asked_about = 0 THEN 'SELECT FROM %1$s AS "rb_only_inherited " WHERE %2$s%3$s FOR NO KEY UPDATE'
+                       ELSE 'SELECT %4$s, false, %5$s FROM %1$s AS "rb_only_inherited " WHERE %2$s%3$s' END, tbl,
+                  string_agg(format(CASE WHEN i.indnullsnotdistinct THEN '(%2$s OR (%1$s IS NULL AND %3$s IS NULL))' ELSE '%2$s' END,
+                                    held.value,
+                                    format(CASE o.oid WHEN 'pg_catalog.=(anyenum, anyenum)'::regoperator THEN 'rowbranch.same_key(%1$s, %4$s)'
+                                                      WHEN 'pg_catalog.<>(anyenum, anyenum)'::regoperator THEN 'NOT rowbranch.same_key(%1$s, %4$s)'
+                                                      ELSE '%1$s OPERATOR(%2$I.%3$s) %4$s' END, held.value, n.nspname, o.oprname, format(given.pattern, held.value)),
+                                    format(given.pattern, held.value)), ' AND ' ORDER BY k),
+                  (SELECT format(' AND (%s) AND %s', p.predicate, format(given.pattern, p.predicate)) FROM pg_get_expr(i.indpred, tbl) AS p(predicate) WHERE i.indpred IS NOT NULL),
+                  rowbranch.passes_sql(tbl, asked_about, 'seen', '"rb_only_inherited ".%I'),
+                  (SELECT string_agg(CASE WHEN a.attisdropped OR a.attgenerated = 'v' THEN 'NULL' ELSE format('"rb_only_inherited ".%I', a.attname) END, ', ' ORDER BY a.attnum)
+                     FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum > 0))
+      FROM (VALUES ('(SELECT %s FROM (SELECT ($1).*) AS rb_new)')) AS given(pattern)
+     CROSS JOIN pg_index i
+     CROSS JOIN LATERAL generate_series(1, i.indnkeyatts) AS k
+     CROSS JOIN LATERAL (SELECT pg_get_indexdef(i.indexrelid, k, false)
+                                || coalesce((SELECT format(' COLLATE %I.%I', n.nspname, c.collname) FROM pg_collation c JOIN pg_namespace n ON n.oid = c.collnamespace WHERE c.oid = i.indcollation[k - 1]), ''),
+                                coalesce((SELECT c.conexclop[k] FROM pg_constraint c WHERE c.conrelid = tbl AND c.conindid = i.indexrelid AND c.conexclop IS NOT NULL),
+                                         (SELECT a.amopopr FROM pg_opclass opc JOIN pg_amop a ON a.amopfamily = opc.opcfamily AND a.amoplefttype = opc.opcintype AND a.amoprighttype = opc.opcintype
+                                           WHERE opc.oid = i.indclass[k - 1] AND a.amopstrategy = 3))) AS held(value, operator)
+      JOIN pg_operator o ON o.oid = held.operator
+      JOIN pg_namespace n ON n.oid = o.oprnamespace
+     WHERE i.indexrelid = coalesce((SELECT min(w.indexrelid)
+                                      FROM rowbranch.enabled e
+                                     CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
+                                      JOIN pg_class copy ON copy.oid = layer_index AND copy.relname = w.named
+                                     WHERE e.relid = tbl),
+                                   (SELECT p.indexrelid FROM pg_index p WHERE p.indrelid = tbl AND p.indisprimary))
+     GROUP BY given.pattern, i.indexrelid
+$$;
+
 CREATE FUNCTION rowbranch.same_values_sql(held_by regclass) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT string_agg(format(CASE WHEN o.oid = 'pg_catalog.=(anyenum, anyenum)'::regoperator THEN 'rowbranch.same_key(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)'

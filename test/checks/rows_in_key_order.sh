@@ -12,6 +12,7 @@ create extension pg_rowbranch;
 create sequence second_seen;
 create function set_code() returns trigger language plpgsql as \$\$ begin new.code := new.id || ' set'; return new; end \$\$;
 create function take_the_code() returns trigger language plpgsql as \$\$ begin delete from t where code = new.code; return new; end \$\$;
+create function lower_code() returns trigger language plpgsql as \$\$ begin new.code := lower(new.code); return new; end \$\$;
 create schema plain;
 create schema held;
 SQL
@@ -21,6 +22,7 @@ set search_path = $schema, public;
 create table t (id int primary key, code text unique, n int not null default 0);
 insert into t select g, 'c' || g from generate_series(1, 400) g;
 create trigger take_the_code before insert on t for each row when (new.n = -1) execute function take_the_code();
+create trigger lower_code before insert on t for each row when (new.n = -2) execute function lower_code();
 create table parent (id int primary key, code text unique, children int not null default 0);
 insert into parent select g, 'p' || g from generate_series(1, 9) g;
 create table child (id int primary key, parent int references parent, code text references parent (code));
@@ -92,6 +94,7 @@ beside "delete from t where id = 152" "select 1" "insert into t values (152, 'ta
 beside "delete from t where id = 155" "rollback" "insert into t values (155, 'not given up') returning id"
 beside "select id from t where id = 156 for update" "insert into t values (656, 'first')" "insert into t values (656, 'second'), (156, 'not given up')"
 beside "insert into t values (657, 'c157', -1)" "select 1" "insert into t values (757, 'c157', -1)"
+beside "delete from t where id = 164" "select 1" "begin isolation level repeatable read; insert into t values (664, 'C164', -2) on conflict (code) do nothing returning id; commit"
 beside "insert into child values (5, 5)" "update parent set children = children + 1 where id = 6" "update parent set code = 'given ' || id where id in (5, 6)"
 export PGOPTIONS="-c rowbranch.branch=b"
 apart=0

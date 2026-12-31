@@ -288,7 +288,8 @@ rowbranch_has_left_its_source(PG_FUNCTION_ARGS)
 	TransactionId deleted_by;
 	bool		is_in_the_layer;
 
-	if (writer == NULL ? !rowbranch_writes_are_copies || !rowbranch_is_layer(layer_oid) : RelationGetRelid(writer->resultRelInfo->ri_RelationDesc) != layer_oid)
+	if (writer == NULL ? !rowbranch_writes_are_copies || !rowbranch_is_layer(layer_oid) :
+		(RelationGetRelid(writer->resultRelInfo->ri_RelationDesc) != layer_oid || !rowbranch_writes_the_branch_at(PG_GETARG_INT32(1))))
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("function %s is called only by a write on a branch", format_procedure(fcinfo->flinfo->fn_oid))));

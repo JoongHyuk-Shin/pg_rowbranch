@@ -82,6 +82,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define INHERITED_ALIAS "rb_inherited"
 #define KEYS_MET_ALIAS "rb_key"
 #define POLICED_ALIAS "rb_policed "
+#define ONLY_INHERITED_ALIAS "rb_only_inherited "
 #define LAYER_PAGES_PLANNED_AT_LEAST 10
 #define GIVEN_ALIAS "rb_given"
 #define MOVED_ALIAS "rb_moved"
@@ -93,6 +94,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define BRANCH_LOCK_MARK "rb_lock: the entry that holds the lock of the branch for a write, as named by pg_rowbranch"
 #define MAIN_ARM_MARK "rb_main: the arm of a branch read over the table itself, as named by pg_rowbranch"
 #define GIVER_ARM_MARK "rb_giver: the table itself in the rows the branch given by a merge reads, as named by pg_rowbranch"
+#define ONLY_INHERITED_MARK "rb_only_inherited: the table in a lock that leaves out the rows of the branch itself, as named by pg_rowbranch"
 #define CLAIM_MARK "rb_claim: the copy of inherited rows ahead of a branch write, as named by pg_rowbranch"
 #define LOCK_CLAIM_MARK "rb_claim: the copy of inherited rows ahead of a row lock on a branch, as named by pg_rowbranch"
 #define CLAIM_OF_A_TRUNCATE_MARK "rb_claim: the inherited rows a TRUNCATE on a branch marks as deleted, as named by pg_rowbranch"
@@ -116,6 +118,7 @@ StaticAssertDecl(sizeof(CLAIM_MARK) > NAMEDATALEN, "a statement must not be able
 StaticAssertDecl(sizeof(LOCK_CLAIM_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the claim ahead of a lock");
 StaticAssertDecl(sizeof(PERMISSION_HOLDER_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of the privilege holder");
 StaticAssertDecl(sizeof(GIVEN_MARK) > NAMEDATALEN, "a statement must not be able to name a WITH query as the given rows are named");
+StaticAssertDecl(sizeof(ONLY_INHERITED_MARK) > NAMEDATALEN, "a statement must not be able to write the mark of a lock of inherited rows only");
 #define TEMPLATE_CHECKS_AHEAD_OF_VALUES 2
 #define PARKED_INDEX 1000000
 
@@ -142,6 +145,7 @@ typedef struct ConflictTarget
 typedef struct OwnStatement
 {
 	Oid			role_to_run_as;
+	Oid			role_asked_about;
 	TableReads	table_reads;
 } OwnStatement;
 
@@ -265,6 +269,7 @@ static uint64 pins_taken_before_this_transaction = 0;
 static bool next_statement_is_own = false;
 static const char *path_the_next_own_statement_runs_under = NULL;
 static Oid	role_the_next_own_statement_runs_as = InvalidOid;
+static Oid	role_the_next_own_statement_asks_about = InvalidOid;
 static TableReads table_reads_of_the_next_own_statement = READS_AS_THE_ROLE;
 
 static bool note_the_extension(char **new_value, void **extra, GucSource source);
@@ -362,6 +367,7 @@ static void keep_arms_of(OnConflictExpr *folded, List *indexes, Query *layer_wri
 static void ask_about_hidden_rows(Query *write, ConflictTarget *met);
 static Expr *first_known(Expr *answer, Expr *otherwise);
 static char *mark_of_the_insert(OnConflictExpr *stated, ConflictTarget *met, Query *layer_write);
+static Oid	primary_key_index_of(Oid table_oid);
 static AttrMap *layer_attnos_of(int table_columns);
 static Query *only_where_a_row_is(Query *rows, Index target_index);
 static Expr *choose_by_tombstone(Var *tombstone_flag, Expr *of_a_tombstone, Expr *of_a_row);
@@ -626,7 +632,14 @@ rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oi
 	next_statement_is_own = marked;
 	path_the_next_own_statement_runs_under = marked ? path_to_run_under : NULL;
 	role_the_next_own_statement_runs_as = marked ? role_to_run_as : InvalidOid;
+	role_the_next_own_statement_asks_about = role_the_next_own_statement_runs_as;
 	table_reads_of_the_next_own_statement = table_reads;
+}
+
+void
+rowbranch_ask_the_policies_about(Oid role)
+{
+	role_the_next_own_statement_asks_about = role;
 }
 
 static void
@@ -634,7 +647,8 @@ end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState 
 {
 	bool		is_own = next_statement_is_own;
 	const char *path_to_run_under = path_the_next_own_statement_runs_under;
-	OwnStatement own = {.role_to_run_as = role_the_next_own_statement_runs_as,.table_reads = table_reads_of_the_next_own_statement};
+	OwnStatement own = {.role_to_run_as = role_the_next_own_statement_runs_as,.role_asked_about = role_the_next_own_statement_asks_about,
+	.table_reads = table_reads_of_the_next_own_statement};
 
 	next_statement_is_own = false;
 	path_the_next_own_statement_runs_under = NULL;
@@ -685,11 +699,13 @@ own_statement_walker(Node *node, void *context)
 		{
 			if (reference->rtekind == RTE_RELATION && is_marked(reference, MAIN_ARM_ALIAS))
 				reference->eref->aliasname = pstrdup(GIVER_ARM_MARK);
+			else if (reference->rtekind == RTE_RELATION && is_marked(reference, ONLY_INHERITED_ALIAS))
+				reference->eref->aliasname = pstrdup(ONLY_INHERITED_MARK);
 		}
 		(void) query_tree_walker(statement, own_statement_walker, context, 0);
 		for (int index = 1; index <= list_length(statement->rtable); index++)
 			if (rt_fetch(index, statement->rtable)->rtekind == RTE_SUBQUERY && is_marked(rt_fetch(index, statement->rtable), POLICED_ALIAS))
-				put_rows_to_the_policies(statement, index, own->role_to_run_as);
+				put_rows_to_the_policies(statement, index, own->role_asked_about);
 		return false;
 	}
 	return expression_tree_walker(node, own_statement_walker, context);
@@ -898,7 +914,7 @@ add_arbiters(PlannedStmt *plan, Plan *node)
 	{
 		char	   *behind;
 
-		writer->arbiterIndexes = lappend_oid(writer->arbiterIndexes, (Oid) strtoul(copies + 1, &behind, 10));
+		writer->arbiterIndexes = list_append_unique_oid(writer->arbiterIndexes, (Oid) strtoul(copies + 1, &behind, 10));
 		copies = behind;
 	}
 }
@@ -2966,9 +2982,20 @@ mark_of_the_insert(OnConflictExpr *stated, ConflictTarget *met, Query *layer_wri
 	appendStringInfoString(&mark, stated == NULL || stated->action == ONCONFLICT_NOTHING ? ROWS_THAT_MEET : " ");
 	if (stated == NULL)
 		return mark.data;
+	appendStringInfo(&mark, " %u", primary_key_index_of(layer_written_by(layer_write)));
 	foreach_oid(copy_oid, copies_of_the_target(met, layer_write))
 		appendStringInfo(&mark, " %u", copy_oid);
 	return mark.data;
+}
+
+static Oid
+primary_key_index_of(Oid table_oid)
+{
+	Relation	table = table_open(table_oid, AccessShareLock);
+	Oid			key_index = RelationGetPrimaryKeyIndex(table, false);
+
+	table_close(table, NoLock);
+	return key_index;
 }
 
 static AttrMap *
@@ -3380,7 +3407,7 @@ claim_ahead_of_lock(Query *query, Index locked_index, bool reach_can_be_read, Ro
 	Relation	table = table_open(rt_fetch(locked_index, query->rtable)->relid, NoLock);
 	RowMarkClause *row_mark = get_parse_rowmark(query, locked_index);
 	bool		locks_every_row = row_mark->strength >= LCS_FORNOKEYUPDATE && row_mark->waitPolicy == LockWaitBlock &&
-		query->limitCount == NULL && query->limitOffset == NULL;
+		query->limitCount == NULL && query->limitOffset == NULL && !is_marked(rt_fetch(locked_index, query->rtable), ONLY_INHERITED_MARK);
 	Query	   *as_write = makeNode(Query);
 	CommonTableExpr *with_query;
 	Query	   *claim;
@@ -3431,6 +3458,8 @@ lock_the_layer_instead(Query *query, Index locked_index, RouteContext *context)
 	locked->inh = false;
 	locked->perminfoindex = list_length(query->rteperminfos);
 	ChangeVarNodes(is_own_row, layer_write->resultRelation, locked_index, 0);
+	if (is_marked(locked, ONLY_INHERITED_MARK))
+		is_own_row = makeBoolConst(false, false);
 	locked->securityQuals = lcons(is_own_row, locked->securityQuals);
 	table_close(table, NoLock);
 }
@@ -4673,6 +4702,53 @@ each_added_row_under_its_own_command(PlanState *rows)
 		estate->es_output_cid = GetCurrentCommandId(true);
 	}
 	return row;
+}
+
+List *
+rowbranch_indexes_the_statement_answers_for(void)
+{
+	ModifyTableState *writer = rowbranch_statement.writer;
+	const char *copies;
+	List	   *indexes = NIL;
+
+	if (writer == NULL)
+		return NIL;
+	copies = copies_met_by(exec_rt_fetch(linitial_int(((ModifyTable *) writer->ps.plan)->resultRelations), writer->ps.state), NULL);
+	while (copies != NULL && *copies == ' ')
+	{
+		char	   *behind;
+
+		indexes = lappend_oid(indexes, (Oid) strtoul(copies + 1, &behind, 10));
+		copies = behind;
+	}
+	return indexes;
+}
+
+Oid
+rowbranch_role_that_inserts(ModifyTableState *writer, Oid table_oid)
+{
+	EState	   *estate = writer->ps.state;
+
+	foreach_node(RangeTblEntry, holder, estate->es_range_table)
+	{
+		RTEPermissionInfo *permission;
+
+		if (holder->relid != table_oid || holder->perminfoindex == 0 || !is_marked(holder, PERMISSION_HOLDER_MARK))
+			continue;
+		permission = getRTEPermissionInfo(estate->es_rteperminfos, holder);
+		if (permission->requiredPerms & ACL_INSERT && OidIsValid(permission->checkAsUser))
+			return permission->checkAsUser;
+	}
+	return GetUserId();
+}
+
+void
+rowbranch_go_back_to_the_statement(void)
+{
+	ModifyTableState *writer = rowbranch_statement.writer;
+
+	if (writer != NULL && writer->operation == CMD_INSERT && rowbranch_commands_stated(writer) & 1 << CMD_UPDATE)
+		writer->ps.state->es_output_cid = writer->ps.state->es_snapshot->curcid;
 }
 
 void

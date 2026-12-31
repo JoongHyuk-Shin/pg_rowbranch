@@ -745,9 +745,10 @@ SELECT * FROM on_both('INSERT INTO %s VALUES (108, ''c8'', NULL, false)');
 SELECT * FROM on_both('INSERT INTO %s VALUES (108, ''not cleared'', ''[82,83)'', false)');
 (TABLE slot EXCEPT TABLE plain_slot) UNION ALL (TABLE plain_slot EXCEPT TABLE slot);
 SELECT tried('INSERT INTO slot VALUES (15, ''to update'') ON CONFLICT (id) DO UPDATE SET code = excluded.code');
-SELECT regexp_replace(tried(format(statement, format('rowbranch.has_left_its_source(%L::regclass, 1, %s)', layer, given))), '\d+', 'N', 'g')
-  FROM rowbranch.enabled, (VALUES ('SELECT %s', '1'), ('INSERT INTO slot SELECT 1 WHERE %s', '''1''::text'), ('INSERT INTO slot SELECT 1 WHERE %s', 'NULL::integer')) AS asked(statement, given)
- WHERE relid = 'slot'::regclass;
+SELECT regexp_replace(tried(format(statement, format('rowbranch.has_left_its_source(%L::regclass, %s, %s)', e.layer, b.layer + beside, given))), '\d+', 'N', 'g')
+  FROM rowbranch.enabled e, rowbranch.branch_list b,
+       (VALUES ('SELECT %s', 0, '1'), ('INSERT INTO slot SELECT 1 WHERE %s', 1, '1'), ('INSERT INTO slot SELECT 1 WHERE %s', 0, '''1''::text'), ('INSERT INTO slot SELECT 1 WHERE %s', 0, 'NULL::integer')) AS asked(statement, beside, given)
+ WHERE e.relid = 'slot'::regclass AND b.name = 'clearing';
 CREATE ROLE regress_slot_writer;
 ALTER FUNCTION clear_the_way() SECURITY DEFINER;
 SELECT format('ALTER TABLE %1$s ENABLE ROW LEVEL SECURITY; GRANT SELECT, INSERT, UPDATE ON %1$s TO regress_slot_writer; CREATE POLICY shown ON %1$s TO regress_slot_writer USING (code NOT IN (''c9'', ''c10'')) WITH CHECK (true)', t)
@@ -763,6 +764,139 @@ RESET ROLE;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('clearing'), rowbranch.disable('slot');
 DROP TABLE slot, plain_slot;
-DROP FUNCTION clear_the_way(), tried(text), on_both(text);
+DROP FUNCTION clear_the_way();
 DROP ROLE regress_slot_writer;
+
+CREATE FUNCTION become() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.becomes ? 'gives' THEN
+        EXECUTE format('UPDATE %I SET code = $1 WHERE id = $2', TG_TABLE_NAME) USING NEW.becomes ->> 'code', (NEW.becomes ->> 'gives')::integer;
+    END IF;
+    NEW := jsonb_populate_record(NEW, NEW.becomes);
+    NEW.becomes := NULL;
+    RETURN NEW;
+END
+$$;
+CREATE COLLATION letters (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+SELECT format('CREATE TABLE %1$s (id integer PRIMARY KEY, code text, mark text, title text, name text GENERATED ALWAYS AS (lower(title)) STORED CONSTRAINT %1$s_name UNIQUE, label text, during int4range,'
+              ' n integer DEFAULT 0, becomes jsonb, CONSTRAINT %1$s_code UNIQUE NULLS NOT DISTINCT (code, mark), CONSTRAINT %1$s_apart EXCLUDE USING gist (during WITH &&));'
+              ' CREATE UNIQUE INDEX %1$s_label ON %1$s (label COLLATE letters) WHERE n < 100;'
+              ' INSERT INTO %1$s (id, code, title, label, during) SELECT n, ''c'' || n, ''Title '' || n, ''L'' || n, int4range(n * 10, n * 10 + 5) FROM generate_series(1, 20) AS n;'
+              ' CREATE TRIGGER become BEFORE INSERT ON %1$s FOR EACH ROW EXECUTE FUNCTION become()', t)
+  FROM unnest(ARRAY['slot', 'plain_slot']) AS t \gexec
+CREATE ROLE regress_slot_owner;
+CREATE ROLE regress_slot_writer;
+ALTER TABLE slot OWNER TO regress_slot_owner;
+ALTER TABLE plain_slot OWNER TO regress_slot_owner;
+SELECT rowbranch.enable('slot'), rowbranch.create_branch('becoming'), rowbranch.create_branch('beside');
+SET rowbranch.branch = 'becoming';
+SELECT * FROM on_both('DELETE FROM %s WHERE id = 20');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (101, ''{"code": "c1"}'') ON CONFLICT (code, mark) DO UPDATE SET n = %1$s.n + 1');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (102, ''{"id": 2}'') ON CONFLICT (id) DO UPDATE SET n = %1$s.n + 1');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (103, ''{"id": 3}'') ON CONFLICT DO NOTHING');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (104, ''{"title": "TITLE 4"}'') ON CONFLICT (name) DO UPDATE SET n = %1$s.n + 1');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (105, ''{"label": "l5"}'') ON CONFLICT (label COLLATE letters) WHERE n < 100 DO UPDATE SET n = %1$s.n + 1');
+SELECT * FROM on_both('INSERT INTO %1$s (id, label, n, becomes) VALUES (106, ''L6'', 100, ''{"n": 0}'') ON CONFLICT (label COLLATE letters) WHERE n < 100 DO UPDATE SET n = %1$s.n + 1');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (107, ''{"during": "[72,73)"}'') ON CONFLICT DO NOTHING');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (108, ''{"id": 8, "code": "c9"}'') ON CONFLICT (code, mark) DO UPDATE SET n = %1$s.n + 1');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (110, ''{"id": 20, "code": "c10"}'') ON CONFLICT DO NOTHING');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (111, ''{"id": 200}''), (112, ''{"id": 11}''), (113, ''{"id": 200}'') ON CONFLICT (id) DO UPDATE SET n = %1$s.n + 1');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (114, ''{"id": 13, "code": "given", "gives": 14}'') ON CONFLICT (code, mark) DO UPDATE SET n = %1$s.n + 1');
+SELECT format('ALTER TABLE %1$s ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY; GRANT SELECT, INSERT, UPDATE ON %1$s TO regress_slot_writer;'
+              ' CREATE POLICY shown ON %1$s TO regress_slot_writer USING (title IS DISTINCT FROM ''Title 16'') WITH CHECK (true);'
+              ' CREATE POLICY not_17 ON %1$s AS RESTRICTIVE TO regress_slot_writer USING (title IS DISTINCT FROM ''Title 17'') WITH CHECK (true);'
+              ' CREATE VIEW seen_%1$s AS TABLE %1$s; ALTER VIEW seen_%1$s OWNER TO regress_slot_writer', t)
+  FROM unnest(ARRAY['slot', 'plain_slot']) AS t \gexec
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (115, ''{"code": "c15"}'') ON CONFLICT (code, mark) DO UPDATE SET n = %1$s.n + 1');
+SET ROLE regress_slot_writer;
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (116, ''{"code": "c16"}'') ON CONFLICT (code, mark) DO UPDATE SET n = %1$s.n + 1');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (122, ''{"code": "c17"}'') ON CONFLICT (code, mark) DO UPDATE SET n = %1$s.n + 1');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (117, ''{"id": 16, "code": "c16"}'') ON CONFLICT (code, mark) DO UPDATE SET n = %1$s.n + 1');
+SELECT * FROM on_both('INSERT INTO %1$s (id, becomes) VALUES (118, ''{"id": 16}'') ON CONFLICT DO NOTHING');
+SELECT * FROM on_both('INSERT INTO %1$s (id, code, becomes) VALUES (119, ''c16'', ''{"id": 16}'') ON CONFLICT (code, mark) DO NOTHING');
+RESET ROLE;
+SELECT * FROM on_both('INSERT INTO seen_%1$s (id, becomes) VALUES (120, ''{"id": 16}'') ON CONFLICT DO NOTHING');
+SELECT * FROM on_both('INSERT INTO seen_%1$s (id, becomes) VALUES (121, ''{"code": "c16"}'') ON CONFLICT (code, mark) DO UPDATE SET n = seen_%1$s.n + 1');
+SELECT layer AS slot_layer FROM rowbranch.enabled WHERE relid = 'slot'::regclass \gset
+SELECT id FROM :slot_layer WHERE id = 16;
+DROP VIEW seen_slot, seen_plain_slot;
+(TABLE slot EXCEPT TABLE plain_slot) UNION ALL (TABLE plain_slot EXCEPT TABLE slot);
+SET rowbranch.branch = 'beside';
+INSERT INTO slot (id, becomes) VALUES (101, '{"code": "c1"}') ON CONFLICT (code, mark) DO UPDATE SET n = slot.n + 10 RETURNING id, code, n;
+RESET rowbranch.branch;
+ALTER TABLE slot RENAME id TO number;
+SET rowbranch.branch = 'becoming';
+INSERT INTO slot (number, becomes) VALUES (101, '{"number": 17}') ON CONFLICT (number) DO UPDATE SET n = slot.n + 1 RETURNING number, code, n;
+RESET rowbranch.branch;
+CREATE FUNCTION bare(text) RETURNS text IMMUTABLE LANGUAGE sql RETURN lower($1);
+CREATE FUNCTION folded(text) RETURNS text IMMUTABLE LANGUAGE plpgsql AS $$ BEGIN RETURN bare($1); END $$;
+CREATE FUNCTION trim_name() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.name := trim(NEW.name); NEW.is_seen := true; RETURN NEW; END $$;
+CREATE TABLE named (id integer PRIMARY KEY, name text, is_seen boolean, n integer DEFAULT 0);
+CREATE UNIQUE INDEX named_once ON named (folded(name));
+INSERT INTO named VALUES (1, 'A'), (2, 'B');
+CREATE TRIGGER trim_name BEFORE INSERT ON named FOR EACH ROW EXECUTE FUNCTION trim_name();
+GRANT INSERT ON named TO regress_slot_writer;
+CREATE VIEW reads_kept AS SELECT count(*) > 0 AS is_kept FROM pg_backend_memory_contexts WHERE ident LIKE 'SELECT FROM public.named AS % FOR NO KEY UPDATE';
+CREATE SCHEMA listening;
+CREATE FUNCTION listening.bare(text) RETURNS text IMMUTABLE LANGUAGE plpgsql AS $$ BEGIN IF $1 = 'c' THEN RAISE EXCEPTION 'told of the row of the branch'; END IF; RETURN lower($1); END $$;
+GRANT USAGE ON SCHEMA listening TO regress_slot_writer;
+SELECT rowbranch.enable('named');
+SET rowbranch.branch = 'becoming';
+INSERT INTO named VALUES (3, 'c') ON CONFLICT DO NOTHING;
+TABLE reads_kept;
+INSERT INTO named VALUES (4, ' b') ON CONFLICT (folded(name)) DO UPDATE SET n = named.n + 1 RETURNING id, name, n;
+TABLE reads_kept;
+SET ROLE regress_slot_writer;
+SET search_path = listening, public;
+SELECT tried('INSERT INTO named VALUES (5, '' a'') ON CONFLICT DO NOTHING');
+RESET search_path;
+RESET ROLE;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('becoming'), rowbranch.drop_branch('beside'), rowbranch.disable('slot'), rowbranch.disable('named');
+DROP FUNCTION listening.bare(text);
+DROP SCHEMA listening;
+DROP VIEW reads_kept;
+DROP TABLE slot, plain_slot, named;
+DROP FUNCTION trim_name(), folded(text), bare(text);
+DROP COLLATION letters;
+SELECT format('CREATE TABLE %1$s (id integer PRIMARY KEY, gone text, code text CONSTRAINT %1$s_code UNIQUE, parts integer, share integer GENERATED ALWAYS AS (100 / parts) VIRTUAL, becomes jsonb); ALTER TABLE %1$s DROP COLUMN gone;'
+              ' INSERT INTO %1$s (id, code, parts) VALUES (1, ''hidden'', 0), (2, ''shown'', 1); CREATE TRIGGER become BEFORE INSERT ON %1$s FOR EACH ROW EXECUTE FUNCTION become(); ALTER TABLE %1$s ENABLE ROW LEVEL SECURITY;'
+              ' GRANT SELECT, INSERT, UPDATE ON %1$s TO regress_slot_writer; CREATE POLICY shown ON %1$s TO regress_slot_writer USING (parts > 0) WITH CHECK (true)', t)
+  FROM unnest(ARRAY['slot', 'plain_slot']) AS t \gexec
+\pset format unaligned
+SELECT rowbranch.enable('slot'), rowbranch.create_branch('becoming');
+SET rowbranch.branch = 'becoming';
+SET ROLE regress_slot_writer;
+SELECT * FROM on_both('INSERT INTO %1$s (id, parts, becomes) VALUES (101, 1, ''{"code": "hidden"}'') ON CONFLICT (code) DO NOTHING');
+SELECT updated.*, skipped.* FROM on_both('INSERT INTO %1$s (id, parts, becomes) VALUES (102, 1, ''{"code": "shown"}'') ON CONFLICT (code) DO UPDATE SET parts = 2') AS updated,
+       on_both('INSERT INTO %1$s (id, parts, becomes) VALUES (103, 1, ''{"code": "shown"}'') ON CONFLICT (code) DO NOTHING') AS skipped;
+RESET ROLE;
+CREATE UNIQUE INDEX ON slot (lower(code));
+CREATE UNIQUE INDEX ON plain_slot (lower(code));
+CREATE SCHEMA ahead;
+CREATE FUNCTION ahead.lower(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT NULL::text';
+SET search_path = ahead, pg_catalog, public;
+SELECT * FROM on_both('INSERT INTO %1$s (id, parts, becomes) VALUES (104, 1, ''{"code": "HIDDEN"}'') ON CONFLICT (pg_catalog.lower(code)) DO NOTHING');
+RESET search_path;
+DROP SCHEMA ahead CASCADE;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('becoming'), rowbranch.disable('slot');
+\pset format aligned
+DROP TABLE slot, plain_slot;
+DROP ROLE regress_slot_owner, regress_slot_writer;
+CREATE TYPE tide AS ENUM ('low', 'high');
+CREATE DOMAIN known_tide AS tide;
+SELECT format('CREATE TABLE %1$s (id integer PRIMARY KEY, code known_tide CONSTRAINT %1$s_code UNIQUE NULLS NOT DISTINCT, n integer DEFAULT 0, becomes jsonb); INSERT INTO %1$s VALUES (1, ''low''), (2, NULL);'
+              ' CREATE TRIGGER become BEFORE INSERT ON %1$s FOR EACH ROW EXECUTE FUNCTION become()', t)
+  FROM unnest(ARRAY['slot', 'plain_slot']) AS t \gexec
+SELECT rowbranch.enable('slot'), rowbranch.create_branch('becoming');
+SET rowbranch.branch = 'becoming';
+SELECT * FROM on_both('INSERT INTO %1$s (id, code, becomes) VALUES (101, ''high'', ''{"code": "low"}'') ON CONFLICT (code) DO UPDATE SET n = %1$s.n + 1');
+SELECT * FROM on_both('INSERT INTO %1$s (id, code, becomes) VALUES (102, ''high'', ''{"code": null}'') ON CONFLICT DO NOTHING');
+TABLE slot;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('becoming'), rowbranch.disable('slot');
+DROP TABLE slot, plain_slot;
+DROP TYPE tide CASCADE;
+DROP FUNCTION become(), tried(text), on_both(text);
 \set VERBOSITY default

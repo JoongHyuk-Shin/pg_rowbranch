@@ -27,6 +27,7 @@ PG_FUNCTION_INFO_V1(rowbranch_passes_the_policies);
 #define COMMAND_NO_READ_SEES ((CommandId) 0xFFFFFFF0)
 #define COMMAND_AFTER_THAT (COMMAND_NO_READ_SEES + 1)
 #define CALL_OF_A_BRANCH_WRITE (-2)
+#define ASK_THE_POLICIES (-1)
 
 typedef struct PlaceInALayer
 {
@@ -57,9 +58,9 @@ typedef struct RowHeld
 static dlist_head rows_put = DLIST_STATIC_INIT(rows_put);
 static HTAB *rows_put_by_place = NULL;
 
-static bool is_put_in_the_way(TupleTableSlot *row, PlanState *rows, int refused_by, ResultRelInfo *claim);
 static List *indexes_that_meet(TupleTableSlot *row, PlanState *rows, Oid key_index);
 static List *indexes_listed_in(TupleTableSlot *row, PlanState *rows, const char *column_name, Oid key_index);
+static bool is_put_in_the_way(List *met_by, TupleTableSlot *layer_row, int refused_by, ResultRelInfo *claim, EState *estate);
 static bool is_put_and_entered_in(List *indexes, TupleTableSlot *layer_row, ResultRelInfo *claim, EState *estate);
 static bool is_beaten_in(List *indexes, TupleTableSlot *layer_row, ResultRelInfo *claim, EState *estate);
 static bool is_entered_in_more(HiddenRow *hidden, List *met_by, TupleTableSlot *layer_row, ResultRelInfo *claim, EState *estate);
@@ -113,21 +114,29 @@ rowbranch_each_row_to_claim(PlanState *rows)
 			if (is_shown)
 				make_way_for(row, claim, rows->state);
 			else
-				is_left = is_put_in_the_way(row, rows, DatumGetInt32(refused_by), claim);
+				is_left = is_put_in_the_way(indexes_that_meet(row, rows, RelationGetPrimaryKeyIndex(claim->ri_RelationDesc, false)),
+											store_in_the_slot_of_the_layer(claim, row), DatumGetInt32(refused_by), claim, rows->state);
 			MemoryContextSwitchTo(caller_context);
 		}
 	} while (is_left);
 	return is_met_by_an_upsert ? store_in_the_slot_of_the_layer(claim_fed_by(rows), row) : row;
 }
 
-static bool
-is_put_in_the_way(TupleTableSlot *row, PlanState *rows, int refused_by, ResultRelInfo *claim)
+void
+rowbranch_put_in_the_way(TupleTableSlot *layer_row, Oid met_by, ModifyTableState *writer)
 {
-	EState	   *estate = rows->state;
+	Oid			key_index = RelationGetPrimaryKeyIndex(writer->resultRelInfo->ri_RelationDesc, false);
+	bool		is_updated = ((ModifyTable *) writer->ps.plan)->onConflictAction == ONCONFLICT_UPDATE;
+
+	layer_row->tts_tableOid = RelationGetRelid(writer->resultRelInfo->ri_RelationDesc);
+	(void) is_put_in_the_way(list_append_unique_oid(list_make1_oid(met_by), key_index), layer_row, is_updated ? ASK_THE_POLICIES : NO_CHECK_IS_ASKED, writer->resultRelInfo, writer->ps.state);
+}
+
+static bool
+is_put_in_the_way(List *met_by, TupleTableSlot *layer_row, int refused_by, ResultRelInfo *claim, EState *estate)
+{
 	Relation	layer = claim->ri_RelationDesc;
-	TupleTableSlot *layer_row = store_in_the_slot_of_the_layer(claim, row);
 	Oid			key_index = RelationGetPrimaryKeyIndex(layer, false);
-	List	   *met_by = indexes_that_meet(row, rows, key_index);
 	ItemPointerData held_at;
 	HiddenRow  *hidden;
 
@@ -462,7 +471,7 @@ rowbranch_passes_the_policies(PG_FUNCTION_ARGS)
 	ModifyTableState *writer = writer_that_asks(fcinfo, PG_GETARG_OID(0));
 	HiddenRow  *hidden = row_put_at(writer->resultRelInfo->ri_RelationDesc, PG_GETARG_ITEMPOINTER(1));
 
-	if (hidden == NULL)
+	if (hidden == NULL || hidden->refused_by == ASK_THE_POLICIES)
 		PG_RETURN_NULL();
 	PG_RETURN_BOOL(PG_GETARG_INT32(2) < hidden->refused_by);
 }

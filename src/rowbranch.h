@@ -6,6 +6,7 @@
 #include "access/tupdesc.h"
 #include "catalog/objectaccess.h"
 #include "commands/trigger.h"
+#include "executor/spi.h"
 #include "nodes/execnodes.h"
 #include "nodes/plannodes.h"
 #include "tcop/dest.h"
@@ -285,11 +286,15 @@ extern void rowbranch_note_lock_under_way(EState *estate, int32 layer);
 extern void rowbranch_note_moved_row(EState *estate, Oid layer_oid, TupleTableSlot *moved);
 extern Oid	rowbranch_function_named(const char *function_name, Oid *argument_types, int argument_count);
 extern TupleTableSlot *rowbranch_each_row_to_claim(PlanState *rows);
+extern void rowbranch_put_in_the_way(TupleTableSlot *layer_row, Oid met_by, ModifyTableState *writer);
 extern void rowbranch_take_out_the_hidden_rows(EState *estate);
 extern bool rowbranch_is_of_a_hidden_row(Relation layer, ItemPointer place);
 extern Expr *rowbranch_ask_whether_the_key_is_in_the_way(Oid layer_oid, Index row_index, bool key_is_the_target);
 extern Expr *rowbranch_ask_whether_the_policies_let_it_pass(Oid layer_oid, Index row_index, int nth_check);
+extern Oid	rowbranch_role_that_inserts(ModifyTableState *writer, Oid table_oid);
 extern bool rowbranch_relay_is_under_way(void);
+extern bool rowbranch_writes_the_branch_at(int32 layer_number);
+extern bool rowbranch_is_plan_for_now(SPIPlanPtr plan);
 extern bool rowbranch_run_as_nested_in_the_relay(int *security_context);
 extern void rowbranch_go_on_with_the_relay(bool is_relayed, int security_context);
 extern bool rowbranch_set_relay_under_way(bool under_way);
@@ -318,6 +323,8 @@ extern Trigger *rowbranch_copy_trigger(Relation table, Oid trigger_oid);
 extern bool rowbranch_trigger_may_assign(Oid table_oid);
 extern void rowbranch_refuse_to_move_keys_under_triggers(Oid table_oid);
 extern void rowbranch_silence_triggers(EState *estate);
+extern List *rowbranch_indexes_the_statement_answers_for(void);
+extern void rowbranch_go_back_to_the_statement(void);
 extern void rowbranch_go_behind_the_triggers(void);
 extern bool rowbranch_call_before_row_triggers(RowbranchRowEvent *event, HeapTuple *replaced);
 extern void rowbranch_call_after_row_trigger(RowbranchRowEvent *event, Trigger *trigger);
@@ -339,6 +346,7 @@ extern void rowbranch_refuse_snapshot_older_than_any_mark(Snapshot snapshot);
 extern Oid	rowbranch_owner_of_the_extension_schema(void);
 extern void rowbranch_only_the_extension_body(const char *function_name);
 extern void rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as, TableReads table_reads);
+extern void rowbranch_ask_the_policies_about(Oid role);
 extern bool rowbranch_no_pin_can_need(int64 born_seq);
 extern int64 rowbranch_seq_of_a_write(int64 newest_seq_of_the_key, bool adds_a_record);
 extern bool rowbranch_this_transaction_pinned_after(int64 seq);

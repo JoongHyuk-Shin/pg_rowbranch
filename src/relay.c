@@ -12,6 +12,7 @@
 #include "catalog/pg_class.h"
 #include "catalog/pg_constraint.h"
 #include "catalog/pg_trigger.h"
+#include "catalog/pg_type.h"
 #include "commands/trigger.h"
 #include "executor/executor.h"
 #include "executor/nodeModifyTable.h"
@@ -50,11 +51,11 @@ PG_FUNCTION_INFO_V1(rowbranch_relay_row);
 PG_FUNCTION_INFO_V1(rowbranch_relay_moved_key);
 PG_FUNCTION_INFO_V1(rowbranch_has_pending_trigger_events);
 
-typedef struct KeptCheck
+typedef struct KeptStatement
 {
 	Oid			asked_for[2];
 	SPIPlanPtr	plan;
-} KeptCheck;
+} KeptStatement;
 
 typedef struct ForeignKey
 {
@@ -124,7 +125,7 @@ static struct
 	Bitmapset  *numbers;
 }			commands_that_copied = {InvalidLocalTransactionId};
 static KeyPlansAskedFor key_plans_last_asked_for = KEY_PLANS_NOT_ASKED_FOR;
-static HTAB *kept_checks = NULL;
+static HTAB *kept_statements = NULL;
 
 static void forget_lock_under_way(void *lock);
 static MovedRows *moved_rows_of(EState *estate, Oid layer_oid, TupleDesc columns);
@@ -134,6 +135,12 @@ static int	arguments_of_the_trigger(Oid layer_oid, Oid trigger_oid);
 static bool holds_arguments(bytea *arguments, int argument_count);
 static void change_layer_trigger(Oid layer_oid, Oid trigger_oid, int column_count, const int *columns, const Datum *values);
 static TriggerData *fired_by_a_write_of_a_layer(FunctionCallInfo fcinfo, const char *function_name, bool is_before);
+static void bring_in_rows_met(RowbranchRowEvent *event, HeapTuple given, HeapTuple changed);
+static bool is_on_a_changed_column(IndexInfo *index, TupleDesc columns, HeapTuple given, HeapTuple changed);
+static void put_hidden_rows_in_the_way(RowbranchRowEvent *event, TupleTableSlot *row, List *answered_for, Bitmapset *changed_ones);
+static void put_hidden_rows_met_under(Oid layer_index_oid, RowbranchRowEvent *event, TupleTableSlot *row, Oid writing_role);
+static void bring_in_rows_met_under(Oid layer_index_oid, RowbranchRowEvent *event);
+static SPIPlanPtr read_of_rows_met(Relation table, Oid layer_index_oid, Oid asked_about);
 static bool open_event(RowbranchRowEvent *event, TriggerData *fired);
 static void close_event(RowbranchRowEvent *event);
 static HeapTuple layer_tuple_of(TriggerData *fired, RowbranchRowEvent *event, HeapTuple returned);
@@ -156,6 +163,7 @@ static void raise_mixed_nulls(RowbranchRowEvent *event, ForeignKey *key);
 static bool is_row_held(RowbranchRowEvent *event, ForeignKey *key, Datum *values);
 static bool is_row_there(ForeignKey *key, Datum *values);
 static SPIPlanPtr check_of_the_key(ForeignKey *key);
+static KeptStatement *statement_kept_for(const Oid *asked_for);
 static char *check_text(ForeignKey *key);
 static void raise_missing_row(RowbranchRowEvent *event, ForeignKey *key, Datum *values);
 static bool may_read_the_key(Relation table, ForeignKey *key);
@@ -585,11 +593,17 @@ rowbranch_relay_before(PG_FUNCTION_ARGS)
 	HeapTuple	returned = NULL;
 	bool		is_kept = true;
 
+	if (TRIGGER_FIRED_BY_INSERT(fired->tg_event))
+		rowbranch_go_back_to_the_statement();
 	if (open_event(&event, fired) && (event.old_row != NULL || !TRIGGER_FIRED_BY_UPDATE(fired->tg_event)))
 		is_kept = rowbranch_call_before_row_triggers(&event, &returned);
 	if (is_kept && returned != NULL)
 	{
+		HeapTuple	given = stated;
+
 		stated = layer_tuple_of(fired, &event, returned);
+		if (TRIGGER_FIRED_BY_INSERT(fired->tg_event))
+			bring_in_rows_met(&event, given, stated);
 		if (event.old_row != NULL && changes_a_key(&event, returned))
 			take_the_key(event.layer, fired->tg_trigtuple->t_self);
 	}
@@ -609,6 +623,191 @@ fired_by_a_write_of_a_layer(FunctionCallInfo fcinfo, const char *function_name, 
 				(errcode(ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED),
 				 errmsg("rowbranch.%s() must be fired by a trigger that pg_rowbranch keeps for INSERT and UPDATE", function_name)));
 	return fired;
+}
+
+static void
+bring_in_rows_met(RowbranchRowEvent *event, HeapTuple given, HeapTuple changed)
+{
+	List	   *answered_for = rowbranch_indexes_the_statement_answers_for();
+	ModifyTableState *writer = rowbranch_statement.writer;
+	TupleDesc	columns = RelationGetDescr(event->layer);
+	Bitmapset  *changed_ones = NULL;
+	TupleTableSlot *row;
+	ItemPointerData met;
+	ItemPointerData no_row;
+	bool		answers_with_a_row_there = false;
+	bool		answers_with_a_row_brought_in = false;
+
+	if (answered_for == NIL)
+		return;
+	for (int nth = 0; nth < writer->resultRelInfo->ri_NumIndices; nth++)
+	{
+		if (list_member_oid(answered_for, RelationGetRelid(writer->resultRelInfo->ri_IndexRelationDescs[nth])) &&
+			is_on_a_changed_column(writer->resultRelInfo->ri_IndexRelationInfo[nth], columns, given, changed))
+			changed_ones = bms_add_member(changed_ones, nth);
+	}
+	if (changed_ones == NULL)
+		return;
+	row = MakeSingleTupleTableSlot(columns, &TTSOpsHeapTuple);
+	ExecForceStoreHeapTuple(changed, row, false);
+	if (columns->constr != NULL && columns->constr->has_generated_stored)
+		ExecComputeStoredGenerated(writer->resultRelInfo, writer->ps.state, row, CMD_INSERT);
+	rowbranch_store_row_of_the_table(event->new_row, row);
+	ItemPointerSetInvalid(&no_row);
+	put_hidden_rows_in_the_way(event, row, answered_for, changed_ones);
+	for (int nth = 0; nth < writer->resultRelInfo->ri_NumIndices; nth++)
+	{
+		Oid			index_oid = RelationGetRelid(writer->resultRelInfo->ri_IndexRelationDescs[nth]);
+
+		if (!list_member_oid(answered_for, index_oid))
+			continue;
+		if (!ExecCheckIndexConstraints(writer->resultRelInfo, row, writer->ps.state, &met, &no_row, list_make1_oid(index_oid)))
+			answers_with_a_row_there = true;
+		else if (bms_is_member(nth, changed_ones))
+		{
+			bring_in_rows_met_under(index_oid, event);
+			if (!ExecCheckIndexConstraints(writer->resultRelInfo, row, writer->ps.state, &met, &no_row, list_make1_oid(index_oid)))
+				answers_with_a_row_brought_in |= !answers_with_a_row_there;
+		}
+	}
+	ExecDropSingleTupleTableSlot(row);
+	if (answers_with_a_row_brought_in)
+	{
+		CommandCounterIncrement();
+		writer->ps.state->es_output_cid = GetCurrentCommandId(true);
+	}
+}
+
+static bool
+is_on_a_changed_column(IndexInfo *index, TupleDesc columns, HeapTuple given, HeapTuple changed)
+{
+	Bitmapset  *read = NULL;
+
+	pull_varattnos((Node *) index->ii_Expressions, 1, &read);
+	pull_varattnos((Node *) index->ii_Predicate, 1, &read);
+	for (int position = 0; position < index->ii_NumIndexKeyAttrs; position++)
+	{
+		if (index->ii_IndexAttrNumbers[position] != InvalidAttrNumber)
+			read = bms_add_member(read, index->ii_IndexAttrNumbers[position] - FirstLowInvalidHeapAttributeNumber);
+	}
+	for (int member = -1; (member = bms_next_member(read, member)) >= 0;)
+	{
+		AttrNumber	attno = member + FirstLowInvalidHeapAttributeNumber;
+		CompactAttribute *column = attno > 0 ? TupleDescCompactAttr(columns, attno - 1) : NULL;
+		bool		was_null;
+		bool		is_null;
+		Datum		before;
+		Datum		set;
+
+		if (column == NULL || column->attgenerated)
+			return true;
+		before = heap_getattr(given, attno, columns, &was_null);
+		set = heap_getattr(changed, attno, columns, &is_null);
+		if (was_null != is_null || (!is_null && !datum_image_eq(before, set, column->attbyval, column->attlen)))
+			return true;
+	}
+	return false;
+}
+
+static void
+put_hidden_rows_in_the_way(RowbranchRowEvent *event, TupleTableSlot *row, List *answered_for, Bitmapset *changed_ones)
+{
+	ModifyTableState *writer = rowbranch_statement.writer;
+	Oid			writing_role = rowbranch_role_that_inserts(writer, RelationGetRelid(event->table));
+
+	if (check_enable_rls(RelationGetRelid(event->table), writing_role, true) != RLS_ENABLED)
+		return;
+	for (int nth = 0; nth < writer->resultRelInfo->ri_NumIndices; nth++)
+	{
+		Oid			index_oid = RelationGetRelid(writer->resultRelInfo->ri_IndexRelationDescs[nth]);
+
+		if (bms_is_member(nth, changed_ones) && list_member_oid(answered_for, index_oid))
+			put_hidden_rows_met_under(index_oid, event, row, writing_role);
+	}
+}
+
+static void
+put_hidden_rows_met_under(Oid layer_index_oid, RowbranchRowEvent *event, TupleTableSlot *row, Oid writing_role)
+{
+	TupleDesc	columns = RelationGetDescr(event->layer);
+	Datum		given = ExecFetchSlotHeapTupleDatum(event->new_row);
+	TupleTableSlot *layer_row = MakeSingleTupleTableSlot(columns, &TTSOpsVirtual);
+
+	if (SPI_connect() != SPI_OK_CONNECT)
+		elog(ERROR, "SPI_connect failed");
+	if (SPI_execute_plan(read_of_rows_met(event->table, layer_index_oid, writing_role), &given, NULL, false, 0) != SPI_OK_SELECT)
+		elog(ERROR, "could not read the rows of \"%s\" that a new row meets", RelationGetRelationName(event->table));
+	for (uint64 nth = 0; nth < SPI_processed; nth++)
+	{
+		Datum	   *values = palloc_array(Datum, columns->natts);
+		bool	   *nulls = palloc_array(bool, columns->natts);
+
+		heap_deform_tuple(SPI_tuptable->vals[nth], SPI_tuptable->tupdesc, values, nulls);
+		if (DatumGetBool(values[0]))
+			continue;
+		ExecClearTuple(layer_row);
+		memcpy(layer_row->tts_values, values, columns->natts * sizeof(Datum));
+		memcpy(layer_row->tts_isnull, nulls, columns->natts * sizeof(bool));
+		layer_row->tts_values[LAYER_NUMBER_ATTNO - 1] = slot_getattr(row, LAYER_NUMBER_ATTNO, &layer_row->tts_isnull[LAYER_NUMBER_ATTNO - 1]);
+		ExecStoreVirtualTuple(layer_row);
+		rowbranch_put_in_the_way(layer_row, layer_index_oid, rowbranch_statement.writer);
+	}
+	SPI_finish();
+	ExecDropSingleTupleTableSlot(layer_row);
+}
+
+static void
+bring_in_rows_met_under(Oid layer_index_oid, RowbranchRowEvent *event)
+{
+	Datum		row = ExecFetchSlotHeapTupleDatum(event->new_row);
+
+	if (SPI_connect() != SPI_OK_CONNECT)
+		elog(ERROR, "SPI_connect failed");
+	if (SPI_execute_plan(read_of_rows_met(event->table, layer_index_oid, InvalidOid), &row, NULL, false, 0) != SPI_OK_SELECT)
+		elog(ERROR, "could not read the rows of \"%s\" that a new row meets", RelationGetRelationName(event->table));
+	SPI_finish();
+}
+
+static SPIPlanPtr
+read_of_rows_met(Relation table, Oid layer_index_oid, Oid asked_about)
+{
+	Oid			argument_types[] = {REGCLASSOID, OIDOID, OIDOID};
+	Datum		arguments[] = {ObjectIdGetDatum(RelationGetRelid(table)), ObjectIdGetDatum(layer_index_oid), ObjectIdGetDatum(asked_about)};
+	Oid			row_type = table->rd_rel->reltype;
+	KeptStatement *kept = OidIsValid(asked_about) ? statement_kept_for((Oid[]) {layer_index_oid, asked_about}) :
+		statement_kept_for((Oid[]) {RelationGetRelid(table), layer_index_oid});
+
+	if (kept->plan == NULL)
+	{
+		char	   *read = TextDatumGetCString(rowbranch_call_as_the_owner_of_the_schema("rows_met_sql", lengthof(argument_types), argument_types, arguments));
+		int			settings_level = NewGUCNestLevel();
+		char	   *path_of_the_caller = pstrdup(namespace_search_path);
+		Oid			caller;
+		int			caller_context;
+		SPIPlanPtr	prepared;
+
+		GetUserIdAndSecContext(&caller, &caller_context);
+		SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_context | SECURITY_LOCAL_USERID_CHANGE);
+		(void) set_config_option("search_path", "pg_catalog, pg_temp", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+		rowbranch_mark_next_statement_own(true, path_of_the_caller, caller, READS_PAST_RIGHTS);
+		if (OidIsValid(asked_about))
+			rowbranch_ask_the_policies_about(asked_about);
+		PG_TRY();
+		{
+			prepared = SPI_prepare_cursor(read, 1, &row_type, CURSOR_OPT_GENERIC_PLAN);
+		}
+		PG_FINALLY();
+		{
+			rowbranch_mark_next_statement_own(false, NULL, InvalidOid, READS_AS_THE_ROLE);
+			SetUserIdAndSecContext(caller, caller_context);
+		}
+		PG_END_TRY();
+		AtEOXact_GUC(true, settings_level);
+		if (prepared == NULL || SPI_keepplan(prepared) != 0)
+			elog(ERROR, "could not prepare the read of the rows of \"%s\" that a new row meets", RelationGetRelationName(table));
+		kept->plan = prepared;
+	}
+	return kept->plan;
 }
 
 static bool
@@ -847,6 +1046,14 @@ enter_the_branch_of(TupleTableSlot *layer_row, int *settings_level, bool *is_lef
 	return true;
 }
 
+bool
+rowbranch_writes_the_branch_at(int32 layer_number)
+{
+	char	   *branch = branch_at_the_layer(layer_in_place_of(layer_number));
+
+	return branch != NULL && rowbranch_statement.branch_written != NULL && strcmp(branch, rowbranch_statement.branch_written) == 0;
+}
+
 static int32
 layer_in_place_of(int32 layer_number)
 {
@@ -1040,24 +1247,9 @@ is_row_there(ForeignKey *key, Datum *values)
 static SPIPlanPtr
 check_of_the_key(ForeignKey *key)
 {
-	Oid			asked_for[] = {key->form->oid, key->is_asked_for_a_referenced_row};
-	KeptCheck  *kept;
-	bool		is_kept;
+	KeptStatement *kept;
 
-	if (kept_checks == NULL)
-	{
-		HASHCTL		shape = {.keysize = 2 * sizeof(Oid),.entrysize = sizeof(KeptCheck)};
-
-		kept_checks = hash_create("pg_rowbranch foreign key checks", 32, &shape, HASH_ELEM | HASH_BLOBS);
-	}
-	kept = hash_search(kept_checks, asked_for, HASH_ENTER, &is_kept);
-	if (!is_kept)
-		kept->plan = NULL;
-	if (kept->plan != NULL && !SPI_plan_is_valid(kept->plan))
-	{
-		SPI_freeplan(kept->plan);
-		kept->plan = NULL;
-	}
+	kept = statement_kept_for((Oid[]) {key->form->oid, key->is_asked_for_a_referenced_row});
 	if (kept->plan == NULL)
 	{
 		SPIPlanPtr	prepared = SPI_prepare(check_text(key), key->column_count, key->types);
@@ -1067,6 +1259,29 @@ check_of_the_key(ForeignKey *key)
 		kept->plan = prepared;
 	}
 	return kept->plan;
+}
+
+static KeptStatement *
+statement_kept_for(const Oid *asked_for)
+{
+	KeptStatement *kept;
+	bool		is_kept;
+
+	if (kept_statements == NULL)
+	{
+		HASHCTL		shape = {.keysize = 2 * sizeof(Oid),.entrysize = sizeof(KeptStatement)};
+
+		kept_statements = hash_create("pg_rowbranch statements kept for the session", 32, &shape, HASH_ELEM | HASH_BLOBS);
+	}
+	kept = hash_search(kept_statements, asked_for, HASH_ENTER, &is_kept);
+	if (!is_kept)
+		kept->plan = NULL;
+	if (kept->plan != NULL && !rowbranch_is_plan_for_now(kept->plan))
+	{
+		SPI_freeplan(kept->plan);
+		kept->plan = NULL;
+	}
+	return kept;
 }
 
 static char *

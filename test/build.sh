@@ -3054,7 +3054,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='		(void) 0;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   copies_not_asked_for_a_conflict)
-    OLD='		writer->arbiterIndexes = lappend_oid(writer->arbiterIndexes, (Oid) strtoul(copies + 1, &behind, 10));
+    OLD='		writer->arbiterIndexes = list_append_unique_oid(writer->arbiterIndexes, (Oid) strtoul(copies + 1, &behind, 10));
 ' NEW='		(void) strtoul(copies + 1, &behind, 10);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_of_the_layer_asked_ahead_of_the_copies)
@@ -3518,7 +3518,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   restricted_key_taken_by_another_row_let_go)
     OLD='F_RI_FKEY_RESTRICT_UPD || gives_up_the_key(event, trigger)' NEW='F_RI_FKEY_RESTRICT_UPD || !rowbranch_is_key_still_there(event->table, event->old_row, trigger->tgconstraint)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   restricted_generated_value_not_computed)
-    OLD='if (columns->constr != NULL && columns->constr->has_generated_stored)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD='if (columns->constr != NULL && columns->constr->has_generated_stored)
+	{' NEW='if (false)
+	{' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   restricted_key_not_moved_beside_an_enabled_child)
     OLD=' && trigger->tgfoid != F_RI_FKEY_RESTRICT_UPD && rowbranch_is_enabled_table(' NEW=' && rowbranch_is_enabled_table(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   child_merged_to_another_parent)
@@ -4715,10 +4717,85 @@ BEGIN
   key_another_session_only_locked_waited_for)
     OLD='		else if (rowbranch_is_dead(found))' NEW='		else' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
   layer_asked_about_by_a_statement_that_writes_elsewhere)
-    OLD='	if (writer == NULL ? !rowbranch_writes_are_copies || !rowbranch_is_layer(layer_oid) : RelationGetRelid(writer->resultRelInfo->ri_RelationDesc) != layer_oid)' NEW='	if (writer == NULL && false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+    OLD='	if (writer == NULL ? !rowbranch_writes_are_copies || !rowbranch_is_layer(layer_oid) :' NEW='	if (writer == NULL ? false :' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
   layer_asked_about_with_a_value_of_no_key)
     OLD=' || PG_ARGISNULL(position + 1) ||
 			get_fn_expr_argtype(fcinfo->flinfo, position + 1) != get_atttype(layer_oid, key->rd_index->indkey.values[position]))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  layer_of_another_branch_asked_about)
+    OLD=' || !rowbranch_writes_the_branch_at(PG_GETARG_INT32(1))' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
+  key_a_trigger_gave_not_answered_for)
+    OLD='			bring_in_rows_met(&event, given, stated);' NEW='			(void) bring_in_rows_met;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  row_brought_in_after_the_command_that_updates_it)
+    OLD='		writer->ps.state->es_output_cid = GetCurrentCommandId(true);' NEW='		(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  row_of_the_upsert_updated_after_one_brought_in)
+    OLD='		rowbranch_go_back_to_the_statement();' NEW='		(void) rowbranch_go_back_to_the_statement;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  row_the_trigger_gave_the_value_updated)
+    OLD='|= !answers_with_a_row_there;' NEW='|= true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  key_a_trigger_gave_beside_a_value_refused)
+    OLD='	appendStringInfo(&mark, " %u", primary_key_index_of(layer_written_by(layer_write)));' NEW='	if (met->is_the_key)
+		appendStringInfo(&mark, " %u", primary_key_index_of(layer_written_by(layer_write)));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  deleted_row_at_the_key_taken_for_the_one_met)
+    OLD='&no_row, list_make1_oid(index_oid)))
+			answers_with_a_row_there' NEW='&no_row, answered_for))
+			answers_with_a_row_there' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  generated_value_of_a_changed_row_not_computed)
+    OLD='columns->constr->has_generated_stored)
+		' NEW='false)
+		' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  generated_value_taken_for_unchanged)
+    OLD=' || column->attgenerated)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  row_a_trigger_put_inside_a_predicate_taken_for_unchanged)
+    OLD='	pull_varattnos((Node *) index->ii_Predicate, 1, &read);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  value_of_an_expression_a_trigger_changed_taken_for_unchanged)
+    OLD='	pull_varattnos((Node *) index->ii_Expressions, 1, &read);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  rows_met_read_for_a_column_no_index_reads)
+    OLD='		if (column == NULL || column->attgenerated)' NEW='		if (column == NULL || column->attgenerated || index->ii_Expressions != NIL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  value_a_trigger_gave_compared_under_the_collation_of_the_column)
+    in_function rows_met_sql 'WHERE c.oid = i.indcollation[k - 1]' 'WHERE false' ;;
+  enum_a_trigger_gave_compared_by_a_bare_operator)
+    in_function rows_met_sql "WHEN 'pg_catalog.=(anyenum, anyenum)'::regoperator THEN" 'WHEN 0 THEN' ;;
+  missing_values_a_trigger_gave_compared_as_different)
+    in_function rows_met_sql 'WHEN i.indnullsnotdistinct' 'WHEN false' ;;
+  rows_brought_in_under_the_policies_of_the_role)
+    OLD='path_of_the_caller, caller, READS_PAST_RIGHTS);' NEW='path_of_the_caller, caller, READS_AS_THE_ROLE);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  rows_brought_in_with_the_rights_of_the_role)
+    OLD='path_of_the_caller, caller, READS_PAST_RIGHTS);' NEW='path_of_the_caller, caller, READS_PAST_POLICIES);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  rows_brought_in_under_another_search_path)
+    OLD='			bring_in_rows_met_under(index_oid, event);
+' NEW='			int			settings_level = NewGUCNestLevel();
+
+			RestrictSearchPath();
+			bring_in_rows_met_under(index_oid, event);
+			AtEOXact_GUC(false, settings_level);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  hidden_row_a_trigger_key_meets_brought_in)
+    OLD='writing_role, true) != RLS_ENABLED)' NEW='writing_role, true) != RLS_ENABLED || true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  rows_a_trigger_key_meets_read_under_the_path_of_the_caller)
+    OLD='		(void) set_config_option("search_path", "pg_catalog, pg_temp", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);' NEW='		(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  row_the_policies_show_put_in_the_way)
+    OLD='if (DatumGetBool(values[0]))' NEW='if (false && DatumGetBool(values[0]))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  virtual_column_of_a_hidden_row_computed)
+    in_function rows_met_sql "a.attisdropped OR a.attgenerated = 'v'" 'a.attisdropped' ;;
+  dropped_column_of_a_hidden_row_read)
+    in_function rows_met_sql 'a.attisdropped OR a.attgenerated' 'a.attgenerated' ;;
+  policy_that_hides_what_a_trigger_key_meets_not_named)
+    OLD=' || hidden->refused_by == ASK_THE_POLICIES)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  rows_a_trigger_key_meets_put_to_the_policies_of_the_caller)
+    OLD='			rowbranch_ask_the_policies_about(asked_about);' NEW='			rowbranch_ask_the_policies_about(caller);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  owner_of_the_view_not_taken_for_the_role_that_inserts)
+    OLD='rowbranch_role_that_inserts(writer, RelationGetRelid(event->table));' NEW='GetUserId();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  role_that_inserts_read_from_an_entry_without_privileges)
+    OLD='holder->perminfoindex == 0 || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_the_branch_claimed_with_the_rows_met)
+    OLD=' && !is_marked(rt_fetch(locked_index, query->rtable), ONLY_INHERITED_MARK);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_the_branch_locked_with_the_rows_met)
+    OLD='	if (is_marked(locked, ONLY_INHERITED_MARK))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  read_kept_for_another_role)
+    OLD='source->rewriteRoleId == GetUserId() && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  read_kept_for_columns_there_were)
+    OLD='	if (kept->plan != NULL && !rowbranch_is_plan_for_now(kept->plan))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   keys_not_taken_by_a_merge_that_adds)
     OLD='	estate->es_output_cid = estate->es_snapshot->curcid;
 	take_the_key_of(row, rows);' NEW='	estate->es_output_cid = estate->es_snapshot->curcid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
@@ -7032,9 +7109,7 @@ BEGIN
   key_of_a_deleted_row_in_the_way)
     OLD='row_held_at(layer, &held_at).is_live' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
   policies_asked_again_about_a_hidden_row)
-    OLD='	if (hidden == NULL)
-		PG_RETURN_NULL();' NEW='	if (hidden == NULL || true)
-		PG_RETURN_NULL();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+    OLD='	if (hidden == NULL || hidden->refused_by == ASK_THE_POLICIES)' NEW='	if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
   first_policy_named_for_every_hidden_row)
     OLD='PG_GETARG_INT32(2) < hidden->refused_by' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
   questions_of_a_write_answered_to_anyone)
