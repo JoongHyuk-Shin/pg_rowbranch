@@ -503,7 +503,11 @@ follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, in
 		previous_object_access_hook(access, class_oid, object_oid, sub_id, argument);
 	rowbranch_note_what_is_done(access, class_oid, object_oid, argument);
 	if (access == OAT_DROP && class_oid == RelationRelationId && sub_id == 0 && (((ObjectAccessDrop *) argument)->dropflags & PERFORM_DELETION_INTERNAL) != 0)
-		rowbranch_note_a_copy_lost(object_oid);
+		rowbranch_note_an_index_made_again(object_oid);
+	if (access == OAT_POST_ALTER && class_oid == RelationRelationId && sub_id > 0)
+		rowbranch_note_the_names_to_be_given_again(object_oid);
+	if (access == OAT_POST_CREATE && class_oid == RelationRelationId && sub_id == 0)
+		rowbranch_note_an_index_that_is_back(object_oid);
 	if (access == OAT_POST_CREATE && class_oid == AttrDefaultRelationId)
 		refuse_stored_expression_that_reads_tableoid(object_oid, sub_id);
 	if (access == OAT_DROP && class_oid == RelationRelationId && sub_id == 0)

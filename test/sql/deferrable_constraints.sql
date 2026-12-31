@@ -306,7 +306,9 @@ ALTER TABLE wider ALTER COLUMN v15 TYPE text[] USING string_to_array(v15, ',');
 ALTER TABLE wider ALTER COLUMN v16 TYPE integer[];
 SELECT format('CREATE TABLE many (id integer PRIMARY KEY, %s, CONSTRAINT many_beside UNIQUE (%s) DEFERRABLE)', string_agg(format('v%s %s', n, CASE n WHEN 31 THEN 'bag' ELSE 'integer' END), ', '), string_agg(format('v%s', n), ', ')),
        'SELECT rowbranch.enable(''many'')',
-       format('ALTER TABLE many ALTER COLUMN v31 TYPE integer[], ADD CONSTRAINT many_values UNIQUE NULLS NOT DISTINCT (%s) DEFERRABLE', string_agg(format('v%s', n), ', ')) FROM generate_series(1, 31) AS n \gexec
+       format('ALTER TABLE many ALTER COLUMN v31 TYPE integer[], ADD CONSTRAINT many_values UNIQUE NULLS NOT DISTINCT (%s) DEFERRABLE', string_agg(format('v%s', n), ', ')),
+       format('CREATE UNIQUE INDEX many_index ON many (%s) NULLS NOT DISTINCT', string_agg(format('v%s', n), ', ')),
+       'ALTER TABLE many ADD CONSTRAINT many_taken UNIQUE USING INDEX many_index DEFERRABLE' FROM generate_series(1, 31) AS n \gexec
 SET rowbranch.branch = 'widths';
 INSERT INTO wide (id, place) VALUES (3, 3);
 INSERT INTO typed (id) VALUES (2);
@@ -365,6 +367,91 @@ ALTER TABLE paint ALTER COLUMN shelf TYPE shelf;
 ALTER TABLE paint ALTER COLUMN shelf TYPE bigint;
 ALTER TABLE paint DROP CONSTRAINT paint_held, ADD CONSTRAINT paint_held UNIQUE (tint, shelf);
 ALTER TABLE paint ALTER COLUMN shelf TYPE bigint;
+
+CREATE TYPE mark;
+CREATE FUNCTION mark_in(cstring) RETURNS mark LANGUAGE internal IMMUTABLE STRICT AS 'int4in';
+CREATE FUNCTION mark_out(mark) RETURNS cstring LANGUAGE internal IMMUTABLE STRICT AS 'int4out';
+CREATE TYPE mark (INPUT = mark_in, OUTPUT = mark_out, LIKE = integer);
+CREATE CAST (integer AS mark) WITHOUT FUNCTION AS ASSIGNMENT;
+CREATE CAST (mark AS integer) WITHOUT FUNCTION AS IMPLICIT;
+CREATE TABLE tile (id integer PRIMARY KEY, mark integer, hashed integer, spread integer, word text, indexed integer, kept integer, taken integer, CONSTRAINT tile_mark UNIQUE (mark), CONSTRAINT tile_hashed EXCLUDE USING hash (hashed WITH =), CONSTRAINT tile_spread EXCLUDE ((coalesce(spread, spread)) WITH =), CONSTRAINT tile_word EXCLUDE (word WITH =), CONSTRAINT tile_kept UNIQUE (kept));
+ALTER TABLE tile ADD CONSTRAINT tile_id UNIQUE (id);
+CREATE UNIQUE INDEX tile_indexed ON tile ((coalesce(indexed, indexed)));
+CREATE INDEX tile_beside ON tile (kept);
+CREATE UNIQUE INDEX tile_free ON tile (taken);
+INSERT INTO tile VALUES (1, 1, 1, 1, '1', 1, 1);
+SELECT rowbranch.enable('tile');
+CREATE FUNCTION is_same_word(a varchar, b varchar) RETURNS boolean LANGUAGE internal IMMUTABLE STRICT AS 'texteq';
+CREATE FUNCTION order_of_words(a varchar, b varchar) RETURNS integer LANGUAGE internal IMMUTABLE STRICT AS 'bttextcmp';
+CREATE OPERATOR = (LEFTARG = varchar, RIGHTARG = varchar, FUNCTION = is_same_word, COMMUTATOR = =);
+CREATE OPERATOR CLASS words DEFAULT FOR TYPE varchar USING btree AS OPERATOR 3 =, FUNCTION 1 order_of_words(varchar, varchar);
+ALTER TABLE tile ALTER COLUMN mark TYPE mark;
+ALTER TABLE tile ALTER COLUMN hashed TYPE xid USING hashed::text::xid;
+ALTER TABLE tile ALTER COLUMN spread TYPE shelf;
+ALTER TABLE tile ALTER COLUMN word TYPE varchar;
+ALTER TABLE tile ALTER COLUMN indexed TYPE shelf;
+ALTER TABLE tile ALTER COLUMN kept TYPE shelf, ALTER COLUMN mark TYPE mark;
+SET rowbranch.branch = 'taker';
+INSERT INTO tile (id, mark) VALUES (2, 1);
+INSERT INTO tile (id, hashed) VALUES (2, 1);
+INSERT INTO tile (id, spread) VALUES (2, 1);
+INSERT INTO tile (id, word) VALUES (2, '1');
+INSERT INTO tile (id, indexed) VALUES (2, 1);
+RESET rowbranch.branch;
+ALTER TABLE tile ALTER COLUMN id TYPE bigint;
+ALTER TABLE tile ALTER COLUMN kept TYPE shelf;
+ALTER TABLE tile ADD CONSTRAINT tile_taken UNIQUE USING INDEX tile_free, ALTER COLUMN taken TYPE shelf;
+ALTER TABLE tile DROP CONSTRAINT tile_spread, ALTER COLUMN spread TYPE shelf;
+SET rowbranch.branch = 'taker';
+INSERT INTO tile (id, kept) VALUES (2, 1);
+RESET rowbranch.branch;
+
+CREATE FUNCTION behind_an_alter() RETURNS event_trigger LANGUAGE plpgsql AS $$
+DECLARE
+    behind text := current_setting('held.behind', true);
+BEGIN
+    PERFORM set_config('held.behind', '', false);
+    EXECUTE coalesce(behind, '');
+END
+$$;
+CREATE EVENT TRIGGER behind_an_alter ON ddl_command_end WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION behind_an_alter();
+SET held.behind = 'ALTER INDEX tile_kept RENAME TO tile_named';
+ALTER TABLE tile ALTER COLUMN kept TYPE integer;
+SET held.behind = 'ALTER INDEX tile_indexed RENAME TO tile_lost; CREATE UNIQUE INDEX tile_indexed ON tile (taken)';
+ALTER TABLE tile ALTER COLUMN indexed TYPE shelf;
+SET held.behind = 'ALTER TABLE tile ALTER COLUMN hashed TYPE xid USING hashed::text::xid';
+ALTER TABLE tile ALTER COLUMN hashed TYPE bigint;
+SET held.behind = 'SET held.behind = ''ALTER TABLE tile ALTER COLUMN hashed TYPE xid USING hashed::text::xid''; ALTER TABLE tile ADD CHECK (id > 0)';
+ALTER TABLE tile ALTER COLUMN hashed TYPE bigint;
+SET rowbranch.branch = 'taker';
+INSERT INTO tile (id, kept) VALUES (2, 1);
+INSERT INTO tile (id, indexed) VALUES (2, 1);
+INSERT INTO tile (id, hashed) VALUES (2, 1);
+RESET rowbranch.branch;
+SET held.behind = 'DROP INDEX tile_indexed';
+ALTER TABLE tile ALTER COLUMN indexed TYPE bigint;
+ALTER EVENT TRIGGER behind_an_alter RENAME TO then_behind_an_alter;
+BEGIN;
+SET LOCAL client_min_messages = error;
+SET held.behind = 'DROP EXTENSION pg_rowbranch CASCADE';
+ALTER TABLE tile ALTER COLUMN kept TYPE shelf;
+SELECT count(*) FROM pg_extension WHERE extname = 'pg_rowbranch';
+ROLLBACK;
+DROP EVENT TRIGGER then_behind_an_alter;
+CREATE TABLE paving (spread integer);
+CREATE TABLE path (id integer PRIMARY KEY, CONSTRAINT path_spread UNIQUE (spread)) INHERITS (paving);
+CREATE TABLE plain.path (id integer PRIMARY KEY, CONSTRAINT path_spread EXCLUDE ((coalesce(spread, spread)) WITH =)) INHERITS (paving);
+SELECT rowbranch.enable('path'), rowbranch.enable('plain.path');
+ALTER TABLE paving ALTER COLUMN spread TYPE shelf;
+SET track_functions = 'all';
+BEGIN;
+SELECT rowbranch.what_copies_are_lost_to(ARRAY['tile_mark'::regclass, 'tile_hashed', 'tile_taken', '-']);
+SELECT calls FROM pg_stat_xact_user_functions WHERE funcname = 'copies_wanted';
+COMMIT;
+RESET track_functions;
+SET client_min_messages = error;
+REINDEX SCHEMA CONCURRENTLY held;
+RESET client_min_messages;
 
 SELECT rowbranch.drop_branch('under'), rowbranch.drop_branch('b'), rowbranch.drop_branch('at_once'), rowbranch.drop_branch('taker');
 

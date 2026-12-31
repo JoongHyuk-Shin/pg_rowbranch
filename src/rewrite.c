@@ -132,7 +132,11 @@ static const char write_while_values_are_given[] = "a function called while a ne
 
 RowbranchRewrite rowbranch_rewrite = {0};
 
-static bool takes_a_class_of_another(Oid table_oid, Oid index_oid);
+static void note_the_indexes_made_deferrable(AlterTableStmt *alter);
+static RowbranchIndexMadeAgain *note_an_index(Oid index_oid, const char *taken_as);
+static char *name_given_again(Oid index_oid);
+static bool is_noted_around_the_statement(Oid index_oid);
+static bool is_held_by_a_copy(Oid index_oid);
 static void keep_the_decisions(Rewrite *rewrite);
 static void note_drawing(Oid table_oid);
 static void draw_for(RowbranchDrawing *drawing);
@@ -194,7 +198,9 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 	ErrorData  *raised;
 	bool		passed;
 
-	rowbranch_rewrite = (RowbranchRewrite) {.watch = rowbranch_rewrite.watch,.drawing = rowbranch_rewrite.drawing};
+	rowbranch_rewrite = (RowbranchRewrite) {.is_an_alter = true,.watch = rowbranch_rewrite.watch,.drawing = rowbranch_rewrite.drawing,
+		.made_again_around = list_concat_copy(rowbranch_rewrite.made_again, rowbranch_rewrite.made_again_around)};
+	note_the_indexes_made_deferrable(alter);
 	if (alter->objtype != OBJECT_TABLE || !may_rewrite(alter))
 		return;
 	rewrite.table_oid = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));
@@ -262,51 +268,163 @@ rowbranch_note_the_rows_rewritten(void)
 }
 
 void
-rowbranch_note_a_copy_lost(Oid index_oid)
+rowbranch_note_the_names_to_be_given_again(Oid table_oid)
 {
-	Oid			argument_types[2] = {REGCLASSOID, BOOLOID};
-	Oid			table_oid = IndexGetRelation(index_oid, true);
-	Datum		arguments[2] = {ObjectIdGetDatum(index_oid)};
-	Oid			constraint_oid = get_index_constraint(index_oid);
-	bool		is_of_another;
-	char	   *copy_name;
+	Relation	table;
+	MemoryContext caller_context;
 
-	if (rowbranch_rewrite.constraint_lost != NULL || !OidIsValid(constraint_oid) || get_constraint_type(constraint_oid) != CONSTRAINT_UNIQUE || !rowbranch_is_enabled_table(table_oid))
+	if (!rowbranch_is_enabled_table(table_oid))
 		return;
-	is_of_another = takes_a_class_of_another(table_oid, index_oid);
-	arguments[1] = BoolGetDatum(is_of_another);
-	copy_name = TextDatumGetCString(rowbranch_call_as_the_owner_of_the_schema("copy_lost_with", 2, argument_types, arguments));
-	if (!OidIsValid(get_relname_relid(copy_name, get_namespace_oid("rowbranch_storage", false))) &&
-		!list_member(rowbranch_rewrite.copies_dropped, makeString(copy_name)))
+	table = RelationIdGetRelation(table_oid);
+	caller_context = MemoryContextSwitchTo(TopTransactionContext);
+	rowbranch_rewrite.named_to_be_made_again = NIL;
+	foreach_oid(index_oid, RelationGetIndexList(table))
+	{
+		RowbranchIndexMadeAgain *index = palloc0(sizeof(RowbranchIndexMadeAgain));
+
+		index->index_oid = index_oid;
+		index->name = get_rel_name(index_oid);
+		rowbranch_rewrite.named_to_be_made_again = lappend(rowbranch_rewrite.named_to_be_made_again, index);
+	}
+	MemoryContextSwitchTo(caller_context);
+	RelationClose(table);
+}
+
+void
+rowbranch_note_an_index_made_again(Oid index_oid)
+{
+	RowbranchIndexMadeAgain *index = rowbranch_rewrite.is_an_alter ? note_an_index(index_oid, NULL) : NULL;
+
+	if (index != NULL)
+		index->index_oid = InvalidOid;
+}
+
+void
+rowbranch_note_an_index_that_is_back(Oid index_oid)
+{
+	Relation	made;
+
+	if (rowbranch_rewrite.made_again == NIL)
 		return;
-	rowbranch_rewrite.constraint_lost = MemoryContextStrdup(TopTransactionContext, get_rel_name(index_oid));
-	rowbranch_rewrite.loses_it_in = table_oid;
-	rowbranch_rewrite.is_lost_to_a_class = is_of_another;
+	made = RelationIdGetRelation(index_oid);
+	foreach_ptr(RowbranchIndexMadeAgain, index, rowbranch_rewrite.made_again)
+	{
+		if (!OidIsValid(index->index_oid) && RelationGetNamespace(made) == get_rel_namespace(index->table_oid) &&
+			strcmp(RelationGetRelationName(made), index->name) == 0)
+			index->index_oid = index_oid;
+	}
+	RelationClose(made);
+}
+
+static void
+note_the_indexes_made_deferrable(AlterTableStmt *alter)
+{
+	foreach_node(AlterTableCmd, command, alter->cmds)
+	{
+		Constraint *constraint = (Constraint *) command->def;
+		Oid			table_oid;
+
+		if (command->subtype != AT_AddConstraint || constraint->contype != CONSTR_UNIQUE || constraint->indexname == NULL || !constraint->deferrable)
+			continue;
+		table_oid = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));
+		if (OidIsValid(table_oid))
+			note_an_index(get_relname_relid(constraint->indexname, get_rel_namespace(table_oid)),
+						  constraint->conname != NULL ? constraint->conname : constraint->indexname);
+	}
+}
+
+static RowbranchIndexMadeAgain *
+note_an_index(Oid index_oid, const char *taken_as)
+{
+	Oid			table_oid = IndexGetRelation(index_oid, true);
+	RowbranchIndexMadeAgain *index;
+	MemoryContext caller_context;
+
+	if (!OidIsValid(table_oid) || !rowbranch_is_enabled_table(table_oid) ||
+		(!is_noted_around_the_statement(index_oid) && !is_held_by_a_copy(index_oid)))
+		return NULL;
+	caller_context = MemoryContextSwitchTo(TopTransactionContext);
+	index = palloc(sizeof(RowbranchIndexMadeAgain));
+	index->table_oid = table_oid;
+	index->index_oid = index_oid;
+	index->name = name_given_again(index_oid);
+	index->taken_as = taken_as != NULL ? pstrdup(taken_as) : NULL;
+	rowbranch_rewrite.made_again = lappend(rowbranch_rewrite.made_again, index);
+	MemoryContextSwitchTo(caller_context);
+	return index;
+}
+
+static char *
+name_given_again(Oid index_oid)
+{
+	foreach_ptr(RowbranchIndexMadeAgain, index, rowbranch_rewrite.named_to_be_made_again)
+	{
+		if (index->index_oid == index_oid)
+			return index->name;
+	}
+	return get_rel_name(index_oid);
+}
+
+static bool
+is_noted_around_the_statement(Oid index_oid)
+{
+	foreach_ptr(RowbranchIndexMadeAgain, index, rowbranch_rewrite.made_again_around)
+	{
+		if (index->index_oid == index_oid)
+			return true;
+	}
+	return false;
+}
+
+static bool
+is_held_by_a_copy(Oid index_oid)
+{
+	Oid			argument_types[1] = {REGCLASSOID};
+	Datum		arguments[1] = {ObjectIdGetDatum(index_oid)};
+	char	   *copy_name = TextDatumGetCString(rowbranch_call_as_the_owner_of_the_schema("copy_that_holds", 1, argument_types, arguments));
+
+	return OidIsValid(get_relname_relid(copy_name, get_namespace_oid("rowbranch_storage", false))) ||
+		list_member(rowbranch_rewrite.copies_dropped, makeString(copy_name));
 }
 
 void
 rowbranch_refuse_to_lose_a_copy(void)
 {
-	if (rowbranch_rewrite.constraint_lost == NULL || !is_a_branch_there())
+	Oid			argument_types[1] = {OIDARRAYOID};
+	Datum		arguments[1];
+	Datum	   *indexes;
+	Datum		answer;
+	Datum	   *lost_to_each;
+	int			asked_about;
+
+	if (rowbranch_rewrite.made_again == NIL)
 		return;
-	if (rowbranch_rewrite.is_lost_to_a_class)
-		rowbranch_refuse_beside_a_branch(rowbranch_rewrite.loses_it_in, psprintf("change a column under \"%s\" where its index takes an operator class that is not PostgreSQL's own", rowbranch_rewrite.constraint_lost),
-										 "No branch could hold the constraint afterwards. To give it up, drop it first in a statement of its own.");
-	rowbranch_refuse_beside_a_branch(rowbranch_rewrite.loses_it_in, psprintf("change the type of a column under \"%s\" to an array", rowbranch_rewrite.constraint_lost),
-									 "A DEFERRABLE UNIQUE NULLS NOT DISTINCT constraint cannot hold on a branch where it has 32 columns or more, each key column of an array type counted twice. To give it up, drop it first in a statement of its own.");
-}
+	indexes = palloc(sizeof(Datum) * list_length(rowbranch_rewrite.made_again));
+	foreach_ptr(RowbranchIndexMadeAgain, index, rowbranch_rewrite.made_again)
+		indexes[foreach_current_index(index)] = ObjectIdGetDatum(index->index_oid);
+	arguments[0] = PointerGetDatum(construct_array_builtin(indexes, list_length(rowbranch_rewrite.made_again), OIDOID));
+	answer = rowbranch_call_as_the_owner_of_the_schema("what_copies_are_lost_to", 1, argument_types, arguments);
+	if (answer == (Datum) 0)
+		return;
+	deconstruct_array_builtin(DatumGetArrayTypeP(answer), TEXTOID, &lost_to_each, NULL, &asked_about);
+	foreach_ptr(RowbranchIndexMadeAgain, index, rowbranch_rewrite.made_again)
+	{
+		char	   *lost_to = TextDatumGetCString(lost_to_each[foreach_current_index(index)]);
 
-static bool
-takes_a_class_of_another(Oid table_oid, Oid index_oid)
-{
-	HeapTuple	index = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(index_oid));
-	Form_pg_index held = (Form_pg_index) GETSTRUCT(index);
-	bool		is_of_another = false;
-
-	for (int place = 0; place < held->indnkeyatts; place++)
-		is_of_another |= GetDefaultOpClass(get_atttype(table_oid, held->indkey.values[place]), BTREE_AM_OID) >= FirstNormalObjectId;
-	ReleaseSysCache(index);
-	return is_of_another;
+		if (lost_to[0] == '\0')
+			continue;
+		if (!is_a_branch_there())
+			return;
+		if (strcmp(lost_to, "columns") == 0)
+			rowbranch_refuse_beside_a_branch(index->table_oid, index->taken_as != NULL ?
+											 psprintf("make the DEFERRABLE constraint \"%s\" of a unique index", index->taken_as) :
+											 psprintf("change the type of a column under \"%s\" to an array", index->name),
+											 "A DEFERRABLE UNIQUE NULLS NOT DISTINCT constraint cannot hold on a branch where it has 32 columns or more, each key column of an array type counted twice. To give it up, drop it first in a statement of its own.");
+		rowbranch_refuse_beside_a_branch(index->table_oid, psprintf(strcmp(lost_to, "class") == 0 ?
+																	"change a column under \"%s\" where its index takes an operator class that is not PostgreSQL's own" :
+																	"change a column under \"%s\" this way", index->name),
+										 "No branch could hold it afterwards. To give it up, drop it first in a statement of its own.");
+	}
 }
 
 static void

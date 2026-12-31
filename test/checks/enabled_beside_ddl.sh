@@ -100,6 +100,9 @@ create table town_3_empty partition of town for values from (40) to (50) partiti
 for part in town_2 town_3 town_3_empty; do
   beside "select rowbranch.create_branch('c')" "alter table town detach partition $part" "" "select from trip"
 done
+prepared="create table stock (id int primary key, amount int, constraint held exclude using hash (amount with =)); select rowbranch.enable('stock'), rowbranch.create_branch('b')"
+beside "alter index held rename to kept" "alter table stock alter amount type xid using amount::text::xid" "$refused"
+beside "alter index held rename to kept" "alter table stock alter amount type bigint" ""
 hamlet="create table hamlet (id int primary key, trip_id int); insert into hamlet values (1, 1);"
 prepared="update shire set trip_id = 2; $hamlet $deleted_on_b"
 beside "alter table shire rename to old_shire; alter table hamlet rename to shire" "$on" "ERROR:  23503"

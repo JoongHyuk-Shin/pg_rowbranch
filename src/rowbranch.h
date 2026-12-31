@@ -112,16 +112,25 @@ typedef struct RowbranchStandIn
 	List	   *without_history;
 } RowbranchStandIn;
 
+typedef struct RowbranchIndexMadeAgain
+{
+	Oid			table_oid;
+	Oid			index_oid;
+	char	   *name;
+	char	   *taken_as;
+} RowbranchIndexMadeAgain;
+
 typedef struct RowbranchRewrite
 {
 	Oid			followed;
+	bool		is_an_alter;
 	bool		is_beside_the_table;
 	RelFileNumber stored_in;
 	const char *hint;
 	List	   *copies_dropped;
-	char	   *constraint_lost;
-	Oid			loses_it_in;
-	bool		is_lost_to_a_class;
+	List	   *made_again;
+	List	   *made_again_around;
+	List	   *named_to_be_made_again;
 	uint64		rows_kept_before;
 	char	   *decisions_kept;
 	RowbranchWatch *watch;
@@ -250,7 +259,9 @@ extern Snapshot rowbranch_snapshot_ahead_of_the_pins(bool waits, TransactionId *
 extern uint64 rowbranch_delete_what_is_not_read(Oid table_oid, Snapshot ahead_of_the_pins, TransactionId seen_by_every_pin, bool waits);
 extern bool rowbranch_pass_the_gate(bool passes);
 extern void rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_string);
-extern void rowbranch_note_a_copy_lost(Oid index_oid);
+extern void rowbranch_note_the_names_to_be_given_again(Oid table_oid);
+extern void rowbranch_note_an_index_made_again(Oid index_oid);
+extern void rowbranch_note_an_index_that_is_back(Oid index_oid);
 extern void rowbranch_refuse_to_lose_a_copy(void);
 extern void rowbranch_note_the_rows_rewritten(void);
 extern void rowbranch_run_utility(const RowbranchUtilityCall *call);

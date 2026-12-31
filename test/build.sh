@@ -1750,23 +1750,57 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   copy_of_a_deferrable_constraint_counts_included_arrays_twice)
     in_function columns_of_a_copy '(held_by.indkey::smallint[])[0:held_by.indnkeyatts - 1]' 'held_by.indkey::smallint[]' ;;
   constraint_loses_its_copy_beside_a_branch)
-    OLD='		rowbranch_note_a_copy_lost(object_oid);' NEW='		(void) object_oid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+    OLD='		rowbranch_note_an_index_made_again(object_oid);' NEW='		(void) object_oid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   constraint_dropped_by_the_statement_taken_for_one_that_loses_its_copy)
     OLD='(((ObjectAccessDrop *) argument)->dropflags & PERFORM_DELETION_INTERNAL) != 0' NEW='argument != NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   constraint_loses_its_copy_when_its_rows_are_written_again)
     OLD='		note_a_copy_dropped(copy.objectId);' NEW='		(void) note_a_copy_dropped;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   constraint_loses_its_copy_refused_without_a_branch)
-    OLD='constraint_lost == NULL || !is_a_branch_there()' NEW='constraint_lost == NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+    OLD='		if (!is_a_branch_there())' NEW='		if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   constraint_no_branch_keeps_taken_for_one_that_loses_its_copy)
-    OLD='!OidIsValid(get_relname_relid(copy_name, get_namespace_oid("rowbranch_storage", false)))' NEW='copy_name[0] == 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
-  constraint_loses_its_copy_to_the_class_of_its_last_column_alone)
-    OLD='is_of_another |= GetDefaultOpClass(' NEW='is_of_another = GetDefaultOpClass(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
-  exclusion_constraint_asked_for_the_default_classes_of_its_columns)
-    OLD=' || get_constraint_type(constraint_oid) != CONSTRAINT_UNIQUE' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+    OLD='OidIsValid(get_relname_relid(copy_name, get_namespace_oid("rowbranch_storage", false)))' NEW='copy_name[0] != 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  unique_index_loses_its_copy_to_the_constraint_made_of_it)
+    OLD='	note_the_indexes_made_deferrable(alter);' NEW='	(void) note_the_indexes_made_deferrable;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  index_made_again_never_found)
+    OLD='		rowbranch_note_an_index_that_is_back(object_oid);' NEW='		(void) object_oid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  index_made_again_looked_for_by_the_name_another_session_gave_it)
+    OLD='index->name = name_given_again(index_oid);' NEW='index->name = false ? name_given_again(index_oid) : get_rel_name(index_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  index_of_an_event_trigger_taken_for_the_one_made_again)
+    OLD='!OidIsValid(index->index_oid) && RelationGetNamespace' NEW='RelationGetNamespace' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  index_of_another_schema_taken_for_the_one_made_again)
+    OLD='RelationGetNamespace(made) == get_rel_namespace(index->table_oid) &&' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  index_of_another_name_taken_for_the_one_made_again)
+    OLD='strcmp(RelationGetRelationName(made), index->name) == 0' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  index_made_again_inside_an_event_trigger_not_asked_about)
+    OLD='!is_noted_around_the_statement(index_oid) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  index_made_again_two_statements_inside_an_event_trigger_not_asked_about)
+    OLD='list_concat_copy(rowbranch_rewrite.made_again, rowbranch_rewrite.made_again_around)' NEW='rowbranch_rewrite.made_again' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  index_made_again_by_reindex_noted)
+    OLD='rowbranch_rewrite.is_an_alter ? note_an_index(index_oid, NULL) : NULL' NEW='note_an_index(index_oid, NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  index_an_event_trigger_drops_taken_for_a_lost_one)
+    in_function what_copies_are_lost_to ' OR (one.index_oid <> 0 AND i.indexrelid IS NULL)' '' ;;
+  index_that_is_not_found_again_let_go)
+    in_function what_copies_are_lost_to 'one.index_oid <> 0 AND ' '' ;;
+  index_asked_about_behind_the_end_of_the_extension)
+    OLD='if (answer == (Datum) 0)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  copies_of_a_table_asked_for_once_an_index)
+    in_function what_copies_are_lost_to 'SELECT DISTINCT indrelid' 'SELECT indrelid' ;;
+  constraint_made_again_asked_for_beside_the_first_alone)
+    OLD='rowbranch_rewrite.made_again = lappend(rowbranch_rewrite.made_again, index);' NEW='if (rowbranch_rewrite.made_again == NIL) rowbranch_rewrite.made_again = list_make1(index);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  exclusion_constraint_loses_its_copy_beside_a_branch)
+    in_function copy_that_holds '(i.indisunique OR i.indisexclusion)' 'i.indisunique' ;;
+  unique_index_loses_its_copy_beside_a_branch)
+    in_function copy_that_holds 'AND NOT i.indisprimary' 'AND NOT i.indisprimary AND EXISTS (SELECT 1 FROM pg_constraint made WHERE made.conindid = held_by)' ;;
+  plain_index_taken_for_one_that_loses_its_copy)
+    in_function copy_that_holds '(i.indisunique OR i.indisexclusion) AND' '' ;;
+  primary_key_taken_for_one_that_loses_its_copy)
+    in_function copy_that_holds 'AND NOT i.indisprimary' '' ;;
+  constraint_loses_its_copy_to_a_class_without_a_word_of_it)
+    in_function what_copies_are_lost_to "THEN 'class'" "THEN 'another'" ;;
   constraint_outgrows_its_copy_by_one_column)
-    in_function copy_lost_with 'columns_of_a_copy(i, i.indrelid, 0) >=' 'columns_of_a_copy(i, i.indrelid, 0) >' ;;
+    in_function what_copies_are_lost_to '<= rowbranch.columns_of_a_copy(' '< rowbranch.columns_of_a_copy(' ;;
   constraint_outgrows_its_copy_by_the_types_it_had_ahead_of_the_statement)
-    in_function copy_lost_with 'LANGUAGE sql SET' 'LANGUAGE sql STABLE SET' ;;
+    in_function what_copies_are_lost_to 'LANGUAGE sql SET' 'LANGUAGE sql STABLE SET' ;;
   enabled_tables_joined_one_by_one)
     in_function bring_in_step 'FROM rowbranch.enabled_tables())' 'FROM rowbranch.enabled)' ;;
   enabled_tables_found_by_a_scan_of_pg_class)

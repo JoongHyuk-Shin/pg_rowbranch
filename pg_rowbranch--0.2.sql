@@ -1122,13 +1122,31 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.copy_lost_with(held_by regclass, takes_a_class_of_another boolean) RETURNS text
+CREATE FUNCTION rowbranch.copy_that_holds(held_by regclass) RETURNS text
 LANGUAGE sql SET search_path = pg_catalog, pg_temp AS $$
     SELECT coalesce(min(rowbranch.name_of_a_copy(format('layer_%s', i.indrelid::oid),
-                            concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption, CASE WHEN i.indimmediate THEN 'unique' ELSE 'btree' END, i.indnullsnotdistinct,
-                                      CASE WHEN NOT i.indimmediate THEN 'deferrable' END))::text), '')
+                            concat_ws('/', i.indkey, i.indclass, i.indcollation, i.indoption,
+                                      i.indexprs::text, CASE WHEN i.indisexclusion THEN rowbranch.method_that_excludes(k.conexclop, i.indclass, c.relam) WHEN i.indimmediate THEN 'unique' ELSE 'btree' END,
+                                      i.indnullsnotdistinct, i.indpred::text, k.conexclop::text, CASE WHEN NOT i.indimmediate THEN 'deferrable' END))::text), '')
       FROM pg_index i
-     WHERE i.indexrelid = held_by AND (takes_a_class_of_another OR rowbranch.columns_of_a_copy(i, i.indrelid, 0) >= current_setting('max_index_keys')::integer)
+      JOIN pg_class c ON c.oid = i.indexrelid
+      LEFT JOIN pg_constraint k ON k.conrelid = i.indrelid AND k.conindid = i.indexrelid AND k.contype = 'x'
+     WHERE i.indexrelid = held_by AND (i.indisunique OR i.indisexclusion) AND NOT i.indisprimary
+$$;
+
+CREATE FUNCTION rowbranch.what_copies_are_lost_to(made_again oid[]) RETURNS text[]
+LANGUAGE sql SET search_path = pg_catalog, pg_temp AS $$
+    SELECT array_agg(CASE WHEN i.indexrelid = ANY (held.by_a_branch) OR (one.index_oid <> 0 AND i.indexrelid IS NULL) THEN ''
+                          WHEN EXISTS (SELECT 1 FROM unnest(i.indclass::oid[]) AS taken(class)
+                                        WHERE taken.class >= 16384 AND NOT (i.indisexclusion AND EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_opclass'::regclass AND d.objid = taken.class AND d.deptype = 'e'))) THEN 'class'
+                          WHEN current_setting('max_index_keys')::integer <= rowbranch.columns_of_a_copy(i, i.indrelid, 0) THEN 'columns'
+                          ELSE 'another' END ORDER BY one.place)
+      FROM unnest(made_again) WITH ORDINALITY AS one(index_oid, place)
+     CROSS JOIN (SELECT ARRAY(SELECT w.indexrelid
+                                FROM (SELECT DISTINCT indrelid FROM pg_index WHERE indexrelid = ANY (made_again)) AS altered
+                               CROSS JOIN LATERAL rowbranch.copies_wanted(altered.indrelid, NULL, to_regclass(format('rowbranch_storage.layer_%s', altered.indrelid)), NULL) AS w
+                               WHERE w.unique_among_live_rows)) AS held(by_a_branch)
+      LEFT JOIN pg_index i ON i.indexrelid = one.index_oid
 $$;
 
 CREATE FUNCTION rowbranch.pins_read(tbl regclass) RETURNS TABLE (name text, is_tag boolean, layer integer, layer_read integer, seq bigint, xid xid8, snapshot pg_snapshot)
@@ -3713,7 +3731,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean
 REVOKE EXECUTE ON FUNCTION rowbranch.answered_changes_sql(regclass, text, text, text, oid, boolean), rowbranch.computes_from_rows(regclass), rowbranch.copy_rows(regclass, tid[], integer, oid, text), rowbranch.changes_of_the_source_sql(regclass, text, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text), rowbranch.image_of(record) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_rows_of(regclass, integer, boolean), rowbranch.alter_as_the_owner(regclass, text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.copy_lost_with(regclass, boolean), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.copy_that_holds(regclass), rowbranch.what_copies_are_lost_to(oid[]), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, text, text, regclass[]), rowbranch.record_history(), rowbranch.record_truncate(), rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.take_pin_of_a_tag(), rowbranch.oids_of_enabled_tables(), rowbranch.next_layer(), rowbranch.delete_versions_not_read(), rowbranch.forget_plans(regclass) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.add_layer_trigger(regclass, text, oid), rowbranch.drop_layer_trigger(regclass, oid), rowbranch.change_layer_trigger(regclass, oid, name, boolean, bytea), rowbranch.relay_before(), rowbranch.relay_to_transition_tables(), rowbranch.relay_row(), rowbranch.relay_moved_key(), rowbranch.follow_triggers(rowbranch.enabled, boolean), rowbranch.refuse_rows_that_break_a_key(oid, text), rowbranch.refuse_a_broken_key(pg_constraint, text, text, text, text, boolean, boolean, text, boolean), rowbranch.refuse_to_take_a_partition_off(oid, oid), rowbranch.valid_keys_of(oid), rowbranch.refuse_rows_of_a_partition(oid, oid[], boolean), rowbranch.has_pending_trigger_events(regclass), rowbranch.refuse_keys_left_to_the_commit(text), rowbranch.refuse_values_left_to_the_commit(text), rowbranch.refuse_keys_broken_by_taking(rowbranch.branch_list, bigint, integer, integer[], bigint[], regclass[], regclass[], oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.copy_check(oid, regclass), rowbranch.check_is_copied(oid, oid), rowbranch.checks_out_of_step(rowbranch.enabled[], boolean), rowbranch.drop_checks_out_of_step(rowbranch.enabled), rowbranch.follow_checks(rowbranch.enabled), rowbranch.refuse_rows_that_break_a_check(rowbranch.enabled, oid), rowbranch.branches_near_main(rowbranch.enabled, boolean) FROM PUBLIC;
