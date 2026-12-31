@@ -89,6 +89,7 @@ static void leave_recording(Recording *recording);
 static void record_superseded_version(Recording *recording, Relation source, HeapTuple superseded, bool was_absent);
 static bool is_being_deleted(TupleTableSlot *trailing);
 static bool put_over(Relation history, ItemPointer trailing, TupleTableSlot *record, TU_UpdateIndexes *update_indexes);
+static bool is_a_history(Relation history);
 static bool has_columns_of(Relation history, Relation source);
 static int	key_columns_of(Relation key_index);
 static bool find_trailing_record(Recording *recording, Relation source, HeapTuple source_tuple);
@@ -101,17 +102,10 @@ static bool holds_newer_rows(Oid layer_table_oid, Datum layer_number);
 Datum
 rowbranch_record_history(PG_FUNCTION_ARGS)
 {
-	TriggerData *trigdata = (TriggerData *) fcinfo->context;
-	Relation	source;
+	TriggerData *trigdata = rowbranch_fired_for_a_row(fcinfo, "record_history", false);
+	Relation	source = trigdata->tg_relation;
 	Recording  *recording;
 
-	if (!CALLED_AS_TRIGGER(fcinfo) ||
-		!TRIGGER_FIRED_AFTER(trigdata->tg_event) ||
-		!TRIGGER_FIRED_FOR_ROW(trigdata->tg_event))
-		ereport(ERROR,
-				(errcode(ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED),
-				 errmsg("rowbranch.record_history() must be fired as an AFTER ROW trigger")));
-	source = trigdata->tg_relation;
 	if (source->rd_rel->relispartition && TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_branch_of_the_session() != NULL)
 	{
 		rowbranch_require_the_preload();
@@ -304,6 +298,10 @@ open_key_index(HistoryTarget *target, Trigger *trigger, Relation history)
 
 	if (!list_member_oid(indexes_of_the_history, target->key_index_oid))
 		target->key_index_oid = relation_named(trigger->tgargs[1]);
+	if (!list_member_oid(indexes_of_the_history, target->key_index_oid))
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("\"%s\" is not an index of \"%s\"", get_rel_name(target->key_index_oid), RelationGetRelationName(history))));
 	list_free(indexes_of_the_history);
 	return index_open(target->key_index_oid, RowExclusiveLock);
 }
@@ -353,6 +351,10 @@ open_recording(Trigger *trigger, Relation source)
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("the columns of \"%s\" changed after rowbranch.enable()", RelationGetRelationName(source))));
+	if (!is_a_history(history))
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("\"%s\" is not a table that records a history", RelationGetRelationName(history))));
 	recording->trigger_oid = trigger->tgoid;
 	recording->owner = CurrentResourceOwner;
 	recording->estate = estate;
@@ -381,7 +383,7 @@ prepare_lookup(Recording *recording, Relation source)
 		Oid			operand_type = key_index->rd_opcintype[i];
 		Oid			equality = get_opfamily_member(key_index->rd_opfamily[i], operand_type, operand_type, BTEqualStrategyNumber);
 
-		if (!OidIsValid(equality))
+		if (!OidIsValid(equality) || source_attnum_of(recording, i) < 1)
 			refuse_key_column(source, i);
 		ScanKeyInit(&recording->keys[i], i + 1, BTEqualStrategyNumber, get_opcode(equality), (Datum) 0);
 		recording->keys[i].sk_collation = key_index->rd_indcollation[i];
@@ -584,6 +586,18 @@ rowbranch_delete_record(Relation history, ItemPointer place, Snapshot now)
 	TM_FailureData unused;
 
 	return table_tuple_delete(history, place, GetCurrentCommandId(true), now, InvalidSnapshot, false, &unused, false) == TM_Ok;
+}
+
+static bool
+is_a_history(Relation history)
+{
+	static const Oid types[FIXED_COLUMNS] = {XID8OID, INT8OID, XID8OID, INT8OID, BOOLOID};
+	TupleDesc	columns = RelationGetDescr(history);
+	bool		has_the_fixed_columns = history->rd_rel->relkind == RELKIND_RELATION;
+
+	for (int column = 0; has_the_fixed_columns && column < FIXED_COLUMNS; column++)
+		has_the_fixed_columns = TupleDescAttr(columns, column)->atttypid == types[column];
+	return has_the_fixed_columns;
 }
 
 static bool

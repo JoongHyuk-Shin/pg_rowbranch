@@ -430,7 +430,7 @@ rowbranch_drop_beside(PG_FUNCTION_ARGS)
 Datum
 rowbranch_leave_applied_row_out(PG_FUNCTION_ARGS)
 {
-	TriggerData *call = (TriggerData *) fcinfo->context;
+	TriggerData *call = rowbranch_fired_for_a_row(fcinfo, "leave_applied_row_out", true);
 
 	if (IsLogicalWorker() && rowbranch_statement.caller == NULL)
 		return PointerGetDatum(NULL);

@@ -181,6 +181,19 @@ is_of_the_write(Trigger *trigger, int16 timing, int16 written, Bitmapset *assign
 		(written != TRIGGER_TYPE_UPDATE || names_an_assigned_column(trigger, assigned));
 }
 
+TriggerData *
+rowbranch_fired_for_a_row(FunctionCallInfo fcinfo, const char *function_name, bool is_before)
+{
+	TriggerData *fired = (TriggerData *) fcinfo->context;
+
+	if (!CALLED_AS_TRIGGER(fcinfo) || !TRIGGER_FIRED_FOR_ROW(fired->tg_event) ||
+		!(is_before ? TRIGGER_FIRED_BEFORE(fired->tg_event) : TRIGGER_FIRED_AFTER(fired->tg_event)))
+		ereport(ERROR,
+				(errcode(ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED),
+				 errmsg("rowbranch.%s() must be fired as %s ROW trigger", function_name, is_before ? "a BEFORE" : "an AFTER")));
+	return fired;
+}
+
 bool
 rowbranch_fires_in_the_session(Trigger *trigger)
 {

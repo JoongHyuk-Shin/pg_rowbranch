@@ -39,8 +39,14 @@ static bool is_kept_beside_a_table(Oid relation_oid);
 Datum
 rowbranch_keep_in_step(PG_FUNCTION_ARGS)
 {
+	EventTriggerData *fired = (EventTriggerData *) fcinfo->context;
+
+	if (!CALLED_AS_EVENT_TRIGGER(fcinfo) || strcmp(fired->event, "ddl_command_end") != 0)
+		ereport(ERROR,
+				(errcode(ERRCODE_E_R_I_E_EVENT_TRIGGER_PROTOCOL_VIOLATED),
+				 errmsg("rowbranch.keep_in_step() must be fired as a ddl_command_end event trigger")));
 	rowbranch_refuse_tables_joined_ahead_of_the_library();
-	rowbranch_run_the_gate_behind(((EventTriggerData *) fcinfo->context)->parsetree);
+	rowbranch_run_the_gate_behind(fired->parsetree);
 	PG_RETURN_NULL();
 }
 

@@ -112,6 +112,7 @@ static HTAB *kept_checks = NULL;
 static void forget_lock_under_way(void *lock);
 static void change_layer_trigger(Oid layer_oid, Oid trigger_oid, int column_count, const int *columns, const Datum *values);
 static bool is_written_by_this_transaction(HeapTuple layer_row);
+static TriggerData *fired_by_a_write_of_a_layer(FunctionCallInfo fcinfo, const char *function_name, bool is_before);
 static bool open_event(RowbranchRowEvent *event, TriggerData *fired);
 static void close_event(RowbranchRowEvent *event);
 static HeapTuple layer_tuple_of(TriggerData *fired, RowbranchRowEvent *event, HeapTuple returned);
@@ -119,6 +120,7 @@ static bool changes_a_key(RowbranchRowEvent *event, HeapTuple returned);
 static void take_the_key(Relation layer, ItemPointerData place);
 static void refuse_a_key_set_by_a_trigger(RowbranchRowEvent *event, HeapTuple returned);
 static Datum relay(FunctionCallInfo fcinfo, bool of_a_key_move);
+static TupleTableSlot *row_asked_for(RowbranchRowEvent *event, Trigger *trigger);
 static bool enter_the_branch_of(TupleTableSlot *layer_row, int *settings_level, bool *is_left_behind);
 static char *branch_at_the_layer(int32 layer_number);
 static int32 layer_in_place_of(int32 layer_number);
@@ -418,7 +420,7 @@ change_layer_trigger(Oid layer_oid, Oid trigger_oid, int column_count, const int
 Datum
 rowbranch_relay_before(PG_FUNCTION_ARGS)
 {
-	TriggerData *fired = (TriggerData *) fcinfo->context;
+	TriggerData *fired = fired_by_a_write_of_a_layer(fcinfo, "relay_before", true);
 	HeapTuple	stated = TRIGGER_FIRED_BY_UPDATE(fired->tg_event) ? fired->tg_newtuple : fired->tg_trigtuple;
 	RowbranchRowEvent event = {0};
 	HeapTuple	returned = NULL;
@@ -434,6 +436,18 @@ rowbranch_relay_before(PG_FUNCTION_ARGS)
 	}
 	close_event(&event);
 	return PointerGetDatum(is_kept ? stated : NULL);
+}
+
+static TriggerData *
+fired_by_a_write_of_a_layer(FunctionCallInfo fcinfo, const char *function_name, bool is_before)
+{
+	TriggerData *fired = rowbranch_fired_for_a_row(fcinfo, function_name, is_before);
+
+	if (!fired->tg_trigger->tgisinternal || TRIGGER_FIRED_BY_DELETE(fired->tg_event) || fired->tg_trigger->tgnargs != 1)
+		ereport(ERROR,
+				(errcode(ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED),
+				 errmsg("rowbranch.%s() must be fired by a trigger that pg_rowbranch keeps for INSERT and UPDATE", function_name)));
+	return fired;
 }
 
 static bool
@@ -573,7 +587,7 @@ rowbranch_relay_to_transition_tables(PG_FUNCTION_ARGS)
 {
 	RowbranchRowEvent event = {0};
 
-	(void) open_event(&event, (TriggerData *) fcinfo->context);
+	(void) open_event(&event, fired_by_a_write_of_a_layer(fcinfo, "relay_to_transition_tables", false));
 	rowbranch_put_in_transition_tables(&event);
 	close_event(&event);
 	return PointerGetDatum(NULL);
@@ -594,7 +608,7 @@ rowbranch_relay_moved_key(PG_FUNCTION_ARGS)
 static Datum
 relay(FunctionCallInfo fcinfo, bool of_a_key_move)
 {
-	TriggerData *fired = (TriggerData *) fcinfo->context;
+	TriggerData *fired = fired_by_a_write_of_a_layer(fcinfo, of_a_key_move ? "relay_moved_key" : "relay_row", false);
 	RowbranchRowEvent event = {0};
 	bool		is_update = TRIGGER_FIRED_BY_UPDATE(fired->tg_event);
 	bool		relay_in_the_caller = relay_under_way;
@@ -603,7 +617,7 @@ relay(FunctionCallInfo fcinfo, bool of_a_key_move)
 
 	(void) open_event(&event, fired);
 	trigger = rowbranch_copy_trigger(event.table, atooid(fired->tg_trigger->tgargs[0]));
-	if (trigger == NULL || !enter_the_branch_of(event.new_layer_row, &settings_level, &event.is_of_a_layer_left_behind))
+	if (trigger == NULL || row_asked_for(&event, trigger) == NULL || !enter_the_branch_of(event.new_layer_row, &settings_level, &event.is_of_a_layer_left_behind))
 	{
 		close_event(&event);
 		return PointerGetDatum(NULL);
@@ -629,6 +643,18 @@ relay(FunctionCallInfo fcinfo, bool of_a_key_move)
 		AtEOXact_GUC(true, settings_level);
 	close_event(&event);
 	return PointerGetDatum(NULL);
+}
+
+static TupleTableSlot *
+row_asked_for(RowbranchRowEvent *event, Trigger *trigger)
+{
+	int			key_side = RI_FKey_trigger_type(trigger->tgfoid);
+
+	if (trigger->tgfoid == F_UNIQUE_KEY_RECHECK || key_side == RI_TRIGGER_FK)
+		return event->new_row;
+	if (key_side == RI_TRIGGER_PK || event->new_row == NULL)
+		return event->old_row;
+	return event->new_row;
 }
 
 static bool

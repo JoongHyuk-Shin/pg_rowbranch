@@ -181,6 +181,7 @@ extern void rowbranch_end_giving(RowsGiven *given_next);
 extern void rowbranch_call_key_action(TriggerData *fired, Oid function_oid);
 extern void rowbranch_ask_no_check(ModifyTableState *writer);
 extern int	rowbranch_commands_stated(ModifyTableState *writer);
+extern TriggerData *rowbranch_fired_for_a_row(FunctionCallInfo fcinfo, const char *function_name, bool is_before);
 extern bool rowbranch_fires_in_the_session(Trigger *trigger);
 extern Trigger *rowbranch_copy_trigger(Relation table, Oid trigger_oid);
 extern bool rowbranch_trigger_may_assign(Oid table_oid);

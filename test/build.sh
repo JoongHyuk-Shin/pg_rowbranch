@@ -3491,7 +3491,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	rowbranch_statement.writes' NEW='		;
 	rowbranch_statement.writes' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_index_of_a_history_found_once)
-    OLD='	if (!list_member_oid(indexes_of_the_history, target->key_index_oid))' NEW='	if (!OidIsValid(target->key_index_oid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+    OLD='	if (!list_member_oid(indexes_of_the_history, target->key_index_oid))
+		target->' NEW='	if (!OidIsValid(target->key_index_oid))
+		target->' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   history_of_a_row_read_to_its_start)
     OLD='		if (recording->is_in_order)
 			break;
