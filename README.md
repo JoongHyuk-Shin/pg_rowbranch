@@ -294,6 +294,10 @@ The role that creates the extension has to stay a superuser. If it loses that, r
 
 These functions then ask for the role's own rights on the tables whose rows they read or write, for a branch those of which it holds changed rows. Where the role may not read every column of a table, they ask also when the branch holds only rows equal to those it was made from: the answer would otherwise tell whether a value written there is the one the role may not read. An insert under a foreign key puts the row it references on the branch, so a role that merges such inserts needs `SELECT` on the referenced table too, and one that drops the branch needs `SELECT` or `DELETE` there. `conflicts_from` and `conflicts` need `SELECT` also on the tables whose rows reference a row in conflict that one side deleted, where they list those rows. Plain SQL on a branch needs no grant besides those on the table. The rows are read there as the table's owner, so an owner who revokes their own `SELECT` on the table makes it unreadable on branches for every role.
 
+For a branch that holds no changed row there is no table to ask about: a role with `EXECUTE` and nothing else can drop such a branch, whoever made it, and move it to the rows of now with `merge`. `drop_tag` asks for no right on a table, so with `EXECUTE` on it a role can drop any tag.
+
+A policy that reads `rowbranch.branch` does not hold a role to a branch. The policy is computed while the statement runs, and the statement writes on the branch it was planned for, so a statement that changes the setting as it runs satisfies the policy and writes on the other branch.
+
 Where row-level security applies to the role:
 
 - `diff`, `conflicts` and `conflicts_from` leave out a row when the role's policies hide one of the versions they would show, and `history` shows such a version as NULL
