@@ -56,6 +56,7 @@ SELECT statement, from_main, left_by(statement, 'b') = from_main AS same_from_th
   FROM unnest(ARRAY[$$ALTER TABLE ticket ALTER COLUMN note TYPE varchar(40) USING note || ' of ' || parents()$$,
                     'ALTER TABLE ticket ADD COLUMN twice integer GENERATED ALWAYS AS (price * 2) STORED',
                     'ALTER TABLE ticket ADD COLUMN first integer DEFAULT 1 REFERENCES parent',
+                    'ALTER TABLE ticket ADD COLUMN drawn text DEFAULT parents() || left(random()::text, 0)',
                     'ALTER TABLE ticket ADD CHECK (is_parent(ref))',
                     'ALTER TABLE outside VALIDATE CONSTRAINT held_by_main',
                     'ALTER TABLE outside VALIDATE CONSTRAINT broken_by_main',
@@ -100,6 +101,14 @@ SELECT * FROM outside;
 RESET rowbranch.branch;
 EXECUTE read;
 
+\echo == a plan of the branch is not used on main
+CREATE FUNCTION planned_on_the_branch() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT string_agg(id::text, ' ' ORDER BY id) FROM parent); END $$;
+SET rowbranch.branch = 'b';
+SELECT planned_on_the_branch();
+ALTER TABLE outside ADD COLUMN behind_a_plan text DEFAULT planned_on_the_branch();
+SELECT behind_a_plan, planned_on_the_branch() FROM outside;
+RESET rowbranch.branch;
+
 \echo == what the statement calls may not write an enabled table
 CREATE FUNCTION runs(statement text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN EXECUTE statement; RETURN statement; END $$;
 SET rowbranch.branch = 'b';
@@ -110,12 +119,18 @@ ALTER TABLE outside ADD COLUMN merged text DEFAULT runs($$SELECT rowbranch.merge
 ALTER TABLE outside ADD COLUMN copied text DEFAULT runs('COPY parent FROM PROGRAM ''echo 101''');
 ALTER TABLE outside ADD COLUMN emptied text DEFAULT runs('TRUNCATE parent');
 ALTER TABLE outside ADD COLUMN explained text DEFAULT runs('EXPLAIN INSERT INTO parent VALUES (102)');
+ALTER TABLE outside ADD COLUMN analyzed text DEFAULT runs('EXPLAIN ANALYZE INSERT INTO parent VALUES (103)');
 CREATE TABLE log (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tag text);
 SELECT rowbranch.enable('log');
 CREATE FUNCTION write_down() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO alter_on_a_branch.log (tag) VALUES (tg_tag); END $$;
 CREATE EVENT TRIGGER write_down ON ddl_command_end WHEN TAG IN ('ALTER TABLE', 'COMMENT') EXECUTE FUNCTION write_down();
 COMMENT ON TABLE outside IS 'has no branches';
 ALTER TABLE outside ADD COLUMN logged text;
+\echo == a rename and a move to another schema check no row and stay on the branch
+ALTER TABLE outside RENAME ref TO named;
+ALTER TABLE outside SET SCHEMA public;
+ALTER TABLE public.outside SET SCHEMA alter_on_a_branch;
+SELECT id, tag FROM log ORDER BY id;
 \echo == unless the function says where
 ALTER FUNCTION write_down() SET rowbranch.branch = 'main';
 ALTER TABLE outside ADD COLUMN logged_on_main text;

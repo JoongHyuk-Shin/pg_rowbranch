@@ -5173,6 +5173,8 @@ BEGIN
 			ereport' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   table_altered_on_the_branch)
     OLD='if (alters_a_table && branch != NULL)' NEW='if (false && alters_a_table && branch != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  table_renamed_and_moved_on_main)
+    OLD='if (alters_a_table && branch != NULL)' NEW='if ((alters_a_table || IsA(statement->utilityStmt, RenameStmt) || IsA(statement->utilityStmt, AlterObjectSchemaStmt)) && branch != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   rows_beside_rewritten_on_the_branch)
     perl -0pi -e '
       $places += s/(\tif \(alters_a_table && branch != NULL\)\n\t\tleft = leave_the_branch\([^\n]*\n)//;
@@ -5186,12 +5188,19 @@ BEGIN
     OLD='if (MyProc->vxid.lxid != left.transaction)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   branch_changed_for_the_session_inside_an_alter_table)
     OLD='if (branch == NULL || strcmp(branch, left.name) != 0)' NEW='if (false && branch == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  plans_of_a_table_kept_for_another_branch)
+    OLD='	is_on_main_for_a_statement = ((BranchSetting *) extra)->is_main_for_a_statement;
+	ResetPlanCache();' NEW='	is_on_main_for_a_statement = ((BranchSetting *) extra)->is_main_for_a_statement;
+	if (!is_on_main_for_a_statement)
+		ResetPlanCache();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   another_branch_chosen_for_the_session_inside_an_alter_table)
     OLD='if (branch == NULL || strcmp(branch, left.name) != 0)' NEW='if (branch == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   main_written_inside_an_alter_table)
     OLD='if (is_on_main_for_a_statement && ' NEW='if (false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   explained_write_refused_inside_an_alter_table)
     OLD='if (is_on_main_for_a_statement && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)' NEW='if (is_on_main_for_a_statement)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  write_carried_out_by_an_explain_let_through_inside_an_alter_table)
+    OLD='if (is_on_main_for_a_statement && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)' NEW='if (is_on_main_for_a_statement && query_desc->instrument_options == 0 && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   main_copied_into_inside_an_alter_table)
     OLD='if (rowbranch_is_on_main_for_a_statement() && copy->is_from' NEW='if (false && copy->is_from' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   main_truncated_inside_an_alter_table)

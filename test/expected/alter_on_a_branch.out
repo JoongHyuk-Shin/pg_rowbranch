@@ -76,6 +76,7 @@ SELECT statement, from_main, left_by(statement, 'b') = from_main AS same_from_th
   FROM unnest(ARRAY[$$ALTER TABLE ticket ALTER COLUMN note TYPE varchar(40) USING note || ' of ' || parents()$$,
                     'ALTER TABLE ticket ADD COLUMN twice integer GENERATED ALWAYS AS (price * 2) STORED',
                     'ALTER TABLE ticket ADD COLUMN first integer DEFAULT 1 REFERENCES parent',
+                    'ALTER TABLE ticket ADD COLUMN drawn text DEFAULT parents() || left(random()::text, 0)',
                     'ALTER TABLE ticket ADD CHECK (is_parent(ref))',
                     'ALTER TABLE outside VALIDATE CONSTRAINT held_by_main',
                     'ALTER TABLE outside VALIDATE CONSTRAINT broken_by_main',
@@ -117,6 +118,17 @@ main
 {"id": 2}delete {"id": 2}update {"id": 3}update {"id": 9}insert
 {"id": 3}
 parent_id_not_null parent_pkey ticket_first_fkey ticket_id_not_null ticket_pkey|t|t
+ALTER TABLE ticket ADD COLUMN drawn text DEFAULT parents() || left(random()::text, 0)|
+b
+(1,1,10,one,"1 2") (2,2,20,branch,"1 2") (3,2,30,branch,"1 2")
+noon
+(1,1,10,one,"1 2") (2,2,20,two,"1 2") (3,2,30,three,"1 2")
+main
+(1,1,10,one,"1 2") (2,2,20,main,"1 2") (3,2,30,main,"1 2")
+(1,2)
+{"id": 2}delete {"id": 2}update {"id": 3}update {"id": 9}insert
+{"id": 3}
+parent_id_not_null parent_pkey ticket_id_not_null ticket_pkey|t|t
 ALTER TABLE ticket ADD CHECK (is_parent(ref))|
 b
 (1,1,10,one) (2,2,20,branch) (3,2,30,branch)
@@ -152,7 +164,7 @@ main
 {"id": 3}
 parent_id_not_null parent_pkey ticket_id_not_null ticket_pkey|t|t
 ALTER TABLE ticket ALTER COLUMN price TYPE bigint USING 60 / (price - 30)|22012 division by zero|t|t
-(8 rows)
+(9 rows)
 \pset format aligned
 \echo == the session is on its branch again behind the statement
 == the session is on its branch again behind the statement
@@ -220,6 +232,24 @@ EXECUTE read;
  1 2
 (1 row)
 
+\echo == a plan of the branch is not used on main
+== a plan of the branch is not used on main
+CREATE FUNCTION planned_on_the_branch() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT string_agg(id::text, ' ' ORDER BY id) FROM parent); END $$;
+SET rowbranch.branch = 'b';
+SELECT planned_on_the_branch();
+ planned_on_the_branch 
+-----------------------
+ 1 9 10 11 12 14 15
+(1 row)
+
+ALTER TABLE outside ADD COLUMN behind_a_plan text DEFAULT planned_on_the_branch();
+SELECT behind_a_plan, planned_on_the_branch() FROM outside;
+ behind_a_plan | planned_on_the_branch 
+---------------+-----------------------
+ 1 2           | 1 9 10 11 12 14 15
+(1 row)
+
+RESET rowbranch.branch;
 \echo == what the statement calls may not write an enabled table
 == what the statement calls may not write an enabled table
 CREATE FUNCTION runs(statement text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN EXECUTE statement; RETURN statement; END $$;
@@ -239,6 +269,8 @@ ERROR:  "parent" cannot be written inside an ALTER TABLE from a session on a bra
 ALTER TABLE outside ADD COLUMN emptied text DEFAULT runs('TRUNCATE parent');
 ERROR:  "parent" cannot be written inside an ALTER TABLE from a session on a branch
 ALTER TABLE outside ADD COLUMN explained text DEFAULT runs('EXPLAIN INSERT INTO parent VALUES (102)');
+ALTER TABLE outside ADD COLUMN analyzed text DEFAULT runs('EXPLAIN ANALYZE INSERT INTO parent VALUES (103)');
+ERROR:  "parent" cannot be written inside an ALTER TABLE from a session on a branch
 CREATE TABLE log (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tag text);
 SELECT rowbranch.enable('log');
  enable 
@@ -251,21 +283,38 @@ CREATE EVENT TRIGGER write_down ON ddl_command_end WHEN TAG IN ('ALTER TABLE', '
 COMMENT ON TABLE outside IS 'has no branches';
 ALTER TABLE outside ADD COLUMN logged text;
 ERROR:  "log" cannot be written inside an ALTER TABLE from a session on a branch
+\echo == a rename and a move to another schema check no row and stay on the branch
+== a rename and a move to another schema check no row and stay on the branch
+ALTER TABLE outside RENAME ref TO named;
+ALTER TABLE outside SET SCHEMA public;
+ALTER TABLE public.outside SET SCHEMA alter_on_a_branch;
+SELECT id, tag FROM log ORDER BY id;
+ id |     tag     
+----+-------------
+  1 | COMMENT
+  2 | ALTER TABLE
+  3 | ALTER TABLE
+  4 | ALTER TABLE
+(4 rows)
+
 \echo == unless the function says where
 == unless the function says where
 ALTER FUNCTION write_down() SET rowbranch.branch = 'main';
 ALTER TABLE outside ADD COLUMN logged_on_main text;
 SELECT id, tag FROM log ORDER BY id;
- id |   tag   
-----+---------
+ id |     tag     
+----+-------------
   1 | COMMENT
-(1 row)
+  2 | ALTER TABLE
+  3 | ALTER TABLE
+  4 | ALTER TABLE
+(4 rows)
 
 SET rowbranch.branch = 'main';
 SELECT id, tag FROM log ORDER BY id;
  id |     tag     
 ----+-------------
-  2 | ALTER TABLE
+  5 | ALTER TABLE
 (1 row)
 
 DROP EVENT TRIGGER write_down;
