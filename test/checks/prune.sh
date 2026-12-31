@@ -16,8 +16,24 @@ answer() {
 
 names=(main b1 b2 b3 t1 t2 t3)
 declare -A parent=([main]=b1 [b1]=main [b2]=b1 [b3]=main [t1]=main [t2]=main [t3]=main)
-RANDOM=$seed
 pick() { picked=${names[$((RANDOM % $1 + $2))]}; }
+write_beside_keys() {
+  local id=$((RANDOM % 8 + 1)) other=$((RANDOM % 8 + 1)) referenced=berth referencing=sailor
+  case $((RANDOM % 4)) in
+    0) referencing=buoy ;;
+    1) referenced=slot referencing=guest ;;
+  esac
+  case $((RANDOM % 9)) in
+    0) echo "insert into $referenced values ($id, $((other * 10)), 'made $RANDOM') on conflict do nothing;" ;;
+    1 | 2) echo "insert into $referencing values ($id, $((other * 10)), 'made $RANDOM') on conflict do nothing;" ;;
+    3) echo "update $referencing set number = $((other * 10)) where id = $id;" ;;
+    4) echo "update $referenced set note = 'noted $RANDOM' where id between $id and $id + 2;" ;;
+    5) echo "delete from $referenced where id = $id;" ;;
+    6) echo "delete from $referencing where id = $id;" ;;
+    7) echo "update $referenced set number = $((other * 10)) where id = $id;" ;;
+    8) echo "do \$\$ begin update $referenced set number = -number where id in ($id, $other); update $referenced t set number = -o.number from $referenced o where t.id in ($id, $other) and o.id = $id + $other - t.id; end \$\$;" ;;
+  esac
+}
 write() {
   local id=$((RANDOM % 25 + 1)) other=$((RANDOM % 25 + 1)) n=$((RANDOM % 5)) tbl column
   if [ $((RANDOM % 3)) = 0 ]; then tbl=pair column=b; else tbl=item column=id; fi
@@ -30,18 +46,24 @@ write() {
   esac
 }
 show() {
-  local name
+  local name rows
   for name in "${names[@]}"; do
     echo "set rowbranch.branch = '$name';"
-    echo "select '$name', * from item order by id;"
-    echo "select '$name', * from pair order by a, b;"
+    for rows in "${shown[@]}"; do echo "select '$name', * from $rows;"; done
     [ -z "${name##b*}" ] || continue
     echo "select tbl, pk, op, old_row, new_row from rowbranch.diff('$name') order by tbl::text, pk;"
     echo "select tbl, pk, base_row, branch_row, parent_row, columns from rowbranch.conflicts('$name') order by tbl::text, pk;"
     echo "select tbl, pk, base_row, session_row, branch_row, columns from rowbranch.conflicts_from('${parent[$name]}') order by tbl::text, pk;"
   done
   echo "reset rowbranch.branch;"
-  echo "select k, h.tag, h.row_seen from generate_series(1, 25) k, rowbranch.history('item', jsonb_build_object('id', k)) h order by k, h.tag;"
+  echo "select k, h.tag, h.row_seen from generate_series(1, 25) k, rowbranch.history('${shown[0]%% *}', jsonb_build_object('id', k)) h order by k, h.tag;"
+}
+resolve() {
+  if [ "$write" = write ]; then
+    echo "select rowbranch.resolve('$1', tbl, pk, '$2') from rowbranch.conflicts_from('$1');"
+  else
+    echo "select format('select rowbranch.resolve(%L, %L, %L, %L)', '$1', tbl, pk, case when hashtext(pk::text || tbl) % 3 = 0 then 'mine' else '$2' end) from rowbranch.conflicts_from('$1') order by tbl::text, pk \\gexec"
+  fi
 }
 statements() {
   local step picked branch tag taker giver sides=(mine theirs)
@@ -53,24 +75,52 @@ statements() {
     branch=$picked
     case $((RANDOM % 16)) in
       0 | 1) echo "select rowbranch.create_branch('$branch', '${parent[$branch]}');" ;;
-      2) echo "select rowbranch.drop_branch('$branch');" ;;
+      2) echo "select rowbranch.drop_branch('$branch');"
+        [ "$write" = write ] || echo "select rowbranch.create_branch('$branch', '${parent[$branch]}');" ;;
       3 | 4) echo "select rowbranch.create_tag('$tag');" ;;
       5) echo "select rowbranch.drop_tag('$tag');" ;;
       6 | 7 | 8) taker=${parent[$branch]} giver=$branch
         [ $((RANDOM % 2)) = 0 ] || { giver=$taker taker=$branch; }
         echo "set rowbranch.branch = '$taker';"
-        [ $((RANDOM % 3)) = 0 ] || echo "select rowbranch.resolve('$giver', tbl, pk, '${sides[$((RANDOM % 2))]}') from rowbranch.conflicts_from('$giver');"
+        [ $((RANDOM % 3)) = 0 ] || resolve "$giver" "${sides[$((RANDOM % 2))]}"
         if [ "$giver" = "$branch" ] && [ $((RANDOM % 2)) = 0 ]; then echo "select 'merged', rowbranch.merge('$giver');"; else echo "select 'merged', rowbranch.merge_from('$giver');"; fi ;;
       *) pick 4 0
          echo "set rowbranch.branch = '$picked';"
-         write
-         write ;;
+         "$write"
+         "$write"
+         [ "$write" = write ] || { "$write"; "$write"; "$write"; } ;;
     esac
     [ $((step % 9)) != 4 ] || echo "commit;"
     [ $((step % 15)) != 0 ] || show
   done
   echo "commit;"
   show
+}
+compare_runs() {
+  local kind=$1 run apart
+  write=$2 shown=("${@:3}")
+  RANDOM=$seed
+  statements > "$w/statements.sql"
+  awk '{ print } /^(insert|update|delete|do|select rowbranch|select .merged)/ { print "\\o /dev/null\nselect rowbranch.prune();\n\\o" }' "$w/statements.sql" > "$w/pruned.sql"
+  cp "$w/statements.sql" "$w/held.sql"
+  for run in held statements pruned; do
+    dropdb --if-exists "$db" 2>/dev/null
+    createdb "$db"
+    q -f "$w/setup.sql" > /dev/null
+    if [ "$run" = held ]; then
+      PGAPPNAME=holder psql -X -q -d "$db" -c "begin" -c "lock table rowbranch.branch_list in row exclusive mode" -c "select pg_sleep(600)" > /dev/null 2>&1 &
+      until [ "$(q -c "select count(*) from pg_stat_activity where application_name = 'holder' and wait_event = 'PgSleep'")" = 1 ]; do sleep 0.05; done
+    fi
+    PGOPTIONS="-c prunes.from_a_trigger=$run" psql -X -q -At -v ON_ERROR_ROLLBACK=on -v VERBOSITY=terse -v SHOW_CONTEXT=never -d "$db" -f "$w/$run.sql" 2>&1 | sed 's/^psql:[^ ]*: //' > "$w/$run.out"
+    q -c "select format('select count(*) from %s union all select count(*) from %s;', history, layer_history) from rowbranch.enabled" | q -f - | awk '{ sum += $1 } END { print sum }' > "$w/$run.kept"
+    q -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'holder'" > /dev/null
+    wait
+  done
+  apart=$({ diff "$w/held.out" "$w/statements.out"; diff "$w/statements.out" "$w/pruned.out"; } | grep -c '^[<>]' || true)
+  { diff "$w/held.out" "$w/statements.out"; diff "$w/statements.out" "$w/pruned.out"; } | head -10 || true
+  echo "prune: $steps random steps on $kind while nothing can be deleted, as they are, and with a prune after each, seed $seed: lines_compared=$(wc -l < "$w/statements.out") lines_apart=$apart merges=$(grep -c '^merged|' "$w/statements.out") errors=$(grep -c '^ERROR' "$w/statements.out") versions_kept=$(cat "$w/held.kept"), $(cat "$w/statements.kept") and $(cat "$w/pruned.kept")"
+  answer "lines apart between the runs on $kind" "$apart" 0
+  answer "the drops and merges deleted versions of $kind" "$([ "$(cat "$w/statements.kept")" -lt "$(cat "$w/held.kept")" ] && echo yes)" yes
 }
 printf '%s\n' "create extension pg_rowbranch;" \
   "create table item (id int primary key, n int not null, note text);" \
@@ -79,27 +129,26 @@ printf '%s\n' "create extension pg_rowbranch;" \
   "insert into pair (b, n) select g, 0 from generate_series(1, 20) g;" \
   "select rowbranch.enable('item'), rowbranch.enable('pair');" \
   "select rowbranch.create_branch('b1'), rowbranch.create_branch('b2', 'b1'), rowbranch.create_branch('b3');" > "$w/setup.sql"
-statements > "$w/statements.sql"
-awk '{ print } /^(insert|update|delete|select rowbranch|select .merged)/ { print "\\o /dev/null\nselect rowbranch.prune();\n\\o" }' "$w/statements.sql" > "$w/pruned.sql"
-cp "$w/statements.sql" "$w/held.sql"
-for run in held statements pruned; do
-  dropdb --if-exists "$db" 2>/dev/null
-  createdb "$db"
-  q -f "$w/setup.sql" > /dev/null
-  if [ "$run" = held ]; then
-    PGAPPNAME=holder psql -X -q -d "$db" -c "begin" -c "lock table rowbranch.branch_list in row exclusive mode" -c "select pg_sleep(600)" > /dev/null 2>&1 &
-    until [ "$(q -c "select count(*) from pg_stat_activity where application_name = 'holder' and wait_event = 'PgSleep'")" = 1 ]; do sleep 0.05; done
-  fi
-  psql -X -q -At -v ON_ERROR_ROLLBACK=on -v VERBOSITY=terse -v SHOW_CONTEXT=never -d "$db" -f "$w/$run.sql" 2>&1 | sed 's/^psql:[^ ]*: //' > "$w/$run.out"
-  q -c "select format('select count(*) from %s union all select count(*) from %s;', history, layer_history) from rowbranch.enabled" | q -f - | awk '{ sum += $1 } END { print sum }' > "$w/$run.kept"
-  q -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'holder'" > /dev/null
-  wait
-done
-apart=$({ diff "$w/held.out" "$w/statements.out"; diff "$w/statements.out" "$w/pruned.out"; } | grep -c '^[<>]' || true)
-{ diff "$w/held.out" "$w/statements.out"; diff "$w/statements.out" "$w/pruned.out"; } | head -10 || true
-echo "prune: $steps random steps while nothing can be deleted, as they are, and with a prune after each, seed $seed: lines_compared=$(wc -l < "$w/statements.out") lines_apart=$apart merges=$(grep -c '^merged|' "$w/statements.out") errors=$(grep -c '^ERROR' "$w/statements.out") versions_kept=$(cat "$w/held.kept"), $(cat "$w/statements.kept") and $(cat "$w/pruned.kept")"
-answer "lines apart between the runs" "$apart" 0
-answer "the drops and merges deleted versions" "$([ "$(cat "$w/statements.kept")" -lt "$(cat "$w/held.kept")" ] && echo yes)" yes
+compare_runs "rows" write "item order by id" "pair order by a, b"
+cat > "$w/setup.sql" <<SQL
+create extension pg_rowbranch;
+create table berth (id int primary key, number int unique, note text);
+create table sailor (id int primary key, number int references berth (number) on delete set null deferrable initially deferred, note text);
+create table buoy (id int primary key, number int, note text);
+create table slot (id int primary key, number int unique, note text);
+create table guest (id int primary key, number int references slot (number) on update cascade on delete cascade, note text);
+insert into berth select g, g * 10, 'first' from generate_series(1, 6) g;
+insert into slot select * from berth;
+insert into sailor select g, g * 10, 'first' from generate_series(1, 4) g;
+insert into guest select * from sailor;
+insert into buoy select g, g * 10, 'first' from generate_series(4, 7) g;
+alter table buoy add foreign key (number) references berth (number) deferrable not valid;
+create function prune_meanwhile() returns trigger language plpgsql as 'begin if current_setting(''prunes.from_a_trigger'', true) = ''pruned'' then perform rowbranch.prune(); end if; return null; end';
+create trigger prunes after update or delete on guest for each row execute function prune_meanwhile();
+select rowbranch.enable(tbl) from unnest('{berth,sailor,buoy,slot,guest}'::regclass[]) tbl;
+select rowbranch.create_branch('b1'), rowbranch.create_branch('b2', 'b1'), rowbranch.create_branch('b3');
+SQL
+compare_runs "rows with foreign keys" write_beside_keys "berth order by id" "sailor order by id" "buoy order by id" "slot order by id" "guest order by id"
 
 dropdb "$db"
 createdb "$db"

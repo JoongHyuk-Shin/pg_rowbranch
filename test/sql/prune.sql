@@ -281,6 +281,86 @@ SELECT n, count(*) FROM :history GROUP BY n ORDER BY n;
 
 DROP TABLE page;
 
+\echo == merges that hand values of foreign keys over, and what they and a trigger under them delete
+CREATE TABLE berth (id integer PRIMARY KEY, number integer UNIQUE, boat text);
+CREATE TABLE rope (id integer PRIMARY KEY, berth integer REFERENCES berth (number) ON UPDATE CASCADE);
+INSERT INTO berth VALUES (1, 10, 'ann'), (2, 20, 'bob'), (3, 30, 'cy');
+CREATE FUNCTION prune_under_the_merge() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE NOTICE 'rope % from % to %, versions pruned: %', NEW.id, OLD.berth, NEW.berth, rowbranch.prune();
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER prunes AFTER UPDATE ON rope FOR EACH ROW EXECUTE FUNCTION prune_under_the_merge();
+SELECT rowbranch.enable('berth');
+SELECT rowbranch.create_tag('monday');
+UPDATE berth SET boat = boat || ' of tuesday';
+SELECT rowbranch.create_branch('port'), rowbranch.create_branch('quay');
+UPDATE berth SET boat = boat || ' at noon' WHERE id < 3;
+UPDATE berth SET boat = boat || ' at night' WHERE id < 3;
+SET rowbranch.branch = 'port';
+UPDATE berth SET number = -1 WHERE id = 1;
+UPDATE berth SET number = 10 WHERE id = 2;
+UPDATE berth SET number = 20 WHERE id = 1;
+RESET rowbranch.branch;
+INSERT INTO rope VALUES (1, 10), (2, 20);
+SELECT * FROM kept('berth');
+SELECT rowbranch.merge('port');
+SELECT * FROM kept('berth');
+SELECT rope.id, rope.berth, boat FROM rope JOIN berth ON number = berth ORDER BY rope.id;
+SET rowbranch.branch = 'monday';
+SELECT * FROM berth ORDER BY id;
+SET rowbranch.branch = 'quay';
+SELECT * FROM berth ORDER BY id;
+UPDATE berth SET boat = 'cy of quay' WHERE id = 3;
+SELECT rowbranch.merge_from('main');
+SELECT * FROM berth ORDER BY id;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_tag('monday'), rowbranch.drop_branch('quay');
+SELECT rowbranch.create_tag('next');
+SELECT rowbranch.drop_tag('next');
+SELECT * FROM kept('berth');
+DROP TABLE rope;
+
+CREATE TABLE sailor (id integer PRIMARY KEY, berth integer REFERENCES berth (number), note text);
+SELECT rowbranch.enable('sailor');
+SELECT rowbranch.merge_from('port');
+INSERT INTO sailor VALUES (1, 20, 'of ann');
+SET rowbranch.branch = 'port';
+SELECT rowbranch.merge_from('main');
+UPDATE berth SET boat = 'ann of port' WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.merge_from('port');
+DELETE FROM sailor;
+UPDATE berth SET boat = 'ann of main' WHERE id = 1;
+UPDATE berth SET number = 33 WHERE id = 3;
+SET rowbranch.branch = 'port';
+UPDATE sailor SET berth = 10;
+DELETE FROM berth WHERE id = 1;
+UPDATE berth SET number = 20 WHERE id = 3;
+UPDATE sailor SET berth = 20, note = 'of cy';
+RESET rowbranch.branch;
+SELECT tbl, pk, columns FROM rowbranch.conflicts_from('port') ORDER BY tbl::text, pk;
+SELECT rowbranch.resolve('port', 'berth', '{"id": 1}', 'mine'), rowbranch.resolve('port', 'berth', '{"id": 3}', 'mine'), rowbranch.resolve('port', 'sailor', '{"id": 1}', 'theirs');
+UPDATE berth SET boat = boat || ' again';
+UPDATE berth SET boat = boat || ' and again';
+SELECT * FROM kept('berth');
+SELECT rowbranch.prune() > 0 AS some_were_pruned;
+SELECT * FROM kept('berth');
+SELECT rowbranch.merge('port');
+SELECT rowbranch.merge_from('port');
+UPDATE sailor SET berth = 10;
+SELECT rowbranch.merge('port');
+SELECT * FROM kept('berth');
+SELECT rowbranch.create_tag('next');
+SELECT rowbranch.drop_tag('next');
+SELECT * FROM kept('berth');
+SELECT * FROM berth ORDER BY id;
+SELECT * FROM sailor ORDER BY id;
+SELECT rowbranch.drop_branch('port');
+DROP TABLE sailor, berth;
+DROP FUNCTION prune_under_the_merge();
+
 \echo == where it is refused
 CREATE TABLE plain (id integer PRIMARY KEY);
 SELECT rowbranch.prune('plain');

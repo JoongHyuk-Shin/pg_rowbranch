@@ -4953,6 +4953,12 @@ BEGIN
     in_function drop_what_no_branch_reads 'PERFORM rowbranch.delete_versions_not_read()' 'PERFORM true' ;;
   first_merge_from_leaves_the_versions)
     in_function merge_between 'array_remove(ARRAY[given.common_pin], NULL));' 'array_remove(ARRAY[given.common_pin], NULL)) WHERE given.common_pin IS NOT NULL;' ;;
+  versions_deleted_ahead_of_the_questions_about_keys)
+    in_function take_from_source '    IF with_keys THEN
+        PERFORM rowbranch.refuse_keys_broken_by_taking(' '    UPDATE rowbranch.branch_list b SET pin = new_pin, layers_under = new_layers, pins_under = new_pins_under, common_pin = NULL WHERE b.name = taker.name;
+    PERFORM rowbranch.drop_what_no_branch_reads('"'"'{}'"'"', array_remove(taker.common_pin || (taker.pin || taker.pins_under), NULL));
+    IF with_keys THEN
+        PERFORM rowbranch.refuse_keys_broken_by_taking(' ;;
   version_deleted_that_a_dropped_pin_reads)
     OLD='	readers = lappend(readers, reader_of_the_pins_that_are_gone());' NEW='	(void) reader_of_the_pins_that_are_gone;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   pin_gone_as_soon_as_this_transaction_does_not_see_it)
