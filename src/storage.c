@@ -707,6 +707,7 @@ rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 	Oid			caller;
 	int			caller_context;
 
+	rowbranch_only_the_extension_body("alter_as_the_owner");
 	LockRelationOid(beside_oid, AccessExclusiveLock);
 	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(beside_oid)))
 		PG_RETURN_VOID();

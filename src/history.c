@@ -644,11 +644,11 @@ has_same_key(Recording *recording, Relation source, HeapTuple left, HeapTuple ri
 Datum
 rowbranch_copy_rows(PG_FUNCTION_ARGS)
 {
-	Relation	layer_table = table_open(PG_GETARG_OID(0), RowExclusiveLock);
+	Relation	layer_table;
 	ResultRelInfo *layer_info = makeNode(ResultRelInfo);
 	EState	   *estate = CreateExecutorState();
-	TupleTableSlot *kept = table_slot_create(layer_table, NULL);
-	TupleTableSlot *copied = MakeSingleTupleTableSlot(RelationGetDescr(layer_table), &TTSOpsVirtual);
+	TupleTableSlot *kept;
+	TupleTableSlot *copied;
 	int			settings_level = NewGUCNestLevel();
 	Datum	   *places;
 	int			place_count;
@@ -656,6 +656,10 @@ rowbranch_copy_rows(PG_FUNCTION_ARGS)
 	int			security_context;
 	Recording  *recording;
 
+	rowbranch_only_the_extension_body("copy_rows");
+	layer_table = table_open(PG_GETARG_OID(0), RowExclusiveLock);
+	kept = table_slot_create(layer_table, NULL);
+	copied = MakeSingleTupleTableSlot(RelationGetDescr(layer_table), &TTSOpsVirtual);
 	deconstruct_array_builtin(PG_GETARG_ARRAYTYPE_P(1), TIDOID, &places, NULL, &place_count);
 	InitResultRelInfo(layer_info, layer_table, 0, NULL, 0);
 	GetUserIdAndSecContext(&owner, &security_context);

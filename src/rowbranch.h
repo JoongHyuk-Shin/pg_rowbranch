@@ -204,6 +204,7 @@ extern void rowbranch_mark_as_replaced(Oid table_oid, const char *statement);
 extern void rowbranch_refuse_snapshot_older_than_the_mark(Snapshot snapshot, Oid table_oid);
 extern void rowbranch_refuse_snapshot_older_than_any_mark(Snapshot snapshot);
 extern Oid	rowbranch_owner_of_the_extension_schema(void);
+extern void rowbranch_only_the_extension_body(const char *function_name);
 extern void rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as, TableReads table_reads);
 extern bool rowbranch_no_pin_can_need(int64 born_seq);
 extern int64 rowbranch_seq_of_a_write(int64 newest_seq_of_the_key, bool adds_a_record);

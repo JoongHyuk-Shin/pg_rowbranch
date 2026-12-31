@@ -4665,6 +4665,18 @@ BEGIN
     OLD=' && TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_branch' NEW=' && rowbranch_branch' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   row_moved_into_a_partition_by_a_key_action_let_through)
     perl -0pi -e 's/ && rowbranch_branch_of_the_session\(\) != NULL\)/$places++; " && rowbranch_branch_of_the_session() != NULL && ActivePortal->commandTag != CMDTAG_UPDATE)"/ge; s/#include "utils\/fmgroids.h"\n(?=#include "utils\/fmgrprotos.h")/$places++; "$&#include \"tcop\/pquery.h\"\n"/ge; s/(refuse_rows_given_to_a_partition\(EState \*estate\)\n\{\n\tif \(!is_on_branch\(\))/$places++; "$1 || DatumGetInt32(OidFunctionCall0(F_PG_TRIGGER_DEPTH)) > 0"/ge; print STDOUT $places == 3 ? 1 : 0, "\n" if $ARGV eq "src/routing.c"' src/history.c src/routing.c ;;
+  rows_as_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("rows_as");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  keep_rows_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("keep_rows");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  delete_rows_of_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("delete_rows_of");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  copy_rows_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("copy_rows");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  alter_as_the_owner_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("alter_as_the_owner");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  body_check_asks_for_a_superuser)
+    OLD='	if (GetUserId() != rowbranch_owner_of_the_extension_schema())' NEW='	if (!superuser())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

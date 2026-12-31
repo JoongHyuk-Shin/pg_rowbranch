@@ -251,14 +251,19 @@ rowbranch_has_rows_of(PG_FUNCTION_ARGS)
 Datum
 rowbranch_delete_rows_of(PG_FUNCTION_ARGS)
 {
-	Relation	beside = table_open(PG_GETARG_OID(0), RowExclusiveLock);
+	Relation	beside;
 	bool		leaves_some = PG_GETARG_BOOL(2);
-	AttrNumber	died_xid = get_attnum(RelationGetRelid(beside), "rb_died_xid");
-	Oid			index_by_layer = index_by_layer_of(beside);
+	AttrNumber	died_xid;
+	Oid			index_by_layer;
 	ScanKeyData in_the_layer;
 	SysScanDesc scan;
 	HeapTuple	row;
 	bool		is_null;
+
+	rowbranch_only_the_extension_body("delete_rows_of");
+	beside = table_open(PG_GETARG_OID(0), RowExclusiveLock);
+	died_xid = get_attnum(RelationGetRelid(beside), "rb_died_xid");
+	index_by_layer = index_by_layer_of(beside);
 
 	ScanKeyInit(&in_the_layer, get_attnum(RelationGetRelid(beside), "rb_layer"), BTEqualStrategyNumber, F_INT4EQ, PG_GETARG_DATUM(1));
 	scan = systable_beginscan(beside, index_by_layer, OidIsValid(index_by_layer), GetActiveSnapshot(), 1, &in_the_layer);
@@ -289,6 +294,7 @@ rowbranch_rows_as(PG_FUNCTION_ARGS)
 	int			settings_level = NewGUCNestLevel();
 	TupleDesc	returned;
 
+	rowbranch_only_the_extension_body("rows_as");
 	if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(3) || PG_ARGISNULL(4) || PG_ARGISNULL(5) || PG_ARGISNULL(6))
 		elog(ERROR, "rowbranch.rows_as() takes a role, a statement, whether it only reads, whether its writes are checked against the foreign keys later and whether it reads past the policies and past the rights of the role");
 	InitMaterializedSRF(fcinfo, MAT_SRF_USE_EXPECTED_DESC);
@@ -311,9 +317,12 @@ rowbranch_rows_as(PG_FUNCTION_ARGS)
 Datum
 rowbranch_keep_rows(PG_FUNCTION_ARGS)
 {
-	int			settings_level = NewGUCNestLevel();
-	KeptRows   *kept = new_kept_rows();
+	int			settings_level;
+	KeptRows   *kept;
 
+	rowbranch_only_the_extension_body("keep_rows");
+	settings_level = NewGUCNestLevel();
+	kept = new_kept_rows();
 	kept->columns = run_as(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), text_to_cstring(PG_GETARG_TEXT_PP(2)), false,
 						   table_reads_asked_for(PG_GETARG_BOOL(3), PG_GETARG_BOOL(4)), kept->rows, kept->context);
 	AtEOXact_GUC(false, settings_level);

@@ -3374,6 +3374,15 @@ rowbranch_owner_of_the_extension_schema(void)
 	return owner;
 }
 
+void
+rowbranch_only_the_extension_body(const char *function_name)
+{
+	if (GetUserId() != rowbranch_owner_of_the_extension_schema())
+		ereport(ERROR,
+				(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
+				 errmsg("rowbranch.%s() runs only as part of a call of the extension", function_name)));
+}
+
 static Snapshot
 snapshot_of_the_branch_list(void)
 {

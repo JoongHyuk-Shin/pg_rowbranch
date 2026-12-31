@@ -1,0 +1,400 @@
+\set VERBOSITY terse
+SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS pg_rowbranch;
+RESET client_min_messages;
+CREATE TABLE guard_probe (id integer PRIMARY KEY, n integer, CHECK (n > 0));
+INSERT INTO guard_probe VALUES (1, 10), (2, 20);
+CREATE INDEX guard_probe_n ON guard_probe (n);
+SELECT rowbranch.enable('guard_probe');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('guard_b');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT layer::oid AS gl, history::oid AS gh, layer_history::oid AS glh
+  FROM rowbranch.enabled WHERE relid = 'guard_probe'::regclass \gset
+SELECT oid AS gck FROM pg_catalog.pg_constraint
+  WHERE conrelid = 'guard_probe'::regclass AND contype = 'c' LIMIT 1 \gset
+SELECT rowbranch.copy_index('guard_probe_n', :gl::regclass, 'by_hand', false, NULL);
+ copy_index 
+------------
+ 
+(1 row)
+
+SELECT oid AS gcp FROM pg_catalog.pg_class WHERE relname = 'by_hand' \gset
+CREATE FUNCTION pg_temp.refused(sql text) RETURNS text LANGUAGE plpgsql AS
+$fn$ BEGIN EXECUTE sql; RETURN 'NOT REFUSED'; EXCEPTION WHEN others THEN RETURN sqlstate; END $fn$;
+CREATE ROLE regress_rb_guard;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_guard;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA rowbranch TO regress_rb_guard;
+GRANT EXECUTE ON FUNCTION pg_temp.refused(text) TO regress_rb_guard;
+CREATE ROLE regress_rb_super SUPERUSER;
+SET ROLE regress_rb_guard;
+SELECT * FROM rowbranch.rows_as(10, 'SELECT 1', NULL, true) AS r(one integer);
+ERROR:  rowbranch.rows_as() runs only as part of a call of the extension
+SELECT rowbranch.keep_rows(10, 'SELECT 1', 'pg_catalog');
+ERROR:  rowbranch.keep_rows() runs only as part of a call of the extension
+SELECT rowbranch.copy_rows('guard_probe'::regclass, '{}'::tid[], 77, 10, 'pg_catalog');
+ERROR:  rowbranch.copy_rows() runs only as part of a call of the extension
+SELECT rowbranch.delete_rows_of('guard_probe'::regclass, 1);
+ERROR:  rowbranch.delete_rows_of() runs only as part of a call of the extension
+SELECT rowbranch.alter_as_the_owner('guard_probe'::regclass, 'SELECT 1');
+ERROR:  rowbranch.alter_as_the_owner() runs only as part of a call of the extension
+RESET ROLE;
+SET ROLE regress_rb_super;
+SELECT * FROM rowbranch.rows_as(10, 'SELECT 1', NULL, true) AS r(one integer);
+ERROR:  rowbranch.rows_as() runs only as part of a call of the extension
+SELECT rowbranch.keep_rows(10, 'SELECT 1', 'pg_catalog');
+ERROR:  rowbranch.keep_rows() runs only as part of a call of the extension
+SELECT rowbranch.copy_rows('guard_probe'::regclass, '{}'::tid[], 77, 10, 'pg_catalog');
+ERROR:  rowbranch.copy_rows() runs only as part of a call of the extension
+SELECT rowbranch.delete_rows_of('guard_probe'::regclass, 1);
+ERROR:  rowbranch.delete_rows_of() runs only as part of a call of the extension
+SELECT rowbranch.alter_as_the_owner('guard_probe'::regclass, 'SELECT 1');
+ERROR:  rowbranch.alter_as_the_owner() runs only as part of a call of the extension
+RESET ROLE;
+SET ROLE regress_rb_guard;
+SELECT 'enable' AS fn, pg_temp.refused('SELECT rowbranch.enable(''guard_probe'')') AS sqlstate;
+   fn   | sqlstate 
+--------+----------
+ enable | 42501
+(1 row)
+
+SELECT 'disable' AS fn, pg_temp.refused('SELECT rowbranch.disable(''guard_probe'')') AS sqlstate;
+   fn    | sqlstate 
+---------+----------
+ disable | 42501
+(1 row)
+
+SELECT 'bind_to_table' AS fn, pg_temp.refused('SELECT rowbranch.bind_to_table(' || :gh || '::regclass, ''guard_probe'')') AS sqlstate;
+      fn       | sqlstate 
+---------------+----------
+ bind_to_table | 42501
+(1 row)
+
+SELECT 'unbind_from_table' AS fn, pg_temp.refused('SELECT rowbranch.unbind_from_table(' || :gh || '::regclass)') AS sqlstate;
+        fn         | sqlstate 
+-------------------+----------
+ unbind_from_table | 42501
+(1 row)
+
+SELECT 'drop_beside' AS fn, pg_temp.refused('SELECT rowbranch.drop_beside(' || :gl || '::regclass, ' || :gh || '::regclass, ' || :glh || '::regclass)') AS sqlstate;
+     fn      | sqlstate 
+-------------+----------
+ drop_beside | 42501
+(1 row)
+
+SELECT 'copy_check' AS fn, pg_temp.refused('SELECT rowbranch.copy_check(' || :gck || ', ' || :gl || '::regclass)') AS sqlstate;
+     fn     | sqlstate 
+------------+----------
+ copy_check | 42501
+(1 row)
+
+SELECT 'copy_missing_value' AS fn, pg_temp.refused('SELECT rowbranch.copy_missing_value(''guard_probe'', 2, ' || :gl || '::regclass, 2)') AS sqlstate;
+         fn         | sqlstate 
+--------------------+----------
+ copy_missing_value | 42501
+(1 row)
+
+SELECT 'copy_generation_expression' AS fn, pg_temp.refused('SELECT rowbranch.copy_generation_expression(''guard_probe'', 2, ' || :gl || '::regclass, 2)') AS sqlstate;
+             fn             | sqlstate 
+----------------------------+----------
+ copy_generation_expression | 42501
+(1 row)
+
+SELECT 'copy_index' AS fn, pg_temp.refused('SELECT rowbranch.copy_index(''guard_probe_n'', ' || :gl || '::regclass, ''x'', true, NULL)') AS sqlstate;
+     fn     | sqlstate 
+------------+----------
+ copy_index | 42501
+(1 row)
+
+SELECT 'add_layer_trigger' AS fn, pg_temp.refused('SELECT rowbranch.add_layer_trigger(' || :gl || '::regclass, ''CREATE TRIGGER t AFTER INSERT ON x FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()'', 0)') AS sqlstate;
+        fn         | sqlstate 
+-------------------+----------
+ add_layer_trigger | 42501
+(1 row)
+
+SELECT 'drop_layer_trigger' AS fn, pg_temp.refused('SELECT rowbranch.drop_layer_trigger(' || :gl || '::regclass, 0)') AS sqlstate;
+         fn         | sqlstate 
+--------------------+----------
+ drop_layer_trigger | 42501
+(1 row)
+
+SELECT 'change_layer_trigger' AS fn, pg_temp.refused('SELECT rowbranch.change_layer_trigger(' || :gl || '::regclass, 0, ''n'', false, ''\x00''::bytea)') AS sqlstate;
+          fn          | sqlstate 
+----------------------+----------
+ change_layer_trigger | 42501
+(1 row)
+
+SELECT 'drop_copy' AS fn, pg_temp.refused('SELECT rowbranch.drop_copy(''guard_probe'', ' || :gcp || '::regclass)') AS sqlstate;
+    fn     |  sqlstate   
+-----------+-------------
+ drop_copy | NOT REFUSED
+(1 row)
+
+SELECT count(*) AS copy_survived FROM pg_catalog.pg_class WHERE relname = 'by_hand';
+ copy_survived 
+---------------
+             1
+(1 row)
+
+RESET ROLE;
+SET ROLE regress_rb_guard;
+SELECT rowbranch.create_branch('guard_mine');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT name FROM rowbranch.branches() WHERE name IN ('guard_b', 'guard_mine') ORDER BY name;
+    name    
+------------
+ guard_b
+ guard_mine
+(2 rows)
+
+SELECT rowbranch.drop_branch('guard_mine');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+RESET ROLE;
+SELECT listed.proname, listed.args, kind.kind
+  FROM (SELECT p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid) AS args
+          FROM pg_catalog.pg_proc p
+          JOIN pg_catalog.pg_namespace s ON s.oid = p.pronamespace
+          JOIN pg_catalog.pg_language l ON l.oid = p.prolang
+         WHERE s.nspname = 'rowbranch' AND (l.lanname = 'c' OR p.prosecdef)) listed
+  FULL JOIN (VALUES
+  ('add_layer_trigger',           'owns the argument'),
+  ('add_system_triggers',         'caller rights'),
+  ('alter_as_the_owner',          'extension body only'),
+  ('bind_to_table',               'owns the argument'),
+  ('branches',                    'caller rights'),
+  ('change_layer_trigger',        'owns the argument'),
+  ('changed_columns_noted',       'caller rights'),
+  ('check_is_copied',             'caller rights'),
+  ('class_of_a_constraint',       'caller rights'),
+  ('conflicts',                   'caller rights'),
+  ('conflicts_from',              'caller rights'),
+  ('copy_check',                  'owns the argument'),
+  ('copy_generation_expression',  'owns the argument'),
+  ('copy_index',                  'owns the argument'),
+  ('copy_missing_value',          'owns the argument'),
+  ('copy_rows',                   'extension body only'),
+  ('create_branch',               'caller rights'),
+  ('create_tag',                  'caller rights'),
+  ('delete_rows_of',              'extension body only'),
+  ('diff',                        'caller rights'),
+  ('disable',                     'owns the argument'),
+  ('drop_beside',                 'owns the argument'),
+  ('drop_branch',                 'caller rights'),
+  ('drop_copy',                   'owns the argument'),
+  ('drop_layer_trigger',          'owns the argument'),
+  ('drop_tag',                    'caller rights'),
+  ('drop_view_of_a_branch',       'caller rights'),
+  ('enable',                      'owns the argument'),
+  ('enabled_tables',              'caller rights'),
+  ('expressions_are_copied',      'caller rights'),
+  ('fires_triggers',              'caller rights'),
+  ('forget_plans',                'caller rights'),
+  ('generation_expression_is_copied', 'caller rights'),
+  ('give_from',                   'caller rights'),
+  ('has_another_owner',           'caller rights'),
+  ('has_column_made_from_tableoid', 'caller rights'),
+  ('has_pending_trigger_events',  'caller rights'),
+  ('has_rows_died_after',         'caller rights'),
+  ('has_rows_of',                 'caller rights'),
+  ('history',                     'caller rights'),
+  ('hold',                        'caller rights'),
+  ('hold_if_free',                'caller rights'),
+  ('hold_to_follow',              'caller rights'),
+  ('image_of',                    'caller rights'),
+  ('is_cast_on_assignment',       'caller rights'),
+  ('is_compared_by_names',        'caller rights'),
+  ('is_fired',                    'caller rights'),
+  ('is_fired_by_a_key_move',      'caller rights'),
+  ('is_given_to_names_by',        'caller rights'),
+  ('is_kept_by_known_code',       'caller rights'),
+  ('is_policed',                  'caller rights'),
+  ('is_row_of_image',             'caller rights'),
+  ('is_row_shown',                'caller rights'),
+  ('keep_in_step',                'caller rights'),
+  ('keep_in_step_ahead_of_a_branch', 'caller rights'),
+  ('keep_rewrites_from_branches', 'caller rights'),
+  ('keep_rows',                   'extension body only'),
+  ('kept_key',                    'caller rights'),
+  ('key_under_fixed_settings',    'caller rights'),
+  ('leave_applied_row_out',       'caller rights'),
+  ('leave_layer_behind',          'caller rights'),
+  ('look_at_columns',             'caller rights'),
+  ('make_view_of_a_branch',       'caller rights'),
+  ('merge',                       'caller rights'),
+  ('merge_from',                  'caller rights'),
+  ('merge_rules',                 'caller rights'),
+  ('method_that_excludes',        'caller rights'),
+  ('next_layer',                  'caller rights'),
+  ('note_changed_columns',        'caller rights'),
+  ('note_rows_without_history',   'caller rights'),
+  ('pin_reserve',                 'caller rights'),
+  ('pin_state',                   'caller rights'),
+  ('raise_check_of_view',         'caller rights'),
+  ('record_history',              'caller rights'),
+  ('record_truncate',             'caller rights'),
+  ('refuse_a_written_image',      'caller rights'),
+  ('refuse_children_left_behind', 'caller rights'),
+  ('refuse_left_behind',          'caller rights'),
+  ('refuse_rows_newer_than_the_snapshot', 'caller rights'),
+  ('refuse_rows_under_a_lock',    'caller rights'),
+  ('refuse_to_outgrow_a_copy',    'caller rights'),
+  ('relay_before',                'caller rights'),
+  ('relay_moved_key',             'caller rights'),
+  ('relay_row',                   'caller rights'),
+  ('relay_to_transition_tables',  'caller rights'),
+  ('resolve',                     'caller rights'),
+  ('row_as_listed',               'caller rights'),
+  ('rows_as',                     'extension body only'),
+  ('same_key',                    'caller rights'),
+  ('same_key_support',            'caller rights'),
+  ('same_value',                  'caller rights'),
+  ('same_value_support',          'caller rights'),
+  ('same_values',                 'caller rights'),
+  ('session_branch',              'caller rights'),
+  ('set_merge_rule',              'caller rights'),
+  ('snapshot_is_outdated',        'caller rights'),
+  ('table_is_held',               'caller rights'),
+  ('tags',                        'caller rights'),
+  ('take_pin',                    'caller rights'),
+  ('take_pin_of_a_tag',           'caller rights'),
+  ('unbind_from_table',           'owns the argument')
+  ) AS kind(proname, kind) ON kind.proname = listed.proname
+ ORDER BY listed.proname, listed.args;
+               proname               |                                                                 args                                                                  |        kind         
+-------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------+---------------------
+ add_layer_trigger                   | layer regclass, definition text, held_by oid                                                                                          | owns the argument
+ add_system_triggers                 | tbl regclass, history_name text, history_key_name text, beside regclass[]                                                             | caller rights
+ alter_as_the_owner                  | beside regclass, change text                                                                                                          | extension body only
+ bind_to_table                       | beside regclass, tbl regclass                                                                                                         | owns the argument
+ branches                            |                                                                                                                                       | caller rights
+ change_layer_trigger                | layer regclass, layer_trigger oid, named name, is_deferred boolean, arguments bytea                                                   | owns the argument
+ changed_columns_noted               | internal                                                                                                                              | caller rights
+ check_is_copied                     | held_by oid, layer_check oid                                                                                                          | caller rights
+ class_of_a_constraint               | over_type oid                                                                                                                         | caller rights
+ conflicts                           | branch text                                                                                                                           | caller rights
+ conflicts_from                      | branch text                                                                                                                           | caller rights
+ copy_check                          | held_by oid, layer regclass                                                                                                           | owns the argument
+ copy_generation_expression          | tbl regclass, table_attnum integer, beside regclass, fixed integer                                                                    | owns the argument
+ copy_index                          | of_the_table regclass, beside regclass, named name, unique_among_live_rows boolean, excludes_by name                                  | owns the argument
+ copy_missing_value                  | tbl regclass, table_attnum integer, beside regclass, beside_attnum integer                                                            | owns the argument
+ copy_rows                           | layer regclass, rows_kept tid[], newer_layer integer, caller oid, path text                                                           | extension body only
+ create_branch                       | branch text, source text                                                                                                              | caller rights
+ create_tag                          | tag text                                                                                                                              | caller rights
+ delete_rows_of                      | beside regclass, layer_id integer, but_those_that_died_now boolean                                                                    | extension body only
+ diff                                | branch text                                                                                                                           | caller rights
+ disable                             | tbl regclass                                                                                                                          | owns the argument
+ drop_beside                         | layer regclass, history regclass, layer_history regclass                                                                              | owns the argument
+ drop_branch                         | branch text                                                                                                                           | caller rights
+ drop_copy                           | tbl regclass, copy regclass                                                                                                           | owns the argument
+ drop_layer_trigger                  | layer regclass, layer_trigger oid                                                                                                     | owns the argument
+ drop_tag                            | tag text                                                                                                                              | caller rights
+ drop_view_of_a_branch               | layer_id integer                                                                                                                      | caller rights
+ enable                              | tbl regclass                                                                                                                          | owns the argument
+ enabled_tables                      |                                                                                                                                       | caller rights
+ expressions_are_copied              | of_table pg_node_tree, of_history pg_node_tree, of_layer pg_node_tree, of_layer_history pg_node_tree                                  | caller rights
+ fires_triggers                      |                                                                                                                                       | caller rights
+ forget_plans                        | layer_relation regclass                                                                                                               | caller rights
+ generation_expression_is_copied     | tbl regclass, table_attnum integer, beside regclass, fixed integer                                                                    | caller rights
+ give_from                           | branch text, leaves_some_out boolean                                                                                                  | caller rights
+ has_another_owner                   | beside regclass, tbl regclass                                                                                                         | caller rights
+ has_column_made_from_tableoid       | tbl regclass                                                                                                                          | caller rights
+ has_pending_trigger_events          | relation regclass                                                                                                                     | caller rights
+ has_rows_died_after                 | history regclass, layer_id integer, seq bigint, xid xid8, snapshot pg_snapshot                                                        | caller rights
+ has_rows_of                         | layer regclass, layer_id integer                                                                                                      | caller rights
+ history                             | tbl regclass, pk jsonb                                                                                                                | caller rights
+ hold                                | relation regclass, to_write boolean                                                                                                   | caller rights
+ hold_if_free                        | tbl regclass, layer regclass                                                                                                          | caller rights
+ hold_to_follow                      | layer regclass                                                                                                                        | caller rights
+ image_of                            | record                                                                                                                                | caller rights
+ is_cast_on_assignment               | from_type oid, to_type oid                                                                                                            | caller rights
+ is_compared_by_names                | compared_type oid                                                                                                                     | caller rights
+ is_fired                            | followed oid                                                                                                                          | caller rights
+ is_fired_by_a_key_move              | followed oid                                                                                                                          | caller rights
+ is_given_to_names_by                | operand_type oid, operator oid                                                                                                        | caller rights
+ is_kept_by_known_code               | held_by regclass                                                                                                                      | caller rights
+ is_policed                          | tbl oid, checked_role oid                                                                                                             | caller rights
+ is_row_of_image                     | image rowbranch.row_image, row_now record, columns_left_out text[]                                                                    | caller rights
+ is_row_shown                        | row_now record, shown jsonb, columns_left_out text[]                                                                                  | caller rights
+ keep_in_step                        |                                                                                                                                       | caller rights
+ keep_in_step_ahead_of_a_branch      |                                                                                                                                       | caller rights
+ keep_rewrites_from_branches         |                                                                                                                                       | caller rights
+ keep_rows                           | running_role oid, statement text, path text, past_policies boolean, past_rights boolean                                               | extension body only
+ kept_key                            | tbl regclass, kept anyelement, given anyelement                                                                                       | caller rights
+ key_under_fixed_settings            | record                                                                                                                                | caller rights
+ leave_applied_row_out               |                                                                                                                                       | caller rights
+ leave_layer_behind                  | branch text, layer integer, newer_layer integer                                                                                       | caller rights
+ look_at_columns                     | relation regclass, fixed integer, OUT columns bigint, OUT not_null bigint, OUT generated boolean                                      | caller rights
+ make_view_of_a_branch               | layer_id integer                                                                                                                      | caller rights
+ merge                               | branch text                                                                                                                           | caller rights
+ merge_from                          | branch text                                                                                                                           | caller rights
+ merge_rules                         |                                                                                                                                       | caller rights
+ method_that_excludes                | operators oid[], classes oidvector, access_method oid                                                                                 | caller rights
+ next_layer                          |                                                                                                                                       | caller rights
+ note_changed_columns                | internal, record, record                                                                                                              | caller rights
+ note_rows_without_history           |                                                                                                                                       | caller rights
+ pin_reserve                         |                                                                                                                                       | caller rights
+ pin_state                           | OUT newest_pin_seq bigint, OUT pins_being_taken integer                                                                               | caller rights
+ raise_check_of_view                 | view_name text                                                                                                                        | caller rights
+ record_history                      |                                                                                                                                       | caller rights
+ record_truncate                     |                                                                                                                                       | caller rights
+ refuse_a_written_image              | cstring                                                                                                                               | caller rights
+ refuse_children_left_behind         | taker text                                                                                                                            | caller rights
+ refuse_left_behind                  | branch text                                                                                                                           | caller rights
+ refuse_rows_newer_than_the_snapshot | branch text, layer_id integer                                                                                                         | caller rights
+ refuse_rows_under_a_lock            | layer integer                                                                                                                         | caller rights
+ refuse_to_outgrow_a_copy            | tbl regclass                                                                                                                          | caller rights
+ relay_before                        |                                                                                                                                       | caller rights
+ relay_moved_key                     |                                                                                                                                       | caller rights
+ relay_row                           |                                                                                                                                       | caller rights
+ relay_to_transition_tables          |                                                                                                                                       | caller rights
+ resolve                             | branch text, tbl regclass, pk jsonb, keep text                                                                                        | caller rights
+ resolve                             | branch text, tbl regclass, pk jsonb, keep text, session_row jsonb, branch_row jsonb                                                   | caller rights
+ row_as_listed                       | record                                                                                                                                | caller rights
+ rows_as                             | running_role oid, statement text, path text, read_only boolean, checks_keys_later boolean, past_policies boolean, past_rights boolean | extension body only
+ same_key                            | anyelement, anyelement                                                                                                                | caller rights
+ same_key_support                    | internal                                                                                                                              | caller rights
+ same_value                          | anyelement, anyelement                                                                                                                | caller rights
+ same_value_support                  | internal                                                                                                                              | caller rights
+ same_values                         | record, record                                                                                                                        | caller rights
+ session_branch                      |                                                                                                                                       | caller rights
+ set_merge_rule                      | tbl regclass, column_name name, rule text                                                                                             | caller rights
+ snapshot_is_outdated                |                                                                                                                                       | caller rights
+ table_is_held                       | tbl regclass                                                                                                                          | caller rights
+ tags                                |                                                                                                                                       | caller rights
+ take_pin                            |                                                                                                                                       | caller rights
+ take_pin_of_a_tag                   | OUT pin bigint, OUT tables_enabled oid[]                                                                                              | caller rights
+ unbind_from_table                   | beside regclass                                                                                                                       | owns the argument
+(102 rows)
+
+SELECT rowbranch.drop_branch('guard_b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.disable('guard_probe');
+ disable 
+---------
+ 
+(1 row)
+
+DROP TABLE guard_probe;
+DROP OWNED BY regress_rb_guard;
+DROP ROLE regress_rb_guard;
+DROP ROLE regress_rb_super;
