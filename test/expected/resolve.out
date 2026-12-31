@@ -688,4 +688,127 @@ DROP FUNCTION waits_for_a_transaction();
 DROP TABLE decided, decided_too;
 DROP OWNED BY regress_rb_decider;
 DROP ROLE regress_rb_decider;
+CREATE TABLE decided_once (id integer PRIMARY KEY, prio text, status text, words text);
+INSERT INTO decided_once SELECT n, 'old', 'old', 'old' FROM generate_series(1, 6) AS n;
+SELECT rowbranch.enable('decided_once'), rowbranch.create_branch('b');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+UPDATE decided_once SET prio = 'main', status = 'main';
+SET rowbranch.branch = 'b';
+UPDATE decided_once SET prio = 'b';
+UPDATE decided_once SET status = 'b' WHERE id = 6;
+DELETE FROM decided_once WHERE id = 5;
+SELECT pk, columns, rowbranch.resolve('main', tbl, pk, 'mine') FROM rowbranch.conflicts_from('main') ORDER BY pk;
+    pk     |    columns    | resolve 
+-----------+---------------+---------
+ {"id": 1} | {prio}        | 
+ {"id": 2} | {prio}        | 
+ {"id": 3} | {prio}        | 
+ {"id": 4} | {prio}        | 
+ {"id": 5} |               | 
+ {"id": 6} | {prio,status} | 
+(6 rows)
+
+SELECT pk, columns FROM rowbranch.conflicts_from('main') ORDER BY pk;
+ pk | columns 
+----+---------
+(0 rows)
+
+UPDATE decided_once SET status = 'b' WHERE id = 1;
+DELETE FROM decided_once WHERE id = 2;
+UPDATE decided_once SET prio = 'b again' WHERE id = 3;
+INSERT INTO decided_once VALUES (5, 'b', 'old', 'old');
+UPDATE decided_once SET status = 'old' WHERE id = 6;
+SELECT pk, columns FROM rowbranch.conflicts_from('main') ORDER BY pk;
+    pk     |    columns    
+-----------+---------------
+ {"id": 1} | {prio,status}
+ {"id": 2} | 
+ {"id": 5} | {prio}
+(3 rows)
+
+SELECT rowbranch.merge_from('main');
+ERROR:  branch "b" changed rows that its parent changed differently
+ALTER TABLE decided_once ALTER COLUMN words TYPE text USING prio || ', ' || status;
+SELECT pk, columns, rowbranch.resolve('main', tbl, pk, 'mine') FROM rowbranch.conflicts_from('main') ORDER BY pk;
+    pk     |       columns       | resolve 
+-----------+---------------------+---------
+ {"id": 1} | {prio,status,words} | 
+ {"id": 2} |                     | 
+ {"id": 5} | {prio,words}        | 
+(3 rows)
+
+SELECT pk, columns FROM rowbranch.conflicts_from('main') ORDER BY pk;
+ pk | columns 
+----+---------
+(0 rows)
+
+SELECT rowbranch.merge_from('main') AS rows_b_took;
+ rows_b_took 
+-------------
+           4
+(1 row)
+
+SELECT id, prio, status FROM decided_once ORDER BY id;
+ id |  prio   | status 
+----+---------+--------
+  1 | b       | b
+  3 | b again | main
+  4 | b       | main
+  5 | b       | main
+  6 | b       | main
+(5 rows)
+
+UPDATE decided_once SET prio = 'b now', status = 'b now' WHERE id IN (3, 4);
+RESET rowbranch.branch;
+UPDATE decided_once SET prio = 'main now' WHERE id IN (3, 4);
+SELECT pk, columns, rowbranch.resolve('b', tbl, pk, 'mine') FROM rowbranch.conflicts_from('b') ORDER BY pk;
+    pk     | columns | resolve 
+-----------+---------+---------
+ {"id": 3} | {prio}  | 
+ {"id": 4} | {prio}  | 
+(2 rows)
+
+UPDATE decided_once SET status = 'main now' WHERE id = 3;
+DELETE FROM decided_once WHERE id = 4;
+SELECT pk, columns FROM rowbranch.conflicts_from('b') ORDER BY pk;
+    pk     |    columns    
+-----------+---------------
+ {"id": 3} | {prio,status}
+ {"id": 4} | 
+(2 rows)
+
+SELECT rowbranch.merge('b');
+ERROR:  branch "b" changed rows that its parent changed differently
+SELECT rowbranch.resolve('b', tbl, pk, 'mine') FROM rowbranch.conflicts_from('b');
+ resolve 
+---------
+ 
+ 
+(2 rows)
+
+UPDATE decided_once SET prio = 'b now', status = 'b now' WHERE id = 3;
+SELECT rowbranch.resolve('b', 'decided_once', '{"id": 3}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+UPDATE decided_once SET prio = 'main again' WHERE id = 3;
+SELECT pk, columns FROM rowbranch.conflicts_from('b') ORDER BY pk;
+    pk     | columns 
+-----------+---------
+ {"id": 3} | {prio}
+(1 row)
+
+SELECT rowbranch.drop_branch('b');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE decided_once;
 \set VERBOSITY default

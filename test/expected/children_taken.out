@@ -414,7 +414,7 @@ ERROR:  rowbranch.resolve() does not take a row of table "guest" from the other 
 HINT:  Decide it with 'mine', and write the row by hand afterwards.
 CONTEXT:  PL/pgSQL function rowbranch.refuse_a_reference_with_a_period(regclass,boolean,text[]) line 7 at RAISE
 SQL statement "SELECT rowbranch.refuse_a_reference_with_a_period(tbl, met.inserts, met.updated)"
-PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 113 at PERFORM
+PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 114 at PERFORM
 SQL statement "SELECT rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, pk, keep, caller, caller_path)"
 PL/pgSQL function rowbranch.resolve_body(text,regclass,jsonb,text,oid,text) line 3 at PERFORM
 \set VERBOSITY terse
@@ -995,6 +995,15 @@ SELECT count(rowbranch.resolve('port', tbl, pk, 'theirs')) FROM rowbranch.confli
 resolve('port', 'sailor', '{"id": 1}', 'theirs')|1 of anna, 2 of bob, 3 of anna; bags 1 3; pass of anna
 UPDATE sailor SET note = 'again' WHERE id = 1|1 of anna, 2 of bob, 3 of anna; bags 1 3; pass of anna
 resolve('port', 'sailor', '{"id": 1}', 'theirs')|RB400 row {"id": 1} of table quay.sailor is not in conflict between "main" and "port"
+\echo a row written back is not one decided to be kept
+a row written back is not one decided to be kept
+SELECT * FROM tried(:'ann_leaves', :'ann_is_renamed', 'main', :'take_ann', :'sailor_of_port', :'keep_all', 'SET LOCAL rowbranch.branch = port; DELETE FROM berth WHERE id = 1; SET LOCAL rowbranch.branch = main', 'UPDATE berth SET boat = ''ann'' WHERE id = 1', 'merge(''port'')');
+resolve('port', 'berth', '{"id": 1}', 'theirs')|2 of bob; pass of none; asked about sailor 1, sailor 3, bag 1, bag 3, pass 1
+resolve('port', 'sailor', '{"id": 1}', 'theirs')|1 of anna, 2 of bob; pass of none; asked about sailor 3, bag 1, bag 3, pass 1
+SELECT count(rowbranch.resolve('port', tbl, pk, 'mine')) FROM rowbranch.conflicts_from('port')|1 of anna, 2 of bob; pass of none
+SET LOCAL rowbranch.branch = port; DELETE FROM berth WHERE id = 1; SET LOCAL rowbranch.branch = main|1 of anna, 2 of bob; pass of none; asked about berth 1, sailor 1
+UPDATE berth SET boat = 'ann' WHERE id = 1|1 of ann, 2 of bob; pass of none
+merge('port')|2 of bob; pass of none
 \echo one never was in conflict
 one never was in conflict
 SELECT * FROM tried('UPDATE sailor SET note = ''main'' WHERE id = 2', 'UPDATE sailor SET berth = 30 WHERE id = 2; UPDATE sailor SET note = ''port'' WHERE id = 3', 'main', :'sailor_of_port', replace(:'sailor_of_port', '1', '2'), replace(:'sailor_of_port', '1', '3'));

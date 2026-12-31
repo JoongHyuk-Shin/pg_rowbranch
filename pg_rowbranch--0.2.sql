@@ -1354,6 +1354,16 @@ LANGUAGE sql VOLATILE AS $$
     SELECT o.taker, o.giver, tbl::oid, o.new_pk, true, o.was_changed_by_the_giver, o.columns_taken FROM taken_out o ON CONFLICT ON CONSTRAINT decisions_pkey DO NOTHING
 $$;
 
+CREATE FUNCTION rowbranch.numbers_of_columns_sql(tbl regclass, names text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT format('ARRAY(SELECT rb_a.attnum FROM pg_catalog.pg_attribute rb_a WHERE rb_a.attrelid = %s AND rb_a.attname = ANY (%s))', tbl::oid, names)
+$$;
+
+CREATE FUNCTION rowbranch.columns_clashing_sql(tbl regclass) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT rowbranch.numbers_of_columns_sql(tbl, rowbranch.clash_sql(tbl, '(x.rb_parent).%I', '(x.rb_was).%I', '(x.rb_now).%I'))
+$$;
+
 CREATE FUNCTION rowbranch.keep_the_decisions(tbl regclass, given_other_values integer[], caller oid, caller_path text) RETURNS text
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -1361,9 +1371,9 @@ DECLARE
                              FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (rowbranch.columns_of_the_key(tbl)));
     under_a_rule smallint[] := ARRAY(SELECT r.attnum FROM rowbranch.merge_rule_list r WHERE r.tbl = keep_the_decisions.tbl);
     kept text := rowbranch.keep_rows(caller, (
-        SELECT string_agg(format('SELECT %L::text AS rb_taker, %L::text AS rb_giver, %s AS rb_pk, CASE WHEN %s THEN ''{}'' ELSE %L::smallint[] END AS rb_not_seen, %s FROM (%s) x WHERE CASE WHEN %s THEN true ELSE false END',
-                                 c.taker, c.giver, rowbranch.recorded_key_sql(tbl, 'x'), rowbranch.is_decided_sql(c.taker, c.giver, tbl, 'x', c.row_of_the_giver, goes_by_the_rules => false),
-                                 under_a_rule || given_other_values::smallint[], key_by_number, c.changes, rowbranch.is_decided_sql(c.taker, c.giver, tbl, 'x', c.row_of_the_giver)), ' UNION ALL ')
+        SELECT string_agg(format('SELECT %L::text AS rb_taker, %L::text AS rb_giver, %s AS rb_pk, CASE WHEN %s THEN ''{}'' ELSE %L::smallint[] END AS rb_not_seen, %s, %s AS rb_clashed FROM (%s) x WHERE CASE WHEN %s THEN true ELSE false END',
+                                 c.taker, c.giver, rowbranch.recorded_key_sql(tbl, 'x'), rowbranch.is_decided_sql(c.taker, c.giver, tbl, 'x', c.row_of_the_giver, goes_by_the_rules => false, clashing => NULL),
+                                 under_a_rule || given_other_values::smallint[], key_by_number, rowbranch.columns_clashing_sql(tbl), c.changes, rowbranch.is_decided_sql(c.taker, c.giver, tbl, 'x', c.row_of_the_giver, clashing => NULL)), ' UNION ALL ')
           FROM rowbranch.changes_decided_about(tbl) c), caller_path, past_rights => true);
     written_back text := rowbranch.keep_the_rows_written_back(tbl, caller);
 BEGIN
@@ -1380,16 +1390,17 @@ DECLARE
     key_in_its_new_type text := (SELECT string_agg(format('rb_key_%s::%s AS %I', a.attnum, format_type(a.atttypid, a.atttypmod), a.attname), ', ')
                                    FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (rowbranch.columns_of_the_key(tbl)));
     renewed text := rowbranch.keep_rows(caller, (
-        SELECT string_agg(format('SELECT k.rb_taker, k.rb_giver, k.rb_pk, %1$s AS rb_new_pk, to_jsonb(x.%2$I) AS rb_seen, x.%2$I AS rb_row, k.rb_not_seen'
-                                 ' FROM (SELECT rb_taker, rb_giver, rb_pk, rb_not_seen, %3$s FROM %4$I WHERE rb_taker = %5$L AND rb_giver = %6$L) k JOIN (%7$s) x ON %8$s = %1$s AND %9$s',
+        SELECT string_agg(format('SELECT k.rb_taker, k.rb_giver, k.rb_pk, %1$s AS rb_new_pk, to_jsonb(x.%2$I) AS rb_seen, x.%2$I AS rb_row, k.rb_not_seen, k.rb_clashed, %10$s AS rb_clashing'
+                                 ' FROM (SELECT rb_taker, rb_giver, rb_pk, rb_not_seen, rb_clashed, %3$s FROM %4$I WHERE rb_taker = %5$L AND rb_giver = %6$L) k JOIN (%7$s) x ON %8$s = %1$s AND %9$s',
                                  rowbranch.recorded_key_sql(tbl, 'x'), c.row_of_the_giver, key_in_its_new_type, kept, c.taker, c.giver, c.changes,
-                                 rowbranch.recorded_key_sql(tbl, 'k'), rowbranch.key_list(tbl, 'rowbranch.same_key(k.%1$I, x.%1$I)', ' AND ')), ' UNION ALL ')
+                                 rowbranch.recorded_key_sql(tbl, 'k'), rowbranch.key_list(tbl, 'rowbranch.same_key(k.%1$I, x.%1$I)', ' AND '), rowbranch.columns_clashing_sql(tbl)), ' UNION ALL ')
           FROM rowbranch.changes_decided_about(tbl) c WHERE kept <> ''), caller_path, past_rights => true);
 BEGIN
     IF renewed IS NOT NULL THEN
-        UPDATE rowbranch.decisions d SET pk = f.new_pk, seen = f.seen, seen_image = f.seen_image, not_seen = f.not_seen
-          FROM rowbranch.rows_as(current_user::regrole, format('SELECT rb_taker, rb_giver, rb_pk, rb_new_pk, rb_seen, rowbranch.image_of(rb_row), rb_not_seen FROM %I', renewed), caller_path, true)
-            AS f(taker text, giver text, pk jsonb, new_pk jsonb, seen jsonb, seen_image rowbranch.row_image, not_seen smallint[])
+        UPDATE rowbranch.decisions d SET pk = f.new_pk, seen = f.seen, seen_image = f.seen_image, not_seen = f.not_seen,
+                                         columns_decided = d.columns_decided || CASE WHEN f.clashed <@ d.columns_decided THEN f.clashing END
+          FROM rowbranch.rows_as(current_user::regrole, format('SELECT rb_taker, rb_giver, rb_pk, rb_new_pk, rb_seen, rowbranch.image_of(rb_row), rb_not_seen, rb_clashed, rb_clashing FROM %I', renewed), caller_path, true)
+            AS f(taker text, giver text, pk jsonb, new_pk jsonb, seen jsonb, seen_image rowbranch.row_image, not_seen smallint[], clashed smallint[], clashing smallint[])
          WHERE d.tbl = renew_the_decisions.tbl AND (d.taker, d.giver, d.pk) = (f.taker, f.giver, f.pk) AND rowbranch.is_row_of_image(d.seen_image, ROW(), '{}')
            AND NOT EXISTS (SELECT 1 FROM rowbranch.decisions o WHERE (o.taker, o.giver, o.tbl, o.pk) = (f.taker, f.giver, d.tbl, f.new_pk) AND o.pk <> f.pk);
     END IF;
@@ -1879,6 +1890,8 @@ CREATE TABLE rowbranch.decisions (
     is_written_back boolean DEFAULT false,
     was_changed_by_the_giver boolean,
     columns_taken smallint[],
+    columns_decided smallint[],
+    was_gone_here boolean,
     PRIMARY KEY (taker, giver, tbl, pk, is_written_back)
 );
 
@@ -2073,13 +2086,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
      ORDER BY 1, 2, 3
 $$;
 
-CREATE FUNCTION rowbranch.is_decided_sql(taker text, giver text, tbl regclass, read_as text, row_of_the_giver text, goes_by_the_rules boolean DEFAULT true) RETURNS text
+CREATE FUNCTION rowbranch.is_decided_sql(taker text, giver text, tbl regclass, read_as text, row_of_the_giver text, goes_by_the_rules boolean DEFAULT true, clashing text DEFAULT 'rb_clash') RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT format('EXISTS (SELECT 1 FROM rowbranch.decisions rb_d WHERE NOT rb_d.is_written_back AND rb_d.taker = %L AND rb_d.giver = %L AND rb_d.tbl = %s'
-                  ' AND rb_d.pk = %s AND rb_d.not_seen <@ %8$L::smallint[] AND (rb_d.seen_image IS NULL AND %5$s.%6$s IS NOT DISTINCT FROM NULL'
-                  ' OR rowbranch.is_row_of_image(rb_d.seen_image, %5$s.%6$s, %7$L)))',
+                  ' AND rb_d.pk = %s AND rb_d.not_seen <@ %8$L::smallint[] AND (rb_d.seen_image IS NULL'
+                  ' OR rowbranch.is_row_of_image(rb_d.seen_image, %5$s.%6$s, %7$L))%9$s)',
                   taker, giver, tbl::oid, rowbranch.recorded_key_sql(tbl, read_as), read_as, row_of_the_giver, left_out.names,
-                  ARRAY(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum > 0 AND (a.attisdropped OR a.attname = ANY (left_out.names))))
+                  ARRAY(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum > 0 AND (a.attisdropped OR a.attname = ANY (left_out.names))),
+                  CASE WHEN clashing IS NOT NULL THEN format(' AND CASE WHEN %1$s.%2$s IS NULL THEN rb_d.was_gone_here = (%1$s.%3$s IS NOT DISTINCT FROM NULL)'
+                         ' ELSE %4$s <@ rb_d.columns_decided END',
+                         read_as, clashing, CASE row_of_the_giver WHEN 'rb_now' THEN 'rb_parent' ELSE 'rb_now' END, rowbranch.numbers_of_columns_sql(tbl, read_as || '.' || clashing)) END)
       FROM (SELECT CASE WHEN goes_by_the_rules THEN rowbranch.columns_by_rule(tbl, true) ELSE '{}' END) AS left_out(names)
 $$;
 
@@ -3198,13 +3214,13 @@ BEGIN
             found := rowbranch.keep_rows(caller, rowbranch.children_taken_along_sql(held, changes_of ->> place, rows_gone[nth], CASE gone_on[nth] WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END,
                                                                                     CASE gone_on[nth] WHEN compared.name THEN 'rb_parent' ELSE 'rb_now' END,
                                                                                     CASE WHEN kept_by[nth] IS NULL THEN ARRAY(SELECT jsonb_array_elements_text(parts_of -> held.conrelid::oid::text)) END)
-                                                 || CASE WHEN kept_by[nth] IS NOT NULL THEN ' AND ' || rowbranch.is_decided_sql(kept_by[nth], gone_on[nth], held.conrelid, 'x', CASE gone_on[nth] WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END) ELSE '' END,
+                                                 || CASE WHEN kept_by[nth] IS NOT NULL THEN ' AND ' || rowbranch.is_decided_sql(kept_by[nth], gone_on[nth], held.conrelid, 'x', CASE gone_on[nth] WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END, clashing => NULL) ELSE '' END,
                                          'pg_catalog, pg_temp', past_rights => true, read_only => NOT of_decisions);
             CONTINUE WHEN NOT rowbranch.has_kept_rows(caller, found);
             parts_of := parts_of || jsonb_build_object(held.conrelid::oid::text, coalesce(parts_of -> held.conrelid::oid::text, '[]') || to_jsonb(found));
             CONTINUE WHEN of_decisions AND gone_on[nth] <> giver;
             found := rowbranch.keep_rows(caller, format('SELECT x.rb_was FROM %I x WHERE x.rb_columns IS NULL AND %s %s', found, CASE WHEN NOT of_decisions THEN 'NOT' END,
-                                                                         CASE WHEN of_decisions OR gone_on[nth] = taker AND NOT left_deleted_too THEN rowbranch.is_decided_sql(taker, giver, held.conrelid, 'x', CASE giver WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END)
+                                                                         CASE WHEN of_decisions OR gone_on[nth] = taker AND NOT left_deleted_too THEN rowbranch.is_decided_sql(taker, giver, held.conrelid, 'x', CASE giver WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END, clashing => 'rb_columns')
                                                                                            ELSE 'false' END), 'pg_catalog, pg_temp', past_rights => true, read_only => NOT of_decisions);
             gone_from := gone_from || held.conrelid::regclass;
             gone_on := gone_on || gone_on[nth];
@@ -4435,16 +4451,16 @@ BEGIN
                                                    rowbranch.key_list(tbl, '%1$L, x.%1$I', ', '), pk), caller_path, past_policies => true);
         EXIT WHEN rowbranch.has_kept_rows(caller, kept);
     END LOOP;
-    SELECT found.c1 AS deletes, found.c2 AS inserts, found.c3 AS updated, found.c4 AS seen, found.c5 AS is_kept_from_the_role, found.c6 AS recorded_key, found.c7 AS is_as_shown INTO met
+    SELECT found.c1 AS deletes, found.c2 AS inserts, found.c3 AS updated, found.c4 AS seen, found.c5 AS is_kept_from_the_role, found.c6 AS recorded_key, found.c7 AS is_as_shown, found.c8 AS clashing INTO met
       FROM rowbranch.rows_as(caller, format(
                'SELECT rb_one.%1$s IS NULL, rb_one.%2$s IS NULL'
                ', (SELECT coalesce(rb_one.rb_clash, rowbranch.changed_columns(y.%1$s, y.%2$s) FILTER (WHERE y.%1$s IS DISTINCT FROM NULL AND y.%2$s IS DISTINCT FROM NULL), ''{}'') FROM %3$I y)'
-               ', to_jsonb(rb_one.%1$s), NOT CASE WHEN rb_one.%1$s IS NULL THEN %4$s WHEN rb_one.%2$s IS NULL THEN %5$s ELSE %6$s END, %7$s, %8$s FROM %3$I rb_one', theirs, mine, kept,
+               ', to_jsonb(rb_one.%1$s), NOT CASE WHEN rb_one.%1$s IS NULL THEN %4$s WHEN rb_one.%2$s IS NULL THEN %5$s ELSE %6$s END, %7$s, %8$s, rb_one.rb_clash FROM %3$I rb_one', theirs, mine, kept,
                rowbranch.passes_sql(tbl, caller, 'deleted', '(rb_one.' || mine || ').%I'), rowbranch.passes_sql(tbl, caller, 'inserted', '(rb_one.' || theirs || ').%I'),
                rowbranch.passes_sql(tbl, caller, 'updated', '(rb_one.' || mine || ').%I'), rowbranch.recorded_key_sql(tbl, 'rb_one'),
                CASE WHEN rows_shown IS NULL THEN 'true'
                     ELSE rowbranch.is_side_shown_sql(tbl, 'rb_one.' || mine, rows_shown[1]) || ' AND ' || rowbranch.is_side_shown_sql(tbl, 'rb_one.' || theirs, rows_shown[2]) END),
-               caller_path, true) AS found(c1 boolean, c2 boolean, c3 text[], c4 jsonb, c5 boolean, c6 jsonb, c7 boolean);
+               caller_path, true) AS found(c1 boolean, c2 boolean, c3 text[], c4 jsonb, c5 boolean, c6 jsonb, c7 boolean, c8 text[]);
     IF NOT FOUND AND rows_shown IS NULL THEN
         key_given := CASE WHEN keep = 'theirs' THEN rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path) END;
         IF key_given IS NOT NULL THEN
@@ -4472,8 +4488,9 @@ BEGIN
     IF keep = 'mine' THEN
         SELECT found.c1 INTO seen_image
           FROM rowbranch.rows_as(current_user::regrole, format('SELECT rowbranch.image_of(rb_one.%I) FROM %I rb_one', theirs, kept), caller_path, true) AS found(c1 rowbranch.row_image);
-        INSERT INTO rowbranch.decisions VALUES (taker, giver, tbl::oid, met.recorded_key, met.seen, seen_image)
-            ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET seen = EXCLUDED.seen, seen_image = EXCLUDED.seen_image, not_seen = EXCLUDED.not_seen;
+        INSERT INTO rowbranch.decisions (taker, giver, tbl, pk, seen, seen_image, columns_decided, was_gone_here)
+        VALUES (taker, giver, tbl::oid, met.recorded_key, met.seen, seen_image, (SELECT array_agg(a.attnum) FROM pg_attribute a WHERE a.attrelid = tbl AND a.attname = ANY (met.clashing)), met.inserts)
+            ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET seen = EXCLUDED.seen, seen_image = EXCLUDED.seen_image, not_seen = EXCLUDED.not_seen, columns_decided = EXCLUDED.columns_decided, was_gone_here = EXCLUDED.was_gone_here;
         IF met.inserts THEN
             DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = key_written_back AND d.is_written_back AND d.was_changed_by_the_giver IS NOT NULL;
         END IF;

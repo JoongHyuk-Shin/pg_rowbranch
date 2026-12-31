@@ -2286,6 +2286,24 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     grep -c 'after_the_newest_pin = (int64) pg_atomic_read_u64' src/pins.c ;;
   decision_held_without_what_was_seen)
     in_function is_decided_sql ' OR rowbranch.is_row_of_image(rb_d.seen_image, %5$s.%6$s, %7$L)' ' OR rb_d.seen_image IS NOT NULL' ;;
+  decision_taken_for_one_about_another_column)
+    in_function is_decided_sql ' ELSE %4$s <@ rb_d.columns_decided END' ' ELSE rb_d.columns_decided IS NOT NULL END' ;;
+  decision_ended_by_a_column_that_clashes_no_more)
+    in_function is_decided_sql '<@ rb_d.columns_decided' '= rb_d.columns_decided' ;;
+  decision_to_leave_a_row_deleted_taken_for_one_about_its_columns)
+    in_function is_decided_sql ' ELSE %4$s <@' ' ELSE rb_d.columns_decided IS NULL OR %4$s <@' ;;
+  decision_about_a_column_taken_for_one_to_delete_the_row)
+    in_function is_decided_sql 'rb_d.was_gone_here = (%1$s.%3$s IS NOT DISTINCT FROM NULL)' 'true' ;;
+  row_of_the_source_taken_for_the_one_that_is_gone_here)
+    in_function is_decided_sql "CASE row_of_the_giver WHEN 'rb_now' THEN 'rb_parent' ELSE 'rb_now' END" "'rb_parent'" ;;
+  columns_of_the_first_decision_kept_by_the_next)
+    in_function decide_between ', columns_decided = EXCLUDED.columns_decided' '' ;;
+  row_gone_after_the_first_decision_not_noted_by_the_next)
+    in_function decide_between ', was_gone_here = EXCLUDED.was_gone_here' '' ;;
+  decision_ended_by_values_that_a_rewrite_gave)
+    in_function renew_the_decisions 'CASE WHEN f.clashed <@ d.columns_decided THEN f.clashing END' "'{}'" ;;
+  decision_that_no_longer_counts_revived_by_a_rewrite)
+    in_function renew_the_decisions 'CASE WHEN f.clashed <@ d.columns_decided THEN f.clashing END' 'f.clashing' ;;
   row_of_the_other_recorded_and_not_written)
     in_function decide_between 'IF keep = '"'"'mine'"'"' THEN' 'IF keep <> '"'"'undecided'"'"' THEN' ;;
   row_of_the_other_written_when_mine_is_kept)
@@ -2301,7 +2319,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   decision_taken_back_without_the_rights)
     in_function decide_between 'NOT has_any_column_privilege(caller, tbl, '"'"'INSERT, UPDATE'"'"')' false ;;
   decision_of_two_sessions_not_joined)
-    in_function decide_between ' ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET seen = EXCLUDED.seen, seen_image = EXCLUDED.seen_image' '' ;;
+    in_function decide_between ' ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET seen = EXCLUDED.seen, seen_image = EXCLUDED.seen_image, not_seen = EXCLUDED.not_seen, columns_decided = EXCLUDED.columns_decided, was_gone_here = EXCLUDED.was_gone_here' '' ;;
   row_of_the_taker_kept_as_seen)
     in_function decide_between 'FROM %I rb_one'"'"', theirs, kept)' 'FROM %I rb_one'"'"', mine, kept)' ;;
   row_with_an_empty_column_taken_as_no_row)
@@ -2387,8 +2405,6 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function changes_sql 'rowbranch.same_values(' 'record_image_eq(' ;;
   decision_ended_by_a_column_under_a_rule)
     in_function is_decided_sql 'rowbranch.columns_by_rule(tbl, true)' ''"'"'{}'"'"'' ;;
-  decision_to_leave_a_row_deleted_kept_when_it_is_back)
-    in_function is_decided_sql '%5$s.%6$s IS NOT DISTINCT FROM NULL'"'"'' 'true'"'"'' ;;
   decision_looked_up_by_the_key_as_the_session_shows_it)
     in_function is_decided_sql 'rowbranch.recorded_key_sql(tbl, read_as)' ''"'"'jsonb_build_object('"'"' || rowbranch.key_list(tbl, '"'"'%1$L, '"'"' || read_as || '"'"'.%1$I'"'"', '"'"', '"'"') || '"'"')'"'"'' ;;
   decision_taken_back_by_the_key_as_given)
@@ -6056,6 +6072,14 @@ BEGIN
     in_function key_of_the_row_taken 'x.rb_parent, %s FROM (%s) x) y' 'x.rb_parent, true OR %s FROM (%s) x) y' ;;
   row_given_up_kept_without_an_error)
     in_function decide_between "CASE WHEN keep = 'theirs' THEN rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path) END" 'rowbranch.key_of_the_row_taken(tbl, compared, taker, giver, pk, caller, caller_path)' ;;
+  decision_left_standing_beside_a_row_taken_since)
+    in_function decide_between 'd.pk = key_given AND NOT d.is_written_back;
+            RETURN;
+        END IF;
+        RAISE' 'false;
+            RETURN;
+        END IF;
+        RAISE' ;;
   rows_changed_alike_told_to_a_role_that_a_policy_keeps_them_from)
     in_function key_of_the_row_taken 'WHERE CASE WHEN %s THEN y.rb_taken' 'WHERE CASE WHEN true OR %s THEN y.rb_taken' ;;
   undecided_forgets_a_row_written_back)

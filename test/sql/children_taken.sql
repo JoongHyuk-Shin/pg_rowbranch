@@ -477,6 +477,8 @@ SELECT * FROM tried(:'ann_is_renamed', :'ann_leaves', 'main', :'take_all', :'tak
 SELECT * FROM tried(:'ann_leaves', :'ann_is_renamed', 'port', 'SELECT count(rowbranch.resolve(''main'', tbl, pk, ''theirs'')) FROM (SELECT tbl, pk FROM rowbranch.conflicts_from(''main'') ORDER BY tbl::oid DESC) AS last_first', 'merge_from(''main'')');
 \echo the referenced row is written back
 SELECT * FROM tried(:'ann_leaves', :'ann_is_renamed', 'main', :'take_all', :'sailor_of_port', 'UPDATE sailor SET note = ''again'' WHERE id = 1', :'sailor_of_port');
+\echo a row written back is not one decided to be kept
+SELECT * FROM tried(:'ann_leaves', :'ann_is_renamed', 'main', :'take_ann', :'sailor_of_port', :'keep_all', 'SET LOCAL rowbranch.branch = port; DELETE FROM berth WHERE id = 1; SET LOCAL rowbranch.branch = main', 'UPDATE berth SET boat = ''ann'' WHERE id = 1', 'merge(''port'')');
 \echo one never was in conflict
 SELECT * FROM tried('UPDATE sailor SET note = ''main'' WHERE id = 2', 'UPDATE sailor SET berth = 30 WHERE id = 2; UPDATE sailor SET note = ''port'' WHERE id = 3', 'main', :'sailor_of_port', replace(:'sailor_of_port', '1', '2'), replace(:'sailor_of_port', '1', '3'));
 SELECT rowbranch.set_merge_rule('sailor', 'note', 'mine');
