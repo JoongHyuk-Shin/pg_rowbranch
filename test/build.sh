@@ -7305,6 +7305,8 @@ BEGIN
     in_function merge_sql "' AND (SELECT clashing FROM asked) = 0'" "''" ;;
   layer_of_dead_rows_planned_as_empty)
     OLD='rel->tuples = Max(rel->tuples, rint((double)' NEW='rel->tuples = rel->pages > 0 ? rel->tuples : (rint((double)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  refused_drop_naming_the_storage)
+    OLD='if (strstr(line, "rowbranch_storage.") == NULL)' NEW='if (line != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

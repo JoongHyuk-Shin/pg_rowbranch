@@ -133,6 +133,16 @@ INSERT INTO item VALUES (9, 9, 9);
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('kept');
 \pset format aligned
+
+\echo == a refused DROP names the column of the table alone
+CREATE DOMAIN weight AS integer;
+CREATE TABLE parcel (id integer PRIMARY KEY, weighs weight);
+SELECT rowbranch.enable('parcel');
+\set VERBOSITY default
+DROP DOMAIN weight;
+\set VERBOSITY terse
+DROP TABLE parcel;
+DROP DOMAIN weight;
 DROP TABLE item, plain_item;
 DROP TYPE offer;
 DROP DOMAIN sale_price, price, hist_price;

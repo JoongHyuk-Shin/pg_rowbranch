@@ -254,6 +254,24 @@ drop_branch
 
 (1 row)
 \pset format aligned
+\echo == a refused DROP names the column of the table alone
+== a refused DROP names the column of the table alone
+CREATE DOMAIN weight AS integer;
+CREATE TABLE parcel (id integer PRIMARY KEY, weighs weight);
+SELECT rowbranch.enable('parcel');
+ enable 
+--------
+ 
+(1 row)
+
+\set VERBOSITY default
+DROP DOMAIN weight;
+ERROR:  cannot drop type weight because other objects depend on it
+DETAIL:  column weighs of table parcel depends on type weight
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+\set VERBOSITY terse
+DROP TABLE parcel;
+DROP DOMAIN weight;
 DROP TABLE item, plain_item;
 DROP TYPE offer;
 DROP DOMAIN sale_price, price, hist_price;

@@ -176,6 +176,7 @@ static void raise_for_the_reader(Rewrite *rewrite, ErrorData *raised, List *read
 static void tell_whose_row_it_is(ErrorData *raised, Reader *reader, Oid table_oid);
 static bool asks_the_rows_of_a_domain(Node *statement);
 static void run_the_call(Rewrite *rewrite, List *readers);
+static char *without_what_is_beside(char *dependents);
 static void name_the_table(ErrorData *raised);
 static void rewrite_for(Rewrite *rewrite, List *readers);
 static void make_way(Rewrite *rewrite);
@@ -1248,8 +1249,43 @@ static void
 run_the_call(Rewrite *rewrite, List *readers)
 {
 	const RowbranchUtilityCall *call = rewrite->call;
+	MemoryContext caller_context = CurrentMemoryContext;
 
-	call->run(call->statement, call->query_string, call->read_only_tree, call->context, call->params, call->query_environment, call->dest, call->completion);
+	PG_TRY();
+	{
+		call->run(call->statement, call->query_string, call->read_only_tree, call->context, call->params, call->query_environment, call->dest, call->completion);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *raised;
+
+		if (geterrcode() != ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST)
+			PG_RE_THROW();
+		MemoryContextSwitchTo(caller_context);
+		raised = CopyErrorData();
+		FlushErrorState();
+		raised->detail = without_what_is_beside(raised->detail);
+		raised->detail_log = without_what_is_beside(raised->detail_log);
+		ReThrowError(raised);
+	}
+	PG_END_TRY();
+}
+
+static char *
+without_what_is_beside(char *dependents)
+{
+	StringInfoData left;
+	char	   *rest;
+
+	if (dependents == NULL)
+		return NULL;
+	initStringInfo(&left);
+	for (char *line = strtok_r(pstrdup(dependents), "\n", &rest); line != NULL; line = strtok_r(NULL, "\n", &rest))
+	{
+		if (strstr(line, "rowbranch_storage.") == NULL)
+			appendStringInfo(&left, "%s%s", left.len > 0 ? "\n" : "", line);
+	}
+	return left.len > 0 ? left.data : dependents;
 }
 
 static void
