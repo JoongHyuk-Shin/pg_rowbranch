@@ -761,6 +761,8 @@ rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 	int			settings_level;
 	Oid			caller;
 	int			caller_context;
+	RowbranchStandIn stand_in = {0};
+	RowbranchStandIn *standing_in_in_the_caller = rowbranch_standing_in;
 
 	rowbranch_only_the_extension_body("alter_as_the_owner");
 	rowbranch_refuse_while_checks_wait(beside_oid, "ALTER TABLE");
@@ -778,13 +780,17 @@ rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 	GetUserIdAndSecContext(&caller, &caller_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_relation(beside_oid), caller_context | SECURITY_RESTRICTED_OPERATION);
 	RestrictSearchPath();
+	rowbranch_quiet_event_triggers();
 	EventTriggerInhibitCommandCollection();
+	if (rowbranch_is_keeping_in_step())
+		rowbranch_standing_in = &stand_in;
 	PG_TRY();
 	{
 		AlterTable((AlterTableStmt *) statement, AccessExclusiveLock, &context);
 	}
 	PG_FINALLY();
 	{
+		rowbranch_standing_in = standing_in_in_the_caller;
 		EventTriggerUndoInhibitCommandCollection();
 	}
 	PG_END_TRY();

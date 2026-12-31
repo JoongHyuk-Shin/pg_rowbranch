@@ -4834,7 +4834,7 @@ BEGIN
   comment_on_a_shared_object_stood_in_for)
     OLD='IsA(statement, CommentStmt)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
   grant_on_a_shared_object_stood_in_for)
-    OLD='IsA(statement, GrantStmt)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+    OLD='IsA(statement, GrantStmt))' NEW='false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
   partition_taken_off_asked_as_a_new_key_without_event_triggers)
     OLD='rowbranch_run_the_gate_behind(statement);' NEW='rowbranch_run_the_gate_behind(statement ? (Node *) makeNode(CommentStmt) : NULL);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
   statement_in_another_taken_for_the_outer_one)
@@ -4858,6 +4858,26 @@ BEGIN
     OLD='if (OidIsValid(table_oid))
 			rowbranch_keep' NEW='if (false)
 			rowbranch_keep' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  storage_heard_of)
+    OLD='if (!rowbranch_is_keeping_in_step() || !is_about_the_storage(statement))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  storage_heard_of_as_it_is_rewritten)
+    OLD='	rowbranch_quiet_event_triggers();
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_rewritten_with_nobody_standing_in)
+    OLD='	if (rowbranch_is_keeping_in_step())
+		rowbranch_standing_in = &stand_in;
+' NEW='	(void) stand_in;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_altered_by_hand_taken_for_a_statement)
+    OLD='	if (rowbranch_is_keeping_in_step())
+		rowbranch_standing_in' NEW='	if (true)
+		rowbranch_standing_in' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  view_of_a_branch_heard_of)
+    OLD='strcmp(relation->schemaname, "rowbranch") == 0' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  statement_of_a_function_not_heard_of)
+    OLD='|| !is_about_the_storage(statement))' NEW='|| false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
+  own_statement_about_the_storage_not_heard_of)
+    OLD='if (!rowbranch_is_keeping_in_step() || ' NEW='if (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
   storage_dropped_without_event_triggers)
     OLD='if (RELKIND_HAS_STORAGE(get_rel_relkind(table_oid)))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stand_in.c ;;
   table_dropped_with_its_storage_refused_without_event_triggers)

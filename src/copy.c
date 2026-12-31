@@ -124,6 +124,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	Oid			taken_off_in_the_caller = rowbranch_partition_taken_off;
 	RowbranchRecordings recordings = {.lasting = CurrentMemoryContext,.outer = rowbranch_recordings};
 	RowbranchStandIn stand_in = {0};
+	int			settings_level;
 	RowbranchStandIn *standing_in_in_the_caller = rowbranch_standing_in;
 	Node	   *query_of_the_snapshot = branch != NULL && !IsolationUsesXactSnapshot() ? query_run_under_the_snapshot_of(statement->utilityStmt) : NULL;
 	bool		may_write = query_of_the_snapshot != NULL && !IsA(query_of_the_snapshot, ExecuteStmt) && may_write_enabled_table(query_of_the_snapshot);
@@ -180,6 +181,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	rowbranch_follows_what_is_there_now = false;
 	rowbranch_partition_taken_off = InvalidOid;
 	rowbranch_recordings = &recordings;
+	settings_level = rowbranch_keep_event_triggers_from_the_storage(statement->utilityStmt);
 	if (context != PROCESS_UTILITY_SUBCOMMAND)
 		rowbranch_begin_standing_in(&stand_in, statement->utilityStmt);
 	PG_TRY();
@@ -215,6 +217,8 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		rowbranch_partition_taken_off = taken_off_in_the_caller;
 	}
 	PG_END_TRY();
+	if (settings_level > 0)
+		AtEOXact_GUC(true, settings_level);
 	if (left.name != NULL)
 		return_to_the_branch(left);
 	if (is_reset_of_the_branch)

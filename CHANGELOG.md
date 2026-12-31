@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - While a branch or a tag exists, an `ALTER TABLE` that 0.1 took can raise `0A000`: a type with `USING` for a column of the primary key, or one from another operator family, such as `numeric` for `integer`; a new column of a domain type; a new type or expression for a column under a `UNIQUE` constraint, an exclusion constraint or a unique index that a branch holds and could not hold afterwards; a `DEFERRABLE` constraint made with `USING INDEX` of a unique index that a branch holds and could not hold as that constraint; one of the rewrites above in one statement with an action such as `DROP COLUMN` or `ADD CONSTRAINT`; and a new column whose default calls a function that runs DDL. The README lists them all under "What does not work yet".
 - `diff` and `conflicts` write the dates in ranges in the ISO style whatever `DateStyle` is, as they write all other dates.
 - The statements that `diff`, `conflicts`, `conflicts_from`, `merge`, `merge_from`, `resolve`, `history` and `drop_branch` run are not compiled with JIT, whatever `jit` is in the session.
+- The DDL event triggers of a database no longer fire for the statements the extension runs on its own relations, but for the cases the README names.
 - Adding or validating a `CHECK` no longer asks the row a branch started from, once the branch has changed that row.
 - A merge goes through where the branch exchanged values under a unique index between rows, or gave one row's value to another.
 

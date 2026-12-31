@@ -152,6 +152,12 @@ rowbranch_pass_the_gate(bool passes)
 	return passed;
 }
 
+bool
+rowbranch_is_keeping_in_step(void)
+{
+	return keeping_in_step;
+}
+
 static void
 run_the_gate(bool ahead_of_a_branch, bool may_add_a_key)
 {
