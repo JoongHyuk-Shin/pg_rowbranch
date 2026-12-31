@@ -49,9 +49,7 @@ A published `TRUNCATE ... RESTART IDENTITY` of an enabled table restarts the seq
 
 On a hot standby that preloads the library a session reads branches and tags as on the primary, and `diff`, `conflicts`, `history`, `branches` and `tags` answer.
 
-Branches and tags are made on the primary. On the standby `create_branch` and `enable` raise `55000`, and `create_tag`, `drop_branch`, `merge`, `prune` and every write to an enabled table `25006`.
-
-In a `READ ONLY` transaction of any server `create_branch`, `create_tag` and `merge` raise `25006`.
+Branches and tags are made on the primary. On the standby, and in a `READ ONLY` transaction of any server, every call that writes, as `enable`, `create_branch`, `create_tag`, `drop_branch`, `merge` and `prune`, and every write to an enabled table raise `25006`.
 
 ## Partitioned tables and inheritance
 

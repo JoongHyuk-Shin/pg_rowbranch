@@ -7310,6 +7310,9 @@ BEGIN
     OLD='if (strstr(line, "rowbranch_storage.") == NULL)' NEW='if (line != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   lock_of_a_branch_held_as_a_table_that_is_read)
     OLD='holder->rtekind = RTE_SUBQUERY;' NEW='holder->rtekind = RTE_RELATION;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  calls_that_write_begun_in_a_read_only_transaction)
+    OLD='	PreventCommandIfReadOnly(psprintf("rowbranch.%s()", branch_given.call));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

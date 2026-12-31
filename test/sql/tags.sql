@@ -546,6 +546,27 @@ SELECT length(id), v FROM lengthy ORDER BY 1;
 RESET rowbranch.branch;
 SELECT length(id), v FROM lengthy ORDER BY 1;
 \set VERBOSITY terse
+
+\echo == in a read only transaction each call that writes is refused as such
+BEGIN READ ONLY;
+DO $$
+DECLARE
+    called text;
+BEGIN
+    FOR called IN SELECT p.proname || '(' || (SELECT string_agg('NULL::' || format_type(given.type, NULL), ', ' ORDER BY given.nth) FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY AS given(type, nth)) || ')' COLLATE "C"
+                    FROM pg_proc p
+                   WHERE p.pronamespace = 'rowbranch'::regnamespace AND p.prosrc IN ('rowbranch_enable', 'rowbranch_disable', 'rowbranch_call_body')
+                   ORDER BY 1 LOOP
+        BEGIN
+            EXECUTE 'SELECT rowbranch.' || called;
+            RAISE NOTICE '% went through', called;
+        EXCEPTION WHEN OTHERS THEN
+            RAISE NOTICE '%: %', SQLSTATE, SQLERRM;
+        END;
+    END LOOP;
+END
+$$;
+ROLLBACK;
 \c :home :boot
 DROP DATABASE regress_rb_tags;
 DROP ROLE regress_rb_tagger, regress_rb_stranger, regress_rb_outsider;

@@ -124,6 +124,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	int			settings_level;
 	FmgrInfo	body;
 
+	PreventCommandIfReadOnly(psprintf("rowbranch.%s()", branch_given.call));
 	if (merges(body_name_of(fcinfo)) && IsolationUsesXactSnapshot())
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),

@@ -184,6 +184,7 @@ static Node *column_is_not_null(Oid table_oid, AttrNumber attnum);
 Datum
 rowbranch_enable(PG_FUNCTION_ARGS)
 {
+	PreventCommandIfReadOnly("rowbranch.enable()");
 	rowbranch_change_behind_the_gate(make_storage, PG_GETARG_OID(0));
 	PG_RETURN_VOID();
 }
@@ -201,6 +202,7 @@ make_storage(Oid table_oid)
 Datum
 rowbranch_disable(PG_FUNCTION_ARGS)
 {
+	PreventCommandIfReadOnly("rowbranch.disable()");
 	call_body_for_the_owner_of(PG_GETARG_OID(0), "disable_and_follow");
 	PG_RETURN_VOID();
 }
