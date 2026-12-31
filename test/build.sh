@@ -2616,6 +2616,31 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='rowbranch_is_written_by_this_transaction(old_layer_tuple) ? GetCurrentTransactionId() :' NEW='rowbranch_is_written_by_this_transaction(old_layer_tuple) && !followed->trigger->tgdeferrable ? GetCurrentTransactionId() :' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   rows_written_twice_not_checked_at_the_statement)
     OLD='rowbranch_is_written_by_this_transaction(old_layer_tuple) ? GetCurrentTransactionId() :' NEW='rowbranch_is_written_by_this_transaction(old_layer_tuple) && followed->trigger->tgdeferrable ? GetCurrentTransactionId() :' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  cluster_beside_checks_left_to_the_commit)
+    OLD='			rowbranch_refuse_while_checks_wait(table_oid, "CLUSTER");' NEW='			(void) table_oid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  cluster_refused_ahead_of_the_rights)
+    OLD=' && pg_class_aclcheck(table_oid, GetUserId(), ACL_MAINTAIN) == ACLCHECK_OK)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  truncate_beside_checks_left_to_the_commit)
+    OLD='		rowbranch_refuse_while_checks_wait(lfirst_oid(cell), "TRUNCATE");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  constraint_dropped_beside_checks_left_to_the_commit)
+    OLD='	rowbranch_refuse_while_checks_wait(table_oid, "ALTER TABLE");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  constraint_kept_ahead_of_the_rights)
+    OLD=' || !object_ownercheck(RelationRelationId, table_oid, GetUserId()))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  key_dropped_beside_checks_of_the_referenced_table)
+    OLD='	rowbranch_refuse_while_checks_wait(((Form_pg_constraint) GETSTRUCT(constraint))->confrelid, "ALTER TABLE");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  truncate_refused_ahead_of_a_read_only_transaction)
+    OLD='	PreventCommandIfReadOnly("TRUNCATE TABLE");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  constraint_kept_ahead_of_a_read_only_transaction)
+    OLD='	if (XactReadOnly || !IsA(utility, AlterTableStmt))' NEW='	if (!IsA(utility, AlterTableStmt))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  storage_named_by_a_refused_drop)
+    OLD='if (access == OAT_DROP && class_oid == RelationRelationId && sub_id == 0)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_named_by_a_refused_alteration)
+    OLD='	rowbranch_refuse_while_checks_wait(beside_oid, "ALTER TABLE");
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   statements_inside_an_action_taken_for_the_action)
     OLD='	relay_under_way = false;
 	return is_relayed;' NEW='	return is_relayed;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;

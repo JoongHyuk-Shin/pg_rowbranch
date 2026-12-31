@@ -191,6 +191,7 @@ extern Node *rowbranch_only_statement_of(const char *text, NodeTag expected, con
 extern bool rowbranch_is_bound_to_table(Oid beside_oid, Oid table_oid);
 extern void rowbranch_note_a_command_that_copies(CommandId command);
 extern bool rowbranch_is_written_by_this_transaction(HeapTuple layer_row);
+extern void rowbranch_refuse_while_checks_wait(Oid relation_oid, const char *statement);
 extern void rowbranch_note_lock_under_way(EState *estate, int32 layer);
 extern bool rowbranch_relay_is_under_way(void);
 extern bool rowbranch_run_as_nested_in_the_relay(int *security_context);

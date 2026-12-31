@@ -9,6 +9,7 @@
 #include "catalog/namespace.h"
 #include "catalog/pg_authid.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_constraint.h"
 #include "commands/copy.h"
 #include "commands/copyfrom_internal.h"
 #include "commands/defrem.h"
@@ -73,6 +74,8 @@ static BranchLeft leave_the_branch(AlterTableStmt *alter);
 static void return_to_the_branch(BranchLeft left);
 static bool resets_the_branch(Node *statement);
 static Oid	table_named_by_a_concurrent_index_statement(Node *utility);
+static void refuse_while_checks_wait(Node *utility);
+static void refuse_to_drop_while_checks_wait(Oid table_oid, const char *constraint_name);
 static bool route_truncate(TruncateStmt *truncate, const char *branch);
 static void refuse_to_freeze(CopyStmt *copy);
 static Node *query_run_under_the_snapshot_of(Node *utility);
@@ -126,6 +129,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	rowbranch_close_every_recording();
 	if (rowbranch_rewrite.drawing != NULL && context != PROCESS_UTILITY_SUBCOMMAND && GetCommandLogLevel(statement->utilityStmt) == LOGSTMT_DDL)
 		rowbranch_follow_what_is_drawn();
+	refuse_while_checks_wait(statement->utilityStmt);
 	if (IsA(statement->utilityStmt, TruncateStmt) && route_truncate((TruncateStmt *) statement->utilityStmt, branch))
 	{
 		if (completion)
@@ -430,6 +434,40 @@ may_reach_enabled_table(Oid relation_oid)
 	return has_rules;
 }
 
+static void
+refuse_while_checks_wait(Node *utility)
+{
+	if (IsA(utility, ClusterStmt) && ((ClusterStmt *) utility)->relation != NULL)
+	{
+		Oid			table_oid = RangeVarGetRelid(((ClusterStmt *) utility)->relation, NoLock, true);
+
+		if (OidIsValid(table_oid) && pg_class_aclcheck(table_oid, GetUserId(), ACL_MAINTAIN) == ACLCHECK_OK)
+			rowbranch_refuse_while_checks_wait(table_oid, "CLUSTER");
+	}
+	if (XactReadOnly || !IsA(utility, AlterTableStmt))
+		return;
+	foreach_node(AlterTableCmd, command, ((AlterTableStmt *) utility)->cmds)
+	{
+		if (command->subtype == AT_DropConstraint)
+			refuse_to_drop_while_checks_wait(RangeVarGetRelid(((AlterTableStmt *) utility)->relation, NoLock, true), command->name);
+	}
+}
+
+static void
+refuse_to_drop_while_checks_wait(Oid table_oid, const char *constraint_name)
+{
+	HeapTuple	constraint;
+
+	if (!OidIsValid(table_oid) || !object_ownercheck(RelationRelationId, table_oid, GetUserId()))
+		return;
+	rowbranch_refuse_while_checks_wait(table_oid, "ALTER TABLE");
+	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(get_relation_constraint_oid(table_oid, constraint_name, true)));
+	if (!HeapTupleIsValid(constraint))
+		return;
+	rowbranch_refuse_while_checks_wait(((Form_pg_constraint) GETSTRUCT(constraint))->confrelid, "ALTER TABLE");
+	ReleaseSysCache(constraint);
+}
+
 static bool
 route_truncate(TruncateStmt *truncate, const char *branch)
 {
@@ -445,6 +483,7 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 		return false;
 	if (branch == NULL)
 		rowbranch_refuse_a_write_on_main_for_a_statement(linitial_oid(enabled));
+	PreventCommandIfReadOnly("TRUNCATE TABLE");
 	foreach(cell, enabled)
 	{
 		if (truncate->restart_seqs && getOwnedSequences(lfirst_oid(cell)) != NIL)
@@ -456,6 +495,17 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("TRUNCATE from a session on branch \"%s\" cannot take a table that has no branches together with one that has", branch)));
+	foreach(cell, enabled)
+	{
+		AclResult	allowed = pg_class_aclcheck(lfirst_oid(cell), GetUserId(), ACL_TRUNCATE);
+
+		if (list_member_oid(cascaded_to, lfirst_oid(cell)))
+			ereport(NOTICE,
+					(errmsg("truncate cascades to table \"%s\"", get_rel_name(lfirst_oid(cell)))));
+		if (allowed != ACLCHECK_OK)
+			aclcheck_error(allowed, OBJECT_TABLE, get_rel_name(lfirst_oid(cell)));
+		rowbranch_refuse_while_checks_wait(lfirst_oid(cell), "TRUNCATE");
+	}
 	if (truncate->behavior != DROP_CASCADE)
 	{
 		List	   *opened = NIL;
@@ -466,16 +516,6 @@ route_truncate(TruncateStmt *truncate, const char *branch)
 		foreach(cell, opened)
 			table_close(lfirst(cell), NoLock);
 	}
-	foreach(cell, enabled)
-	{
-		AclResult	allowed = pg_class_aclcheck(lfirst_oid(cell), GetUserId(), ACL_TRUNCATE);
-
-		if (allowed != ACLCHECK_OK)
-			aclcheck_error(allowed, OBJECT_TABLE, get_rel_name(lfirst_oid(cell)));
-	}
-	foreach(cell, cascaded_to)
-		ereport(NOTICE,
-				(errmsg("truncate cascades to table \"%s\"", get_rel_name(lfirst_oid(cell)))));
 	rowbranch_hold_back_writers_of_the_branch();
 	foreach(cell, enabled)
 		rowbranch_call_truncate_triggers(lfirst_oid(cell), false);

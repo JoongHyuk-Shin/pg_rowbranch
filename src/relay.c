@@ -145,6 +145,20 @@ rowbranch_has_pending_trigger_events(PG_FUNCTION_ARGS)
 	PG_RETURN_BOOL(AfterTriggerPendingOnRel(PG_GETARG_OID(0)));
 }
 
+void
+rowbranch_refuse_while_checks_wait(Oid relation_oid, const char *statement)
+{
+	Oid			storage_namespace = get_namespace_oid("rowbranch_storage", true);
+	bool		is_beside_a_table = get_rel_namespace(relation_oid) == storage_namespace;
+	Oid			layer_oid = is_beside_a_table ? relation_oid : get_relname_relid(psprintf("layer_%u", relation_oid), storage_namespace);
+
+	if (OidIsValid(layer_oid) && AfterTriggerPendingOnRel(layer_oid))
+		ereport(ERROR,
+				(errcode(ERRCODE_OBJECT_IN_USE),
+				 errmsg("cannot %s \"%s\" because it has pending trigger events", statement,
+						get_rel_name(is_beside_a_table ? atooid(get_rel_name(layer_oid) + strlen("layer_")) : relation_oid))));
+}
+
 Datum
 rowbranch_leave_layer_behind(PG_FUNCTION_ARGS)
 {

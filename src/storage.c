@@ -503,6 +503,8 @@ follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, in
 		rowbranch_note_a_copy_lost(object_oid);
 	if (access == OAT_POST_CREATE && class_oid == AttrDefaultRelationId)
 		refuse_stored_expression_that_reads_tableoid(object_oid, sub_id);
+	if (access == OAT_DROP && class_oid == RelationRelationId && sub_id == 0)
+		rowbranch_refuse_while_checks_wait(object_oid, "DROP TABLE");
 	if (access == OAT_POST_ALTER && class_oid == TriggerRelationId)
 		keep_trigger_firing(object_oid);
 	if (access == OAT_POST_ALTER && class_oid == InheritsRelationId)
@@ -750,6 +752,7 @@ rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 	int			caller_context;
 
 	rowbranch_only_the_extension_body("alter_as_the_owner");
+	rowbranch_refuse_while_checks_wait(beside_oid, "ALTER TABLE");
 	LockRelationOid(beside_oid, AccessExclusiveLock);
 	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(beside_oid)))
 		PG_RETURN_VOID();

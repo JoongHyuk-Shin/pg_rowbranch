@@ -1489,7 +1489,7 @@ SELECT rowbranch.drop_branch('mending');
 (1 row)
 
 CREATE TABLE shelf (id integer PRIMARY KEY);
-CREATE TABLE volume (id integer PRIMARY KEY, shelf_id integer REFERENCES shelf DEFERRABLE INITIALLY DEFERRED, title text);
+CREATE TABLE volume (id integer PRIMARY KEY, shelf_id integer REFERENCES shelf DEFERRABLE INITIALLY DEFERRED, title text CONSTRAINT titled CHECK (title <> ''));
 CREATE TABLE label (id integer PRIMARY KEY, shelf_id integer REFERENCES shelf, title text);
 INSERT INTO shelf VALUES (1), (2);
 INSERT INTO volume VALUES (1, 1, 'a'), (2, 2, 'b');
@@ -1529,6 +1529,58 @@ UPDATE volume SET title = 'read';
 DELETE FROM shelf WHERE id = 1;
 COMMIT;
 ERROR:  update or delete on table "shelf" violates foreign key constraint "volume_shelf_id_fkey" on table "volume"
+BEGIN;
+UPDATE volume SET shelf_id = 2 WHERE id = 1;
+SAVEPOINT a_check_waits;
+CLUSTER volume USING volume_pkey;
+ERROR:  cannot CLUSTER "volume" because it has pending trigger events
+ROLLBACK TO a_check_waits;
+TRUNCATE shelf CASCADE;
+NOTICE:  truncate cascades to table "volume"
+ERROR:  cannot TRUNCATE "volume" because it has pending trigger events
+ROLLBACK TO a_check_waits;
+ALTER TABLE volume DROP CONSTRAINT volume_shelf_id_fkey;
+ERROR:  cannot ALTER TABLE "volume" because it has pending trigger events
+ROLLBACK TO a_check_waits;
+ALTER TABLE volume RENAME CONSTRAINT titled TO named;
+ERROR:  cannot ALTER TABLE "volume" because it has pending trigger events
+ROLLBACK TO a_check_waits;
+DROP TABLE volume;
+ERROR:  cannot DROP TABLE "volume" because it has pending trigger events
+ROLLBACK TO a_check_waits;
+SET LOCAL ROLE regress_key_writer;
+CLUSTER volume USING volume_pkey;
+ERROR:  permission denied for table volume
+ROLLBACK TO a_check_waits;
+SET LOCAL ROLE regress_key_writer;
+ALTER TABLE volume DROP CONSTRAINT titled;
+ERROR:  must be owner of table volume
+ROLLBACK;
+BEGIN;
+UPDATE volume SET shelf_id = 2 WHERE id = 1;
+SET TRANSACTION READ ONLY;
+TRUNCATE volume;
+ERROR:  cannot execute TRUNCATE TABLE in a read-only transaction
+ROLLBACK;
+BEGIN;
+UPDATE volume SET shelf_id = 2 WHERE id = 1;
+SET TRANSACTION READ ONLY;
+ALTER TABLE volume DROP CONSTRAINT titled;
+ERROR:  cannot execute ALTER TABLE in a read-only transaction
+ROLLBACK;
+BEGIN;
+UPDATE volume SET shelf_id = 2 WHERE id = 1;
+DELETE FROM shelf WHERE id = 1;
+SET CONSTRAINTS ALL IMMEDIATE;
+CLUSTER volume USING volume_pkey;
+ALTER TABLE volume DROP CONSTRAINT volume_shelf_id_fkey;
+TRUNCATE shelf, label;
+ROLLBACK;
+BEGIN;
+DELETE FROM shelf WHERE id = 1;
+ALTER TABLE volume DROP CONSTRAINT volume_shelf_id_fkey;
+ERROR:  cannot ALTER TABLE "shelf" because it has pending trigger events
+ROLLBACK;
 INSERT INTO label VALUES (1, 99);
 ERROR:  insert or update on table "label" violates foreign key constraint "label_shelf_id_fkey"
 SELECT count(*) FILTER (WHERE title = 'read') AS changed, (SELECT count(*) FROM label) AS labels FROM volume;
