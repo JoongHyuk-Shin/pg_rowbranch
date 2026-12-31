@@ -186,6 +186,96 @@ SELECT rowbranch.drop_tag(name) FROM rowbranch.tags();
 (5 rows)
 
 DROP TABLE kept, other, plain;
+\echo == the history is searched for a row that another transaction wrote, and for one of this transaction once it has taken a branch or a tag
+== the history is searched for a row that another transaction wrote, and for one of this transaction once it has taken a branch or a tag
+\setenv PGDATABASE regress_rb_recording
+CREATE TABLE searched (id integer PRIMARY KEY, v text);
+SELECT rowbranch.enable('searched');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT history AS searched_history, history || '_key' AS searched_key FROM rowbranch.enabled WHERE relid = 'searched'::regclass \gset
+INSERT INTO searched VALUES (1, 'first'), (2, 'first');
+SELECT rowbranch.create_tag('at_first');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE searched SET v = 'second';
+SELECT rowbranch.create_tag('at_second');
+ create_tag 
+------------
+ 
+(1 row)
+
+BEGIN;
+SELECT pg_stat_get_xact_numscans(:'searched_key'::regclass) AS searches \gset before_
+UPDATE searched SET v = 'third' WHERE id = 1;
+\! psql -X -q -c "UPDATE searched SET v = 'of another transaction' WHERE id = 2"
+UPDATE searched SET v = 'fourth';
+SELECT pg_stat_get_xact_numscans(:'searched_key'::regclass) - :before_searches AS searches_for_two_rows_of_others_and_one_of_its_own;
+ searches_for_two_rows_of_others_and_one_of_its_own 
+----------------------------------------------------
+                                                  2
+(1 row)
+
+SELECT rowbranch.create_tag('at_fourth');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE searched SET v = 'fifth';
+UPDATE searched SET v = 'sixth';
+COMMIT;
+SELECT recorded(:'searched_history');
+                                                  recorded                                                  
+------------------------------------------------------------------------------------------------------------
+ no 1:first, 1:first, 1:second, 1:fourth, no 2:first, 2:first, 2:second, 2:of another transaction, 2:fourth
+(1 row)
+
+SET rowbranch.branch = 'at_first';
+SELECT * FROM searched ORDER BY id, v;
+ id |   v   
+----+-------
+  1 | first
+  2 | first
+(2 rows)
+
+SET rowbranch.branch = 'at_second';
+SELECT * FROM searched ORDER BY id, v;
+ id |   v    
+----+--------
+  1 | second
+  2 | second
+(2 rows)
+
+SET rowbranch.branch = 'at_fourth';
+SELECT * FROM searched ORDER BY id, v;
+ id |   v    
+----+--------
+  1 | fourth
+  2 | fourth
+(2 rows)
+
+RESET rowbranch.branch;
+SELECT * FROM searched ORDER BY id, v;
+ id |   v   
+----+-------
+  1 | sixth
+  2 | sixth
+(2 rows)
+
+SELECT rowbranch.drop_tag('at_first'), rowbranch.drop_tag('at_second'), rowbranch.drop_tag('at_fourth');
+ drop_tag | drop_tag | drop_tag 
+----------+----------+----------
+          |          | 
+(1 row)
+
+DROP TABLE searched;
 \echo == a cursor on a branch whose row cannot be recorded
 == a cursor on a branch whose row cannot be recorded
 CREATE TABLE unrecorded (id integer PRIMARY KEY, v text);

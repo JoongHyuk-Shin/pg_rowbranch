@@ -7295,6 +7295,10 @@ BEGIN
     in_function enable_body 'ALTER COLUMN rb_absent SET STATISTICS 0'\'', history_name)' 'ALTER COLUMN rb_absent SET STATISTICS -1'\'', history_name)' ;;
   absences_of_a_branch_counted_by_an_analyze)
     in_function enable_body 'ALTER COLUMN rb_absent SET STATISTICS 0'\'', layer_history_name)' 'ALTER COLUMN rb_absent SET STATISTICS -1'\'', layer_history_name)' ;;
+  history_not_searched_for_a_row_of_another_transaction)
+    OLD='if (is_own_version && !rowbranch_this_transaction_pinned_after(0))' NEW='if (!rowbranch_this_transaction_pinned_after(0))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  history_not_searched_after_a_tag_of_this_transaction)
+    OLD='if (is_own_version && !rowbranch_this_transaction_pinned_after(0))' NEW='if (is_own_version)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

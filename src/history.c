@@ -508,6 +508,8 @@ record_superseded_version(Recording *recording, Relation source, HeapTuple super
 
 	CHECK_FOR_INTERRUPTS();
 	rowbranch_note_a_write(RelationGetRelid(source));
+	if (is_own_version && !rowbranch_this_transaction_pinned_after(0))
+		return;
 	if (find_trailing_record(recording, source, superseded))
 	{
 		FullTransactionId trailing_died_xid = DatumGetFullTransactionId(slot_getattr(trailing, COL_DIED_XID + 1, &is_null));

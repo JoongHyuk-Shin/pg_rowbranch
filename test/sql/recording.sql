@@ -103,6 +103,37 @@ SELECT rowbranch.drop_branch('locking');
 SELECT rowbranch.drop_tag(name) FROM rowbranch.tags();
 DROP TABLE kept, other, plain;
 
+\echo == the history is searched for a row that another transaction wrote, and for one of this transaction once it has taken a branch or a tag
+\setenv PGDATABASE regress_rb_recording
+CREATE TABLE searched (id integer PRIMARY KEY, v text);
+SELECT rowbranch.enable('searched');
+SELECT history AS searched_history, history || '_key' AS searched_key FROM rowbranch.enabled WHERE relid = 'searched'::regclass \gset
+INSERT INTO searched VALUES (1, 'first'), (2, 'first');
+SELECT rowbranch.create_tag('at_first');
+UPDATE searched SET v = 'second';
+SELECT rowbranch.create_tag('at_second');
+BEGIN;
+SELECT pg_stat_get_xact_numscans(:'searched_key'::regclass) AS searches \gset before_
+UPDATE searched SET v = 'third' WHERE id = 1;
+\! psql -X -q -c "UPDATE searched SET v = 'of another transaction' WHERE id = 2"
+UPDATE searched SET v = 'fourth';
+SELECT pg_stat_get_xact_numscans(:'searched_key'::regclass) - :before_searches AS searches_for_two_rows_of_others_and_one_of_its_own;
+SELECT rowbranch.create_tag('at_fourth');
+UPDATE searched SET v = 'fifth';
+UPDATE searched SET v = 'sixth';
+COMMIT;
+SELECT recorded(:'searched_history');
+SET rowbranch.branch = 'at_first';
+SELECT * FROM searched ORDER BY id, v;
+SET rowbranch.branch = 'at_second';
+SELECT * FROM searched ORDER BY id, v;
+SET rowbranch.branch = 'at_fourth';
+SELECT * FROM searched ORDER BY id, v;
+RESET rowbranch.branch;
+SELECT * FROM searched ORDER BY id, v;
+SELECT rowbranch.drop_tag('at_first'), rowbranch.drop_tag('at_second'), rowbranch.drop_tag('at_fourth');
+DROP TABLE searched;
+
 \echo == a cursor on a branch whose row cannot be recorded
 CREATE TABLE unrecorded (id integer PRIMARY KEY, v text);
 INSERT INTO unrecorded VALUES (1, 'one'), (3, 'three');
