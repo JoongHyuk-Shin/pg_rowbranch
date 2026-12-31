@@ -4843,7 +4843,7 @@ BEGIN
     OLD='PushActiveSnapshot(GetLatestSnapshot());' NEW='PushActiveSnapshot(GetActiveSnapshot());' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/deferred.c ;;
   truncate_copies_the_rows_it_deletes)
     OLD='	if (rowbranch_rows_are_truncated)
-		mark_as_deleted(claim, table);
+		mark_as_deleted(claim);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claim_computes_stored_columns)
     OLD='	written->ri_NumGeneratedNeededI = 1;
@@ -6940,6 +6940,12 @@ BEGIN
     OLD='(raised->sqlerrcode == ERRCODE_UNIQUE_VIOLATION || raised->sqlerrcode == ERRCODE_EXCLUSION_VIOLATION) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   statement_of_a_merge_left_in_the_context)
     OLD='(int) (line - raised->context), raised->context, next_line == NULL ? "" : next_line + 1' NEW='(int) strlen(raised->context), raised->context, ""' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  policies_not_asked_by_a_claim_that_reads_every_row)
+    OLD='		claim_what_the_policies_leave_to_the_statement(claimed_rows, inherited, write, context);' NEW='		(void) claim_what_the_policies_leave_to_the_statement;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  source_a_policy_reads_once_not_found_by_the_claim)
+    OLD='	claimed_rows->hasSubLinks |= write->hasSubLinks;
+	query_tree_walker(claimed_rows, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);' NEW='	claimed_rows->hasSubLinks |= write->hasSubLinks;
+	(void) levels;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

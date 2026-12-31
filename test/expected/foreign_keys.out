@@ -2396,8 +2396,6 @@ BEGIN;
 DELETE FROM limbs_gone WHERE id = 6;
 WARNING:  a function of the caller is given K
 WARNING:  a function of the caller is given K
-WARNING:  a function of the caller is given K
-WARNING:  a function of the caller is given L6
 WARNING:  a function of the caller is given L6
 WARNING:  a function of the caller is given L6
 WARNING:  a function of the caller is given L6

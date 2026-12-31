@@ -961,7 +961,6 @@ SELECT * FROM vault;
 (1 row)
 
 UPDATE vault SET held = 'reader';
-NOTICE:  other read as the reader
 NOTICE:  reader read as the reader
 RESET ROLE;
 ALTER TABLE vault DISABLE ROW LEVEL SECURITY;

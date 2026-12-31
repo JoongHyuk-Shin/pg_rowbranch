@@ -1247,15 +1247,15 @@ UPDATE priced SET note = 'changed' WHERE id = 2;
 SELECT * FROM priced ORDER BY id;
  id | amount |  note   | derived 
 ----+--------+---------+---------
-  1 |     10 | a       |      30
-  2 |     20 | changed |      60
+  1 |     10 | a       |      20
+  2 |     20 | changed |      40
 (2 rows)
 
 RESET rowbranch.branch;
 SELECT pk, op, old_row, new_row FROM rowbranch.diff('redefined');
     pk     |   op   |                       old_row                       |                          new_row                          
 -----------+--------+-----------------------------------------------------+-----------------------------------------------------------
- {"id": 2} | update | {"id": 2, "note": "b", "amount": 20, "derived": 40} | {"id": 2, "note": "changed", "amount": 20, "derived": 60}
+ {"id": 2} | update | {"id": 2, "note": "b", "amount": 20, "derived": 40} | {"id": 2, "note": "changed", "amount": 20, "derived": 40}
 (1 row)
 
 SELECT count(*) AS conflicts FROM rowbranch.conflicts('redefined');

@@ -286,9 +286,10 @@ static int32 layer_of_the_branch_now(void);
 static Oid	lock_relation_of_the_branch_now(void);
 static RangeTblEntry *branch_lock_holder_of(Oid lock_oid, LOCKMODE mode);
 static CommonTableExpr *claim_of(Query *write, Relation table, bool reach_can_be_read, bool locks_own_rows, RouteContext *context);
-static void mark_as_deleted(Query *claim, Relation table);
+static void mark_as_deleted(Query *claim);
 static void take_stored_columns_along(Query *claim, Relation table);
 static TargetEntry *add_to_the_claimed_rows(Query *claim, const char *source_name, const char *column_name);
+static void claim_what_the_policies_leave_to_the_statement(Query *claimed_rows, RangeTblEntry *inherited, Query *write, RouteContext *context);
 static bool reaches_one_row_at_most(Query *write, Relation table);
 static bool is_fixed_by(Node *condition, AttrNumber attno, Oid operator_family, Index target_index);
 static bool tells_the_rows_it_changes(Query *merge);
@@ -1402,11 +1403,14 @@ claim_of(Query *write, Relation table, bool reach_can_be_read, bool locks_own_ro
 	CommonTableExpr *with_query = makeNode(CommonTableExpr);
 
 	claim->canSetTag = false;
+	take_stored_columns_along(claim, table);
 	if (rowbranch_rows_are_truncated)
-		mark_as_deleted(claim, table);
+		mark_as_deleted(claim);
 	context->routed_reads = lappend(context->routed_reads, inherited->subquery);
 	if (reach_is_read)
 		claim_what_the_statement_reaches(claimed_rows, inherited, write, table, leaves_own_rows, context);
+	else
+		claim_what_the_policies_leave_to_the_statement(claimed_rows, inherited, write, context);
 	if (!is_one_row)
 		take_rows_in_key_order(claimed_rows, table, reach_is_read ? write->resultRelation : 1);
 	if (list_length(claimed_rows->jointree->fromlist) != 1 || !IsA(linitial(claimed_rows->jointree->fromlist), RangeTblRef))
@@ -1421,11 +1425,10 @@ claim_of(Query *write, Relation table, bool reach_can_be_read, bool locks_own_ro
 }
 
 static void
-mark_as_deleted(Query *claim, Relation table)
+mark_as_deleted(Query *claim)
 {
 	RangeTblEntry *target = rt_fetch(claim->resultRelation, claim->rtable);
 
-	take_stored_columns_along(claim, table);
 	list_nth_node(TargetEntry, claim->targetList, LAYER_DEAD_ATTNO - 1)->expr = (Expr *) makeBoolConst(true, false);
 	target->eref = makeAlias(CLAIM_OF_A_TRUNCATE_MARK, target->eref->colnames);
 }
@@ -1482,6 +1485,22 @@ add_to_the_claimed_rows(Query *claim, const char *source_name, const char *colum
 		return makeTargetEntry((Expr *) makeVarFromTargetEntry(foreach_current_index(source) + 1, added), 0, pstrdup(column_name), false);
 	}
 	return NULL;
+}
+
+static void
+claim_what_the_policies_leave_to_the_statement(Query *claimed_rows, RangeTblEntry *inherited, Query *write, RouteContext *context)
+{
+	List	   *conditions = copyObject(rt_fetch(write->resultRelation, write->rtable)->securityQuals);
+	CteLevelContext levels = {.levels_added = 2,.statement_with_queries = write->cteList,
+	.outer_with_queries = context->outer_with_queries};
+
+	if (conditions == NIL)
+		return;
+	ChangeVarNodes((Node *) conditions, write->resultRelation, 1, 0);
+	inherited->securityQuals = conditions;
+	keep_leaky_conditions_above(inherited);
+	claimed_rows->hasSubLinks |= write->hasSubLinks;
+	query_tree_walker(claimed_rows, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
 }
 
 static bool
@@ -1866,6 +1885,7 @@ claim_of_given_rows(Query *write, Relation table, bool by_values_too, RouteConte
 		given_rows_of(claim)->sortClause = NIL;
 	move_given_rows_to_with_query(write, table);
 	claim->canSetTag = false;
+	take_stored_columns_along(claim, table);
 	point_at_given_rows(claim);
 	context->routed_reads = lappend(context->routed_reads, claim);
 	with_query->ctename = CLAIM_ALIAS;
@@ -4428,9 +4448,8 @@ run_claims_of(QueryDesc *query_desc)
 		ModifyTableState *claim = lfirst_node(ModifyTableState, cell);
 
 		rowbranch_ask_no_check(claim);
-		if (is_marked(exec_rt_fetch(claim->resultRelInfo->ri_RangeTableIndex, estate), CLAIM_OF_A_TRUNCATE_MARK))
-			copy_rows_as_they_are_stored(claim);
-		else
+		copy_rows_as_they_are_stored(claim);
+		if (!is_marked(exec_rt_fetch(claim->resultRelInfo->ri_RangeTableIndex, estate), CLAIM_OF_A_TRUNCATE_MARK))
 			outerPlanState(claim)->ExecProcNode = each_row_to_claim;
 		(void) ExecGetAllUpdatedCols(claim->resultRelInfo, estate);
 		if (takes_keys_of_the_rows_of(claim, estate))
