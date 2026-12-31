@@ -29,6 +29,8 @@ PG_FUNCTION_INFO_V1(rowbranch_refuse_a_written_image);
 PG_FUNCTION_INFO_V1(rowbranch_key_under_fixed_settings);
 PG_FUNCTION_INFO_V1(rowbranch_row_as_listed);
 
+static bool are_of_one_row_type(HeapTupleHeader one, HeapTupleHeader other);
+static bool is_laid_out_as(HeapTupleHeader row, TupleDesc columns);
 static bool are_same_rows(HeapTupleHeader one, HeapTupleHeader other, TupleDesc columns, ArrayType *columns_left_out);
 static bool is_left_out(Form_pg_attribute attribute, ArrayType *columns_left_out);
 static bool is_named_in(ArrayType *names, const char *name);
@@ -47,16 +49,45 @@ Datum
 rowbranch_same_values(PG_FUNCTION_ARGS)
 {
 	HeapTupleHeader one;
+	HeapTupleHeader other;
 	TupleDesc	columns;
 	bool		are_same;
 
 	if (DatumGetBool(record_image_eq(fcinfo)))
 		PG_RETURN_BOOL(true);
 	one = PG_GETARG_HEAPTUPLEHEADER(0);
+	other = PG_GETARG_HEAPTUPLEHEADER(1);
 	columns = lookup_rowtype_tupdesc(HeapTupleHeaderGetTypeId(one), HeapTupleHeaderGetTypMod(one));
-	are_same = are_same_rows(one, PG_GETARG_HEAPTUPLEHEADER(1), columns, NULL);
+	if (!are_of_one_row_type(one, other) && !is_laid_out_as(other, columns))
+		ereport(ERROR,
+				(errcode(ERRCODE_DATATYPE_MISMATCH),
+				 errmsg("cannot compare rows whose columns are of different types")));
+	are_same = are_same_rows(one, other, columns, NULL);
 	ReleaseTupleDesc(columns);
 	PG_RETURN_BOOL(are_same);
+}
+
+static bool
+are_of_one_row_type(HeapTupleHeader one, HeapTupleHeader other)
+{
+	return HeapTupleHeaderGetTypeId(one) == HeapTupleHeaderGetTypeId(other) && HeapTupleHeaderGetTypMod(one) == HeapTupleHeaderGetTypMod(other);
+}
+
+static bool
+is_laid_out_as(HeapTupleHeader row, TupleDesc columns)
+{
+	TupleDesc	own_columns = lookup_rowtype_tupdesc(HeapTupleHeaderGetTypeId(row), HeapTupleHeaderGetTypMod(row));
+	bool		is_alike = own_columns->natts == columns->natts;
+
+	for (int nth = 0; is_alike && nth < columns->natts; nth++)
+	{
+		Form_pg_attribute own = TupleDescAttr(own_columns, nth);
+		Form_pg_attribute column = TupleDescAttr(columns, nth);
+
+		is_alike = own->atttypid == column->atttypid && own->attlen == column->attlen && own->attalign == column->attalign;
+	}
+	ReleaseTupleDesc(own_columns);
+	return is_alike;
 }
 
 Datum

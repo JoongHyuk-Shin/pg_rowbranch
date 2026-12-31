@@ -4894,6 +4894,22 @@ BEGIN
     in_function pins_read 'IS NOT false' "IS NOT false AND (b.is_tag OR EXISTS (SELECT 1 FROM rowbranch.enabled e JOIN pg_class c ON c.oid = e.history WHERE e.relid = tbl AND pg_visible_in_snapshot(c.xmin::text::xid8, p.snapshot)))" ;;
   empty_history_planned_as_empty)
     OLD=' || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))' NEW=' || !is_layer(relation_oid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_compared_whatever_their_columns)
+    OLD='!are_of_one_row_type(one, other) && !is_laid_out_as(other, columns)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  rows_of_two_row_types_never_compared)
+    OLD=' && !is_laid_out_as(other, columns)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  rows_compared_up_to_the_shorter)
+    OLD='bool		is_alike = own_columns->natts == columns->natts;
+
+	for (int nth = 0; is_alike && nth < columns->natts; nth++)' NEW='bool		is_alike = true;
+
+	for (int nth = 0; is_alike && nth < Min(own_columns->natts, columns->natts); nth++)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  rows_compared_whatever_the_types_of_their_columns)
+    OLD='own->atttypid == column->atttypid && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  rows_compared_whatever_the_length_of_a_dropped_column)
+    OLD=' && own->attlen == column->attlen' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
+  rows_compared_whatever_the_alignment_of_a_dropped_column)
+    OLD=' && own->attalign == column->attalign' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
