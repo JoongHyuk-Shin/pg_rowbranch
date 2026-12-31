@@ -127,6 +127,25 @@ delete from boat;
 SQL
 beside "alter table pier drop column note" commit "begin isolation level repeatable read; select rowbranch.resolve('marina', 'boat', '{\"id\": 1}', 'theirs')" "ERROR:  40001"
 q > /dev/null <<SQL
+create table wharf (id int primary key, number int unique, note text);
+create table barge (id int primary key, wharf int references wharf (number) on delete set null, note text);
+insert into wharf values (1, 10), (3, 30);
+insert into barge values (1, 10);
+select rowbranch.enable('wharf'), rowbranch.enable('barge');
+select rowbranch.create_branch('delta');
+set rowbranch.branch = 'delta';
+update barge set wharf = null;
+delete from wharf where id = 1;
+update wharf set number = 10 where id = 3;
+update barge set wharf = 10, note = 'delta';
+reset rowbranch.branch;
+delete from barge;
+update wharf set note = 'main' where id = 1;
+select rowbranch.resolve('delta', 'barge', '{"id": 1}', 'theirs');
+SQL
+q -c "update wharf set number = 33 where id = 3" -c "select rowbranch.resolve('delta', 'wharf', '{\"id\": 1}', 'mine'), rowbranch.resolve('delta', 'wharf', '{\"id\": 3}', 'mine')" > /dev/null
+beside "delete from barge where id = 1" commit "select from rowbranch.merge('delta')" ""
+q > /dev/null <<SQL
 create table code (id int primary key, code text unique);
 insert into code values (1, 'a'), (2, 'b');
 create table coded (id int primary key, code text references code (code) on update cascade, note text);

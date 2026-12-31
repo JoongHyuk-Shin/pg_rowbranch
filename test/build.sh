@@ -2165,13 +2165,13 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   decisions_of_other_takers_dropped_by_a_merge)
     in_function merge_body 'WHERE (d.taker, d.giver) IN ((merged.source, merged.name), (merged.name, merged.source));' 'WHERE merged.name IN (d.taker, d.giver);' ;;
   decisions_of_the_other_side_kept_after_the_source_takes)
-    in_function merge_between ', (merge_between.giver, merge_between.taker))' ')' ;;
+    in_function merge_between 'PERFORM rowbranch.leave_the_decisions_behind(taker, giver);' 'DELETE FROM rowbranch.decisions d WHERE (d.taker, d.giver) = (merge_between.taker, merge_between.giver);' ;;
   decisions_kept_after_the_source_takes)
-    in_function merge_between 'DELETE FROM rowbranch.decisions d WHERE (d.taker, d.giver) IN ((merge_between.taker, merge_between.giver), (merge_between.giver, merge_between.taker));' 'PERFORM 1;' ;;
+    in_function merge_between 'PERFORM rowbranch.leave_the_decisions_behind(taker, giver);' 'PERFORM 1;' ;;
   decisions_of_the_other_side_kept_after_the_branch_takes)
-    in_function take_from_source ', (taker.source, take_from_source.branch))' ')' ;;
+    in_function take_from_source 'PERFORM rowbranch.leave_the_decisions_behind(taker.name, taker.source);' 'DELETE FROM rowbranch.decisions d WHERE (d.taker, d.giver) = (taker.name, taker.source);' ;;
   decisions_kept_after_the_branch_takes)
-    in_function take_from_source 'DELETE FROM rowbranch.decisions d WHERE (d.taker, d.giver) IN ((take_from_source.branch, taker.source), (taker.source, take_from_source.branch));' 'PERFORM 1;' ;;
+    in_function take_from_source 'PERFORM rowbranch.leave_the_decisions_behind(taker.name, taker.source);' 'PERFORM 1;' ;;
   decisions_of_a_dropped_branch_kept)
     in_function drop_branch_body 'DELETE FROM rowbranch.decisions d WHERE branch IN (d.taker, d.giver);' 'PERFORM 1;' ;;
   decided_row_listed_as_a_conflict)
@@ -5643,7 +5643,7 @@ BEGIN
   children_kept_by_a_decision_counted_as_taken)
     in_function changes_of_the_source_sql 'WHEN left_out IS NULL THEN' 'WHEN true THEN' ;;
   children_of_a_row_written_back_not_asked_about)
-    in_function decide_between 'WHERE met.inserts AND EXISTS' 'WHERE false AND met.inserts AND EXISTS' ;;
+    in_function decide_between 'IF NOT EXISTS (SELECT 1 FROM rowbranch.keys_that_take_rows_along() c WHERE c.confrelid = tbl) THEN' 'IF true THEN' ;;
   row_written_back_known_in_one_direction_alone)
     in_function rows_deleted_in_a_conflict 'IN ((compared.name, compared.source), (compared.source, compared.name))' '= (rows_deleted_in_a_conflict.taker, rows_deleted_in_a_conflict.giver)' ;;
   row_written_back_and_left_deleted_later_still_asks)
@@ -5703,7 +5703,7 @@ BEGIN
   rows_given_for_a_child_not_compared)
     in_function decide_between 'IF rows_shown IS NOT NULL AND met.is_as_shown' 'IF rows_shown IS NOT NULL AND NOT is_taken_along AND met.is_as_shown' ;;
   row_written_back_forgotten_when_the_giver_changes_it)
-    in_function rows_deleted_in_a_conflict "AND d.is_written_back'," "AND d.is_written_back AND EXISTS (SELECT 1 FROM (' || replace(rowbranch.changes_sql(d.tbl, compared, true), '%', '%%') || ') x WHERE x.rb_parent_is_branch AND ' || rowbranch.key_list(d.tbl, 'rowbranch.same_key(x.%1\$I, k.%1\$I)', ' AND ') || ')'," ;;
+    in_function rows_deleted_in_a_conflict "AND d.was_changed_by_the_giver IS NOT NULL'," "AND d.was_changed_by_the_giver IS NOT NULL AND EXISTS (SELECT 1 FROM (' || replace(rowbranch.changes_sql(d.tbl, compared, true), '%', '%%') || ') x WHERE x.rb_parent_is_branch AND ' || rowbranch.key_list(d.tbl, 'rowbranch.same_key(x.%1\$I, k.%1\$I)', ' AND ') || ')'," ;;
   children_asked_about_after_the_decision_is_over)
     in_function rows_deleted_in_a_conflict 'NOT x.rb_parent_is_base AND NOT x.rb_parent_is_branch AND cardinality(x.rb_clash) IS DISTINCT FROM 0' 'true' ;;
   reference_compared_as_it_is_stored)
@@ -5768,6 +5768,40 @@ BEGIN
     in_function refuse_the_row_for_another_parent 'PERFORM rowbranch.hold(held.confrelid, false);' '' ;;
   child_not_written_back_with_the_hint_of_a_merge)
     in_function refuse_children_of_another_parent 'HINT = coalesce(way_on, ' 'HINT = coalesce(NULL, ' ;;
+  child_taken_not_asked_about_after_the_merge)
+    in_function take_from_branch 'parents_of.taken_of[nth]' 'NULL' ;;
+  child_taken_not_asked_about_after_the_merge_from_the_source)
+    in_function take_from_source 'IF rowbranch.has_references_taken(' 'IF false AND rowbranch.has_references_taken(' ;;
+  child_taken_remembered_only_where_it_was_missing)
+    in_function decide_between '(met.inserts OR a.attname = ANY (met.updated))' '(met.inserts)' ;;
+  child_taken_remembered_where_its_reference_was_not)
+    in_function decide_between '(met.inserts OR a.attname = ANY (met.updated))' '(true)' ;;
+  child_asked_about_by_every_key_when_one_reference_was_taken)
+    in_function rows_whose_reference_was_taken_sql ' AND d.columns_taken && %L' ' AND %L IS NOT NULL' ;;
+  child_taken_twice_remembered_for_the_last_reference)
+    in_function decide_between 'nullif(decisions.columns_taken || EXCLUDED.columns_taken' 'nullif(EXCLUDED.columns_taken' ;;
+  reference_taken_forgotten_with_the_old_type_of_the_key)
+    in_function renew_the_rows_written_back 'o.was_changed_by_the_giver, o.columns_taken FROM' 'o.was_changed_by_the_giver, NULL::smallint[] FROM' ;;
+  generated_reference_taken_not_remembered)
+    in_function columns_of_the_reference 'AND read.refobjsubid > 0' 'AND false' ;;
+  reference_taken_forgotten_when_the_other_side_takes_changes)
+    in_function leave_the_decisions_behind ' AND d.columns_taken IS NULL;' ';' ;;
+  row_written_back_known_as_such_after_the_other_side_took_it)
+    in_function leave_the_decisions_behind 'SET was_changed_by_the_giver = NULL' 'SET was_changed_by_the_giver = d.was_changed_by_the_giver' ;;
+  row_whose_reference_was_taken_counted_as_written_back)
+    in_function rows_deleted_in_a_conflict 'AND d.was_changed_by_the_giver IS NOT NULL' 'AND d.is_written_back' ;;
+  child_taken_counted_as_a_decision_by_merge)
+    in_function take_from_branch ' AND NOT (d.is_written_back AND d.was_changed_by_the_giver IS NULL)' '' ;;
+  row_written_back_forgotten_when_its_reference_is_taken)
+    in_function decide_between 'coalesce(EXCLUDED.was_changed_by_the_giver, decisions.was_changed_by_the_giver)' 'EXCLUDED.was_changed_by_the_giver' ;;
+  way_on_from_a_child_taken_not_told)
+    in_function take_from_branch ', way_on => rowbranch.way_on_from_a_child_taken(c.conrelid, merged.source)' '' ;;
+  way_on_from_a_child_taken_not_told_by_merge_from_the_source)
+    in_function take_from_source ', way_on => way_on_of[nth]' '' ;;
+  parents_of_the_children_taken_read_whole)
+    in_function parent_of_a_child_sql ' OFFSET 0' '' ;;
+  child_taken_changed_by_another_session_not_waited_for)
+    in_function take_from_branch "merged.name, caller, waits_for_others => true, way_on =>" "merged.name, caller, waits_for_others => false, way_on =>" ;;
   checks_waiting_before_a_merge_looked_for_where_they_start_deferred)
     in_function merge_body "WHERE c.contype = 'f' AND c.condeferrable" "WHERE c.contype = 'f' AND c.condeferred" ;;
   keys_of_a_merged_table_to_itself_not_looked_for)
@@ -5823,11 +5857,11 @@ BEGIN
   child_written_back_as_it_was_taken_for_set_back)
     in_function rows_deleted_in_a_conflict 'ELSE %6$s.rb_there IS NULL AND %5$s END' 'ELSE %5$s END' ;;
   row_written_back_again_known_as_before)
-    in_function decide_between 'DO UPDATE SET was_changed_by_the_giver = EXCLUDED.was_changed_by_the_giver;' 'DO NOTHING;' ;;
+    in_function decide_between 'was_changed_by_the_giver = coalesce(EXCLUDED.was_changed_by_the_giver, decisions.was_changed_by_the_giver)' 'was_changed_by_the_giver = decisions.was_changed_by_the_giver' ;;
   row_written_back_remembered_after_merge)
     in_function merge_body '(merged.name, merged.source));' '(merged.name, merged.source)) AND NOT d.is_written_back;' ;;
   row_written_back_remembered_after_merge_from_the_source)
-    in_function take_from_source '(taker.source, take_from_source.branch));' '(taker.source, take_from_source.branch)) AND NOT d.is_written_back;' ;;
+    in_function take_from_source 'PERFORM rowbranch.leave_the_decisions_behind(taker.name, taker.source);' 'DELETE FROM rowbranch.decisions d WHERE (d.taker, d.giver) IN ((taker.name, taker.source), (taker.source, taker.name)) AND NOT d.is_written_back;' ;;
   key_given_back_without_the_rows_that_were_set_null)
     in_function refuse_rows_that_followed_the_row "c.confupdtype IN ('c', 'n', 'd')" "c.confupdtype = 'c'" ;;
   open_change_of_a_child_not_waited_for)
@@ -5839,7 +5873,7 @@ BEGIN
   key_not_validated_left_to_the_commit_by_merge)
     in_function refuse_keys_broken_by_merging 'keys_left_to_the_commit() c WHERE c.conrelid = ANY (changed) OR c.confrelid = ANY (changed)' 'keys_left_to_the_commit() c WHERE c.convalidated AND (c.conrelid = ANY (changed) OR c.confrelid = ANY (changed))' ;;
   row_written_back_recorded_under_the_key_given)
-    in_function decide_between 'tbl::oid, key_written_back, true' 'tbl::oid, pk, true' ;;
+    in_function decide_between 'coalesce(key_written_back, met.recorded_key), true' 'pk, true' ;;
   row_written_back_recorded_with_the_path_of_the_caller)
     in_function decide_between "'pg_catalog, pg_temp', true) AS found(c1 jsonb, c2 boolean)" 'caller_path, true) AS found(c1 jsonb, c2 boolean)' ;;
   tables_beside_a_child_asked_for_by_resolve)

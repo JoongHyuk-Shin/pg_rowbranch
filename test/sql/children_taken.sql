@@ -20,6 +20,90 @@ ROLLBACK;
 SELECT rowbranch.merge('bay');
 
 
+CREATE TABLE berth (id integer PRIMARY KEY, number integer UNIQUE, boat text);
+CREATE TABLE sailor (id integer PRIMARY KEY, berth integer DEFAULT 90 REFERENCES berth (number), note text);
+INSERT INTO berth VALUES (1, 10, 'ann'), (2, 20, 'bob'), (3, 30, 'cy'), (9, 90, 'zoe');
+INSERT INTO sailor VALUES (1, 10, 'made'), (2, 20, 'made');
+SELECT rowbranch.enable('berth'), rowbranch.enable('sailor'), rowbranch.create_branch('port');
+CREATE FUNCTION crew() RETURNS text LANGUAGE sql AS $$
+    SELECT string_agg(concat_ws(' ', sailor.id, coalesce('of ' || boat, 'at ' || berth, 'free')), ', ' ORDER BY sailor.id) FROM sailor LEFT JOIN berth ON number = berth
+$$;
+CREATE FUNCTION tried(on_main text, on_port text, called_on text, VARIADIC calls text[]) RETURNS TABLE (called text, answer text) LANGUAGE plpgsql AS $$
+DECLARE
+    call text;
+    hint text;
+BEGIN
+    BEGIN
+        PERFORM set_config('rowbranch.branch', 'main', true);
+        EXECUTE on_main;
+        SET CONSTRAINTS ALL IMMEDIATE;
+        SET CONSTRAINTS ALL DEFERRED;
+        PERFORM set_config('rowbranch.branch', 'port', true);
+        EXECUTE on_port;
+        SET CONSTRAINTS ALL IMMEDIATE;
+        SET CONSTRAINTS ALL DEFERRED;
+        PERFORM set_config('rowbranch.branch', called_on, true);
+        FOREACH call IN ARRAY calls LOOP
+            BEGIN
+                EXECUTE CASE WHEN call ~ '^(resolve|merge)' THEN 'SELECT rowbranch.' || call ELSE call END;
+                answer := crew();
+            EXCEPTION WHEN OTHERS THEN
+                GET STACKED DIAGNOSTICS hint = PG_EXCEPTION_HINT;
+                answer := concat_ws(' ', SQLSTATE, SQLERRM, CASE current_setting('shown.hints', true) WHEN 'on' THEN hint END);
+            END;
+            called := call;
+            RETURN NEXT;
+        END LOOP;
+        RAISE EXCEPTION USING ERRCODE = 'RB000';
+    EXCEPTION WHEN SQLSTATE 'RB000' THEN
+        NULL;
+    END;
+    PERFORM set_config('rowbranch.branch', 'main', true);
+END
+$$;
+\pset format unaligned
+\pset tuples_only on
+\pset fieldsep ' -> '
+\set gives_it_to_cy 'UPDATE sailor SET berth = 20 WHERE id = 1; DELETE FROM berth WHERE id = 1; UPDATE berth SET number = 10 WHERE id = 3; UPDATE sailor SET berth = 10, note = ''of cy'' WHERE id = 1;'
+\set keeps_ann 'DELETE FROM sailor WHERE id = 1; UPDATE berth SET boat = ''ann of here'' WHERE id = 1;'
+\set moves_cy 'UPDATE berth SET number = 33 WHERE id = 3;'
+\set sailor_of_port 'resolve(''port'', ''sailor'', ''{"id": 1}'', ''theirs'')'
+\set sailor_of_main 'resolve(''main'', ''sailor'', ''{"id": 1}'', ''theirs'')'
+\set keep_ann 'resolve(''port'', ''berth'', ''{"id": 1}'', ''mine'')'
+\set keep_cy 'resolve(''port'', ''berth'', ''{"id": 3}'', ''mine'')'
+\set take_ann 'resolve(''port'', ''berth'', ''{"id": 1}'', ''theirs'')'
+
+\echo == a child taken from the other side ends up with the parent it has there, or the merge is refused
+SELECT * FROM tried(:'keeps_ann' || :'moves_cy', :'gives_it_to_cy', 'main', :'keep_ann', :'keep_cy', :'sailor_of_port', 'merge(''port'')');
+SELECT * FROM tried(:'keeps_ann' || :'moves_cy', :'gives_it_to_cy', 'main', :'sailor_of_port', :'keep_ann', :'keep_cy', 'merge_from(''port'')');
+SELECT * FROM tried(:'gives_it_to_cy', :'keeps_ann' || :'moves_cy', 'port', :'sailor_of_main', 'resolve(''main'', ''berth'', ''{"id": 1}'', ''mine'')', 'resolve(''main'', ''berth'', ''{"id": 3}'', ''mine'')', 'merge_from(''main'')');
+SELECT * FROM tried(:'keeps_ann' || 'INSERT INTO berth VALUES (8, 88, ''dee of here'')', 'UPDATE sailor SET berth = 20 WHERE id = 1; DELETE FROM berth WHERE id = 1; INSERT INTO berth VALUES (8, 10, ''dee''); UPDATE sailor SET berth = 10, note = ''of dee'' WHERE id = 1', 'main',
+                    :'keep_ann', 'resolve(''port'', ''berth'', ''{"id": 8}'', ''mine'')', :'sailor_of_port', 'merge(''port'')');
+SELECT * FROM tried('DELETE FROM sailor WHERE id = 1', :'gives_it_to_cy', 'main', :'sailor_of_port', 'merge(''port'')');
+SELECT * FROM tried('DELETE FROM sailor WHERE id = 1', 'UPDATE sailor SET note = ''port'' WHERE id = 1', 'main', :'sailor_of_port', 'merge(''port'')');
+SELECT * FROM tried('UPDATE sailor SET berth = 20 WHERE id = 1; UPDATE berth SET number = 12 WHERE id = 1; UPDATE berth SET boat = ''cy of here'' WHERE id = 3',
+                    'UPDATE sailor SET berth = 20 WHERE id = 1; DELETE FROM berth WHERE id = 3; UPDATE berth SET number = 30 WHERE id = 1; UPDATE sailor SET berth = 30, note = ''of ann'' WHERE id = 1', 'main',
+                    :'keep_ann', :'keep_cy', :'sailor_of_port', 'merge(''port'')');
+\echo both sides read the value, and the reference is not taken
+SELECT * FROM tried('UPDATE sailor SET note = ''main'' WHERE id = 1; UPDATE berth SET boat = ''ann of here'' WHERE id = 1;' || :'moves_cy', :'gives_it_to_cy', 'main', :'keep_ann', :'keep_cy', :'sailor_of_port', 'merge(''port'')');
+\echo a rule keeps the number of the new parent
+SELECT rowbranch.set_merge_rule('berth', 'number', 'mine');
+SELECT * FROM tried(:'keeps_ann' || :'moves_cy', :'gives_it_to_cy', 'main', :'keep_ann', :'sailor_of_port', 'merge(''port'')');
+SELECT rowbranch.set_merge_rule('berth', 'number', NULL);
+\echo what the hint says goes through
+SELECT * FROM tried(:'keeps_ann' || :'moves_cy', :'gives_it_to_cy', 'main', :'keep_ann', :'keep_cy', :'sailor_of_port', 'UPDATE sailor SET berth = 90 WHERE id = 1', 'merge(''port'')');
+SELECT * FROM tried(:'keeps_ann' || :'moves_cy', :'gives_it_to_cy', 'main', :'keep_ann', :'keep_cy', :'sailor_of_port', 'DELETE FROM sailor WHERE id = 1', 'merge(''port'')', 'resolve(''port'', ''sailor'', ''{"id": 1}'', ''mine'')', 'merge(''port'')');
+SET shown.hints = on;
+SELECT * FROM tried(:'keeps_ann' || :'moves_cy', :'gives_it_to_cy', 'main', :'keep_ann', :'keep_cy', :'sailor_of_port', 'merge(''port'')');
+SELECT * FROM tried(:'gives_it_to_cy', :'keeps_ann' || :'moves_cy', 'port', :'sailor_of_main', 'resolve(''main'', ''berth'', ''{"id": 1}'', ''mine'')', 'resolve(''main'', ''berth'', ''{"id": 3}'', ''mine'')', 'merge_from(''main'')');
+RESET shown.hints;
+\echo a row in conflict that is not decided is told of first
+ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) ON UPDATE CASCADE;
+SELECT * FROM tried('DELETE FROM sailor WHERE id = 1;' || :'moves_cy', replace(:'gives_it_to_cy', 'DELETE FROM berth', 'UPDATE berth SET number = 11'), 'main', :'sailor_of_port', 'merge(''port'')');
+
+\pset format aligned
+\pset tuples_only off
+\pset fieldsep '|'
 \echo == a key of a table to itself is asked about
 CREATE TABLE root (id integer PRIMARY KEY, code integer UNIQUE, up integer REFERENCES root (code));
 INSERT INTO root VALUES (1, 10), (3, 30), (5, 50);
@@ -49,21 +133,170 @@ SELECT rowbranch.resolve('bay', 'boat', '{"id": 1}', 'theirs');
 SELECT rowbranch.merge('bay');
 SELECT boat.id, pier.id AS pier FROM boat JOIN pier ON number = pier;
 
+\echo == a row written back stays known as such when its reference is taken later
+CREATE TABLE dock (id integer PRIMARY KEY, number integer UNIQUE);
+CREATE TABLE ship (id integer PRIMARY KEY, dock integer REFERENCES dock (number), name text UNIQUE);
+CREATE TABLE cabin (id integer PRIMARY KEY, ship text REFERENCES ship (name) ON DELETE CASCADE);
+INSERT INTO dock VALUES (1, 10), (2, 20), (3, 30);
+INSERT INTO ship VALUES (1, 10, 'argo');
+INSERT INTO cabin VALUES (1, 'argo');
+SELECT rowbranch.enable('dock'), rowbranch.enable('ship'), rowbranch.enable('cabin'), rowbranch.create_branch('sea');
+SET rowbranch.branch = 'sea';
+UPDATE ship SET dock = 20;
+RESET rowbranch.branch;
+DELETE FROM ship;
+SELECT rowbranch.resolve('sea', 'ship', '{"id": 1}', 'theirs');
+SELECT tbl, pk FROM rowbranch.conflicts_from('sea') ORDER BY tbl;
+UPDATE ship SET dock = 30;
+SET rowbranch.branch = 'sea';
+UPDATE ship SET dock = NULL;
+RESET rowbranch.branch;
+SELECT tbl, pk, columns FROM rowbranch.conflicts_from('sea') ORDER BY tbl;
+SELECT rowbranch.resolve('sea', 'ship', '{"id": 1}', 'theirs');
+SELECT tbl, pk FROM rowbranch.conflicts_from('sea') ORDER BY tbl;
+SET rowbranch.branch = 'sea';
+UPDATE ship SET dock = 10;
+RESET rowbranch.branch;
+SELECT tbl, pk FROM rowbranch.conflicts_from('sea') ORDER BY tbl;
+
+CREATE TABLE slip (id integer PRIMARY KEY, number integer UNIQUE, note text);
+CREATE TABLE skiff (id integer PRIMARY KEY, slip integer REFERENCES slip (number), note text);
+INSERT INTO slip SELECT n, n FROM generate_series(1, 5000) AS n;
+INSERT INTO skiff SELECT n, n, 'made' FROM generate_series(1, 5) AS n;
+SELECT rowbranch.enable('slip'), rowbranch.enable('skiff'), rowbranch.create_branch('creek');
+VACUUM ANALYZE slip;
+UPDATE skiff SET note = 'main';
+UPDATE slip SET note = 'main' WHERE id = 5000;
+SET rowbranch.branch = 'creek';
+DELETE FROM skiff;
+SELECT count(rowbranch.resolve('main', tbl, pk, 'theirs')) AS taken FROM rowbranch.conflicts_from('main');
+BEGIN;
+SELECT rowbranch.merge_from('main');
+SELECT seq_tup_read < 5000 AS slip_is_not_read_whole FROM pg_stat_xact_user_tables WHERE relid = 'slip'::regclass;
+COMMIT;
+RESET rowbranch.branch;
+
+\echo == a row whose reference alone was taken is not one written back
+INSERT INTO ship VALUES (2, NULL, 'brig');
+INSERT INTO cabin VALUES (2, 'brig');
+SELECT rowbranch.create_branch('strait');
+SET rowbranch.branch = 'strait';
+UPDATE ship SET dock = 30 WHERE id = 2;
+RESET rowbranch.branch;
+UPDATE ship SET dock = 20 WHERE id = 2;
+DELETE FROM cabin WHERE id = 2;
+SELECT rowbranch.resolve('strait', 'ship', '{"id": 2}', 'theirs');
+SELECT tbl, pk FROM rowbranch.conflicts_from('strait');
+SELECT rowbranch.merge('strait');
+SELECT ship.id, dock, cabin.id AS cabin FROM ship LEFT JOIN cabin ON ship = name WHERE ship.id = 2;
+
+\echo == a reference that was not taken is not asked about
+CREATE TABLE pole (id integer PRIMARY KEY, number integer UNIQUE, note text);
+CREATE TABLE ferry (day date PRIMARY KEY, leaves integer REFERENCES pole (number), arrives integer REFERENCES pole (number));
+INSERT INTO pole VALUES (1, 10), (2, 20), (3, 30);
+INSERT INTO ferry VALUES ('2026-01-01', 10);
+SELECT rowbranch.enable('pole'), rowbranch.enable('ferry');
+SET rowbranch.branch = 'strait';
+UPDATE ferry SET leaves = NULL;
+DELETE FROM pole WHERE id = 1;
+UPDATE pole SET number = 10 WHERE id = 3;
+UPDATE ferry SET leaves = 10, arrives = 20;
+RESET rowbranch.branch;
+UPDATE ferry SET arrives = 10;
+UPDATE pole SET note = 'main' WHERE id = 1;
+UPDATE pole SET number = 33 WHERE id = 3;
+SELECT rowbranch.resolve('strait', 'pole', '{"id": 1}', 'mine'), rowbranch.resolve('strait', 'pole', '{"id": 3}', 'mine'), rowbranch.resolve('strait', 'ferry', '{"day": "2026-01-01"}', 'theirs');
+SELECT rowbranch.merge('strait');
+SELECT a.id AS leaves, b.id AS arrives FROM ferry JOIN pole a ON a.number = leaves JOIN pole b ON b.number = arrives;
+
+\echo == a reference taken is asked about after the other side took changes too
+UPDATE ferry SET leaves = NULL;
+DELETE FROM pole WHERE id = 1;
+UPDATE pole SET number = 10 WHERE id = 3;
+UPDATE ferry SET leaves = 10, arrives = NULL;
+SET rowbranch.branch = 'strait';
+DELETE FROM ferry;
+UPDATE pole SET note = 'strait' WHERE id = 1;
+UPDATE pole SET number = 34 WHERE id = 3;
+SELECT rowbranch.resolve('main', 'ferry', '{"day": "2026-01-01"}', 'theirs');
+RESET rowbranch.branch;
+SELECT rowbranch.resolve('strait', 'pole', '{"id": 1}', 'mine'), rowbranch.resolve('strait', 'pole', '{"id": 3}', 'mine');
+SELECT rowbranch.merge_from('strait');
+SET rowbranch.branch = 'strait';
+UPDATE pole SET note = 'again' WHERE id = 1;
+UPDATE pole SET number = 35 WHERE id = 3;
+SELECT rowbranch.resolve('main', 'pole', '{"id": 1}', 'mine'), rowbranch.resolve('main', 'pole', '{"id": 3}', 'mine');
+SELECT rowbranch.merge_from('main');
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('sound');
+SET rowbranch.branch = 'sound';
+UPDATE ferry SET leaves = NULL;
+DELETE FROM pole WHERE id = 3;
+UPDATE pole SET number = 10 WHERE id = 2;
+UPDATE ferry SET leaves = 10, arrives = 10;
+RESET rowbranch.branch;
+DELETE FROM ferry;
+UPDATE pole SET note = 'main' WHERE id = 3;
+UPDATE pole SET number = 22 WHERE id = 2;
+SELECT rowbranch.resolve('sound', 'ferry', '{"day": "2026-01-01"}', 'theirs');
+SET rowbranch.branch = 'sound';
+SELECT rowbranch.resolve('main', 'pole', '{"id": 2}', 'mine'), rowbranch.resolve('main', 'pole', '{"id": 3}', 'mine');
+SELECT rowbranch.merge_from('main');
+RESET rowbranch.branch;
+UPDATE pole SET note = 'again' WHERE id = 3;
+UPDATE pole SET number = 23 WHERE id = 2;
+SELECT rowbranch.resolve('sound', 'pole', '{"id": 2}', 'mine'), rowbranch.resolve('sound', 'pole', '{"id": 3}', 'mine');
+SELECT rowbranch.merge('sound');
+\echo the other reference is taken too, and the key gets another type
+UPDATE ferry SET arrives = 23;
+SET rowbranch.branch = 'sound';
+UPDATE ferry SET arrives = NULL;
+RESET rowbranch.branch;
+SELECT rowbranch.resolve('sound', 'ferry', '{"day": "2026-01-01"}', 'theirs');
+ALTER TABLE ferry ALTER day TYPE timestamp;
+SELECT rowbranch.merge('sound');
+
+\echo == a row written back is one no more after the other side took it
+INSERT INTO ship VALUES (3, 10, 'clio');
+INSERT INTO cabin VALUES (3, 'clio');
+SELECT rowbranch.create_branch('gulf');
+SET rowbranch.branch = 'gulf';
+UPDATE ship SET dock = 20 WHERE id = 3;
+RESET rowbranch.branch;
+DELETE FROM ship WHERE id = 3;
+SELECT rowbranch.resolve('gulf', 'ship', '{"id": 3}', 'theirs');
+SELECT rowbranch.resolve('gulf', 'cabin', '{"id": 3}', 'theirs');
+SET rowbranch.branch = 'gulf';
+SELECT rowbranch.merge_from('main');
+UPDATE ship SET dock = NULL WHERE id = 3;
+RESET rowbranch.branch;
+UPDATE ship SET dock = 30 WHERE id = 3;
+DELETE FROM cabin WHERE id = 3;
+SELECT tbl, pk FROM rowbranch.conflicts_from('gulf');
+
 \echo == a generated reference is asked about
-CREATE TABLE dial (id integer PRIMARY KEY, spot integer UNIQUE);
+CREATE TABLE dial (id integer PRIMARY KEY, spot integer UNIQUE, note text);
 CREATE TABLE hand (id integer PRIMARY KEY, turns integer, spot integer GENERATED ALWAYS AS (turns % 10) STORED REFERENCES dial (spot));
-INSERT INTO dial VALUES (1, 1), (2, 2), (3, 3);
-INSERT INTO hand VALUES (1, 1);
+INSERT INTO dial VALUES (1, 1), (2, 2), (3, 3), (4, 4), (5, 5);
+INSERT INTO hand VALUES (1, 1), (2, 4);
 SELECT rowbranch.enable('dial'), rowbranch.enable('hand'), rowbranch.create_branch('clock');
 SET rowbranch.branch = 'clock';
-UPDATE hand SET turns = 12;
+UPDATE hand SET turns = CASE id WHEN 1 THEN 12 END;
+DELETE FROM dial WHERE id = 4;
+UPDATE dial SET spot = 4 WHERE id = 5;
+UPDATE hand SET turns = 24 WHERE id = 2;
 RESET rowbranch.branch;
 UPDATE hand SET turns = 3;
 UPDATE dial SET spot = 9 WHERE id = 2;
 UPDATE dial SET spot = 2 WHERE id = 1;
+UPDATE dial SET note = 'main' WHERE id = 4;
+UPDATE dial SET spot = 6 WHERE id = 5;
 SELECT rowbranch.resolve('clock', 'hand', '{"id": 1}', 'theirs');
+SELECT rowbranch.resolve('clock', 'hand', '{"id": 1}', 'mine'), rowbranch.resolve('clock', 'hand', '{"id": 2}', 'theirs');
+SELECT rowbranch.resolve('clock', 'dial', '{"id": 4}', 'mine'), rowbranch.resolve('clock', 'dial', '{"id": 5}', 'mine');
+SELECT rowbranch.merge('clock');
 
-SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('port', 'inn', 'bay', 'tree', 'sea', 'creek', 'clock');
+SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('port', 'inn', 'bay', 'tree', 'sea', 'creek', 'clock', 'strait', 'sound', 'gulf');
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'quay'::regnamespace);
 RESET search_path;
 SET client_min_messages = warning;

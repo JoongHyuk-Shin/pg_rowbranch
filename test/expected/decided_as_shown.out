@@ -54,7 +54,7 @@ SELECT session_row AS mine, branch_row AS theirs FROM rowbranch.conflicts_from('
 SELECT rowbranch.resolve('main', 'offer', '{"id": 1}', 'theirs', :'mine', :'theirs');
 ERROR:  row {"id": 1} of table public.offer is not in conflict between "b" and "main" with the rows given
 HINT:  rowbranch.conflicts_from('main') lists the rows in conflict as they are now.
-CONTEXT:  PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 78 at RAISE
+CONTEXT:  PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 79 at RAISE
 SQL statement "SELECT rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, pk, keep, caller, caller_path, ARRAY[session_row, branch_row])"
 PL/pgSQL function rowbranch.resolve_body(text,regclass,jsonb,text,jsonb,jsonb,oid,text) line 3 at PERFORM
 \set VERBOSITY terse
