@@ -3,8 +3,10 @@ set -euo pipefail
 mutation=${MUTATION:-none}
 source_tree=${SOURCE_TREE:-$(cd "$(dirname "$0")/.." && pwd)}
 build_tree=${BUILD_TREE:-/tmp/rowbranch-build}
+[ -n "${MUTATE_ONLY:-}" ] || [ -n "${DESTDIR+is_set}" ] || { echo "DESTDIR says where to install the build: a directory, or nothing for the server of pg_config itself. nothing was built" >&2; exit 2; }
 rm -rf "$build_tree"
 cp -r "$source_tree" "$build_tree"
+find "$build_tree" -name '*.o' -delete -o -name '*.so' -delete -o -name '*.bc' -delete
 cd "$build_tree"
 in_function() {
   FUNCTION=$1 OLD=$2 NEW=$3 perl -0pi -e 's{(^CREATE FUNCTION rowbranch\.\Q$ENV{FUNCTION}\E\(.*?\n\$\$;)}{my $body = $1; my $places = $body =~ s/\Q$ENV{OLD}\E/$ENV{NEW}/g; print STDOUT $places + 0, "\n"; $body}mse' pg_rowbranch--0.2.sql
@@ -6828,6 +6830,6 @@ if [ "$mutation" != none ]; then
 fi
 [ -z "${MUTATE_ONLY:-}" ] || exit 0
 make 2>&1 | grep -E ': (warning|error): ' || true
-make install > /dev/null
-make -C test/helper install > /dev/null
+make install DESTDIR="$DESTDIR" > /dev/null
+make -C test/helper install DESTDIR="$DESTDIR" > /dev/null
 echo "built mutation=$mutation"

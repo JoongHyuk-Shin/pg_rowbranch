@@ -19,13 +19,14 @@ trap stop EXIT
 
 cp -r "$tree" "$run/src"
 rm -rf "$run/src/test/results"
+find "$run/src" -name '*.o' -delete -o -name '*.so' -delete -o -name '*.bc' -delete
 make -s -C "$run/src" install DESTDIR="$run/ext" PG_CONFIG="$pg_config" 2>&1 | grep -E ': (warning|error): ' || true
 make -s -C "$run/src/test/helper" install DESTDIR="$run/ext" PG_CONFIG="$pg_config" 2>&1 | grep -E ': (warning|error): ' || true
 test -e "$run/ext$lib/pg_rowbranch.so" || { echo "build failed, nothing was checked"; echo "status=1"; exit 1; }
 "$bin/initdb" -D "$run/data" -E UTF8 --no-locale -A trust --no-sync > /dev/null
 cat >> "$run/data/postgresql.conf" <<CONF
-extension_control_path = '\$system:$run/ext$share'
-dynamic_library_path = '\$libdir:$run/ext$lib'
+extension_control_path = '$run/ext$share:\$system'
+dynamic_library_path = '$run/ext$lib:\$libdir'
 shared_preload_libraries = 'pg_rowbranch'
 max_prepared_transactions = 4
 wal_level = logical
@@ -82,6 +83,11 @@ for name in branch_writers branches_of_branches foreign_keys partitions conflict
   enabled_beside_ddl rows_in_key_order vacuum_beside_a_write merge_sources prune many_databases subscriptions pg_upgrade single_user any_arguments; do
   if is_of_this_part; then check "$name"; fi
 done
+if is_of_this_part; then
+  check restart before
+  "$bin/pg_ctl" -D "$run/data" -l "$run/server.log" -w -m fast restart > /dev/null
+  check restart after
+fi
 if is_of_this_part; then check walkthrough "$run/src/README.md"; fi
 if is_of_this_part; then
   check not_preloaded make_the_tables
@@ -89,7 +95,7 @@ if is_of_this_part; then
   check not_preloaded
 fi
 grep -E 'TRAP|PANIC' "$run/server.log" | sort | uniq -c | head -5 || true
-grep -cE 'terminated by signal' "$run/server.log" | sed 's/^/backends terminated by a signal: /' || true
+grep -cE 'terminated by signal ([^9]|9[0-9])' "$run/server.log" | sed 's/^/backends terminated by a signal: /' || true
 if grep -E 'resource was not closed' "$run/server.log" | sed 's/.*WARNING/WARNING/' | sort | uniq -c | head -5 | grep .; then status=1; fi
 echo "status=$status"
 exit $status

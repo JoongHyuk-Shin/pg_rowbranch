@@ -27,20 +27,21 @@ update r set v = 1 where id = 2;
 create table first_written (id int primary key, v int not null);
 insert into first_written values (1, 0);
 select rowbranch.enable('first_written');
+create table taken (pin bigint, is_prepared boolean);
+insert into taken values (rowbranch.take_pin(), false);
 SQL
-  q -c "select rowbranch.take_pin()" > /tmp/restart_pin
   q -c "update r set v = 2 where id = 2" -c "update r set v = 3 where id = 2"
-  q -c "begin" -c "select rowbranch.take_pin()" -c "prepare transaction 'restart_pin'" > /tmp/restart_prepared_pin
-  echo "restart before: pin=$(cat /tmp/restart_pin) read_at_pin=$(read_at_pin "$(cat /tmp/restart_pin)") pin_of_a_prepared_transaction=$(cat /tmp/restart_prepared_pin) now=$(q -c "select string_agg(id || ':' || v, ',' order by id) from r")"
+  q -c "begin" -c "insert into taken values (rowbranch.take_pin(), true)" -c "prepare transaction 'restart_pin'"
+  echo "restart before: read_at_pin=$(read_at_pin "$(q -c "select pin from taken")") now=$(q -c "select string_agg(id || ':' || v, ',' order by id) from r")"
   exit 0
 fi
 
-pin=$(cat /tmp/restart_pin)
-prepared_pin=$(cat /tmp/restart_prepared_pin)
+pin=$(q -c "select pin from taken")
 q -c "update first_written set v = 1" -c "update first_written set v = 2" -c "update first_written set v = 3"
 records_of_the_first_written=$(q -c "select count(*) from $(q -c "select history from rowbranch.enabled where relid = 'first_written'::regclass")")
 q -c "update r set v = 3 where id = 1" -c "update r set v = 4 where id = 1" -c "update r set v = 4 where id = 2" -c "update r set v = 5 where id = 2"
 q -c "commit prepared 'restart_pin'"
+prepared_pin=$(q -c "select pin from taken where is_prepared")
 after_restart=$(read_at_pin "$pin")
 prepared_after_restart=$(read_at_pin "$prepared_pin")
 published_after_restart=$(q -c "select newest_pin_seq >= $prepared_pin from rowbranch.pin_state()")

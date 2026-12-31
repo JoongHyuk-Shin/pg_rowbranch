@@ -19,12 +19,13 @@ mkdir "$run/released"
 git -C "$tree" archive "$released" test | tar -x -C "$run/released" || { echo "no tests at $released, nothing was run"; exit 1; }
 suite=$run/released/test
 cp -r "$tree" "$run/src"
+find "$run/src" -name '*.o' -delete -o -name '*.so' -delete -o -name '*.bc' -delete
 make -s -C "$run/src" install DESTDIR="$run/ext" PG_CONFIG="$pg_config" 2>&1 | grep -E ': (warning|error): ' || true
 test -e "$run/ext$lib/pg_rowbranch.so" || { echo "build failed, nothing was run"; exit 1; }
 "$bin/initdb" -D "$run/data" -E UTF8 --no-locale -A trust --no-sync > /dev/null
 cat >> "$run/data/postgresql.conf" <<CONF
-extension_control_path = '\$system:$run/ext$share'
-dynamic_library_path = '\$libdir:$run/ext$lib'
+extension_control_path = '$run/ext$share:\$system'
+dynamic_library_path = '$run/ext$lib:\$libdir'
 shared_preload_libraries = 'pg_rowbranch'
 max_prepared_transactions = 4
 autovacuum_naptime = 2147483
