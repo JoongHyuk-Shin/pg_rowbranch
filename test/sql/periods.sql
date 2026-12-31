@@ -87,6 +87,43 @@ SELECT tried('ALTER TABLE late ADD CONSTRAINT late_apart UNIQUE (seat, during WI
 SELECT tried('INSERT INTO late VALUES (3, ''[1,2)'', ''[4,6)'')');
 RESET rowbranch.branch;
 
+CREATE FUNCTION searches_for_nulls(statement text) RETURNS boolean LANGUAGE plpgsql SET enable_seqscan = off AS $$
+DECLARE
+    line text;
+    plan text := '';
+BEGIN
+    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, BUFFERS OFF) ' || statement LOOP
+        plan := plan || line || E'\n';
+    END LOOP;
+    RETURN plan ~ 'IS NULL\)+\n *Index Searches: [1-9]';
+END
+$$;
+CREATE TABLE desk (id integer PRIMARY KEY, seat int4range, during int4range, CONSTRAINT desk_apart UNIQUE NULLS NOT DISTINCT (seat, during WITHOUT OVERLAPS));
+CREATE TABLE plain_desk (id integer PRIMARY KEY, seat int4range, during int4range, CONSTRAINT plain_desk_apart UNIQUE NULLS NOT DISTINCT (seat, during WITHOUT OVERLAPS));
+INSERT INTO desk VALUES (1, NULL, '[1,5)'), (2, '[1,2)', NULL);
+INSERT INTO plain_desk TABLE desk;
+SELECT rowbranch.enable('desk'), rowbranch.create_branch('sitting');
+SET rowbranch.branch = 'sitting';
+SELECT * FROM on_both($$INSERT INTO #desk VALUES (3, NULL, '[4,6)')$$);
+SELECT * FROM on_both($$INSERT INTO #desk VALUES (3, '[1,2)', NULL)$$);
+SELECT * FROM on_both($$INSERT INTO #desk VALUES (3, NULL, '[5,6)')$$);
+CREATE ROLE regress_desk_writer;
+ALTER TABLE desk ENABLE ROW LEVEL SECURITY;
+ALTER TABLE plain_desk ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT ON desk, plain_desk TO regress_desk_writer;
+CREATE POLICY shown ON desk TO regress_desk_writer USING (id > 2);
+CREATE POLICY shown ON plain_desk TO regress_desk_writer USING (id > 2);
+SET ROLE regress_desk_writer;
+SELECT * FROM on_both($$INSERT INTO #desk VALUES (9, NULL, '[2,3)'), (10, '[3,4)', '[2,3)') ON CONFLICT DO NOTHING$$);
+RESET ROLE;
+TABLE desk ORDER BY id;
+SELECT searches_for_nulls('INSERT INTO desk VALUES (4, ''[2,3)'', ''[1,5)'')') AS for_a_key_without_one,
+       searches_for_nulls('INSERT INTO desk VALUES (5, NULL, ''[7,8)'')') AS for_a_key_with_one;
+ALTER TABLE desk DROP CONSTRAINT desk_apart;
+INSERT INTO desk VALUES (6, NULL, '[2,3)');
+SELECT tried('ALTER TABLE desk ADD CONSTRAINT desk_apart UNIQUE NULLS NOT DISTINCT (seat, during WITHOUT OVERLAPS)');
+RESET rowbranch.branch;
+
 CREATE TABLE bed (id int4range, during int4range, PRIMARY KEY (id, during WITHOUT OVERLAPS));
 CREATE TABLE plain_bed (LIKE bed INCLUDING ALL);
 CREATE TABLE guest (id integer PRIMARY KEY, bed int4range, during int4range, CONSTRAINT guest_bed FOREIGN KEY (bed, PERIOD during) REFERENCES bed (id, PERIOD during));
@@ -139,7 +176,7 @@ CREATE OPERATOR CLASS enum_ops DEFAULT FOR TYPE anyenum USING gist AS OPERATOR 1
   FUNCTION 6 split_in_the_middle(internal, internal), FUNCTION 7 every_key_is_the_same(oid, oid, internal), FUNCTION 12 ("any", "any") gist_translate_cmptype_common(integer);
 ALTER EXTENSION plpgsql ADD OPERATOR CLASS enum_ops USING gist;
 SELECT format('CREATE TABLE %1$sberth (id integer PRIMARY KEY, water known_tide, during int4range, CONSTRAINT %1$sberth_apart UNIQUE (water, during WITHOUT OVERLAPS)); INSERT INTO %1$sberth VALUES (1, ''low'', ''[1,5)'');'
-              ' CREATE TABLE %1$smooring (id integer PRIMARY KEY, water tide, during int4range, CONSTRAINT %1$smooring_apart UNIQUE (water, during WITHOUT OVERLAPS)); INSERT INTO %1$smooring VALUES (1, ''low'', ''[1,5)'')', prefix)
+              ' CREATE TABLE %1$smooring (id integer PRIMARY KEY, water tide, during int4range, CONSTRAINT %1$smooring_apart UNIQUE NULLS NOT DISTINCT (water, during WITHOUT OVERLAPS)); INSERT INTO %1$smooring VALUES (1, ''low'', ''[1,5)''), (9, NULL, ''[1,5)'')', prefix)
   FROM unnest(ARRAY['', 'plain_']) AS prefix \gexec
 SELECT rowbranch.enable('berth'), rowbranch.enable('mooring'), rowbranch.create_branch('afloat');
 SET rowbranch.branch = 'afloat';
@@ -147,6 +184,7 @@ SELECT * FROM on_both($$INSERT INTO #berth VALUES (2, 'low', '[4,9)')$$);
 SELECT * FROM on_both($$INSERT INTO #berth VALUES (2, 'low', '[5,9)'), (3, 'high', '[4,9)')$$);
 SELECT * FROM on_both($$INSERT INTO #berth VALUES (4, 'high', '[8,10)')$$);
 SELECT * FROM on_both($$INSERT INTO #mooring VALUES (2, 'high', '[4,9)')$$);
+SELECT * FROM on_both($$INSERT INTO #mooring VALUES (3, NULL, '[4,9)')$$);
 SELECT * FROM on_both($$ALTER TABLE #mooring ALTER COLUMN water TYPE known_tide$$);
 SELECT * FROM on_both($$INSERT INTO #mooring VALUES (3, 'low', '[4,9)')$$);
 SELECT * FROM on_both($$INSERT INTO #mooring VALUES (3, 'high', '[8,10)')$$);
@@ -172,9 +210,10 @@ DROP FUNCTION turn_the_tide;
 DROP CAST (tide AS integer);
 DROP FUNCTION height(tide);
 
-SELECT count(rowbranch.drop_branch(name)) FROM unnest(ARRAY['afloat', 'under', 'beside', 'booking', 'latest', 'hosting', 'moving']) AS name;
+SELECT count(rowbranch.drop_branch(name)) FROM unnest(ARRAY['afloat', 'under', 'beside', 'booking', 'latest', 'sitting', 'hosting', 'moving']) AS name;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN ('watch'::regclass, 'relief'::regclass);
-DROP TABLE berth, plain_berth, mooring, plain_mooring, watch, relief, swap, guest, plain_guest, bed, plain_bed, late, shift, plain_shift, room, plain_room;
+DROP TABLE berth, plain_berth, mooring, plain_mooring, watch, relief, swap, guest, plain_guest, bed, plain_bed, desk, plain_desk, late, shift, plain_shift, room, plain_room;
+DROP ROLE regress_desk_writer;
 ALTER EXTENSION plpgsql DROP OPERATOR CLASS turn_ops USING gist;
 ALTER EXTENSION plpgsql DROP OPERATOR CLASS enum_ops USING gist;
 DROP OPERATOR FAMILY enum_ops USING gist;
@@ -184,4 +223,4 @@ DROP OPERATOR FAMILY turn_ops USING gist;
 DROP OPERATOR && (turn, turn);
 DROP FUNCTION turns_overlap;
 DROP TYPE turn, clock;
-DROP FUNCTION tried, on_both;
+DROP FUNCTION tried, on_both, searches_for_nulls;

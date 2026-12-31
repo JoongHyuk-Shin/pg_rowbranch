@@ -1762,6 +1762,22 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='met.is_the_key && is_over_periods(key_index) ? indexes : ' NEW='false && is_over_periods(key_index) ? indexes : ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   periods_compared_by_no_operator)
     in_function same_values_sql 'c.conexclop IS NOT NULL' "c.contype = 'x'" ;;
+  nulls_of_a_key_over_periods_told_apart)
+    in_function rows_of_same_values_sql 'WHEN i.indisexclusion AND i.indnullsnotdistinct' 'WHEN false' ;;
+  nulls_of_a_key_over_periods_told_apart_in_the_rows_of_a_branch)
+    in_function refuse_values_held_twice 'rowbranch.same_values_sql(held_by)' 'rowbranch.same_values_sql(held_by, false)' ;;
+  nulls_of_an_enum_in_a_key_over_periods_told_apart)
+    in_function same_values_sql 'WHEN i.indnullsnotdistinct AND null_excludes_null AND o.oid' 'WHEN false AND o.oid' ;;
+  nulls_looked_up_with_every_key_over_periods)
+    in_function rows_of_same_values_sql 'rowbranch.same_values_sql(held_by, false)' 'rowbranch.same_values_sql(held_by)' ;;
+  nulls_looked_up_for_a_key_over_periods_without_one)
+    in_function rows_of_same_values_sql 'num_nulls(%2$s) > 0 AND ' '' ;;
+  null_not_named_in_a_key_over_periods)
+    in_function free_values_sql 'CASE WHEN num_nulls(rb_new.rb_v%1$s) = 0 THEN concat(rb_new.rb_v%1$s) END' 'concat(rb_new.rb_v%1$s)' ;;
+  null_not_named_in_the_key_over_periods_in_the_way)
+    in_function free_values_sql 'CASE WHEN num_nulls(rb_inherited.rb_v%1$s) = 0 THEN concat(rb_inherited.rb_v%1$s) END' 'concat(rb_inherited.rb_v%1$s)' ;;
+  null_not_named_in_a_key_over_periods_of_a_branch)
+    in_function refuse_values_held_twice " ELSE ''null'' END" ' END' ;;
   values_compared_without_the_collation_of_the_index)
     sed -i "s/^                                     (SELECT format(' COLLATE %I.%I', n.nspname, c.collname)\$/                                     (SELECT ''::text/" pg_rowbranch--0.2.sql
     grep -c "^                                     (SELECT ''::text\$" pg_rowbranch--0.2.sql ;;
@@ -1781,6 +1797,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function take_from_source ', with_deferrable_ones => true' '' ;;
   deferrable_values_among_the_rows_of_the_branch_taken_by_merge_from)
     in_function refuse_values_inherited_too 'refuse_values_inherited_too.layer, true, layers_under' 'refuse_values_inherited_too.layer, false, layers_under' ;;
+  exclusion_that_can_be_deferred_not_asked_about_by_merge_from)
+    in_function free_values_sql 'asked_of.read), asked_of.another_row)' 'inherited_read), asked_of.another_row)' ;;
+  exclusion_that_can_be_deferred_met_by_the_row_itself)
+    in_function free_values_sql 'asked_of.read), asked_of.another_row)' 'asked_of.read))' ;;
   copy_of_a_deferrable_constraint_compares_a_domain_of_an_enum)
     sed -i 's/rd_opcintype\[place\] == ANYENUMOID)$/rd_opcintype[place] == InvalidOid)/' src/storage.c
     grep -c 'rd_opcintype\[place\] == InvalidOid)$' src/storage.c ;;
@@ -3341,7 +3361,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   quoted_layer_left_in_the_detail_of_a_unique_value)
     OLD=' || strstr(detail, "(\"rb_layer\", ") != NULL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   inherited_rows_not_asked_for_exclusions)
-    OLD='WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0)' NEW='WHERE false AND rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='FROM (%15$s OFFSET 0) AS rb_met' NEW='FROM (SELECT * FROM (%15$s) AS rb_read WHERE false) AS rb_met' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   exclusions_read_without_the_index)
     OLD=' AND rb_new.rb_v%1$s OPERATOR(%2$I.%3$s) rb_inherited.rb_v%1$s'\''' NEW=''\''' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   branches_not_asked_for_exclusions)
@@ -3479,7 +3499,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   null_not_named_in_a_taken_value)
     OLD='CASE WHEN num_nulls(%1$s) = 0 THEN concat(%1$s) END' NEW='concat(%1$s)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   excluded_value_shown_by_its_cast)
-    OLD='concat(rb_new.rb_v%s)' NEW='rb_new.rb_v%s::text' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    in_function free_values_sql 'concat(rb_new.rb_v%1$s)' 'rb_new.rb_v%1$s::text' ;;
   subquery_of_an_upsert_run_for_every_row)
     OLD='if (contain_vars_of_level(read->subselect, 1))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   extension_not_noted_when_the_branch_is_set)

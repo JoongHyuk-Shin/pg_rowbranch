@@ -1092,6 +1092,7 @@ BEGIN
            string_agg(format('rb_v%s', k), ', ' ORDER BY k) AS value_names,
            string_agg(format('CASE WHEN num_nulls(rb_v%1$s) = 0 THEN concat(rb_v%1$s) END', k), ', ' ORDER BY k) AS shown_values,
            string_agg(format('%%1$s.rb_v%s', k), ', ' ORDER BY k) AS named_values,
+           string_agg(format('CASE WHEN num_nulls(%%1$s.rb_v%1$s) = 0 THEN concat(%%1$s.rb_v%1$s) ELSE ''null'' END', k), ', ' ORDER BY k) AS shown_side,
            string_agg(pg_get_indexdef(i.indexrelid, k, true), ', ' ORDER BY k) AS shown_names,
            CASE WHEN i.indnullsnotdistinct THEN '' ELSE string_agg(format(' AND rb_v%s IS NOT NULL', k), '' ORDER BY k) END AS and_not_null,
            string_agg(format('rowbranch.same_key(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)', k), ' AND ' ORDER BY k) AS same_values,
@@ -1126,7 +1127,7 @@ BEGIN
                                             ' WHERE rb_inherited.rb_in AND NOT (%10$s) AND %5$s LIMIT 1) AS rb_inherited LIMIT 1',
                                             rowbranch.held_values_sql(held_by, true),
                                             rowbranch.read_sql(tbl, branch.pin, branch.layer, true, branch.layers_under, branch.pins_under),
-                                            format(held.named_values, 'rb_new'), format(held.named_values, 'rb_inherited'), rowbranch.same_values_sql(held_by), tbl,
+                                            format(held.shown_side, 'rb_new'), format(held.shown_side, 'rb_inherited'), rowbranch.same_values_sql(held_by), tbl,
                                             rowbranch.key_list(tbl, 'rowbranch.same_key(rb_main.%1$I, rb_read.%1$I)', ' AND '),
                                             format(held.named_values, 'rb_main'), format(held.named_values, 'rb_read'),
                                             rowbranch.key_list(tbl, 'rowbranch.same_key(rb_inherited.%1$I, rb_new.%1$I)', ' AND ')),
@@ -2737,27 +2738,30 @@ CREATE FUNCTION rowbranch.free_values_sql(tbl regclass, inherited_read text, rea
 LANGUAGE sql STABLE AS $$
     SELECT coalesce(string_agg(format(CASE WHEN i.indisexclusion
                                            THEN ', CASE WHEN (SELECT rowbranch.taken_value(%4$L::regclass, rb_met.given, rb_met.existing, rowbranch.key_names(%4$L::regclass, %7$s))'
-                                                ' FROM (SELECT ARRAY[%9$s], ARRAY[%8$s], %10$s FROM (SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited, (SELECT %1$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new'
-                                                ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s OFFSET 0) AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left LIMIT 1) THEN false%14$s ELSE true END AS %6$I'
+                                                ' FROM (%15$s OFFSET 0) AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left LIMIT 1) THEN false%14$s ELSE true END AS %6$I'
                                            ELSE ', CASE WHEN EXISTS (SELECT 1 FROM %11$s(SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited,'
                                       ' (SELECT %1$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new'
                                       ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s%12$s)'
                                       ' THEN rowbranch.values_are_asked_about_later(%13$L::regclass) OR rowbranch.taken_value(%4$L::regclass, (SELECT ARRAY[%5$s] FROM (SELECT rb_row.*) AS rb_one), NULL,'
                                       ' rowbranch.key_names(%4$L::regclass, %7$s))'
                                       ' ELSE true END AS %6$I' END,
-                                      rowbranch.held_values_sql(w.indexrelid, false), CASE WHEN i.indimmediate THEN inherited_read ELSE read_for_deferrable_ones END,
-                                      rowbranch.same_values_sql(w.indexrelid) || CASE WHEN i.indimmediate THEN '' ELSE format(' AND NOT (%s)', rowbranch.key_list(tbl, 'rowbranch.same_key(rb_inherited.%1$I, rb_row.%1$I)', ' AND ')) END,
+                                      rowbranch.held_values_sql(w.indexrelid, false), asked_of.read, rowbranch.same_values_sql(w.indexrelid) || asked_of.another_row,
                                       w.indexrelid, held.shown, w.indexrelid::text || ' ' || w.named, i.indnkeyatts, held.inherited, held.given, coalesce(leaves.asked, 'false'),
                                       '(SELECT ' || leaves.asked || ' FROM ', CASE WHEN leaves.asked IS NOT NULL THEN ' OFFSET 0) AS rb_met(has_left) WHERE NOT rb_met.has_left' END, tbl,
                                       CASE WHEN i.indisunique AND i.indisexclusion THEN format(' WHEN (SELECT isempty(rb_new.rb_v%1$s) FROM (SELECT %2$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new) THEN rowbranch.refuse_empty_period(%3$L::regclass)',
-                                                                          i.indnkeyatts, rowbranch.held_values_sql(w.indexrelid, false), w.indexrelid) END),
+                                                                          i.indnkeyatts, rowbranch.held_values_sql(w.indexrelid, false), w.indexrelid) END,
+                                      rowbranch.rows_of_same_values_sql(w.indexrelid, format('SELECT ARRAY[%1$s], ARRAY[%2$s], %3$s FROM (SELECT rb_all.*, %4$s FROM (%5$s) AS rb_all) AS rb_inherited, (SELECT %4$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new',
+                                                                                             held.given, held.inherited, coalesce(leaves.asked, 'false'), rowbranch.held_values_sql(w.indexrelid, false), asked_of.read), asked_of.another_row)),
                                '' ORDER BY w.indexrelid), '')
       FROM rowbranch.enabled e
      CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
       JOIN pg_index i ON i.indexrelid = w.indexrelid
      CROSS JOIN LATERAL (SELECT string_agg(format('CASE WHEN num_nulls(%1$s) = 0 THEN concat(%1$s) END', pg_get_indexdef(i.indexrelid, k, false)), ', ' ORDER BY k),
-                                string_agg(format('concat(rb_inherited.rb_v%s)', k), ', ' ORDER BY k), string_agg(format('concat(rb_new.rb_v%s)', k), ', ' ORDER BY k)
+                                string_agg(format('CASE WHEN num_nulls(rb_inherited.rb_v%1$s) = 0 THEN concat(rb_inherited.rb_v%1$s) END', k), ', ' ORDER BY k),
+                                string_agg(format('CASE WHEN num_nulls(rb_new.rb_v%1$s) = 0 THEN concat(rb_new.rb_v%1$s) END', k), ', ' ORDER BY k)
                            FROM generate_series(1, i.indnkeyatts) AS k) AS held(shown, inherited, given)
+     CROSS JOIN LATERAL (SELECT CASE WHEN i.indimmediate THEN inherited_read ELSE read_for_deferrable_ones END,
+                                CASE WHEN i.indimmediate THEN '' ELSE format(' AND NOT (%s)', rowbranch.key_list(tbl, 'rowbranch.same_key(rb_inherited.%1$I, rb_row.%1$I)', ' AND ')) END) AS asked_of(read, another_row)
      CROSS JOIN LATERAL (SELECT CASE WHEN layer_written IS NOT NULL
                                      THEN format('rowbranch.has_left_its_source(%L::regclass, %s, %s)', e.layer, layer_written, rowbranch.key_list(tbl, 'rb_inherited.%I', ', ')) END) AS leaves(asked)
      WHERE e.relid = tbl AND w.unique_among_live_rows AND (i.indimmediate OR read_for_deferrable_ones IS NOT NULL)
@@ -2889,10 +2893,10 @@ $$;
 CREATE FUNCTION rowbranch.keys_met_by_values_sql(tbl regclass, inherited_read text, key_columns text, tells_the_index boolean) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT coalesce(string_agg(format(' UNION ALL SELECT rb_found.* FROM rb_given AS rb_one CROSS JOIN LATERAL'
-                                      ' (SELECT %1$s%5$s FROM (SELECT rb_all.*, %2$s FROM (%3$s) AS rb_all) AS rb_inherited, (SELECT %2$s) AS rb_new'
-                                      ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %4$s OFFSET 0) AS rb_found',
-                                      key_columns, rowbranch.held_values_sql(w.indexrelid, false), inherited_read, rowbranch.same_values_sql(w.indexrelid),
-                                      CASE WHEN tells_the_index THEN format(', %L::oid', copy.oid) END),
+                                      ' (%s OFFSET 0) AS rb_found',
+                                      rowbranch.rows_of_same_values_sql(w.indexrelid, format('SELECT %1$s%4$s FROM (SELECT rb_all.*, %2$s FROM (%3$s) AS rb_all) AS rb_inherited, (SELECT %2$s) AS rb_new',
+                                                                                             key_columns, rowbranch.held_values_sql(w.indexrelid, false), inherited_read,
+                                                                                             CASE WHEN tells_the_index THEN format(', %L::oid', copy.oid) END))),
                                '' ORDER BY w.indexrelid), '')
       FROM rowbranch.enabled e
      CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) AS w
@@ -3015,10 +3019,25 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
      GROUP BY given.pattern, i.indexrelid
 $$;
 
-CREATE FUNCTION rowbranch.same_values_sql(held_by regclass) RETURNS text
+CREATE FUNCTION rowbranch.rows_of_same_values_sql(held_by regclass, read text, and_also text DEFAULT '') RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT string_agg(format(CASE WHEN o.oid = 'pg_catalog.=(anyenum, anyenum)'::regoperator THEN 'rowbranch.same_key(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)'
+    SELECT format('%1$s WHERE rb_new.rb_in AND rb_inherited.rb_in AND %2$s%3$s', read, rowbranch.same_values_sql(held_by, false), and_also)
+           || CASE WHEN i.indisexclusion AND i.indnullsnotdistinct
+                   THEN format(' UNION ALL %1$s WHERE num_nulls(%2$s) > 0 AND rb_new.rb_in AND rb_inherited.rb_in AND %3$s', read,
+                               (SELECT string_agg(format('rb_new.rb_v%s', k), ', ') FROM generate_series(1, i.indnkeyatts) AS k), rowbranch.same_values_sql(held_by))
+                   ELSE '' END
+      FROM pg_index i
+     WHERE i.indexrelid = held_by
+$$;
+
+CREATE FUNCTION rowbranch.same_values_sql(held_by regclass, null_excludes_null boolean DEFAULT true) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT string_agg(format(CASE WHEN i.indnullsnotdistinct AND null_excludes_null AND o.oid = 'pg_catalog.=(anyenum, anyenum)'::regoperator
+                                  THEN '(rowbranch.same_key(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s) OR (rb_inherited.rb_v%1$s IS NULL AND rb_new.rb_v%1$s IS NULL))'
+                                  WHEN o.oid = 'pg_catalog.=(anyenum, anyenum)'::regoperator THEN 'rowbranch.same_key(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)'
                                   WHEN o.oid = 'pg_catalog.<>(anyenum, anyenum)'::regoperator THEN 'NOT rowbranch.same_key(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)'
+                                  WHEN i.indisexclusion AND i.indnullsnotdistinct AND null_excludes_null
+                                  THEN '(rb_inherited.rb_v%1$s OPERATOR(%2$I.%3$s) rb_new.rb_v%1$s OR (rb_inherited.rb_v%1$s IS NULL AND rb_new.rb_v%1$s IS NULL))'
                                   WHEN i.indisexclusion THEN 'rb_inherited.rb_v%1$s OPERATOR(%2$I.%3$s) rb_new.rb_v%1$s AND rb_new.rb_v%1$s OPERATOR(%2$I.%3$s) rb_inherited.rb_v%1$s'
                                   WHEN i.indnullsnotdistinct AND NOT i.indimmediate
                                        AND EXISTS (SELECT 1 FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid WHERE a.attrelid = i.indrelid AND a.attnum = i.indkey[k - 1] AND t.typarray <> 0)
