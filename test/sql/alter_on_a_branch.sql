@@ -109,6 +109,7 @@ ALTER TABLE outside ADD COLUMN merged text DEFAULT runs($$SELECT rowbranch.merge
 \set VERBOSITY terse
 ALTER TABLE outside ADD COLUMN copied text DEFAULT runs('COPY parent FROM PROGRAM ''echo 101''');
 ALTER TABLE outside ADD COLUMN emptied text DEFAULT runs('TRUNCATE parent');
+ALTER TABLE outside ADD COLUMN explained text DEFAULT runs('EXPLAIN INSERT INTO parent VALUES (102)');
 CREATE TABLE log (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tag text);
 SELECT rowbranch.enable('log');
 CREATE FUNCTION write_down() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO alter_on_a_branch.log (tag) VALUES (tg_tag); END $$;
@@ -128,6 +129,7 @@ SET rowbranch.branch = 'b';
 \set VERBOSITY default
 ALTER TABLE outside ADD COLUMN moved text DEFAULT set_config('rowbranch.branch', 'main', left(random()::text, 0) <> '');
 \set VERBOSITY terse
+ALTER TABLE outside ADD COLUMN moved text DEFAULT set_config('rowbranch.branch', 'noon', left(random()::text, 0) <> '');
 ALTER TABLE outside ADD COLUMN moved text DEFAULT set_config('rowbranch.branch', 'main', left(random()::text, 0) = '');
 SHOW rowbranch.branch;
 

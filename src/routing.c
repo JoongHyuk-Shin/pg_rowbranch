@@ -3549,7 +3549,7 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 	if (moves_under_way != NIL)
 		refuse_rows_of_branches_under_a_move(query_desc->plannedstmt);
 	refuse_snapshot_older_than_the_rows(query_desc);
-	if (is_on_main_for_a_statement)
+	if (is_on_main_for_a_statement && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)
 		refuse_writes_on_main_for_a_statement(query_desc->plannedstmt);
 	if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))
 	{

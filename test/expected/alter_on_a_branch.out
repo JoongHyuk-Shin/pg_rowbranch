@@ -238,6 +238,7 @@ ALTER TABLE outside ADD COLUMN copied text DEFAULT runs('COPY parent FROM PROGRA
 ERROR:  "parent" cannot be written inside an ALTER TABLE from a session on a branch
 ALTER TABLE outside ADD COLUMN emptied text DEFAULT runs('TRUNCATE parent');
 ERROR:  "parent" cannot be written inside an ALTER TABLE from a session on a branch
+ALTER TABLE outside ADD COLUMN explained text DEFAULT runs('EXPLAIN INSERT INTO parent VALUES (102)');
 CREATE TABLE log (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tag text);
 SELECT rowbranch.enable('log');
  enable 
@@ -276,6 +277,8 @@ ALTER TABLE outside ADD COLUMN moved text DEFAULT set_config('rowbranch.branch',
 ERROR:  rowbranch.branch cannot be set for the session inside an ALTER TABLE from a session on branch "b"
 HINT:  Use SET LOCAL, or a SET clause of the function.
 \set VERBOSITY terse
+ALTER TABLE outside ADD COLUMN moved text DEFAULT set_config('rowbranch.branch', 'noon', left(random()::text, 0) <> '');
+ERROR:  rowbranch.branch cannot be set for the session inside an ALTER TABLE from a session on branch "b"
 ALTER TABLE outside ADD COLUMN moved text DEFAULT set_config('rowbranch.branch', 'main', left(random()::text, 0) = '');
 SHOW rowbranch.branch;
  rowbranch.branch 

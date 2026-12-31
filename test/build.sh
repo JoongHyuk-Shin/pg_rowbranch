@@ -5186,10 +5186,12 @@ BEGIN
     OLD='if (MyProc->vxid.lxid != left.transaction)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   branch_changed_for_the_session_inside_an_alter_table)
     OLD='if (branch == NULL || strcmp(branch, left.name) != 0)' NEW='if (false && branch == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  another_branch_chosen_for_the_session_inside_an_alter_table)
+    OLD='if (branch == NULL || strcmp(branch, left.name) != 0)' NEW='if (branch == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   main_written_inside_an_alter_table)
-    OLD='	if (is_on_main_for_a_statement)
-		refuse_writes_on_main' NEW='	if (false)
-		refuse_writes_on_main' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='if (is_on_main_for_a_statement && ' NEW='if (false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  explained_write_refused_inside_an_alter_table)
+    OLD='if (is_on_main_for_a_statement && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)' NEW='if (is_on_main_for_a_statement)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   main_copied_into_inside_an_alter_table)
     OLD='if (rowbranch_is_on_main_for_a_statement() && copy->is_from' NEW='if (false && copy->is_from' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   main_truncated_inside_an_alter_table)
