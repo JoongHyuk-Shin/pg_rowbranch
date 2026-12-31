@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `rowbranch.conflicts_from(text)`, which lists the rows in conflict before such a merge, and `rowbranch.resolve(text, regclass, jsonb, text)`, which decides one of them for one side or the other. Given the two rows as they were listed as well, it raises `RB412` when they are not the rows of now.
 - `rowbranch.create_tag(text)`, `rowbranch.drop_tag(text)` and `rowbranch.tags()`: a tag names what `main` holds at that moment, and a session that sets `rowbranch.branch` to it goes on reading that.
 - `rowbranch.history(regclass, jsonb)`, which shows a row as each tag saw it and as it is now.
+- `rowbranch.prune(regclass)` and `rowbranch.prune()`, which delete the versions of rows that no branch and no tag reads any more.
 - `rowbranch.set_merge_rule(regclass, name, text)`, which takes a column such as `updated_at` out of conflicts, and `rowbranch.merge_rules()`, which lists such columns.
 - `rowbranch.conflicts(text)` returns the columns that clash in `columns`.
 

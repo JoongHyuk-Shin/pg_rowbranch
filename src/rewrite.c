@@ -32,6 +32,7 @@
 #include "parser/parse_relation.h"
 #include "parser/parse_type.h"
 #include "storage/lmgr.h"
+#include "storage/procarray.h"
 #include "tcop/utility.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
@@ -52,6 +53,7 @@
 #define COL_DIED_XID 2
 #define COL_DIED_SEQ 3
 #define COL_ABSENT 4
+#define ANY_LAYER (-1)
 
 typedef struct PlaceRead
 {
@@ -153,6 +155,7 @@ static void put_back(Rewrite *rewrite, const Beside *beside, Relation relation, 
 static void assume_that_keys_differ(Oid table_oid);
 static void alter_beside(Rewrite *rewrite, Oid beside_oid, const char *name, List *commands);
 static Oid	relation_beside(const Beside *beside, Oid table_oid);
+static Reader *reader_of_the_pins_that_are_gone(void);
 
 void
 rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_string)
@@ -1113,6 +1116,95 @@ leave_what_is_read(Rewrite *rewrite, const Beside *beside, Relation relation, Li
 	return aside;
 }
 
+Snapshot
+rowbranch_snapshot_ahead_of_the_pins(TransactionId *seen_by_every_pin)
+{
+	LOCKTAG		whoever_takes_a_pin;
+	Snapshot	ahead_of_the_pins;
+
+	CommandCounterIncrement();
+	ahead_of_the_pins = RegisterSnapshot(GetLatestSnapshot());
+	*seen_by_every_pin = rowbranch_is_a_pin_reserved() ? GetOldestNonRemovableTransactionId(NULL) : InvalidTransactionId;
+	SET_LOCKTAG_RELATION(whoever_takes_a_pin, MyDatabaseId, get_relname_relid("branch_list", get_namespace_oid("rowbranch", false)));
+	WaitForLockers(whoever_takes_a_pin, ShareLock, false);
+	return ahead_of_the_pins;
+}
+
+uint64
+rowbranch_delete_what_is_not_read(Oid table_oid, Snapshot ahead_of_the_pins, TransactionId seen_by_every_pin)
+{
+	FullTransactionId of_this_transaction = GetTopFullTransactionIdIfAny();
+	List	   *readers = readers_of_the_branches(table_oid);
+	uint64		deleted = 0;
+
+	readers = lappend(readers, reader_of_the_pins_that_are_gone());
+	for (int nth = 0; nth < lengthof(relations_beside); nth++)
+	{
+		const Beside *beside = &relations_beside[nth];
+		Relation	relation;
+		TableScanDesc scan;
+		HeapTuple	row;
+
+		if (!beside->keeps_the_past)
+			continue;
+		relation = table_open(relation_beside(beside, table_oid), RowExclusiveLock);
+		scan = table_beginscan(relation, ahead_of_the_pins, 0, NULL);
+		while ((row = heap_getnext(scan, ForwardScanDirection)) != NULL)
+		{
+			TupleDesc	columns = RelationGetDescr(relation);
+			bool		is_null;
+
+			CHECK_FOR_INTERRUPTS();
+			if (is_read(beside, row, columns, readers))
+			{
+				Assert(!rowbranch_no_pin_can_need(DatumGetInt64(heap_getattr(row, COL_BORN_SEQ + 1, columns, &is_null))));
+				continue;
+			}
+			if (TransactionIdIsValid(seen_by_every_pin) && !TransactionIdPrecedes(HeapTupleHeaderGetXmin(row->t_data), seen_by_every_pin))
+				continue;
+			if (FullTransactionIdEquals(DatumGetFullTransactionId(heap_getattr(row, COL_DIED_XID + 1, columns, &is_null)), of_this_transaction))
+				continue;
+			if (rowbranch_delete_record(relation, &row->t_self, ahead_of_the_pins))
+				deleted++;
+		}
+		table_endscan(scan);
+		table_close(relation, NoLock);
+	}
+	return deleted;
+}
+
+static Reader *
+reader_of_the_pins_that_are_gone(void)
+{
+	Reader	   *reader = palloc0(sizeof(Reader));
+	Relation	pins = table_open(get_relname_relid("pins", get_namespace_oid("rowbranch", false)), AccessShareLock);
+	TupleDesc	columns = RelationGetDescr(pins);
+	TransactionId seen_by_all = GetOldestNonRemovableTransactionId(pins);
+	TableScanDesc scan = table_beginscan(pins, SnapshotAny, 0, NULL);
+	HeapTuple	pin;
+
+	reader->layer = ANY_LAYER;
+	while ((pin = heap_getnext(scan, ForwardScanDirection)) != NULL)
+	{
+		uint16		infomask = pin->t_data->t_infomask;
+		PlaceRead  *place;
+		bool		is_null;
+
+		if ((infomask & HEAP_XMAX_INVALID) || HEAP_XMAX_IS_LOCKED_ONLY(infomask) ||
+			TransactionIdPrecedes(HeapTupleHeaderGetUpdateXid(pin->t_data), seen_by_all))
+			continue;
+		place = palloc0(sizeof(PlaceRead));
+		place->layer = ANY_LAYER;
+		place->pin.seq = DatumGetInt64(heap_getattr(pin, 1, columns, &is_null));
+		place->pin.snapshot = PointerGetDatum(PG_DETOAST_DATUM_COPY(heap_getattr(pin, 2, columns, &is_null)));
+		place->pin.xid = DatumGetFullTransactionId(heap_getattr(pin, 3, columns, &is_null));
+		reader->places = lappend(reader->places, place);
+	}
+	table_endscan(scan);
+	table_close(pins, AccessShareLock);
+	return reader;
+}
+
 static bool
 tells_of_no_row(const Beside *beside, HeapTuple row, TupleDesc columns)
 {
@@ -1135,7 +1227,7 @@ is_read(const Beside *beside, HeapTuple row, TupleDesc columns, List *readers)
 			return true;
 		foreach_ptr(PlaceRead, place, reader->places)
 		{
-			if (place->layer == layer &&
+			if ((place->layer == layer || place->layer == ANY_LAYER) &&
 				(!beside->keeps_the_past ||
 				 (rowbranch_is_after_the_pin(row, columns, COL_DIED_SEQ + 1, COL_DIED_XID + 1, &place->pin) &&
 				  !rowbranch_is_after_the_pin(row, columns, COL_BORN_SEQ + 1, COL_BORN_XID + 1, &place->pin))))

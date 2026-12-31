@@ -222,11 +222,17 @@ load_newest_pin_seq(DatabasePins *pins)
 bool
 rowbranch_no_pin_can_need(int64 born_seq)
 {
+	if (rowbranch_is_a_pin_reserved())
+		return false;
+	return born_seq > newest_pin_seq(pins_of_this_database());
+}
+
+bool
+rowbranch_is_a_pin_reserved(void)
+{
 	DatabasePins *pins = pins_of_this_database();
 
-	if (pg_atomic_read_membarrier_u32(&pins->pins_being_taken) != 0)
-		return false;
-	return born_seq > newest_pin_seq(pins);
+	return pg_atomic_read_membarrier_u32(&pins->pins_being_taken) != 0;
 }
 
 int64

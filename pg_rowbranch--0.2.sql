@@ -2170,6 +2170,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
      ORDER BY b.pin
 $$;
 
+CREATE FUNCTION rowbranch.prune(tbl regclass) RETURNS bigint
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_prune';
+
+CREATE FUNCTION rowbranch.prune() RETURNS bigint
+LANGUAGE c AS 'MODULE_PATHNAME', 'rowbranch_prune_every_table';
+
 CREATE FUNCTION rowbranch.history(tbl regclass, pk jsonb) RETURNS TABLE (tag text, taken_at timestamptz, taken_by name, row_seen jsonb)
 LANGUAGE c STABLE AS 'MODULE_PATHNAME', 'rowbranch_rows_of_body';
 

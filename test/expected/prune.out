@@ -1,0 +1,306 @@
+\set VERBOSITY terse
+\set SHOW_CONTEXT never
+SELECT current_user AS boot, current_database() AS home \gset
+CREATE DATABASE regress_rb_prune;
+\c regress_rb_prune :boot
+CREATE EXTENSION pg_rowbranch;
+CREATE ROLE regress_rb_keeper;
+CREATE ROLE regress_rb_stranger;
+CREATE FUNCTION kept(tbl regclass) RETURNS TABLE (of_main bigint, of_branches bigint) LANGUAGE plpgsql AS $$
+BEGIN
+    RETURN QUERY EXECUTE (SELECT format('SELECT (SELECT count(*) FROM %s), (SELECT count(*) FROM %s)', history, layer_history) FROM rowbranch.enabled WHERE relid = tbl);
+END
+$$;
+\echo == rows that passed through a table without branches
+== rows that passed through a table without branches
+CREATE TABLE job (id integer PRIMARY KEY, body text);
+SELECT rowbranch.enable('job');
+ enable 
+--------
+ 
+(1 row)
+
+INSERT INTO job SELECT g, 'work' FROM generate_series(1, 1000) g;
+DELETE FROM job WHERE id > 3;
+SELECT * FROM kept('job');
+ of_main | of_branches 
+---------+-------------
+    1997 |           0
+(1 row)
+
+SELECT rowbranch.prune('job');
+ prune 
+-------
+  1997
+(1 row)
+
+SELECT * FROM kept('job');
+ of_main | of_branches 
+---------+-------------
+       0 |           0
+(1 row)
+
+SELECT rowbranch.prune('job');
+ prune 
+-------
+     0
+(1 row)
+
+SELECT count(*) FROM job;
+ count 
+-------
+     3
+(1 row)
+
+UPDATE job SET body = body;
+SELECT rowbranch.prune('job') AS once, rowbranch.prune('job') AS once_more;
+ once | once_more 
+------+-----------
+    3 |         0
+(1 row)
+
+\echo == a transaction that writes, prunes and makes a tag
+== a transaction that writes, prunes and makes a tag
+BEGIN;
+UPDATE job SET body = 'open' WHERE id = 3;
+INSERT INTO job VALUES (4, 'added');
+SELECT rowbranch.prune('job');
+ prune 
+-------
+     0
+(1 row)
+
+SELECT rowbranch.create_tag('inside');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE job SET body = 'open no more' WHERE id = 3;
+DELETE FROM job WHERE id = 4;
+COMMIT;
+SET rowbranch.branch = 'inside';
+SELECT * FROM job ORDER BY id;
+ id | body  
+----+-------
+  1 | work
+  2 | work
+  3 | open
+  4 | added
+(4 rows)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_tag('inside');
+ drop_tag 
+----------
+ 
+(1 row)
+
+\echo == what a tag and a branch read stays, and what history() shows
+== what a tag and a branch read stays, and what history() shows
+SELECT rowbranch.create_tag('monday');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE job SET body = 'done on tuesday' WHERE id = 1;
+SELECT rowbranch.create_tag('tuesday');
+ create_tag 
+------------
+ 
+(1 row)
+
+UPDATE job SET body = 'done on wednesday' WHERE id = 1;
+SELECT rowbranch.create_branch('fix');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE job SET body = 'done on thursday' WHERE id = 1;
+SET rowbranch.branch = 'fix';
+UPDATE job SET body = 'fixed' WHERE id = 2;
+UPDATE job SET body = 'fixed again' WHERE id = 2;
+SELECT tag, row_seen FROM rowbranch.history('job', '{"id": 1}');
+   tag   |               row_seen                
+---------+---------------------------------------
+ monday  | {"id": 1, "body": "work"}
+ tuesday | {"id": 1, "body": "done on tuesday"}
+         | {"id": 1, "body": "done on thursday"}
+(3 rows)
+
+SELECT rowbranch.drop_tag('tuesday');
+ drop_tag 
+----------
+ 
+(1 row)
+
+SELECT * FROM kept('job');
+ of_main | of_branches 
+---------+-------------
+       7 |           2
+(1 row)
+
+SELECT rowbranch.prune('job');
+ prune 
+-------
+     7
+(1 row)
+
+SELECT * FROM kept('job');
+ of_main | of_branches 
+---------+-------------
+       2 |           0
+(1 row)
+
+SELECT tag, row_seen FROM rowbranch.history('job', '{"id": 1}');
+  tag   |               row_seen                
+--------+---------------------------------------
+ monday | {"id": 1, "body": "work"}
+        | {"id": 1, "body": "done on thursday"}
+(2 rows)
+
+SELECT * FROM job ORDER BY id;
+ id |       body        
+----+-------------------
+  1 | done on wednesday
+  2 | fixed again
+  3 | open no more
+(3 rows)
+
+RESET rowbranch.branch;
+SELECT pk, op, old_row, new_row FROM rowbranch.diff('fix');
+    pk     |   op   |          old_row          |             new_row              
+-----------+--------+---------------------------+----------------------------------
+ {"id": 2} | update | {"id": 2, "body": "work"} | {"id": 2, "body": "fixed again"}
+(1 row)
+
+\echo == a plan made while the history is empty, and kept while it grows
+== a plan made while the history is empty, and kept while it grows
+SELECT rowbranch.drop_branch('fix'), rowbranch.drop_tag('monday');
+ drop_branch | drop_tag 
+-------------+----------
+             | 
+(1 row)
+
+CREATE TABLE stock (id integer PRIMARY KEY, amount integer);
+INSERT INTO stock SELECT g, 0 FROM generate_series(1, 5000) g;
+SELECT rowbranch.enable('stock');
+ enable 
+--------
+ 
+(1 row)
+
+UPDATE stock SET amount = 1;
+SELECT rowbranch.prune('stock');
+ prune 
+-------
+  5000
+(1 row)
+
+VACUUM ANALYZE;
+SELECT rowbranch.create_branch('counting');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'counting';
+PREPARE amounts AS SELECT count(*), sum(amount) FROM stock;
+DO $$
+DECLARE
+    line text;
+    compares_every_pair boolean := false;
+BEGIN
+    FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) EXECUTE amounts' LOOP
+        compares_every_pair := compares_every_pair OR line LIKE '%Join Filter:%';
+    END LOOP;
+    RAISE NOTICE 'compares every row of the table with every version: %', compares_every_pair;
+END
+$$;
+NOTICE:  compares every row of the table with every version: f
+RESET rowbranch.branch;
+UPDATE stock SET amount = 2;
+SET rowbranch.branch = 'counting';
+EXECUTE amounts;
+ count | sum  
+-------+------
+  5000 | 5000
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('counting');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE stock;
+\echo == who may prune, and whose rows
+== who may prune, and whose rows
+CREATE TABLE note (id integer PRIMARY KEY, body text);
+INSERT INTO note VALUES (1, 'one'), (2, 'two');
+ALTER TABLE note OWNER TO regress_rb_keeper;
+GRANT ALL ON note TO regress_rb_stranger;
+SELECT rowbranch.enable('note');
+ enable 
+--------
+ 
+(1 row)
+
+UPDATE note SET body = 'changed';
+DELETE FROM job WHERE id = 2;
+UPDATE job SET body = 'passing' WHERE id = 1;
+UPDATE job SET body = 'passed' WHERE id = 1;
+ALTER TABLE note ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_keeper, regress_rb_stranger;
+SET ROLE regress_rb_stranger;
+SELECT rowbranch.prune('note');
+ERROR:  must be owner of table note
+SELECT rowbranch.prune();
+ prune 
+-------
+     0
+(1 row)
+
+SET ROLE regress_rb_keeper;
+SELECT count(*) FROM note;
+ count 
+-------
+     0
+(1 row)
+
+SELECT rowbranch.prune();
+ prune 
+-------
+     2
+(1 row)
+
+RESET ROLE;
+SELECT * FROM kept('note'), kept('job') AS job(job_of_main, job_of_branches);
+ of_main | of_branches | job_of_main | job_of_branches 
+---------+-------------+-------------+-----------------
+       0 |           0 |           5 |               0
+(1 row)
+
+SELECT rowbranch.prune();
+ prune 
+-------
+     5
+(1 row)
+
+\echo == where it is refused
+== where it is refused
+CREATE TABLE plain (id integer PRIMARY KEY);
+SELECT rowbranch.prune('plain');
+ERROR:  table plain is not enabled for branching
+SELECT rowbranch.prune(NULL);
+ERROR:  relation with OID 0 does not exist
+BEGIN READ ONLY;
+SELECT rowbranch.prune('note');
+ERROR:  cannot execute rowbranch.prune() in a read-only transaction
+ROLLBACK;
+\c :home :boot
+DROP DATABASE regress_rb_prune;
+DROP ROLE regress_rb_keeper, regress_rb_stranger;

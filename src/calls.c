@@ -293,7 +293,10 @@ rowbranch_delete_rows_of(PG_FUNCTION_ARGS)
 		CHECK_FOR_INTERRUPTS();
 		if (leaves_some && FullTransactionIdEquals(DatumGetFullTransactionId(heap_getattr(row, died_xid, RelationGetDescr(beside), &is_null)), GetTopFullTransactionId()))
 			continue;
-		simple_table_tuple_delete(beside, &row->t_self, GetActiveSnapshot());
+		if (died_xid == InvalidAttrNumber)
+			simple_table_tuple_delete(beside, &row->t_self, GetActiveSnapshot());
+		else
+			(void) rowbranch_delete_record(beside, &row->t_self, GetActiveSnapshot());
 	}
 	systable_endscan(scan);
 	table_close(beside, NoLock);

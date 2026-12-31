@@ -159,6 +159,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('note_rows_without_history',   'extension body only'),
   ('pin_reserve',                 'extension body only'),
   ('pin_state',                   'open to every role'),
+  ('prune',                       'documented call'),
   ('raise_check_of_view',         'open to every role'),
   ('record_history',              'trigger'),
   ('record_truncate',             'trigger'),

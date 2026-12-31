@@ -214,6 +214,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('note_rows_without_history',   'extension body only'),
   ('pin_reserve',                 'extension body only'),
   ('pin_state',                   'open to every role'),
+  ('prune',                       'documented call'),
   ('raise_check_of_view',         'open to every role'),
   ('record_history',              'trigger'),
   ('record_truncate',             'trigger'),
@@ -319,6 +320,8 @@ SELECT listed.proname, listed.args, kind.kind
  note_rows_without_history           |                                                                                                                                       | extension body only
  pin_reserve                         |                                                                                                                                       | extension body only
  pin_state                           | OUT newest_pin_seq bigint, OUT pins_being_taken integer                                                                               | open to every role
+ prune                               |                                                                                                                                       | documented call
+ prune                               | tbl regclass                                                                                                                          | documented call
  raise_check_of_view                 | view_name text                                                                                                                        | open to every role
  record_history                      |                                                                                                                                       | trigger
  record_truncate                     |                                                                                                                                       | trigger
@@ -349,7 +352,7 @@ SELECT listed.proname, listed.args, kind.kind
  take_pin                            |                                                                                                                                       | extension body only
  take_pin_of_a_tag                   | OUT pin bigint, OUT tables_enabled oid[]                                                                                              | extension body only
  unbind_from_table                   | beside regclass                                                                                                                       | extension body only
-(102 rows)
+(104 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

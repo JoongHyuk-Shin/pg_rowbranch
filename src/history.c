@@ -87,6 +87,8 @@ pg_noreturn static void refuse_key_column(Relation source, int column);
 static void close_recording(Recording *recording);
 static void leave_recording(Recording *recording);
 static void record_superseded_version(Recording *recording, Relation source, HeapTuple superseded, bool was_absent);
+static bool is_being_deleted(TupleTableSlot *trailing);
+static bool put_over(Relation history, ItemPointer trailing, TupleTableSlot *record, TU_UpdateIndexes *update_indexes);
 static bool has_columns_of(Relation history, Relation source);
 static int	key_columns_of(Relation key_index);
 static bool find_trailing_record(Recording *recording, Relation source, HeapTuple source_tuple);
@@ -482,6 +484,7 @@ record_superseded_version(Recording *recording, Relation source, HeapTuple super
 	bool		is_own_version = is_of_this_transaction &&
 		!rowbranch_this_transaction_enabled_after(RelationGetRelid(source), HeapTupleHeaderGetCmin(superseded->t_data));
 	bool		overwrite_trailing = false;
+	TU_UpdateIndexes update_indexes = TU_None;
 	bool		is_null;
 
 	CHECK_FOR_INTERRUPTS();
@@ -510,6 +513,7 @@ record_superseded_version(Recording *recording, Relation source, HeapTuple super
 			born_xid = trailing_died_xid;
 			born_seq = trailing_died_seq;
 			overwrite_trailing = rowbranch_no_pin_can_need(DatumGetInt64(slot_getattr(trailing, COL_BORN_SEQ + 1, &is_null)));
+			overwrite_trailing &= !is_being_deleted(trailing);
 		}
 	}
 	else if (is_own_version)
@@ -531,16 +535,14 @@ record_superseded_version(Recording *recording, Relation source, HeapTuple super
 			record->tts_isnull[FIXED_COLUMNS + column] = true;
 	}
 	ExecStoreVirtualTuple(record);
-	if (overwrite_trailing && has_published_updates(history))
+	if (overwrite_trailing)
 	{
-		simple_table_tuple_delete(history, &trailing->tts_tid, GetActiveSnapshot());
-		overwrite_trailing = false;
+		bool		is_published = has_published_updates(history);
+
+		overwrite_trailing = put_over(history, &trailing->tts_tid, is_published ? NULL : record, &update_indexes) && !is_published;
 	}
 	if (overwrite_trailing)
 	{
-		TU_UpdateIndexes update_indexes;
-
-		simple_table_tuple_update(history, &trailing->tts_tid, record, GetActiveSnapshot(), &update_indexes);
 		if (update_indexes != TU_None && history_info->ri_NumIndices > 0)
 			ExecInsertIndexTuples(history_info, record, recording->estate, true, false, NULL, NIL,
 								  update_indexes == TU_Summarizing);
@@ -552,6 +554,36 @@ record_superseded_version(Recording *recording, Relation source, HeapTuple super
 			ExecInsertIndexTuples(history_info, record, recording->estate, false, false, NULL, NIL, false);
 	}
 	ResetPerTupleExprContext(recording->estate);
+}
+
+static bool
+is_being_deleted(TupleTableSlot *trailing)
+{
+	bool		is_copy;
+
+	return (ExecFetchSlotHeapTuple(trailing, false, &is_copy)->t_data->t_infomask & HEAP_XMAX_INVALID) == 0;
+}
+
+static bool
+put_over(Relation history, ItemPointer trailing, TupleTableSlot *record, TU_UpdateIndexes *update_indexes)
+{
+	TM_FailureData unused;
+	LockTupleMode lock_mode;
+	TM_Result	put = record == NULL ?
+		table_tuple_delete(history, trailing, GetCurrentCommandId(true), GetActiveSnapshot(), InvalidSnapshot, true, &unused, false) :
+		table_tuple_update(history, trailing, record, GetCurrentCommandId(true), GetActiveSnapshot(), InvalidSnapshot, true, &unused, &lock_mode, update_indexes);
+
+	if (put != TM_Ok && put != TM_Deleted)
+		elog(ERROR, "unexpected result %d for a record of \"%s\"", put, RelationGetRelationName(history));
+	return put == TM_Ok;
+}
+
+bool
+rowbranch_delete_record(Relation history, ItemPointer place, Snapshot now)
+{
+	TM_FailureData unused;
+
+	return table_tuple_delete(history, place, GetCurrentCommandId(true), now, InvalidSnapshot, false, &unused, false) == TM_Ok;
 }
 
 static bool

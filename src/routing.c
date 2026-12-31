@@ -3750,7 +3750,7 @@ plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparen
 {
 	if (previous_get_relation_info_hook)
 		previous_get_relation_info_hook(root, relation_oid, inhparent, rel);
-	if (rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST || !is_layer(relation_oid))
+	if (rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))
 		return;
 	if (rel->pages > 0)
 		rel->tuples = rint(rel->tuples * LAYER_PAGES_PLANNED_AT_LEAST / rel->pages);
