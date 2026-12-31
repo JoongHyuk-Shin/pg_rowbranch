@@ -1344,9 +1344,9 @@ SELECT tried('UPDATE sailor SET berth = 20; ' || :'hands_over' || 'UPDATE sailor
 SELECT tried(:'gives_it_to_bob', :'points_at_the_new_one', 'main', :'of_port', 'merge(''port'')') AS handed_to_two_rows,
        tried(:'gives_it_to_bob' || 'UPDATE berth SET number = 31 WHERE id = 3', :'points_at_the_new_one', 'main', 'resolve(''port'', ''berth'', ''{"id": 3}'', ''mine'')', :'of_port') AS handed_to_two_rows_and_kept,
        tried('DELETE FROM sailor; ' || :'hands_over', :'points_at_the_new_one', 'main', :'of_port', 'merge(''port'')') AS handed_to_one_row;
-                               handed_to_two_rows                               | handed_to_two_rows_and_kept | handed_to_one_row 
---------------------------------------------------------------------------------+-----------------------------+-------------------
- 23503, 23505 duplicate key value violates unique constraint "berth_number_key" | none, 23503                 | cy, cy
+                             handed_to_two_rows                              | handed_to_two_rows_and_kept | handed_to_one_row 
+-----------------------------------------------------------------------------+-----------------------------+-------------------
+ 23503, RB409 branch "port" changed rows that its parent changed differently | none, 23503                 | cy, cy
 (1 row)
 
 SELECT tried(:'gives_it_to_bob', :'points_at_the_new_one' || 'UPDATE berth SET number = 21 WHERE id = 2', 'main', :'of_port', :'bob_of_port') AS holder_moved_with_its_children;
@@ -1518,16 +1518,72 @@ NOTICE:  a function of the type of a key runs as a superuser: t
                    2
 (1 row)
 
-SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('b', 'c', 'd', 'board', 'film', 'game', 'port', 'harbour', 'clock', 'kiln');
+\echo == rows in conflict are told of before a foreign key is asked about the others
+== rows in conflict are told of before a foreign key is asked about the others
+CREATE TABLE tray (id integer PRIMARY KEY, label text);
+CREATE TABLE on_tray (id integer PRIMARY KEY, tray integer REFERENCES tray, note text);
+INSERT INTO tray VALUES (1, 'made'), (2, 'made'), (3, 'made');
+INSERT INTO on_tray VALUES (1, 3, 'made'), (2, 3, 'made');
+SELECT rowbranch.enable('tray'), rowbranch.enable('on_tray'), rowbranch.create_branch('tea');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
+(1 row)
+
+DELETE FROM tray WHERE id = 1;
+UPDATE on_tray SET note = 'main' WHERE id = 2;
+INSERT INTO on_tray VALUES (20, 2, 'main');
+SET rowbranch.branch = 'tea';
+UPDATE tray SET label = 'tea' WHERE id = 1;
+UPDATE on_tray SET tray = 1;
+INSERT INTO on_tray VALUES (10, 1, 'tea');
+DELETE FROM tray WHERE id = 2;
+RESET rowbranch.branch;
+SELECT tbl, pk FROM rowbranch.conflicts('tea');
+ tbl  |    pk     
+------+-----------
+ tray | {"id": 1}
+(1 row)
+
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SELECT rowbranch.merge('tea');
+ERROR:  branch "tea" changed rows that its parent changed differently
+HINT:  rowbranch.conflicts_from('tea') lists them in a session on "main".
+\set VERBOSITY terse
+SELECT rowbranch.resolve('tea', 'tray', '{"id": 1}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.merge('tea');
+ERROR:  update or delete on table "tray" violates foreign key constraint "on_tray_tray_fkey" on table "on_tray"
+DELETE FROM on_tray WHERE id = 20;
+SELECT rowbranch.merge('tea');
+ merge 
+-------
+     5
+(1 row)
+
+SELECT * FROM on_tray ORDER BY id;
+ id | tray | note 
+----+------+------
+  1 |    1 | made
+  2 |    1 | main
+ 10 |    1 | tea
+(3 rows)
+
+SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('b', 'c', 'd', 'board', 'film', 'game', 'port', 'harbour', 'clock', 'kiln', 'tea');
  count 
 -------
-    10
+    11
 (1 row)
 
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'shop'::regnamespace);
  count 
 -------
-    30
+    32
 (1 row)
 
 \echo == a row set aside is listed while the server forgets each table it looked up

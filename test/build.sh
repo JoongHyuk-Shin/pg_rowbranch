@@ -1116,11 +1116,11 @@ case "$mutation" in
     sed -i "s/format('rowbranch.same_key(rb_inherited.%1.I, rb_row.%1.I)', a.attname)/format('rb_inherited.%1\$I = rb_row.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
     grep -c "format('rb_inherited.%1.I = rb_row.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
   merged_deletes_compared_by_a_bare_operator)
-    sed -i "s/^            mark, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1.I, c.%1.I)', ' AND '), is_the_row_answered_about);\$/            mark, tbl, rowbranch.key_list(tbl, 'm.%1\$I = c.%1\$I', ' AND '), is_the_row_answered_about);/" pg_rowbranch--0.2.sql
-    grep -c "^            mark, tbl, rowbranch.key_list(tbl, 'm.%1.I = c.%1.I', ' AND '), is_the_row_answered_about);\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/^            mark, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1.I, c.%1.I)', ' AND '), is_the_row_answered_about, if_nothing_clashes);\$/            mark, tbl, rowbranch.key_list(tbl, 'm.%1\$I = c.%1\$I', ' AND '), is_the_row_answered_about, if_nothing_clashes);/" pg_rowbranch--0.2.sql
+    grep -c "^            mark, tbl, rowbranch.key_list(tbl, 'm.%1.I = c.%1.I', ' AND '), is_the_row_answered_about, if_nothing_clashes);\$" pg_rowbranch--0.2.sql ;;
   merged_updates_compared_by_a_bare_operator)
-    sed -i "s/^            mark, tbl, assignments, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1.I, c.%1.I)', ' AND '), is_the_row_answered_about);\$/            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1\$I = c.%1\$I', ' AND '), is_the_row_answered_about);/" pg_rowbranch--0.2.sql
-    grep -c "^            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1.I = c.%1.I', ' AND '), is_the_row_answered_about);\$" pg_rowbranch--0.2.sql ;;
+    sed -i "s/^            mark, tbl, assignments, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1.I, c.%1.I)', ' AND '), is_the_row_answered_about, if_nothing_clashes);\$/            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1\$I = c.%1\$I', ' AND '), is_the_row_answered_about, if_nothing_clashes);/" pg_rowbranch--0.2.sql
+    grep -c "^            mark, tbl, assignments, rowbranch.key_list(tbl, 'm.%1.I = c.%1.I', ' AND '), is_the_row_answered_about, if_nothing_clashes);\$" pg_rowbranch--0.2.sql ;;
   parent_rows_compared_by_a_bare_operator)
     sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(rb_parent.%1.I, ' || changed_alias || '.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'rb_parent.%1\$I = ' || changed_alias || '.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
     grep -c "rowbranch.key_list(tbl, 'rb_parent.%1.I = ' || changed_alias || '.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
@@ -7301,6 +7301,8 @@ BEGIN
     OLD='if (is_own_version && !rowbranch_this_transaction_pinned_after(0))' NEW='if (is_own_version)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   table_changed_by_a_function_while_another_is_followed)
     OLD='	if (another_statement_ended)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  rows_merged_beside_rows_in_conflict)
+    in_function merge_sql "' AND (SELECT clashing FROM asked) = 0'" "''" ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

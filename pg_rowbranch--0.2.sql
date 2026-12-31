@@ -3482,13 +3482,14 @@ BEGIN
         kept_along := kept_along || along.kept;
         changes_left_out := changes_left_out + rowbranch.count_changes_left_out(along.relid, along.kept, caller);
     END LOOP;
-    SELECT 'WITH ' || string_agg(rowbranch.merge_sql(e.relid, answered.changes, e.relid::oid, needed.deletes, needed.inserts, needed.updated), ', ' ORDER BY e.relid)
-           || format(' SELECT %s, %s, %s, %s, %s',
+    SELECT 'WITH ' || string_agg(format('c_%s AS MATERIALIZED (%s)', e.relid::oid, answered.changes), ', ' ORDER BY e.relid)
+           || format(', asked AS MATERIALIZED (SELECT count(*) AS clashing FROM (%s) c)', string_agg(format('SELECT 1 FROM c_%s WHERE rb_answer = ''clashing''', e.relid::oid), ' UNION ALL '))
+           || string_agg(', ' || rowbranch.merge_sql(e.relid, e.relid::oid, needed.deletes, needed.inserts, needed.updated), '' ORDER BY e.relid)
+           || format(' SELECT %s, %s, %s, %s, (SELECT clashing FROM asked)',
                      string_agg(format('(SELECT count(*) FROM c_%s c WHERE c.rb_answer <> ''hidden'')', e.relid::oid), ' + '),
                      string_agg(format('(SELECT count(*) FROM c_%s c WHERE c.rb_answer = ''written'')', e.relid::oid), ' + '),
                      string_agg(format('(SELECT count(*) FROM d_%1$s) + (SELECT count(*) FROM u_%1$s) + (SELECT count(*) FROM v_%1$s) + (SELECT count(*) FROM i_%1$s)', e.relid::oid), ' + '),
-                     string_agg(format('(SELECT count(*) FROM c_%s c WHERE %s)', e.relid::oid, rowbranch.changes_identity_sql(e.relid)), ' + '),
-                     string_agg(format('(SELECT count(*) FROM c_%s c WHERE c.rb_answer = ''clashing'')', e.relid::oid), ' + ')),
+                     string_agg(format('(SELECT count(*) FROM c_%s c WHERE %s)', e.relid::oid, rowbranch.changes_identity_sql(e.relid)), ' + ')),
            CASE WHEN asks_policies
                 THEN format('SELECT count(*) FILTER (WHERE rb_answer = ''clashing''), min(rb_tbl) FILTER (WHERE rb_answer = ''forbidden'') FROM (%s) rb_asked',
                             string_agg(format('SELECT %s::oid AS rb_tbl, c.rb_answer FROM (%s) c', e.relid::oid, answered.changes), ' UNION ALL ')) END,
@@ -4831,7 +4832,7 @@ LANGUAGE sql STABLE AS $$
         rows_beside_the_parent, rowbranch.is_apart_by_rule_alone_sql(tbl), rowbranch.keeps_by_rule_sql(tbl, '(y.rb_parent).%I', '(y.rb_was).%I', '(y.rb_now).%I'))
 $$;
 
-CREATE FUNCTION rowbranch.merge_sql(tbl regclass, changes text, mark oid, deletes boolean, inserts boolean, updated text[]) RETURNS text
+CREATE FUNCTION rowbranch.merge_sql(tbl regclass, mark oid, deletes boolean, inserts boolean, updated text[]) RETURNS text
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     assignments text := rowbranch.column_list(tbl, '%1$I = (c.rb_now).%1$I', 'updated', updated);
@@ -4844,34 +4845,35 @@ DECLARE
     is_the_row_answered_about text := format('ROW(%s)::record OPERATOR(pg_catalog.*=) ROW(%s)::record', rowbranch.column_list(tbl, 'm.%I', 'compared'),
                                              rowbranch.column_list(tbl, '(c.rb_parent).%I', 'compared'));
     skips_taken_keys text := format(' ON CONFLICT (%s) DO NOTHING', rowbranch.key_list(tbl, '%I', ', '));
+    if_nothing_clashes constant text := ' AND (SELECT clashing FROM asked) = 0';
 BEGIN
     IF (SELECT i.indisexclusion FROM pg_index i WHERE i.indrelid = tbl AND i.indisprimary) THEN
         skips_taken_keys := '';
     END IF;
     IF deletes THEN
         delete_arm := format(
-            'DELETE FROM %2$s m USING c_%1$s c WHERE %3$s AND c.rb_gone AND (c.rb_parent_is_base OR c.rb_only_branch) AND %4$s RETURNING 1',
-            mark, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1$I, c.%1$I)', ' AND '), is_the_row_answered_about);
+            'DELETE FROM %2$s m USING c_%1$s c WHERE %3$s AND c.rb_gone AND (c.rb_parent_is_base OR c.rb_only_branch) AND %4$s%5$s RETURNING 1',
+            mark, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1$I, c.%1$I)', ' AND '), is_the_row_answered_about, if_nothing_clashes);
     END IF;
     IF assignments IS NOT NULL THEN
         update_arm := format(
             'UPDATE %2$s m SET %3$s FROM c_%1$s c WHERE %4$s AND NOT c.rb_gone AND c.rb_parent_is_base AND %5$s'
-            ' AND (SELECT count(*) FROM d_%1$s) >= 0 RETURNING 1',
-            mark, tbl, assignments, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1$I, c.%1$I)', ' AND '), is_the_row_answered_about);
+            ' AND (SELECT count(*) FROM d_%1$s) >= 0%6$s RETURNING 1',
+            mark, tbl, assignments, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1$I, c.%1$I)', ' AND '), is_the_row_answered_about, if_nothing_clashes);
         combine_arm := format(
             'UPDATE %2$s m SET %3$s FROM c_%1$s c WHERE %4$s AND NOT c.rb_gone AND NOT c.rb_parent_is_base AND c.rb_answer = ''written'' AND %5$s'
-            ' AND (SELECT count(*) FROM u_%1$s) >= 0 RETURNING 1',
-            mark, tbl, combined_assignments, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1$I, c.%1$I)', ' AND '), is_the_row_answered_about);
+            ' AND (SELECT count(*) FROM u_%1$s) >= 0%6$s RETURNING 1',
+            mark, tbl, combined_assignments, rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1$I, c.%1$I)', ' AND '), is_the_row_answered_about, if_nothing_clashes);
     END IF;
     IF inserts THEN
         insert_arm := format(
             'INSERT INTO %2$s (%3$s) OVERRIDING SYSTEM VALUE SELECT %4$s FROM c_%1$s c WHERE c.rb_new AND c.rb_parent_is_base'
-            ' AND (SELECT count(*) FROM v_%1$s) >= 0%5$s RETURNING 1',
+            ' AND (SELECT count(*) FROM v_%1$s) >= 0%5$s%6$s RETURNING 1',
             mark, tbl, rowbranch.column_list(tbl, '%I', 'written'), rowbranch.column_list(tbl, '(c.rb_now).%I', 'written'),
-            skips_taken_keys);
+            if_nothing_clashes, skips_taken_keys);
     END IF;
-    RETURN format('c_%1$s AS MATERIALIZED (%2$s), d_%1$s AS (%3$s), u_%1$s AS (%4$s), v_%1$s AS (%6$s), i_%1$s AS (%5$s)',
-                  mark, changes, delete_arm, update_arm, insert_arm, combine_arm);
+    RETURN format('d_%1$s AS (%2$s), u_%1$s AS (%3$s), v_%1$s AS (%5$s), i_%1$s AS (%4$s)',
+                  mark, delete_arm, update_arm, insert_arm, combine_arm);
 END
 $$;
 

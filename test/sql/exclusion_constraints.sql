@@ -74,7 +74,7 @@ SET rowbranch.branch = 'under';
 SELECT tried('INSERT INTO booked (id, during) VALUES (12, ''[201,202)'')');
 INSERT INTO booked (id, during) VALUES (12, '[400,410)');
 SET rowbranch.branch = 'beside';
-INSERT INTO booked (id, during) VALUES (13, '[405,406)');
+INSERT INTO booked (id, during) VALUES (70, '[405,406)');
 SET rowbranch.branch = 'under';
 SELECT tried('SELECT rowbranch.merge_from(''beside'')');
 RESET rowbranch.branch;

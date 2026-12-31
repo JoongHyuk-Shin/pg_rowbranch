@@ -279,10 +279,9 @@ In a merge into the branch that the other was made from, a row that only that br
 
 ### Exchanged values that are refused all the same
 
-`merge` and `merge_from` of values exchanged under a unique index can raise `23505`, with nothing written, in four cases where no two rows would hold one value:
+`merge` and `merge_from` of values exchanged under a unique index can raise `23505`, with nothing written, in three cases where no two rows would hold one value:
 
 - Where the call waited for another session that changed one of the rows. Called again, it goes through
-- Where the row that gave its value away is also in conflict, in place of `RB409`. `conflicts` and `conflicts_from` list the row, and the call goes through once `resolve` has decided it
 - On a branch, where a row that only the branch has references an exchanged value with a column of its own primary key and `ON UPDATE CASCADE`
 - Where the referencing table is partitioned by the referencing column and has a unique index on it
 

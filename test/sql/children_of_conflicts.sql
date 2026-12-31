@@ -551,7 +551,33 @@ SELECT rowbranch.merge('kiln');
 RESET ROLE;
 SELECT 2::glaze AS made_by_a_superuser;
 
-SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('b', 'c', 'd', 'board', 'film', 'game', 'port', 'harbour', 'clock', 'kiln');
+\echo == rows in conflict are told of before a foreign key is asked about the others
+CREATE TABLE tray (id integer PRIMARY KEY, label text);
+CREATE TABLE on_tray (id integer PRIMARY KEY, tray integer REFERENCES tray, note text);
+INSERT INTO tray VALUES (1, 'made'), (2, 'made'), (3, 'made');
+INSERT INTO on_tray VALUES (1, 3, 'made'), (2, 3, 'made');
+SELECT rowbranch.enable('tray'), rowbranch.enable('on_tray'), rowbranch.create_branch('tea');
+DELETE FROM tray WHERE id = 1;
+UPDATE on_tray SET note = 'main' WHERE id = 2;
+INSERT INTO on_tray VALUES (20, 2, 'main');
+SET rowbranch.branch = 'tea';
+UPDATE tray SET label = 'tea' WHERE id = 1;
+UPDATE on_tray SET tray = 1;
+INSERT INTO on_tray VALUES (10, 1, 'tea');
+DELETE FROM tray WHERE id = 2;
+RESET rowbranch.branch;
+SELECT tbl, pk FROM rowbranch.conflicts('tea');
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SELECT rowbranch.merge('tea');
+\set VERBOSITY terse
+SELECT rowbranch.resolve('tea', 'tray', '{"id": 1}', 'theirs');
+SELECT rowbranch.merge('tea');
+DELETE FROM on_tray WHERE id = 20;
+SELECT rowbranch.merge('tea');
+SELECT * FROM on_tray ORDER BY id;
+
+SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('b', 'c', 'd', 'board', 'film', 'game', 'port', 'harbour', 'clock', 'kiln', 'tea');
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'shop'::regnamespace);
 
 \echo == a row set aside is listed while the server forgets each table it looked up
