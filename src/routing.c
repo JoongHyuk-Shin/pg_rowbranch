@@ -1015,6 +1015,7 @@ rowbranch_kept_key(PG_FUNCTION_ARGS)
 	type = lookup_type_cache(get_fn_expr_argtype(fcinfo->flinfo, 1), 0);
 	if (!datum_image_eq(PG_GETARG_DATUM(1), PG_GETARG_DATUM(2), type->typbyval, type->typlen))
 	{
+		rowbranch_require_relation(table_oid);
 		refuse_to_move_keys_an_action_follows(table_oid);
 		rowbranch_refuse_to_move_keys_under_triggers(table_oid);
 		ereport(ERROR,

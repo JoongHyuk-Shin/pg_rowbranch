@@ -171,6 +171,8 @@ extern void rowbranch_refuse_write_of_main(char *table_name);
 extern void rowbranch_require_the_preload(void);
 extern char *rowbranch_name_of_the_branch_at(int32 layer);
 extern Oid	rowbranch_owner_of_relation(Oid relation_oid);
+extern void rowbranch_require_relation(Oid relation_oid);
+extern void rowbranch_require_type(Oid type_oid);
 extern void rowbranch_require_storage_table(Oid beside_oid, Oid table_oid, int columns_read);
 extern void rowbranch_require_own_storage_table(Oid beside_oid, Oid table_oid, int columns_read);
 extern Node *rowbranch_only_statement_of(const char *text, NodeTag expected, const char *shown_as);

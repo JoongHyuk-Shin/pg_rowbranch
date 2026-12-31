@@ -578,8 +578,8 @@ case "$mutation" in
     sed -i 's/^\t\tif (truncate->restart_seqs \&\& getOwnedSequences(lfirst_oid(cell)) != NIL)$/\t\tif (false)/' src/copy.c
     grep -c 'if (false)' src/copy.c ;;
   enable_without_asking_whether_the_relation_exists)
-    sed -i '/^require_table_of_the_caller(/,/^}$/s/^\trequire_relation(table_oid);$/\t(void) require_relation;/' src/storage.c
-    grep -c '(void) require_relation;' src/storage.c ;;
+    sed -i '/^require_table_of_the_caller(/,/^}$/s/^\trowbranch_require_relation(table_oid);$/\t(void) rowbranch_require_relation;/' src/storage.c
+    grep -c '(void) rowbranch_require_relation;' src/storage.c ;;
   never_overwrite)
     sed -i 's/overwrite_trailing = rowbranch_no_pin_can_need(/overwrite_trailing = false \&\& rowbranch_no_pin_can_need(/' src/history.c
     grep -c 'overwrite_trailing = false &&' src/history.c ;;
@@ -4948,7 +4948,7 @@ BEGIN
   storage_table_that_is_not_there)
     OLD='	bool		is_kept;
 
-	require_relation(beside_oid);
+	rowbranch_require_relation(beside_oid);
 ' NEW='	bool		is_kept;
 
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
@@ -4963,7 +4963,7 @@ BEGIN
   storage_columns_in_any_place)
     OLD='(columns[nth].place == InvalidAttrNumber || columns[nth].place == place)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   system_triggers_on_no_table)
-    OLD='	require_relation(table_oid);
+    OLD='	rowbranch_require_relation(table_oid);
 	if (array_contains_nulls(beside))' NEW='	if (array_contains_nulls(beside))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   system_triggers_beside_null)
     OLD='if (array_contains_nulls(beside))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
@@ -5084,7 +5084,7 @@ BEGIN
   storage_table_bound_to_another_table)
     OLD='require_own_storage_table_or_view_of_a_branch(beside.objectId, table.objectId)' NEW='require_own_storage_table_or_view_of_a_branch(beside.objectId, ANY_TABLE)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   storage_table_bound_to_no_table)
-    OLD='	require_relation(table.objectId);
+    OLD='	rowbranch_require_relation(table.objectId);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   branch_view_of_any_name)
     OLD=' && OidIsValid(number_in_the_name_of(beside_oid))' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
@@ -5104,26 +5104,71 @@ BEGIN
 	LockRelationOid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   stored_default_copied_beside_another_table)
     OLD='rowbranch_only_the_extension_body("copy_missing_value");
-	require_relation(table_oid);
+	rowbranch_require_relation(table_oid);
 	rowbranch_require_own_storage_table(beside_oid, table_oid,' NEW='rowbranch_only_the_extension_body("copy_missing_value");
-	require_relation(table_oid);
+	rowbranch_require_relation(table_oid);
 	rowbranch_require_own_storage_table(beside_oid, ANY_TABLE,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   stored_default_copied_from_no_table)
     OLD='rowbranch_only_the_extension_body("copy_missing_value");
-	require_relation(table_oid);
+	rowbranch_require_relation(table_oid);
 ' NEW='rowbranch_only_the_extension_body("copy_missing_value");
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   expression_copied_beside_another_table)
     OLD='rowbranch_only_the_extension_body("copy_generation_expression");
-	require_relation(table_oid);
+	rowbranch_require_relation(table_oid);
 	rowbranch_require_own_storage_table(beside_oid, table_oid,' NEW='rowbranch_only_the_extension_body("copy_generation_expression");
-	require_relation(table_oid);
+	rowbranch_require_relation(table_oid);
 	rowbranch_require_own_storage_table(beside_oid, ANY_TABLE,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   expression_copied_from_no_table)
     OLD='rowbranch_only_the_extension_body("copy_generation_expression");
-	require_relation(table_oid);
+	rowbranch_require_relation(table_oid);
 ' NEW='rowbranch_only_the_extension_body("copy_generation_expression");
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  check_copied_of_a_constraint_that_is_not_there)
+    OLD='	if (expression == NULL)
+		ereport' NEW='	if (expression == NULL)
+		elog(ERROR, "cache lookup failed for constraint %u", constraint_oid);
+	if (false)
+		ereport' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  constraint_of_any_kind_read_as_a_check)
+    OLD='if (((Form_pg_constraint) GETSTRUCT(constraint))->contype != CONSTRAINT_CHECK && !is_not_null(constraint))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  columns_read_of_no_relation)
+    OLD='	rowbranch_require_relation(PG_GETARG_OID(0));
+	table = relation_open' NEW='	table = relation_open' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  key_kept_of_no_table)
+    OLD='		rowbranch_require_relation(table_oid);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_copied_in_no_relation)
+    OLD='	rowbranch_require_relation(PG_GETARG_OID(0));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  rows_deleted_of_no_relation)
+    OLD='	rowbranch_require_relation(PG_GETARG_OID(0));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  cast_from_a_type_that_is_not_there)
+    OLD='	rowbranch_require_type(from_type);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  cast_to_a_type_that_is_not_there)
+    OLD='	rowbranch_require_type(to_type);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  class_of_a_type_that_is_not_there)
+    OLD='	rowbranch_require_type(PG_GETARG_OID(0));
+	PG_RETURN_OID' NEW='	PG_RETURN_OID' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  type_that_is_not_there_compared_by_names)
+    OLD='	rowbranch_require_type(PG_GETARG_OID(0));
+	PG_RETURN_BOOL' NEW='	PG_RETURN_BOOL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/keys.c ;;
+  type_that_is_not_there_given_to_names)
+    OLD='	rowbranch_require_type(PG_GETARG_OID(0));
+	if' NEW='	if' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/keys.c ;;
+  operator_that_is_not_there_given_names)
+    OLD='if (!SearchSysCacheExists1(OPEROID, ObjectIdGetDatum(operator_oid)))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/keys.c ;;
+  rows_asked_for_with_no_arguments)
+    OLD='if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(3) || PG_ARGISNULL(4) || PG_ARGISNULL(5) || PG_ARGISNULL(6))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  rows_asked_of_a_statement_that_is_no_select)
+    OLD='!= SPI_OK_SELECT)
+			ereport' NEW='!= SPI_OK_SELECT)
+			elog(ERROR, "could not run \"%s\"", statement);
+		if (false)
+			ereport' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

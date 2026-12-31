@@ -126,6 +126,7 @@ Datum
 rowbranch_is_compared_by_names(PG_FUNCTION_ARGS)
 {
 	rowbranch_only_the_extension_body("is_compared_by_names");
+	rowbranch_require_type(PG_GETARG_OID(0));
 	PG_RETURN_BOOL(is_compared_by_names(PG_GETARG_OID(0)));
 }
 
@@ -138,6 +139,11 @@ rowbranch_is_given_to_names_by(PG_FUNCTION_ARGS)
 	Oid			cast_function;
 
 	rowbranch_only_the_extension_body("is_given_to_names_by");
+	rowbranch_require_type(PG_GETARG_OID(0));
+	if (!SearchSysCacheExists1(OPEROID, ObjectIdGetDatum(operator_oid)))
+		ereport(ERROR,
+				(errcode(ERRCODE_UNDEFINED_FUNCTION),
+				 errmsg("operator with OID %u does not exist", operator_oid)));
 	operand_type = getBaseType(PG_GETARG_OID(0));
 	op_input_types(operator_oid, &taken_types[0], &taken_types[1]);
 	for (int side = 0; side < 2; side++)

@@ -706,6 +706,7 @@ rowbranch_copy_rows(PG_FUNCTION_ARGS)
 	Recording  *recording;
 
 	rowbranch_only_the_extension_body("copy_rows");
+	rowbranch_require_relation(PG_GETARG_OID(0));
 	layer_table = table_open(PG_GETARG_OID(0), RowExclusiveLock);
 	kept = table_slot_create(layer_table, NULL);
 	copied = MakeSingleTupleTableSlot(RelationGetDescr(layer_table), &TTSOpsVirtual);

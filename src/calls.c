@@ -283,6 +283,7 @@ rowbranch_delete_rows_of(PG_FUNCTION_ARGS)
 	bool		is_null;
 
 	rowbranch_only_the_extension_body("delete_rows_of");
+	rowbranch_require_relation(PG_GETARG_OID(0));
 	beside = table_open(PG_GETARG_OID(0), RowExclusiveLock);
 	died_xid = get_attnum(RelationGetRelid(beside), "rb_died_xid");
 	index_by_layer = index_by_layer_of(beside);
@@ -323,7 +324,9 @@ rowbranch_rows_as(PG_FUNCTION_ARGS)
 
 	rowbranch_only_the_extension_body("rows_as");
 	if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(3) || PG_ARGISNULL(4) || PG_ARGISNULL(5) || PG_ARGISNULL(6))
-		elog(ERROR, "rowbranch.rows_as() takes a role, a statement, whether it only reads, whether its writes are checked against the foreign keys later and whether it reads past the policies and past the rights of the role");
+		ereport(ERROR,
+				(errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				 errmsg("rowbranch.rows_as() takes a role, a statement, whether it only reads, whether its writes are checked against the foreign keys later and whether it reads past the policies and past the rights of the role, not NULL")));
 	InitMaterializedSRF(fcinfo, MAT_SRF_USE_EXPECTED_DESC);
 	rowbranch_writes_are_copies = PG_GETARG_BOOL(4);
 	PG_TRY();
@@ -593,7 +596,9 @@ run_as(Oid running_role, const char *statement, const char *path_to_run_under, b
 		SPI_connect();
 		name_kept_rows();
 		if (SPI_execute_extended(statement, &options) != SPI_OK_SELECT)
-			elog(ERROR, "could not run \"%s\"", statement);
+			ereport(ERROR,
+					(errcode(ERRCODE_SYNTAX_ERROR),
+					 errmsg("\"%s\" is not a SELECT statement", statement)));
 		SPI_finish();
 	}
 	PG_FINALLY();

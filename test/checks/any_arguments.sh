@@ -73,6 +73,8 @@ exception
     when others then
         if sqlstate = 'RB999' then
             perform set_config('calls.answered', (current_setting('calls.answered')::integer + 1)::text, false);
+        elsif sqlstate like 'XX%' and current_setting('calls.internal') = '' then
+            perform set_config('calls.internal', format('%s: %s', sqlerrm, statement), false);
         end if;
         perform set_config('calls.made', (current_setting('calls.made')::integer + 1)::text, false);
         return sqlstate = 'RB999';
@@ -255,16 +257,19 @@ SQL
 done
 
 died=
+internal=
 made=0
 answered=0
 functions=0
 call() {
-  local role=$1 maker=$2 called=$3 counted
-  if counted=$(psql -X -q -At -v ON_ERROR_STOP=1 -U "$role" -c "set calls.made = 0; set calls.answered = 0; set lock_timeout = '1s'; set client_min_messages = error" \
-      -c "do \$do\$ begin perform calls.$maker('$called'); end \$do\$" -c "select current_setting('calls.made'), current_setting('calls.answered')" 2> "$run/said"); then
-    made=$((made + ${counted%|*}))
-    answered=$((answered + ${counted#*|}))
-    [ -z "${SHOW_CALLS:-}" ] || echo "$SECONDS $role $maker $called $counted" >&2
+  local role=$1 maker=$2 called=$3 counted calls_answered said_inside
+  if counted=$(psql -X -q -At -v ON_ERROR_STOP=1 -U "$role" -c "set calls.made = 0; set calls.answered = 0; set calls.internal = ''; set lock_timeout = '1s'; set client_min_messages = error" \
+      -c "do \$do\$ begin perform calls.$maker('$called'); end \$do\$" -c "select current_setting('calls.made'), current_setting('calls.answered'), current_setting('calls.internal')" 2> "$run/said"); then
+    IFS='|' read -r counted calls_answered said_inside <<< "$counted"
+    made=$((made + counted))
+    answered=$((answered + calls_answered))
+    [ -z "$said_inside" ] || internal+="$role:$maker:${called%%(*}(${said_inside:0:300}) "
+    [ -z "${SHOW_CALLS:-}" ] || echo "$SECONDS $role $maker $called $counted|$calls_answered" >&2
     return
   fi
   died+="$role:$maker:${called%%(*}($(grep -m 1 -E "ERROR|terminated|closed" "$run/said" | cut -c1-150)) "
@@ -341,6 +346,22 @@ insert into calls.refused values
     ('42P01', $$select rowbranch.copy_missing_value(0, 3, :history, 8)$$),
     ('42809', $$select rowbranch.copy_missing_value('t', 3, calls.beside('twin', 'hist'), 8)$$),
     ('answered', $$select rowbranch.copy_missing_value('t', 3, :history, 8)$$),
+    ('42704', $$select rowbranch.copy_check(0, :layer)$$),
+    ('42809', $$select rowbranch.copy_check(c.oid, :layer) from pg_constraint c where conname = 't_pkey' and conrelid = 't'::regclass$$),
+    ('42809', $$select rowbranch.check_is_copied(c.oid, c.oid) from pg_constraint c where conname = 't_pkey' and conrelid = 't'::regclass$$),
+    ('42P01', $$select rowbranch.has_column_made_from_tableoid(0)$$),
+    ('42P01', $$select rowbranch.kept_key(0, 1, 2)$$),
+    ('42P01', $$select rowbranch.copy_rows(0, '{}', 2, 10, '')$$),
+    ('42P01', $$select rowbranch.delete_rows_of(0, 1)$$),
+    ('42704', $$select rowbranch.is_cast_on_assignment(0, 23)$$),
+    ('42704', $$select rowbranch.is_cast_on_assignment(23, 0)$$),
+    ('42704', $$select rowbranch.class_of_a_constraint(0)$$),
+    ('42704', $$select rowbranch.is_compared_by_names(0)$$),
+    ('42704', $$select rowbranch.is_given_to_names_by(0, 96)$$),
+    ('42883', $$select rowbranch.is_given_to_names_by(23, 0)$$),
+    ('22004', $$select * from rowbranch.rows_as(null, 'select 1', '', true) as q (id integer)$$),
+    ('42601', $$select * from rowbranch.rows_as(10, 'create temporary table made ()', '', false) as q (id integer)$$),
+    ('42601', $$select rowbranch.keep_rows(10, '', '', false, false)$$),
     ('22023', $$select rowbranch.method_that_excludes('{null,96}', '1978 1978', 783)$$),
     ('22023', $$select rowbranch.method_that_excludes('{96,96}', '1978', 783)$$),
     ('42809', $$select rowbranch.delete_rows_of('t', 1)$$),
@@ -395,7 +416,7 @@ select 'asked ' || count(*) from calls.refused;
 SQL
 )
 signals=$(grep -c 'terminated by signal' "$run/log") || true
-echo "any_arguments: every C function of the schema with arguments of the types it declares, by the owner and by a role that may call them all: functions=$functions calls_were_made=$((made > 0)) backends_terminated_by_a_signal=$signals died='$died'"
+echo "any_arguments: every C function of the schema with arguments of the types it declares, by the owner and by a role that may call them all: functions=$functions calls_were_made=$((made > 0)) backends_terminated_by_a_signal=$signals died='$died' answered_with_an_internal_error='$internal'"
 echo "any_arguments: calls that one clause refuses, by the SQLSTATE of the answer: $(tail -n 1 <<< "$answers") $(grep -v '^asked ' <<< "$answers" | paste -sd ' ' || true)"
-if [ "$signals" = 0 ] && [ -z "$died" ] && [[ $answers =~ ^asked\ [0-9]+$ ]] && [ "$functions" -gt 0 ] && [ "$answered" -gt 0 ]; then echo "any_arguments: PASS"; else grep -E 'TRAP|terminated by signal' "$run/log" | cut -c1-200 | sort | uniq -c | head -20 || true; echo "any_arguments: FAIL"; exit 1; fi
+if [ "$signals" = 0 ] && [ -z "$died" ] && [ -z "$internal" ] && [[ $answers =~ ^asked\ [0-9]+$ ]] && [ "$functions" -gt 0 ] && [ "$answered" -gt 0 ]; then echo "any_arguments: PASS"; else grep -E 'TRAP|terminated by signal' "$run/log" | cut -c1-200 | sort | uniq -c | head -20 || true; echo "any_arguments: FAIL"; exit 1; fi
 [ -z "${SHOW_CALLS:-}" ] || echo "any_arguments: calls=$made answered=$answered"

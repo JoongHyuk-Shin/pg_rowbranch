@@ -140,7 +140,6 @@ static void find_beside(HTAB *tables, const char *prefix, size_t place, Oid stor
 static Oid	owner_of(Oid relation_oid);
 static void call_body_for_the_owner_of(Oid table_oid, char *body_name);
 static void require_table_of_the_caller(Oid table_oid);
-static void require_relation(Oid relation_oid);
 static Oid	number_in_the_name_of(Oid beside_oid);
 static CreateTrigStmt *trigger_calling(char *trigger_name, char *function_name);
 static void add_system_trigger(Oid table_oid, CreateTrigStmt *trigger, char fires_when, ArrayType *beside);
@@ -206,7 +205,7 @@ rowbranch_bind_to_table(PG_FUNCTION_ARGS)
 	ObjectAddress table = {RelationRelationId, PG_GETARG_OID(1), 0};
 
 	rowbranch_only_the_extension_body("bind_to_table");
-	require_relation(table.objectId);
+	rowbranch_require_relation(table.objectId);
 	require_own_storage_table_or_view_of_a_branch(beside.objectId, table.objectId);
 	require_owner(table.objectId);
 	recordDependencyOn(&beside, &table, getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false) ?
@@ -465,7 +464,7 @@ rowbranch_add_system_triggers(PG_FUNCTION_ARGS)
 
 	rowbranch_only_the_extension_body("add_system_triggers");
 	beside = PG_GETARG_ARRAYTYPE_P(3);
-	require_relation(table_oid);
+	rowbranch_require_relation(table_oid);
 	if (array_contains_nulls(beside))
 		ereport(ERROR,
 				(errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
@@ -580,6 +579,7 @@ rowbranch_has_column_made_from_tableoid(PG_FUNCTION_ARGS)
 	bool		is_found = false;
 
 	rowbranch_only_the_extension_body("has_column_made_from_tableoid");
+	rowbranch_require_relation(PG_GETARG_OID(0));
 	table = relation_open(PG_GETARG_OID(0), ShareRowExclusiveLock);
 	constraints = RelationGetDescr(table)->constr;
 	for (int i = 0; constraints != NULL && i < constraints->num_defval && !is_found; i++)
@@ -726,7 +726,7 @@ call_body_for_the_owner_of(Oid table_oid, char *body_name)
 static void
 require_table_of_the_caller(Oid table_oid)
 {
-	require_relation(table_oid);
+	rowbranch_require_relation(table_oid);
 	require_owner(table_oid);
 }
 
@@ -794,6 +794,8 @@ rowbranch_is_cast_on_assignment(PG_FUNCTION_ARGS)
 	Oid			to_type = PG_GETARG_OID(1);
 
 	rowbranch_only_the_extension_body("is_cast_on_assignment");
+	rowbranch_require_type(from_type);
+	rowbranch_require_type(to_type);
 	PG_RETURN_BOOL(can_coerce_type(1, &from_type, &to_type, COERCION_ASSIGNMENT));
 }
 
@@ -810,7 +812,7 @@ rowbranch_copy_missing_value(PG_FUNCTION_ARGS)
 	bool		has_none;
 
 	rowbranch_only_the_extension_body("copy_missing_value");
-	require_relation(table_oid);
+	rowbranch_require_relation(table_oid);
 	rowbranch_require_own_storage_table(beside_oid, table_oid, NO_FIXED_COLUMN);
 	table = table_open(table_oid, AccessShareLock);
 	beside = table_open(beside_oid, AccessExclusiveLock);
@@ -846,7 +848,7 @@ rowbranch_copy_generation_expression(PG_FUNCTION_ARGS)
 	bool		found_whole_row;
 
 	rowbranch_only_the_extension_body("copy_generation_expression");
-	require_relation(table_oid);
+	rowbranch_require_relation(table_oid);
 	rowbranch_require_own_storage_table(beside_oid, table_oid, NO_FIXED_COLUMN);
 	table = table_open(table_oid, AccessShareLock);
 	beside = table_open(beside_oid, AccessExclusiveLock);
@@ -967,7 +969,9 @@ rowbranch_copy_check(PG_FUNCTION_ARGS)
 	rowbranch_only_the_extension_body("copy_check");
 	expression = check_expression(constraint_oid, &table_oid);
 	if (expression == NULL)
-		elog(ERROR, "cache lookup failed for constraint %u", constraint_oid);
+		ereport(ERROR,
+				(errcode(ERRCODE_UNDEFINED_OBJECT),
+				 errmsg("constraint with OID %u does not exist", constraint_oid)));
 	if (!OidIsValid(table_oid))
 		ereport(ERROR,
 				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
@@ -1030,7 +1034,9 @@ check_expression(Oid constraint_oid, Oid *relation_oid)
 	if (!HeapTupleIsValid(constraint))
 		return NULL;
 	if (((Form_pg_constraint) GETSTRUCT(constraint))->contype != CONSTRAINT_CHECK && !is_not_null(constraint))
-		elog(ERROR, "constraint %u is not a CHECK or NOT NULL constraint", constraint_oid);
+		ereport(ERROR,
+				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
+				 errmsg("constraint \"%s\" is not a CHECK or NOT NULL constraint", NameStr(((Form_pg_constraint) GETSTRUCT(constraint))->conname))));
 	*relation_oid = ((Form_pg_constraint) GETSTRUCT(constraint))->conrelid;
 	if (is_not_null(constraint))
 		expression = column_is_not_null(*relation_oid, extractNotNullColumn(constraint));
@@ -1522,6 +1528,7 @@ Datum
 rowbranch_class_of_a_constraint(PG_FUNCTION_ARGS)
 {
 	rowbranch_only_the_extension_body("class_of_a_constraint");
+	rowbranch_require_type(PG_GETARG_OID(0));
 	PG_RETURN_OID(GetDefaultOpClass(PG_GETARG_OID(0), BTREE_AM_OID));
 }
 
@@ -1702,7 +1709,7 @@ rowbranch_require_storage_table(Oid beside_oid, Oid table_oid, int columns_read)
 	};
 	bool		is_kept;
 
-	require_relation(beside_oid);
+	rowbranch_require_relation(beside_oid);
 	is_kept = get_rel_namespace(beside_oid) == get_namespace_oid("rowbranch_storage", false) && get_rel_relkind(beside_oid) == RELKIND_RELATION &&
 		(table_oid == ANY_TABLE || number_in_the_name_of(beside_oid) == table_oid);
 	for (int nth = 0; is_kept && nth < lengthof(columns); nth++)
@@ -1728,13 +1735,22 @@ number_in_the_name_of(Oid beside_oid)
 	return kind_and_number == NULL ? InvalidOid : atooid(kind_and_number + 1);
 }
 
-static void
-require_relation(Oid relation_oid)
+void
+rowbranch_require_relation(Oid relation_oid)
 {
 	if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(relation_oid)))
 		ereport(ERROR,
 				(errcode(ERRCODE_UNDEFINED_TABLE),
 				 errmsg("relation with OID %u does not exist", relation_oid)));
+}
+
+void
+rowbranch_require_type(Oid type_oid)
+{
+	if (!SearchSysCacheExists1(TYPEOID, ObjectIdGetDatum(type_oid)))
+		ereport(ERROR,
+				(errcode(ERRCODE_UNDEFINED_OBJECT),
+				 errmsg("type with OID %u does not exist", type_oid)));
 }
 
 static void
