@@ -601,6 +601,8 @@ case "$mutation" in
     OLD='	LockRelationOid(list_oid, ShareLock);' NEW='	LockRelationOid(list_oid, AccessShareLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   branch_made_under_a_snapshot_older_than_a_rewrite)
     OLD='			rowbranch_refuse_snapshot_older_than_any_mark(GetTransactionSnapshot());' NEW='			(void) pins;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
+  pin_numbered_ahead_of_its_snapshot)
+    OLD='(		PushActiveSnapshot\(at_transaction_snapshot.*?PopActiveSnapshot\(\);\n)(		pin_seq = .*?publish_pin_seq\(pins, pin_seq\);\n)' perl -0pi -e 's/$ENV{OLD}/$places++; $2 . $1/gse; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   rewrite_of_a_dropped_table_refuses_a_branch)
     OLD='		if (rowbranch_is_enabled_table(table_oid))
 			rowbranch_refuse_snapshot_older_than_the_mark(snapshot, table_oid);' NEW='		rowbranch_refuse_snapshot_older_than_the_mark(snapshot, table_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
@@ -5304,6 +5306,14 @@ BEGIN
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   index_columns_told_by_a_simplified_predicate)
     OLD='add_columns_read_by(index->rd_indextuple, Anum_pg_index_indpred, &columns_read)' NEW='pull_varattnos((Node *) RelationGetIndexPredicate(index), 1, &columns_read)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  columns_beside_past_the_last)
+    OLD='place_beside > columns_beside->natts ||
+			TupleDescAttr' NEW='place_beside <= columns_beside->natts &&
+			TupleDescAttr' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  columns_beside_ahead_of_the_first)
+    OLD='if (place_beside < 1 || place_beside > columns_beside->natts ||
+			TupleDescAttr' NEW='if (place_beside > columns_beside->natts || place_beside >= 1 &&
+			TupleDescAttr' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   columns_beside_of_other_types)
     OLD=' ||
 			TupleDescAttr(columns, place - 1)->atttypid != TupleDescAttr(columns_beside, place_beside - 1)->atttypid' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;

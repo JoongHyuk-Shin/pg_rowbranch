@@ -369,6 +369,8 @@ insert into calls.refused values
     ('42804', $$select rowbranch.alter_as_the_owner(:layer, 'alter column v type varchar'); select rowbranch.copy_index('t_text', :layer, 'x', false, null)$$),
     ('42804', $$truncate rowbranch_storage.:layer_name; select rowbranch.alter_as_the_owner(:layer, 'alter column v type varchar'); select rowbranch.copy_index('t_text_expression', :layer, 'x', false, null)$$),
     ('42804', $$select rowbranch.alter_as_the_owner(:layer, 'alter column v type varchar'); select rowbranch.copy_index('t_text_predicate', :layer, 'x', false, null)$$),
+    ('42804', $$alter event trigger rowbranch_keep_in_step disable; alter table t add column w integer check (w > 0); select rowbranch.copy_check(c.oid, :layer) from pg_constraint c where conname = 't_w_check'$$),
+    ('42804', $$alter event trigger rowbranch_keep_in_step disable; alter table t add column w integer, add column x integer, add column y integer; create index t_id on t (id); select rowbranch.copy_index('t_id', :layer, 'x', false, null)$$),
     ('42809', $$lock table t, twin in access exclusive mode; select rowbranch.drop_copy('t', i.indexrelid) from pg_index i where i.indrelid = calls.beside('twin', 'layer')$$),
     ('42P01', $$select rowbranch.copy_missing_value(0, 3, :history, 8)$$),
     ('42809', $$select rowbranch.copy_missing_value('t', 3, calls.beside('twin', 'hist'), 8)$$),

@@ -479,6 +479,15 @@ answer "a version that a write was over as the tag was dropped" "$(versions_of 1
 q -c "select rowbranch.create_tag('next')" -c "select rowbranch.drop_tag('next')" > /dev/null
 answer "that version after the next drop" "$(versions_of 16 2)" 0
 
+ask pruner "begin; comment on sequence rowbranch.write_seq is null;" > /dev/null
+tell first "select rowbranch.create_tag('waits_for_its_number');"
+until_it_waits first
+q -c "update t set n = 9 where id = 16"
+ask pruner "commit;" > /dev/null
+ask first "" > /dev/null
+answer "a row written as a tag waited for its number, read from the tag" "$(at waits_for_its_number "select n from t where id = 16")" 3
+q -c "select rowbranch.drop_tag('waits_for_its_number')" > /dev/null
+
 q > /dev/null <<SQL
 create table wide (id int primary key, n int not null, pad text not null);
 alter table wide alter column pad set storage plain;

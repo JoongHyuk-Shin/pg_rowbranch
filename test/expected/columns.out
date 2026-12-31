@@ -1096,6 +1096,8 @@ ALTER TYPE shape ADD ATTRIBUTE more integer CASCADE;
 ALTER TYPE shape RENAME ATTRIBUTE more TO much CASCADE;
 ALTER TYPE shape ALTER ATTRIBUTE v TYPE bigint CASCADE;
 ERROR:  table public.typed, enabled for branching, cannot be rewritten while a branch exists
+ALTER TYPE shape ALTER ATTRIBUTE id TYPE oid CASCADE;
+ERROR:  table public.typed, enabled for branching, cannot have its columns or its key changed this way while a branch exists
 CREATE TYPE mood AS ENUM ('calm');
 ALTER TABLE kid ADD COLUMN felt mood;
 DROP TYPE mood CASCADE;
