@@ -738,7 +738,7 @@ rowbranch_copy_rows(PG_FUNCTION_ARGS)
 		ItemPointer place = DatumGetItemPointer(places[nth]);
 
 		if (!ItemPointerIsValid(place) || ItemPointerGetBlockNumber(place) >= blocks_ahead_of_the_copies ||
-			!table_tuple_fetch_row_version(layer_table, place, SnapshotAny, kept))
+			!table_tuple_fetch_row_version(layer_table, place, SnapshotSelf, kept))
 			ereport(ERROR,
 					(errcode(ERRCODE_NO_DATA_FOUND),
 					 errmsg("a row to copy is gone from \"%s\"", RelationGetRelationName(layer_table))));
