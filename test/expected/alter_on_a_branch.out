@@ -858,6 +858,7 @@ SELECT rowbranch.enable('ship'), rowbranch.create_branch('s');
 SET rowbranch.branch = 's';
 INSERT INTO ship VALUES (1, 1);
 ALTER TABLE port_1 ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON port_1 FROM regress_rb_harbour;
 ALTER TABLE port DETACH PARTITION port_1;
 ERROR:  removing partition "port_1" violates foreign key constraint "ship_port_id_fkey_1"
 RESET rowbranch.branch;

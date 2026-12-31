@@ -119,6 +119,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
 	RowbranchRewrite rewrite_in_the_caller = rowbranch_rewrite;
 	bool		followed_in_the_caller = rowbranch_follows_what_is_there_now;
+	Oid			taken_off_in_the_caller = rowbranch_partition_taken_off;
 	RowbranchRecordings recordings = {.lasting = CurrentMemoryContext,.outer = rowbranch_recordings};
 	RowbranchStandIn stand_in = {0};
 	RowbranchStandIn *standing_in_in_the_caller = rowbranch_standing_in;
@@ -172,6 +173,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	if (alters_a_table && branch != NULL)
 		left = leave_the_branch((AlterTableStmt *) statement->utilityStmt);
 	rowbranch_follows_what_is_there_now = false;
+	rowbranch_partition_taken_off = InvalidOid;
 	rowbranch_recordings = &recordings;
 	if (context != PROCESS_UTILITY_SUBCOMMAND)
 		rowbranch_begin_standing_in(&stand_in, statement->utilityStmt);
@@ -205,6 +207,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		rowbranch_rewrite = rewrite_in_the_caller;
 		rowbranch_standing_in = standing_in_in_the_caller;
 		rowbranch_follows_what_is_there_now = followed_in_the_caller;
+		rowbranch_partition_taken_off = taken_off_in_the_caller;
 	}
 	PG_END_TRY();
 	if (left.name != NULL)

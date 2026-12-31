@@ -5286,14 +5286,8 @@ BEGIN
 				partition = rowbranch_ask_ahead_of_a_change_of_partitions(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   tags_asked_about_a_partition_taken_off)
     in_function refuse_to_take_a_partition_off "WHERE NOT b.is_tag" "WHERE true" ;;
-  partition_main_reads_told_as_a_branch)
-    in_function refuse_to_take_a_partition_off "WHEN foreign_key_violation THEN
-            RETURN;" "WHEN foreign_key_violation THEN
-            RAISE;" ;;
-  partition_of_another_table_asked_about)
-    in_function refuse_to_take_a_partition_off " AND i.inhparent = whole" "" ;;
   keys_to_the_partition_itself_asked_about)
-    in_function refuse_to_take_a_partition_off " AND c.conparentid <> 0" "" ;;
+    in_function refuse_to_take_a_partition_off "(c.conparentid <> 0 OR c.oid = held_until_now) AND " "" ;;
   partition_with_a_period_asked_about_when_taken_off)
     in_function refuse_to_take_a_partition_off " AND NOT c.conperiod" "" ;;
   partition_taken_off_at_an_old_snapshot)
@@ -5319,10 +5313,6 @@ BEGIN
     OLD='table_oid == altered_by_the_statement ? 0 : errhint' NEW='true ? 0 : errhint' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   branch_named_for_a_write_refused_while_its_row_is_drawn)
     OLD=' && !rowbranch_is_of_a_write_on_main_for_a_statement(raised)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
-  table_of_a_key_not_locked_for_a_partition_taken_off)
-    in_function refuse_to_take_a_partition_off "PERFORM rowbranch.lock_against_writers(held.conrelid);" "PERFORM 1;" ;;
-  lock_against_writers_without_the_body_check)
-    OLD='	rowbranch_only_the_extension_body("lock_against_writers");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   new_branches_not_waited_for_by_a_partition_taken_off)
     in_function refuse_to_take_a_partition_off "    LOCK TABLE rowbranch.branch_list IN SHARE MODE;
 " "" ;;
@@ -5369,18 +5359,63 @@ BEGIN
     OLD='is_partitioned ? GetLatestSnapshot() : InvalidSnapshot' NEW='InvalidSnapshot' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   key_to_a_table_without_partitions_checked_at_a_new_snapshot)
     OLD='is_partitioned ? GetLatestSnapshot() : InvalidSnapshot' NEW='GetLatestSnapshot()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
-  enabled_tables_picked_ahead_of_the_lock_of_a_partition_taken_off)
-    in_function refuse_to_take_a_partition_off "ORDER BY c.oid" "AND EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = c.conrelid) ORDER BY c.oid" ;;
-  tables_not_enabled_asked_about_a_partition_taken_off)
-    in_function refuse_to_take_a_partition_off "        CONTINUE WHEN NOT FOUND;
-" "" ;;
+  partition_taken_off_asked_about_at_the_snapshot_ahead_of_its_lock)
+    perl -0pi -e '
+      $places += s/(\nCREATE FUNCTION rowbranch\.refuse_to_take_a_partition_off\([^\n]*\nLANGUAGE plpgsql)/$1 STABLE/;
+      $places += s/(IF cardinality\(keys\) = 0 THEN\n        RETURN;\n    END IF;\n)    LOCK TABLE rowbranch.branch_list IN SHARE MODE;\n/$1/;
+      $places += s/if \(takes_off && castNode\(PartitionCmd, command->def\)->concurrent\)\n\t\task_at_the_commit\((.*?)\);\n/if (takes_off)\n\t\trefuse_to_take_off($1, InvalidOid);\n/;
+      print STDOUT $places == 3 ? 1 : 0, "\n" if eof && $ARGV eq "src/partitions.c"' pg_rowbranch--0.2.sql src/partitions.c ;;
   new_branches_waited_for_by_a_partition_no_enabled_table_references)
-    in_function refuse_to_take_a_partition_off "IF NOT EXISTS (SELECT 1 FROM unnest(keys) k JOIN rowbranch.enabled e ON e.relid = k.conrelid) THEN" "IF false THEN" ;;
-  new_branches_locked_out_ahead_of_the_tables_of_a_partition_taken_off)
-    in_function refuse_to_take_a_partition_off "BEGIN
-    FOREACH held" "BEGIN
-    LOCK TABLE rowbranch.branch_list IN SHARE MODE;
-    FOREACH held" ;;
+    in_function refuse_to_take_a_partition_off "IF cardinality(keys) = 0 THEN" "IF false THEN" ;;
+  partition_taken_off_asked_about_ahead_of_the_tables_that_reference_it)
+    OLD='		rowbranch_partition_taken_off = lock_the_partition(castNode(PartitionCmd, command->def), altered);' NEW='		refuse_to_take_off(lock_the_partition(castNode(PartitionCmd, command->def), altered), InvalidOid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_taken_off_concurrently_asked_about_as_a_key_is_dropped)
+    OLD='	if (takes_off && castNode(PartitionCmd, command->def)->concurrent)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_asked_about_again_behind_a_detach_that_failed)
+    OLD='	asked_at_the_commit = InvalidOid;
+	if (event != XACT_EVENT_PRE_COMMIT || ' NEW='	if (event != XACT_EVENT_PRE_COMMIT)
+		return;
+	asked_at_the_commit = InvalidOid;
+	if (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_taken_off_concurrently_asked_about_without_a_snapshot)
+    OLD='	PushActiveSnapshot(GetTransactionSnapshot());
+	refuse_to_take_off(piece, InvalidOid);
+	PopActiveSnapshot();' NEW='	refuse_to_take_off(piece, InvalidOid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  key_that_is_being_dropped_not_asked_about)
+    in_function refuse_to_take_a_partition_off "(c.conparentid <> 0 OR c.oid = held_until_now)" "c.conparentid <> 0" ;;
+  key_above_the_one_that_is_being_dropped_not_asked_about)
+    in_function refuse_to_take_a_partition_off "WHERE a.held_by = 0" "WHERE a.held_by = 0 AND a.key = dropped" ;;
+  partition_asked_about_once_the_keys_of_its_own_partitions_are_dropped)
+    OLD='	Oid			piece = rowbranch_partition_taken_off;
+
+	rowbranch_partition_taken_off = InvalidOid;' NEW='	Oid			piece = rowbranch_partition_taken_off;
+	HeapTuple	held = SearchSysCache1(CONSTROID, ObjectIdGetDatum(constraint_oid));
+	bool		is_of_the_piece = ((Form_pg_constraint) GETSTRUCT(held))->confrelid == piece;
+
+	ReleaseSysCache(held);
+	if (!is_of_the_piece)
+		return;
+	rowbranch_partition_taken_off = InvalidOid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; s/#include "catalog\/pg_class.h"/#include "access\/htup_details.h"\n#include "catalog\/pg_class.h"\n#include "catalog\/pg_constraint.h"\n#include "utils\/syscache.h"/; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_asked_about_at_each_key_that_is_dropped)
+    OLD='	Oid			piece = rowbranch_partition_taken_off;
+
+	rowbranch_partition_taken_off = InvalidOid;' NEW='	Oid			piece = rowbranch_partition_taken_off;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/partitions.c ;;
+  partition_taken_off_asked_about_by_a_statement_inside)
+    OLD='	rowbranch_partition_taken_off = InvalidOid;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  partition_taken_off_forgotten_behind_a_statement_inside)
+    OLD='		rowbranch_partition_taken_off = taken_off_in_the_caller;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  partition_taken_off_read_with_its_bounds_as_a_constraint)
+    OLD=' SET constraint_exclusion = off' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  partition_taken_off_read_as_a_whole)
+    in_function refuse_to_take_a_partition_off "WHERE leaf.isleaf" "WHERE leaf.relid = piece" ;;
+  partition_with_no_partitions_of_its_own_read)
+    in_function refuse_to_take_a_partition_off "        CONTINUE WHEN rows_of_the_piece IS NULL;
+" "" ;;
+  partition_taken_off_read_with_the_rights_of_its_owner)
+    in_function refuse_a_broken_key "past_rights => takes_a_partition_off" "past_rights => false" ;;
   concurrent_detach_in_a_transaction_asks_the_branches_first)
     OLD='	rowbranch_refuse_a_concurrent_detach_in_a_transaction(statement->utilityStmt, context == PROCESS_UTILITY_TOPLEVEL);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
@@ -5406,8 +5441,6 @@ BEGIN
   names_kept_for_the_next_run_of_the_statement)
     OLD='			statement = copyObject(statement);
 			partition' NEW='			partition' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
-  partition_taken_off_under_the_policies_of_its_owner)
-    in_function refuse_a_broken_key "past_policies => reads_both IS NULL)" "past_policies => reads_both IS NULL AND NOT takes_a_partition_off)" ;;
   writes_of_a_table_that_references_the_enabled_one_held_up)
     OLD='LockRelationOid(PG_GETARG_OID(0), ShareUpdateExclusiveLock);' NEW='LockRelationOid(PG_GETARG_OID(0), ShareRowExclusiveLock);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   partition_locked_against_changes_alone)

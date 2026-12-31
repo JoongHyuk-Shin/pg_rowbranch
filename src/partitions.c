@@ -8,14 +8,20 @@
 #include "commands/tablecmds.h"
 #include "storage/lmgr.h"
 #include "utils/lsyscache.h"
+#include "utils/snapmgr.h"
 
 #include "rowbranch.h"
 
-static void ask_ahead_of_a_partition_taken_off(Oid piece, Oid whole);
+static void ask_at_the_commit(Oid piece);
+static void ask_ahead_of_the_commit(XactEvent event, void *arg);
+static void refuse_to_take_off(Oid piece, Oid dropped);
 static Oid	lock_the_partition(PartitionCmd *partition, Oid whole);
 static void keep_to_what_is_locked(RangeVar *named, Oid relation_oid);
 static bool validates_a_constraint(AlterTableStmt *alter);
 static RowbranchPartitionGainingKeys note_valid_keys_of(Oid piece, bool is_put_on);
+
+Oid			rowbranch_partition_taken_off = InvalidOid;
+static Oid	asked_at_the_commit = InvalidOid;
 
 void
 rowbranch_refuse_a_concurrent_detach_in_a_transaction(Node *statement, bool is_top_level)
@@ -42,8 +48,10 @@ rowbranch_ask_ahead_of_a_change_of_partitions(AlterTableStmt *alter)
 		return partition;
 	altered = AlterTableLookupRelation(alter, AlterTableGetLockLevel(alter->cmds));
 	keep_to_what_is_locked(alter->relation, altered);
-	if (takes_off)
-		ask_ahead_of_a_partition_taken_off(lock_the_partition(castNode(PartitionCmd, command->def), altered), altered);
+	if (takes_off && castNode(PartitionCmd, command->def)->concurrent)
+		ask_at_the_commit(lock_the_partition(castNode(PartitionCmd, command->def), altered));
+	else if (takes_off)
+		rowbranch_partition_taken_off = lock_the_partition(castNode(PartitionCmd, command->def), altered);
 	else if (puts_on)
 		partition = note_valid_keys_of(lock_the_partition(castNode(PartitionCmd, command->def), altered), true);
 	else
@@ -62,14 +70,47 @@ rowbranch_ask_behind_a_change_of_partitions(RowbranchPartitionGainingKeys partit
 	rowbranch_call_as_the_owner_of_the_schema("refuse_rows_of_a_partition", 3, argument_types, arguments);
 }
 
+void
+rowbranch_ask_as_a_constraint_is_dropped(Oid constraint_oid)
+{
+	Oid			piece = rowbranch_partition_taken_off;
+
+	rowbranch_partition_taken_off = InvalidOid;
+	if (OidIsValid(piece))
+		refuse_to_take_off(piece, constraint_oid);
+}
+
 static void
-ask_ahead_of_a_partition_taken_off(Oid piece, Oid whole)
+ask_at_the_commit(Oid piece)
+{
+	static bool is_registered = false;
+
+	if (!is_registered)
+		RegisterXactCallback(ask_ahead_of_the_commit, NULL);
+	is_registered = true;
+	asked_at_the_commit = piece;
+}
+
+static void
+ask_ahead_of_the_commit(XactEvent event, void *arg)
+{
+	Oid			piece = asked_at_the_commit;
+
+	asked_at_the_commit = InvalidOid;
+	if (event != XACT_EVENT_PRE_COMMIT || !OidIsValid(piece))
+		return;
+	PushActiveSnapshot(GetTransactionSnapshot());
+	refuse_to_take_off(piece, InvalidOid);
+	PopActiveSnapshot();
+}
+
+static void
+refuse_to_take_off(Oid piece, Oid dropped)
 {
 	Oid			argument_types[2] = {OIDOID, OIDOID};
-	Datum		arguments[2] = {ObjectIdGetDatum(piece), ObjectIdGetDatum(whole)};
+	Datum		arguments[2] = {ObjectIdGetDatum(piece), ObjectIdGetDatum(dropped)};
 
-	if (OidIsValid(piece))
-		rowbranch_call_as_the_owner_of_the_schema("refuse_to_take_a_partition_off", 2, argument_types, arguments);
+	rowbranch_call_as_the_owner_of_the_schema("refuse_to_take_a_partition_off", 2, argument_types, arguments);
 }
 
 static Oid

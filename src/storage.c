@@ -92,7 +92,6 @@ PG_FUNCTION_INFO_V1(rowbranch_drop_copy);
 PG_FUNCTION_INFO_V1(rowbranch_hold_to_follow);
 PG_FUNCTION_INFO_V1(rowbranch_hold_if_free);
 PG_FUNCTION_INFO_V1(rowbranch_table_is_held);
-PG_FUNCTION_INFO_V1(rowbranch_lock_against_writers);
 PG_FUNCTION_INFO_V1(rowbranch_wait_for_a_validation);
 PG_FUNCTION_INFO_V1(rowbranch_has_column_made_from_tableoid);
 
@@ -509,6 +508,8 @@ follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, in
 		refuse_stored_expression_that_reads_tableoid(object_oid, sub_id);
 	if (access == OAT_DROP && class_oid == RelationRelationId && sub_id == 0)
 		rowbranch_refuse_while_checks_wait(object_oid, "DROP TABLE");
+	if (access == OAT_DROP && class_oid == ConstraintRelationId)
+		rowbranch_ask_as_a_constraint_is_dropped(object_oid);
 	if (access == OAT_POST_ALTER && class_oid == TriggerRelationId)
 		keep_trigger_firing(object_oid);
 	if (access == OAT_POST_ALTER && class_oid == InheritsRelationId)
@@ -1128,14 +1129,6 @@ rowbranch_table_is_held(PG_FUNCTION_ARGS)
 {
 	rowbranch_only_the_extension_body("table_is_held");
 	PG_RETURN_BOOL(CheckRelationOidLockedByMe(PG_GETARG_OID(0), ShareLock, true));
-}
-
-Datum
-rowbranch_lock_against_writers(PG_FUNCTION_ARGS)
-{
-	rowbranch_only_the_extension_body("lock_against_writers");
-	LockRelationOid(PG_GETARG_OID(0), ShareLock);
-	PG_RETURN_VOID();
 }
 
 Datum
