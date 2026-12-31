@@ -739,6 +739,49 @@ SELECT * FROM seen('tally') WHERE read_on IN ('main', 'b');
  b       | (3,"b alone",12,15,3)
 (4 rows)
 
+SELECT rowbranch.create_branch('giver');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'giver';
+INSERT INTO tally VALUES (4, 'giver', 0, 0, 0);
+SELECT rowbranch.create_branch('taker', 'giver');
+ create_branch 
+---------------
+ 
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.merge('giver');
+ merge 
+-------
+     1
+(1 row)
+
+ALTER SEQUENCE drawn RESTART;
+ALTER TABLE tally ADD COLUMN late integer DEFAULT at_the_third('taker', 'SELECT rowbranch.merge_from(''giver'')');
+ERROR:  a function called while a new column of "tally" gets its values cannot write "tally"
+SELECT * FROM seen('tally') WHERE read_on = 'taker';
+ read_on |    rows_seen     
+---------+------------------
+ taker   | (2,main,11,14,2)
+ taker   | (4,giver,0,0,0)
+(2 rows)
+
+SELECT rowbranch.drop_branch('taker');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SELECT rowbranch.drop_branch('giver');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 \echo == a value that breaks a constraint on a branch alone, and what is refused
 == a value that breaks a constraint on a branch alone, and what is refused
 CREATE SEQUENCE counter;

@@ -524,6 +524,9 @@ SET rowbranch.branch = 'g';
 SELECT id, v FROM score ORDER BY id;
 SELECT id FROM holder ORDER BY id;
 RESET rowbranch.branch;
+ALTER TABLE score ALTER COLUMN v TYPE text USING strike(v, '20?', 'main', 'SELECT rowbranch.drop_branch(''h'')');
+ALTER TABLE score ALTER COLUMN v TYPE text USING strike(v, '20?', 'main', 'SELECT rowbranch.drop_branch(''g'')');
+SELECT name FROM rowbranch.branch_list WHERE name IN ('g', 'h');
 
 \c :home :boot
 DROP DATABASE regress_rb_rewrite;

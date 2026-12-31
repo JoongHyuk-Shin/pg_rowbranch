@@ -331,6 +331,9 @@ rowbranch_delete_rows_of(PG_FUNCTION_ARGS)
 		CHECK_FOR_INTERRUPTS();
 		if (leaves_some && FullTransactionIdEquals(DatumGetFullTransactionId(heap_getattr(row, died_xid, RelationGetDescr(beside), &is_null)), GetTopFullTransactionId()))
 			continue;
+		if (rowbranch_is_getting_values(RelationGetRelid(beside)))
+			rowbranch_refuse_a_write_while_values_are_given();
+		rowbranch_refuse_a_write_inside_a_rewrite(RelationGetRelid(beside));
 		if (died_xid == InvalidAttrNumber)
 			simple_table_tuple_delete(beside, &row->t_self, GetActiveSnapshot());
 		else

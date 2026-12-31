@@ -285,6 +285,17 @@ INSERT INTO to_run VALUES ('CREATE TABLE public.given (); DELETE FROM public.tal
 ALTER TABLE tally ADD COLUMN no serial;
 DROP EVENT TRIGGER a_first;
 SELECT * FROM seen('tally') WHERE read_on IN ('main', 'b');
+SELECT rowbranch.create_branch('giver');
+SET rowbranch.branch = 'giver';
+INSERT INTO tally VALUES (4, 'giver', 0, 0, 0);
+SELECT rowbranch.create_branch('taker', 'giver');
+RESET rowbranch.branch;
+SELECT rowbranch.merge('giver');
+ALTER SEQUENCE drawn RESTART;
+ALTER TABLE tally ADD COLUMN late integer DEFAULT at_the_third('taker', 'SELECT rowbranch.merge_from(''giver'')');
+SELECT * FROM seen('tally') WHERE read_on = 'taker';
+SELECT rowbranch.drop_branch('taker');
+SELECT rowbranch.drop_branch('giver');
 
 \echo == a value that breaks a constraint on a branch alone, and what is refused
 CREATE SEQUENCE counter;

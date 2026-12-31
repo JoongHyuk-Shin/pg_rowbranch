@@ -1455,6 +1455,15 @@ SELECT id FROM holder ORDER BY id;
 (2 rows)
 
 RESET rowbranch.branch;
+ALTER TABLE score ALTER COLUMN v TYPE text USING strike(v, '20?', 'main', 'SELECT rowbranch.drop_branch(''h'')');
+ALTER TABLE score ALTER COLUMN v TYPE text USING strike(v, '20?', 'main', 'SELECT rowbranch.drop_branch(''g'')');
+ERROR:  a function called while "score" is rewritten cannot write "score" or lock its rows on a branch
+SELECT name FROM rowbranch.branch_list WHERE name IN ('g', 'h');
+ name 
+------
+ g
+(1 row)
+
 \c :home :boot
 DROP DATABASE regress_rb_rewrite;
 DROP ROLE regress_rb_keeper, regress_rb_reader;

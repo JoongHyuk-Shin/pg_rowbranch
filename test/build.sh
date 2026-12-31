@@ -661,6 +661,13 @@ case "$mutation" in
     OLD='!(TRIGGER_FIRED_BY_INSERT(trigdata->tg_event) && rowbranch_is_a_copy(trigdata->tg_trigtuple))' NEW='!TRIGGER_FIRED_BY_INSERT(trigdata->tg_event)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   reader_of_the_key_named_for_a_write_of_a_default)
     OLD=' && !is_of_a_write_while_values_are_given(raised))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  layer_emptied_while_a_new_column_gets_its_values)
+    OLD='		if (rowbranch_is_getting_values(RelationGetRelid(beside)))
+			rowbranch_refuse_a_write_while_values_are_given();
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  branch_dropped_with_its_rows_inside_a_rewrite)
+    OLD='		rowbranch_refuse_a_write_inside_a_rewrite(RelationGetRelid(beside));
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   write_inside_the_rewrite_of_main_lost)
     OLD='is_written_anew = has_new_storage_under_way(table_oid);' NEW='is_written_anew = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   write_inside_the_rewrite_of_what_is_beside_lost)
