@@ -1911,8 +1911,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/^\t\tPushActiveSnapshot(GetTransactionSnapshot());$/\t\tPushActiveSnapshot(GetActiveSnapshot());/' src/copy.c
     grep -c 'PushActiveSnapshot(GetActiveSnapshot());$' src/copy.c ;;
   explain_without_analyze_taken_for_a_write)
-    sed -i 's/^\t\treturn runs_the_statement \&\& may_write_enabled_table(((ExplainStmt \*) utility)->query);$/\t\treturn may_write_enabled_table(((ExplainStmt *) utility)->query);/' src/copy.c
-    echo $((1 - $(grep -c 'return runs_the_statement && may_write_enabled_table' src/copy.c))) ;;
+    OLD='return runs_the_statement ? ((ExplainStmt *) utility)->query : NULL;' NEW='return ((ExplainStmt *) utility)->query;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   write_of_a_table_without_branches_taken_for_a_write)
     sed -i 's/^\thas_rules = ((Form_pg_class) GETSTRUCT(class_tuple))->relhasrules;$/\thas_rules = true;/' src/copy.c
     grep -c 'has_rules = true;$' src/copy.c ;;
