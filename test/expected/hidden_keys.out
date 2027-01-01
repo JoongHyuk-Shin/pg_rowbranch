@@ -990,6 +990,99 @@ SELECT most_rows_expected_of_a_join('UPDATE crates SET weight = 2 FROM picked_cr
 (1 row)
 
 RESET rowbranch.branch;
+\echo a branch is told of its own rows of the layer, counted once for a plan and not at all for one key
+a branch is told of its own rows of the layer, counted once for a plan and not at all for one key
+SELECT count(rowbranch.create_branch(name)) AS branches FROM unnest('{few_crates,no_crates}'::text[]) AS name;
+ branches 
+----------
+        2
+(1 row)
+
+SET rowbranch.branch = 'few_crates';
+UPDATE crates SET weight = 1 WHERE get_byte(uuid_send(id), 0) < 20;
+VACUUM ANALYZE;
+CREATE FUNCTION told_to_plan(statement text, OUT rows_of_the_layer numeric, OUT pages_read numeric) LANGUAGE plpgsql AS $$
+DECLARE plan jsonb;
+BEGIN
+    FOR attempt IN 1 .. 2 LOOP
+        EXECUTE 'EXPLAIN (BUFFERS, FORMAT json) ' || statement INTO plan;
+    END LOOP;
+    rows_of_the_layer := (SELECT max((step ->> 'Plan Rows')::numeric) FROM jsonb_path_query(plan, 'strict $.** ? (@."Relation Name" starts with "layer_")') AS step);
+    pages_read := (plan -> 0 -> 'Planning' ->> 'Shared Hit Blocks')::numeric + (plan -> 0 -> 'Planning' ->> 'Shared Read Blocks')::numeric;
+END $$;
+SELECT rows_of_the_layer BETWEEN 4000 AND 5500 AS are_those_of_the_branch, pages_read < 30 AS is_counted_once FROM told_to_plan('SELECT * FROM crates');
+ are_those_of_the_branch | is_counted_once 
+-------------------------+-----------------
+ t                       | t
+(1 row)
+
+SELECT pages_read < 5 AS is_not_counted FROM told_to_plan('SELECT * FROM crates WHERE id = md5(''7'')::uuid');
+ is_not_counted 
+----------------
+ t
+(1 row)
+
+SET rowbranch.branch = 'no_crates';
+SELECT rows_of_the_layer > 100 AS are_those_of_ten_pages FROM told_to_plan('SELECT * FROM crates');
+ are_those_of_ten_pages 
+------------------------
+ t
+(1 row)
+
+SET rowbranch.branch = 'b';
+SELECT rows_of_the_layer BETWEEN 55000 AND 66000 AS are_those_of_the_branch, pages_read < 150 AS is_counted_once FROM told_to_plan('SELECT * FROM crates');
+ are_those_of_the_branch | is_counted_once 
+-------------------------+-----------------
+ t                       | t
+(1 row)
+
+RESET rowbranch.branch;
+ALTER TABLE crates ALTER COLUMN weight SET (n_distinct = -0.2);
+ANALYZE crates;
+CREATE FUNCTION groups_expected(statement text) RETURNS numeric LANGUAGE plpgsql AS $$
+DECLARE plan jsonb;
+BEGIN
+    EXECUTE 'EXPLAIN (FORMAT json) ' || statement INTO plan;
+    RETURN plan -> 0 -> 'Plan' -> 'Plan Rows';
+END $$;
+SET rowbranch.branch = 'few_crates';
+SELECT groups_expected('SELECT weight FROM crates GROUP BY weight') BETWEEN 11000 AND 15000 AS are_those_of_the_branch;
+ are_those_of_the_branch 
+-------------------------
+ t
+(1 row)
+
+RESET rowbranch.branch;
+\echo and by distance a branch of few rows reads few of the rows of the others
+and by distance a branch of few rows reads few of the rows of the others
+CREATE TABLE stops (id int PRIMARY KEY, place point NOT NULL);
+INSERT INTO stops SELECT g, point(g, 0) FROM generate_series(1, 5000) g;
+CREATE INDEX stops_place ON stops USING gist (place);
+SELECT rowbranch.enable('stops');
+ enable 
+--------
+ 
+(1 row)
+
+SET rowbranch.branch = 'b';
+UPDATE stops SET place = place;
+SET rowbranch.branch = 'few_crates';
+UPDATE stops SET place = point(9000, 0) WHERE id = 7;
+VACUUM ANALYZE;
+SELECT rows_of_the_branch_read('SELECT id FROM stops ORDER BY place <-> point(1, 0) LIMIT 3') < 100 AS reads_few_rows_of_the_others;
+ reads_few_rows_of_the_others 
+------------------------------
+ t
+(1 row)
+
+SELECT id FROM stops ORDER BY place <-> point(9001, 0) LIMIT 2;
+  id  
+------
+    7
+ 5000
+(2 rows)
+
+RESET rowbranch.branch;
 \echo a role reads a branch also where new functions are not open to every role
 a role reads a branch also where new functions are not open to every role
 SET client_min_messages = warning;

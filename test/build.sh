@@ -7829,6 +7829,8 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='asked->per_tuple = OPERATORS_FOR_A_ROW * cpu_operator_cost;' NEW='asked->per_tuple = 2 * cpu_operator_cost;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   history_before_a_branch_read_in_order)
     OLD='		sort_an_arm_without_rows(root, rel, entry);' NEW='		(void) sort_an_arm_without_rows;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  layer_told_by_distance_not_sorted)
+    OLD='		sort_a_layer_told_by_distance(root, rel, entry);' NEW='		(void) sort_a_layer_told_by_distance;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   history_after_a_branch_sorted)
     OLD='		rowbranch_ends_with_a_record_after(entry->relid, DatumGetInt64(pin_seq->constvalue)))' NEW='		false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_past_the_statistics_forgotten)
@@ -7850,7 +7852,7 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   page_come_back_to_not_priced)
     OLD='			charge_for_going_back_to_pages(root, rel);' NEW='			(void) charge_for_going_back_to_pages;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_new_to_the_parent_taken_for_hidden)
-    OLD='entries_of_layer(records, records_layer) * share_new_after(records, records_layer, pin_seq)' NEW='0 * share_new_after(records, records_layer, pin_seq)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+    OLD='rowbranch_entries_counted_for_the_plan(records, records_layer) * share_new_after(records, records_layer, pin_seq)' NEW='0 * share_new_after(records, records_layer, pin_seq)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   few_leaves_of_a_layer_counted)
     OLD='#define LEAVES_SAMPLED_UNDER_A_PAGE 16' NEW='#define LEAVES_SAMPLED_UNDER_A_PAGE 8' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   collation_of_a_key_looked_for_not_counted)
@@ -7882,6 +7884,27 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='is_told ? share_that_fits(price.keys[side], true) : 1;' NEW='price.share_held[side];' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   first_step_of_a_write_without_statistics)
     OLD='	inherited->relid = RelationGetRelid(table);' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_every_branch_told_of_one)
+    OLD='	if (is_arm && attnum == LAYER_NUMBER_ATTNO &&' NEW='	if (false && attnum == LAYER_NUMBER_ATTNO &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_a_layer_counted_for_every_read)
+    OLD='	if (counted->plan != plans_begun ||' NEW='	if (true ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  rows_of_a_layer_kept_from_an_earlier_plan)
+    OLD='	plans_begun++;' NEW='	plans_begun = 1;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_of_a_layer_looked_up_for_every_read)
+    OLD='		if (counted->share_in_the_table < 0)' NEW='		if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  rows_of_a_layer_counted_for_one_key)
+    OLD='	for (int argument = FIRST_KEY_ARGUMENT; argument < list_length(arguments); argument++)
+	{
+		Node	   *key' NEW='	return false;
+	for (int argument = FIRST_KEY_ARGUMENT; argument < list_length(arguments); argument++)
+	{
+		Node	   *key' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  rows_of_a_layer_told_for_one_key)
+    OLD='	if (of_the_layer == NULL || names_one_key_of_a_layer(rel))' NEW='	if (of_the_layer == NULL || (names_one_key_of_a_layer(rel) && false))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  small_branch_not_planned_as_ten_pages)
+    OLD='	rows = Max(rows, rel->tuples * LAYER_PAGES_PLANNED_AT_LEAST / rel->pages);' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  values_of_every_branch_told_of_one)
+    OLD='			read->tuples -= rel->tuples * ' NEW='			read->tuples -= 0 * ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

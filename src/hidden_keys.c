@@ -304,6 +304,15 @@ typedef struct LayerEnd
 	double		place;
 } LayerEnd;
 
+typedef struct LayerCounted
+{
+	uint64		plan;
+	Oid			relation_oid;
+	int32		layer_id;
+	double		entries;
+	double		share_in_the_table;
+} LayerCounted;
+
 typedef struct KeysRead
 {
 	int64		probes;
@@ -317,6 +326,8 @@ typedef struct KeysRead
 
 int			rowbranch_probes_before_hash = -1;
 
+static uint64 plans_begun = 0;
+static LayerCounted layers_counted[64];
 static Inherited *live = NULL;
 static HeldSet *held_sets = NULL;
 static bool is_registered = false;
@@ -366,7 +377,7 @@ static void weigh_sets(Inherited *state);
 static bool is_worth_a_pass(Inherited *state, int side);
 static double share_that_fits(double keys, bool is_shared);
 static Size memory_of_a_set(bool is_shared);
-static double entries_of_side(Side *looked_in);
+static double entries_of_side(Side *looked_in, bool is_planned);
 static double keys_wanted(Inherited *state, int side, double entries, bool *is_told);
 static Pass cheapest_pass(Inherited *state, int side, double entries, double *cost);
 static void hold_set(Inherited *state, int side, bool may_be_built, bool may_wait);
@@ -402,6 +413,7 @@ static void go_to_page(HeldSet *held, BlockNumber block);
 static double share_hidden(List *arguments);
 static Datum argument_of(List *arguments, int argument, bool *is_there);
 static double rows_of(Oid relation_oid);
+static LayerCounted *counted_for_the_plan(Oid relation_oid, int32 layer_id);
 static double entries_of_layer(Oid relation_oid, int32 layer_id);
 static LayerEnd end_of_layer(Relation index, int32 layer_id, bool is_end);
 static double entries_between(Relation index, LayerEnd *start, LayerEnd *end);
@@ -1412,7 +1424,7 @@ is_worth_a_pass(Inherited *state, int side)
 {
 	Side	   *looked_in = &state->sides[side];
 	double		to_come = Max(0, state->expected - state->asked);
-	double		entries = entries_of_side(looked_in);
+	double		entries = entries_of_side(looked_in, false);
 	bool		is_told;
 	double		wanted = keys_wanted(state, side, entries, &is_told);
 	double		held = is_told ? share_that_fits(wanted, rowbranch_sets_are_shared()) : 1;
@@ -1440,11 +1452,11 @@ memory_of_a_set(bool is_shared)
 }
 
 static double
-entries_of_side(Side *looked_in)
+entries_of_side(Side *looked_in, bool is_planned)
 {
-	double		entries = looked_in->by_layer ? entries_of_layer(looked_in->relation_oid, looked_in->layer_id) : rows_of(looked_in->relation_oid);
-
-	return Max(FEWEST_SLOTS, entries);
+	if (!looked_in->by_layer)
+		return Max(FEWEST_SLOTS, rows_of(looked_in->relation_oid));
+	return Max(FEWEST_SLOTS, (is_planned ? rowbranch_entries_counted_for_the_plan : entries_of_layer) (looked_in->relation_oid, looked_in->layer_id));
 }
 
 static double
@@ -1630,7 +1642,7 @@ leave_segment(HeldSet *held)
 static void
 build_set(Inherited *state, int side, HeldSet *held)
 {
-	double		entries = entries_of_side(&state->sides[side]);
+	double		entries = entries_of_side(&state->sides[side], false);
 	double		cost;
 	Pass		pass = cheapest_pass(state, side, entries, &cost);
 	KeySet		chosen;
@@ -2136,7 +2148,7 @@ rowbranch_is_inherited_support(PG_FUNCTION_ARGS)
 	{
 		SupportRequestSelectivity *asked = (SupportRequestSelectivity *) request;
 
-		asked->selectivity = 1.0 - share_hidden(asked->args);
+		asked->selectivity = rowbranch_is_about_one_key(asked->root, asked->args) ? 1.0 : 1.0 - share_hidden(asked->args);
 		PG_RETURN_POINTER(asked);
 	}
 	if (IsA(request, SupportRequestCost))
@@ -2148,6 +2160,37 @@ rowbranch_is_inherited_support(PG_FUNCTION_ARGS)
 		PG_RETURN_POINTER(asked);
 	}
 	PG_RETURN_POINTER(NULL);
+}
+
+bool
+rowbranch_is_about_one_key(PlannerInfo *root, List *arguments)
+{
+	for (int argument = FIRST_KEY_ARGUMENT; argument < list_length(arguments); argument++)
+	{
+		Node	   *key = strip_implicit_coercions(list_nth(arguments, argument));
+
+		if (!IsA(key, Var) || root == NULL || root->simple_rel_array == NULL || root->simple_rel_array[((Var *) key)->varno] == NULL ||
+			!rowbranch_is_column_given(root->simple_rel_array[((Var *) key)->varno], ((Var *) key)->varattno))
+			return false;
+	}
+	return true;
+}
+
+bool
+rowbranch_is_column_given(RelOptInfo *rel, AttrNumber attno)
+{
+	foreach_node(RestrictInfo, clause, rel->baserestrictinfo)
+	{
+		OpExpr	   *compared = (OpExpr *) clause->clause;
+		Node	   *column;
+
+		if (!IsA(compared, OpExpr) || list_length(compared->args) != 2 || bms_is_empty(clause->left_relids) == bms_is_empty(clause->right_relids))
+			continue;
+		column = strip_implicit_coercions(bms_is_empty(clause->left_relids) ? lsecond(compared->args) : linitial(compared->args));
+		if (IsA(column, Var) && ((Var *) column)->varattno == attno && op_mergejoinable(compared->opno, exprType(linitial(compared->args))))
+			return true;
+	}
+	return false;
 }
 
 RowbranchPrice
@@ -2188,7 +2231,7 @@ rowbranch_price_of_the_keys(FuncExpr *call)
 		if (!state.sides[side].is_there)
 			continue;
 		sides++;
-		entries = entries_of_side(&state.sides[side]);
+		entries = entries_of_side(&state.sides[side], true);
 		price.is_asked[side] = true;
 		price.keys[side] = keys_wanted(&state, side, entries, &is_told);
 		price.share_held[side] = is_told ? share_that_fits(price.keys[side], false) : 1;
@@ -2266,8 +2309,8 @@ share_hidden(List *arguments)
 	{
 		Oid			layer_beside = get_relname_relid(psprintf("layer_%u", table_beside(records)), get_rel_namespace(records));
 
-		rows = entries_of_layer(layer_beside, records_layer);
-		hidden = entries_of_layer(records, records_layer);
+		rows = rowbranch_entries_counted_for_the_plan(layer_beside, records_layer);
+		hidden = rowbranch_entries_counted_for_the_plan(records, records_layer);
 		hidden = Min(hidden, rows) * share_above(records, RECORD_DIED_SEQ, pin_seq);
 		return rows <= 0 ? 0 : Min(1.0, hidden / rows);
 	}
@@ -2276,12 +2319,14 @@ share_hidden(List *arguments)
 		return 0;
 	if (has_layer)
 	{
-		hidden = entries_of_layer(layer, layer_id);
-		if (hidden > rows / 4)
-			hidden *= share_of_layer_keys_in(table_beside(layer), primary_key_of(table_beside(layer)), layer, layer_id, keys);
+		LayerCounted *counted = counted_for_the_plan(layer, layer_id);
+
+		if (counted->share_in_the_table < 0)
+			counted->share_in_the_table = counted->entries > rows / 4 ? share_of_layer_keys_in(table_beside(layer), primary_key_of(table_beside(layer)), layer, layer_id, keys) : 1;
+		hidden = counted->entries * counted->share_in_the_table;
 	}
 	if (has_layer && has_records_layer)
-		hidden -= entries_of_layer(records, records_layer) * share_new_after(records, records_layer, pin_seq);
+		hidden -= rowbranch_entries_counted_for_the_plan(records, records_layer) * share_new_after(records, records_layer, pin_seq);
 	if (has_records && !has_records_layer)
 		died = keys_died_after(records, pin_seq, keys);
 	left = share_left(Min(1.0, Max(0, hidden) / rows), Min(1.0, died / rows), records, layer, layer_id, keys);
@@ -2322,6 +2367,28 @@ rows_of(Oid relation_oid)
 		rows = Max(1, rows / relation->rd_rel->relpages * blocks);
 	table_close(relation, NoLock);
 	return rows;
+}
+
+void
+rowbranch_begin_plan(void)
+{
+	plans_begun++;
+}
+
+double
+rowbranch_entries_counted_for_the_plan(Oid relation_oid, int32 layer_id)
+{
+	return counted_for_the_plan(relation_oid, layer_id)->entries;
+}
+
+static LayerCounted *
+counted_for_the_plan(Oid relation_oid, int32 layer_id)
+{
+	LayerCounted *counted = &layers_counted[(relation_oid + (uint32) layer_id) % lengthof(layers_counted)];
+
+	if (counted->plan != plans_begun || counted->relation_oid != relation_oid || counted->layer_id != layer_id)
+		*counted = (LayerCounted) {plans_begun, relation_oid, layer_id, entries_of_layer(relation_oid, layer_id), -1};
+	return counted;
 }
 
 static double

@@ -21,6 +21,7 @@
 #include "catalog/pg_namespace.h"
 #include "catalog/pg_operator.h"
 #include "catalog/pg_proc.h"
+#include "catalog/pg_statistic.h"
 #include "catalog/pg_trigger.h"
 #include "catalog/pg_type.h"
 #include "commands/trigger.h"
@@ -252,8 +253,12 @@ static bool is_the_read(Node *node);
 static bool note_expected_calls(Node *node, void *calls);
 static double rows_asked_about(Scan *scan, int processes);
 static bool give_a_branch_read_the_statistics_of_its_table(PlannerInfo *root, RangeTblEntry *entry, AttrNumber attnum, VariableStatData *found);
+static void tell_the_share_of_one_layer(PlannerInfo *root, RangeTblEntry *entry, VariableStatData *found);
+static bool names_one_key_of_a_layer(RelOptInfo *rel);
 static RangeTblEntry *read_of_the_arm(PlannerInfo *root, RangeTblEntry *entry);
+static Index index_of_entry(PlannerInfo *root, RangeTblEntry *entry);
 static void use_every_index_of_an_arm(PlannerInfo *root, RelOptInfo *rel, Index index, RangeTblEntry *entry);
+static void leave_out_the_rows_of_other_branches(PlannerInfo *root, RelOptInfo *read);
 static Index level_after_the_questions(PlannerInfo *root, RelOptInfo *rel);
 static void charge_for_the_question(PlannerInfo *root, RelOptInfo *rel);
 static void read_main_in_the_order_of_its_key(PlannerInfo *root, RelOptInfo *rel, const RowbranchPrice *price);
@@ -267,9 +272,11 @@ static void note_rows_asked_about(PlannerInfo *root, RelOptInfo *rel);
 static double share_through_an_index(PlannerInfo *root, RelOptInfo *rel, Path *path, List *asked_first);
 static void gather_index_conditions(Path *path, List **conditions);
 static void wait_for_the_first_row(List *ordered_paths);
+static void sort_a_layer_told_by_distance(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *entry);
 static void sort_an_arm_without_rows(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *entry);
 static bool died_after_walker(Node *node, void *pin_seq);
 static void read_a_layer_in_the_order_of_its_key(PlannerInfo *root, RelOptInfo *rel);
+static RestrictInfo *condition_on_the_layer(RangeTblEntry *entry, RelOptInfo *rel);
 static void put_conditions_of_the_branch_first(RangeTblEntry *branch_read);
 
 static List *moves_under_way = NIL;
@@ -943,25 +950,66 @@ give_a_branch_read_the_statistics_of_its_table(PlannerInfo *root, RangeTblEntry 
 	found->statsTuple = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(entry->relid), Int16GetDatum(attnum), BoolGetDatum(false));
 	found->freefunc = ReleaseSysCache;
 	found->acl_ok = list_length(read->securityQuals) <= 1 && pg_class_aclcheck(read->relid, GetUserId(), ACL_SELECT) == ACLCHECK_OK;
+	if (is_arm && attnum == LAYER_NUMBER_ATTNO && HeapTupleIsValid(found->statsTuple) && rowbranch_is_layer(entry->relid))
+		tell_the_share_of_one_layer(root, entry, found);
 	return true;
+}
+
+static void
+tell_the_share_of_one_layer(PlannerInfo *root, RangeTblEntry *entry, VariableStatData *found)
+{
+	RelOptInfo *rel = find_base_rel(root, index_of_entry(root, entry));
+	RestrictInfo *of_the_layer = condition_on_the_layer(entry, rel);
+	double		rows;
+	HeapTuple	counted;
+
+	if (of_the_layer == NULL || names_one_key_of_a_layer(rel))
+		return;
+	rows = rowbranch_entries_counted_for_the_plan(entry->relid, DatumGetInt32(lsecond_node(Const, castNode(OpExpr, of_the_layer->clause)->args)->constvalue));
+	rows = Max(rows, rel->tuples * LAYER_PAGES_PLANNED_AT_LEAST / rel->pages);
+	counted = heap_copytuple(found->statsTuple);
+	((Form_pg_statistic) GETSTRUCT(counted))->stanullfrac = 1 - Min(1, rows / rel->tuples);
+	ReleaseSysCache(found->statsTuple);
+	found->statsTuple = counted;
+	found->freefunc = heap_freetuple;
+}
+
+static bool
+names_one_key_of_a_layer(RelOptInfo *rel)
+{
+	foreach_node(IndexOptInfo, index, rel->indexlist)
+	{
+		bool		is_given = index->unique && index->indpred == NIL;
+
+		for (int column = 0; column < index->nkeycolumns && is_given; column++)
+			is_given = rowbranch_is_column_given(rel, index->indexkeys[column]);
+		if (is_given)
+			return true;
+	}
+	return false;
 }
 
 static RangeTblEntry *
 read_of_the_arm(PlannerInfo *root, RangeTblEntry *entry)
 {
+	AppendRelInfo *arm;
+	RangeTblEntry *read;
+
 	if (entry->rtekind != RTE_RELATION || entry->securityQuals == NIL || root->append_rel_array == NULL)
 		return NULL;
-	for (int index = 1; index < root->simple_rel_array_size; index++)
-	{
-		if (root->simple_rte_array[index] == entry)
-		{
-			AppendRelInfo *arm = root->append_rel_array[index];
-			RangeTblEntry *read = arm == NULL ? NULL : root->simple_rte_array[arm->parent_relid];
+	arm = root->append_rel_array[index_of_entry(root, entry)];
+	read = arm == NULL ? NULL : root->simple_rte_array[arm->parent_relid];
+	return read != NULL && read->rtekind == RTE_SUBQUERY && OidIsValid(read->relid) && read->relkind == RELKIND_RELATION ? read : NULL;
+}
 
-			return read != NULL && read->rtekind == RTE_SUBQUERY && OidIsValid(read->relid) && read->relkind == RELKIND_RELATION ? read : NULL;
-		}
-	}
-	return NULL;
+static Index
+index_of_entry(PlannerInfo *root, RangeTblEntry *entry)
+{
+	Index		index = root->simple_rel_array_size - 1;
+
+	while (index > 0 && root->simple_rte_array[index] != entry)
+		index--;
+	return index;
 }
 
 static void
@@ -995,10 +1043,26 @@ use_every_index_of_an_arm(PlannerInfo *root, RelOptInfo *rel, Index index, Range
 	{
 		wait_for_the_first_row(rel->pathlist);
 		wait_for_the_first_row(rel->partial_pathlist);
+		sort_a_layer_told_by_distance(root, rel, entry);
 		sort_an_arm_without_rows(root, rel, entry);
 	}
 	if (entry->rtekind == RTE_RELATION)
 		note_rows_asked_about(root, rel);
+	if (entry->rtekind == RTE_SUBQUERY && entry->inh && OidIsValid(entry->relid))
+		leave_out_the_rows_of_other_branches(root, rel);
+}
+
+static void
+leave_out_the_rows_of_other_branches(PlannerInfo *root, RelOptInfo *read)
+{
+	foreach_node(AppendRelInfo, arm, root->append_rel_list)
+	{
+		RelOptInfo *rel = arm->parent_relid == read->relid ? root->simple_rel_array[arm->child_relid] : NULL;
+		RestrictInfo *of_the_layer = rel != NULL && rel->rtekind == RTE_RELATION ? condition_on_the_layer(root->simple_rte_array[rel->relid], rel) : NULL;
+
+		if (of_the_layer != NULL)
+			read->tuples -= rel->tuples * (1 - clause_selectivity(root, (Node *) of_the_layer, 0, JOIN_INNER, NULL));
+	}
 }
 
 static Index
@@ -1022,7 +1086,7 @@ charge_for_the_question(PlannerInfo *root, RelOptInfo *rel)
 	RowbranchPrice *prices = palloc_array(RowbranchPrice, list_length(questions));
 	double		rows_of_the_table;
 
-	if (questions == NIL)
+	if (questions == NIL || rowbranch_is_about_one_key(root, linitial_node(FuncExpr, questions)->args))
 		return;
 	foreach_node(FuncExpr, question, questions)
 		prices[foreach_current_index(question)] = rowbranch_price_of_the_keys(question);
@@ -1203,6 +1267,40 @@ wait_for_the_first_row(List *ordered_paths)
 }
 
 static void
+sort_a_layer_told_by_distance(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *entry)
+{
+	RestrictInfo *of_the_layer = rowbranch_is_layer(entry->relid) ? condition_on_the_layer(entry, rel) : NULL;
+	List	   *distances = NIL;
+	List	   *orders = NIL;
+	Path	   *cheapest = NULL;
+	double		counted;
+	double		share_there;
+
+	if (of_the_layer == NULL)
+		return;
+	foreach_ptr(Path, path, rel->pathlist)
+	{
+		if (path->param_info != NULL)
+			continue;
+		if (IsA(path, IndexPath) && ((IndexPath *) path)->indexorderbys != NIL)
+		{
+			distances = lappend(distances, path);
+			orders = list_append_unique_ptr(orders, path->pathkeys);
+		}
+		else if (cheapest == NULL || compare_path_costs(path, cheapest, TOTAL_COST) < 0)
+			cheapest = path;
+	}
+	if (distances == NIL || cheapest == NULL)
+		return;
+	counted = rowbranch_entries_counted_for_the_plan(entry->relid, DatumGetInt32(lsecond_node(Const, castNode(OpExpr, of_the_layer->clause)->args)->constvalue));
+	share_there = Min(1, counted * rel->pages / (rel->tuples * LAYER_PAGES_PLANNED_AT_LEAST));
+	foreach_ptr(Path, path, distances)
+		path->startup_cost += (path->total_cost - path->startup_cost) / Max(1, path->rows * share_there);
+	foreach_ptr(List, order, orders)
+		add_path(rel, (Path *) create_sort_path(root, rel, cheapest, order, -1));
+}
+
+static void
 sort_an_arm_without_rows(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *entry)
 {
 	List	   *orders = NIL;
@@ -1268,24 +1366,12 @@ died_after_walker(Node *node, void *pin_seq)
 static void
 read_a_layer_in_the_order_of_its_key(PlannerInfo *root, RelOptInfo *rel)
 {
-	RestrictInfo *of_the_layer = NULL;
-	Oid			storage = get_namespace_oid("rowbranch_storage", true);
 	RangeTblEntry *entry = root->simple_rte_array[rel->relid];
-	const char *name;
+	RestrictInfo *of_the_layer;
 
-	if (!has_useful_pathkeys(root, rel) || get_rel_namespace(entry->relid) != storage)
+	if (!has_useful_pathkeys(root, rel) || get_rel_namespace(entry->relid) != get_namespace_oid("rowbranch_storage", true))
 		return;
-	name = get_rel_name(entry->relid);
-	if (strncmp(name, "hist_", 5) == 0)
-		return;
-	foreach_node(RestrictInfo, clause, rel->baserestrictinfo)
-	{
-		OpExpr	   *compared = (OpExpr *) clause->clause;
-
-		if (clause->security_level == 0 && IsA(compared, OpExpr) && compared->opno == Int4EqualOperator && IsA(linitial(compared->args), Var) &&
-			IsA(lsecond(compared->args), Const) && strcmp(get_attname(entry->relid, ((Var *) linitial(compared->args))->varattno, false), "rb_layer") == 0)
-			of_the_layer = clause;
-	}
+	of_the_layer = condition_on_the_layer(entry, rel);
 	if (of_the_layer == NULL)
 		return;
 	foreach_node(IndexOptInfo, index, rel->indexlist)
@@ -1340,6 +1426,20 @@ read_a_layer_in_the_order_of_its_key(PlannerInfo *root, RelOptInfo *rel)
 		foreach_ptr(Path, path, made)
 			add_path(rel, path);
 	}
+}
+
+static RestrictInfo *
+condition_on_the_layer(RangeTblEntry *entry, RelOptInfo *rel)
+{
+	foreach_node(RestrictInfo, clause, rel->baserestrictinfo)
+	{
+		OpExpr	   *compared = (OpExpr *) clause->clause;
+
+		if (clause->security_level == 0 && IsA(compared, OpExpr) && compared->opno == Int4EqualOperator && IsA(linitial(compared->args), Var) &&
+			IsA(lsecond(compared->args), Const) && strcmp(get_attname(entry->relid, ((Var *) linitial(compared->args))->varattno, false), "rb_layer") == 0)
+			return clause;
+	}
+	return NULL;
 }
 
 static List *
@@ -1508,6 +1608,7 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 	bool		is_rule_statement_of_key_action = is_on_branch() && InNoForceRLSOperation() && parse->querySource != QSRC_ORIGINAL;
 	bool		asks_again = is_on_branch() && rowbranch_has_a_volatile_condition(parse);
 
+	rowbranch_begin_plan();
 	if (is_on_branch() && (!InNoForceRLSOperation() || rowbranch_relay_is_under_way()))
 	{
 		RouteContext context = {NIL};
