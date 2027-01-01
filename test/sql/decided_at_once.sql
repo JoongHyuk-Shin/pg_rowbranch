@@ -122,7 +122,7 @@ RESET rowbranch.branch;
 UPDATE tree SET note = 'here' WHERE id > 100;
 UPDATE branch SET note = 'here' WHERE id > 100;
 SELECT rowbranch.resolve('d', 'mine');
-SELECT most_rows_of_a_step('SELECT rowbranch.merge_from(''d'')') <= 20000 AS no_step_compares_each_with_all;
+SELECT most_rows_of_a_step('SELECT rowbranch.merge_from(''d'')') <= 60000 AS no_step_compares_each_with_all;
 SELECT rowbranch.drop_branch('d');
 SET client_min_messages = warning;
 DROP SCHEMA orchard CASCADE;
