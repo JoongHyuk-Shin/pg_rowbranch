@@ -92,6 +92,8 @@ The call raises `RB409` and takes nothing:
 - where one side deleted a row the other changed
 - where both inserted one key with different rows
 
+Another error can come before it while rows are still in conflict. So a `merge` raises `23503` first where it would give a row another key and the foreign key would change a row with it that a decision keeps.
+
 A rule for a column [leaves it out of this](#columns-that-never-clash) or [adds both changes up](#columns-that-add-up).
 
 Without a rule values are compared, not what was done to them. Two sides that each add 10 to one balance have both 110 and no conflict, and one 10 is left after the merge.
@@ -500,7 +502,7 @@ A deleted row that the other side changed only in columns with the rule `'mine'`
 
 ### Which row to decide first
 
-Each row is listed and decided by itself, with or without the two rows given, and `merge` and `merge_from` raise `RB409` until all are decided.
+Each row is listed and decided by itself, with or without the two rows given, and `merge` and `merge_from` are refused until all are decided, with `RB409` or an error that [comes before it](#how-two-changed-rows-are-combined).
 
 Decide the row they reference first, and where the session's side has given its value to another row that is in conflict too, that row as well.
 
