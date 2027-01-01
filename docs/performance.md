@@ -8,6 +8,7 @@ What an enabled table costs: writes on `main`, writes and reads on a branch, dro
 - [Reads on a branch or a tag](#reads-on-a-branch-or-a-tag)
 - [Planning on a branch](#planning-on-a-branch)
 - [Drops and merges](#drops-and-merges)
+- [Disk space](#disk-space)
 - [Deciding conflicts](#deciding-conflicts)
 - [Making and validating constraints](#making-and-validating-constraints)
 
@@ -125,6 +126,8 @@ How many branches and tags there are adds little to that, except where many were
 
 On a server with 12 CPUs, PostgreSQL 18.7 and `shared_buffers = 1GB`, a history of 1,000,000 versions that a branch or a tag still reads adds about 30 ms to a drop and to a `merge_from` that `main` takes, and 64 to 88 ms to one that a branch takes from `main`. A call that deletes 1,000,000 versions takes 0.2 to 1.1 seconds.
 
+A `merge_from` that a branch takes from `main` takes longer the more rows the branch itself has changed, also where `main` changed only a few since the last one.
+
 The first of these calls after rows were loaded into `main`, or passed through it, with no branch and no tag deletes a version for each row of it, and writes WAL for each. `prune()` right after the load takes that on instead.
 
 A merge that deletes many rows wants an index on the columns that reference them, as a plain `DELETE` does: without one each deleted row reads the referencing table from end to end.
@@ -132,6 +135,25 @@ A merge that deletes many rows wants an index on the columns that reference them
 A call that deletes versions of a table counts as a write to that table: until its transaction ends, an `ALTER TABLE` or `CREATE INDEX` of it in another session waits.
 
 A write on `main` goes past it, unless it changes a row at the very moment that such a call, or `prune()`, deletes the version kept of that row. Then it waits for the transaction of the call, and where that one goes on to write the same row, one of the two fails with a deadlock (`40P01`).
+
+## Disk space
+
+Making a branch or a tag takes no space. A row that a branch changes takes several times its own size in schema `rowbranch_storage`: the row, its version in the history and their indexes. This is the size of that schema for a table of 100,000 rows, 14 MB with its key:
+
+| After | MB |
+|---|---|
+| A branch changed half the rows | 26 |
+| Five rounds in which `main` changes 1,000 rows, the branch calls `merge_from('main')`, and `VACUUM` runs | 17 after each |
+| The same, where the branch also changes its half again in each round | 20 to 22 |
+| The same without a `VACUUM` | 46, 62, 79, 95 |
+| Rounds with `VACUUM` in which `main` changes the rows that the branch changed, in another column | 56 to 59 |
+| `drop_branch` and `prune()` after the first five rounds | 17 |
+| A `VACUUM` after that | 4 |
+| `VACUUM FULL`, or `disable` | less than 1 |
+
+So while autovacuum keeps up, rounds over the same rows stay at one size, and a round adds the rows that the branch had not changed before. A tag adds the old version of each row that `main` changes after it, until the tag is dropped.
+
+`drop_branch`, `merge` and `prune()` free space for new versions once a `VACUUM` has run, and that gives the system back only the empty end of each file. `VACUUM FULL` of the whole database, by the owner of the table, gives back the rest. It can run beside branches and keeps them, and holds up every read and write of a table while it is at it.
 
 ## Deciding conflicts
 
