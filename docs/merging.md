@@ -18,6 +18,7 @@ How to see what a branch changed, which rows are in conflict, how to decide them
 - [Unique values in a merge](#unique-values-in-a-merge)
 - [Merges that are refused](#merges-that-are-refused)
 - [Finishing a review while others write](#finishing-a-review-while-others-write)
+- [A branch that takes main every night](#a-branch-that-takes-main-every-night)
 - [Merging inside a larger transaction](#merging-inside-a-larger-transaction)
 
 The [walkthrough](../README.md#walkthrough) shows the calls one after the other. What a role needs for them is under [Privileges](roles.md#privileges).
@@ -131,6 +132,8 @@ Rows of a table that is not enabled are in no conflict. When a `DELETE` on `main
 A row that `b` alone changed is in no conflict. Only `'refused'` decides it, and the other three raise `RB400` unless it was refused before. For a row that `b` did not change, or that both sides changed in the same way, every one of them raises `RB400`.
 
 `merge('b')` uses the decisions made on the branch that `b` was made from.
+
+What `'theirs'` wrote stays when the merge after it is refused. To have both or neither, call them in one transaction.
 
 The role needs the rights to write the row of `b` for `'mine'`, `'theirs'` and `'refused'`.
 
@@ -596,6 +599,37 @@ COMMIT;
 ```
 
 `LOCK TABLE` names every table that the branch changed. It waits for the transactions that have written there. Later writes, on every branch, wait for the `COMMIT`, and reads go on. An error undoes the whole round, unless a `SAVEPOINT` stands before the call.
+
+## A branch that takes main every night
+
+A plan that lives for weeks on a branch stays close to `main` by taking it often. Each round, in a session on the branch `plan`:
+
+1. List `conflicts_from('main')` and decide each row: `'mine'` keeps the plan's value, `'theirs'` takes that of `main`
+2. Call `merge_from('main')`. It takes everything or nothing, and raises `23503` where a row that `main` inserted references one that the plan deleted
+3. Mend what the error names, as below, and call it again
+
+A decision is for the values it was made on. A row is in conflict again once `main` changes the same column again, and not where only other rows changed.
+
+Where `main` goes on inserting sales of an item that the plan deleted, one of these goes on from the `23503`:
+
+- The item stays deleted in the plan: [refuse](#refusing-a-change) the new sales. They are then rows that the plan deleted: `diff('plan')` lists them, and `merge('plan')` deletes them on `main` with the item. A refused row that `main` changes again is listed again, and so is refused again
+- The plan keeps the item after all: insert it there again. Its earlier sales, which the plan deleted with it, are still in `diff('plan')` as deleted until they are inserted again too
+
+One call refuses the sales of a night, where `sales_on_main()` [reads the sales of main](#what-the-branch-it-was-made-from-changed):
+
+```sql
+SET rowbranch.branch = 'plan';
+SELECT rowbranch.resolve_rows('main', 'sales', ARRAY(
+         SELECT jsonb_build_object('id', id) FROM sales_on_main()
+          WHERE item_id = 2
+            AND NOT EXISTS (SELECT FROM rowbranch.diff('plan') d
+                             WHERE d.tbl = 'sales'::regclass AND d.pk = jsonb_build_object('id', id))), 'refused');
+SELECT rowbranch.merge_from('main');
+```
+
+At the end of the plan, take `main` once more, read `diff('plan')`, which then lists what the merge will do, and call `merge('plan')` in a session on `main`. A sale inserted between the two calls stops the merge with `23503`, and another round takes it along.
+
+How long a round takes and what it leaves on disk is under [Drops and merges](performance.md#drops-and-merges) and [Disk space](performance.md#disk-space).
 
 ## Merging inside a larger transaction
 
