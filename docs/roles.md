@@ -58,7 +58,7 @@ GRANT EXECUTE ON FUNCTION rowbranch.diff(text), rowbranch.merge_from(text), rowb
   rowbranch.decided_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve_rows(text, regclass, jsonb[], text) TO agent;
 ```
 
-`merge_from` asks for the right to write every table that `main` changed. A role that may only read one of them, such as a log that a `SECURITY DEFINER` trigger fills, gets `42501`, and another role has to call `merge_from` on that branch.
+`merge_from` asks for the right to write every table that `main` changed. A role that may only read one of them, such as [a log](constraints-and-triggers.md#a-log-that-a-trigger-writes) that a `SECURITY DEFINER` trigger fills, gets `42501`, and another role has to call `merge_from` in a session on that branch.
 
 ### What a bound role cannot do
 

@@ -184,6 +184,26 @@ These differ from a plain table:
 - an `AFTER ... FOR EACH ROW` trigger that another trigger drops, renames or gives another function during the statement is no longer called, or is called as it is by then
 - `ALTER TABLE ... DISABLE TRIGGER` and `ALTER COLUMN ... SET DEFAULT` go through on a branch while a deferred trigger or key check waits for the commit, which still comes then, where a plain table refuses the statement (`55006`)
 
+### A log that a trigger writes
+
+A table that triggers fill, such as an audit log, can be enabled or not:
+
+| | Log not enabled | Log enabled |
+|---|---|---|
+| A write on a branch | Its line is in the log of every branch at once, and stays when the branch is dropped without a merge | Its line is on that branch, and comes to `main` with the merge |
+| A merge | Writes no line, as it fires no trigger | Carries the lines of the branch over |
+| A row that a review refuses | Its line stays | Its line is merged unless it is refused too |
+| `merge_from('main')` by a role [bound to a branch](roles.md#functions-for-a-bound-role) | Works | Raises `42501` once `main` has new lines, unless the role may insert into the log itself |
+
+Leave it as it is where the log has to tell who wrote what, on any branch. A column tells the lines of the branches apart, and holds an empty text or NULL for a write on `main`:
+
+```sql
+ALTER TABLE audit ADD COLUMN branch text;
+ALTER TABLE audit ALTER COLUMN branch SET DEFAULT current_setting('rowbranch.branch', true);
+```
+
+Enable it where the log has to tell how the rows of `main` came about.
+
 ### Switching triggers off
 
 `ALTER TABLE ... DISABLE TRIGGER ALL` and `ENABLE TRIGGER ALL` on an enabled table need a superuser, as on a table with a foreign key: the extension's own triggers on the table are system triggers.

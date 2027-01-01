@@ -65,7 +65,7 @@ More of them are named under [changing a primary key value](#changing-a-primary-
 
 What is not a row of an enabled table is the same for every branch: a sequence, a table that is not enabled, a large object.
 
-A trigger that writes there, such as `lo_manage`, does so for a write on a branch too, and dropping the branch does not take it back.
+A trigger that writes there, such as `lo_manage`, does so for a write on a branch too, and dropping the branch does not take it back. Whether to enable a table that triggers fill is under [A log that a trigger writes](constraints-and-triggers.md#a-log-that-a-trigger-writes).
 
 `REFRESH MATERIALIZED VIEW` in a session on a branch stores the rows of that branch in the view, which every session reads.
 
