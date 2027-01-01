@@ -1,0 +1,896 @@
+\set VERBOSITY terse
+\setenv PGDATABASE :DBNAME
+SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS pg_rowbranch;
+RESET client_min_messages;
+CREATE FUNCTION touch() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.touched := OLD.touched + 1;
+    RETURN NEW;
+END $$;
+CREATE TABLE stock (id integer PRIMARY KEY, on_hand integer, note text, touched integer DEFAULT 0, doubled integer GENERATED ALWAYS AS (on_hand * 2) STORED);
+CREATE TRIGGER touch BEFORE UPDATE ON stock FOR EACH ROW EXECUTE FUNCTION touch();
+INSERT INTO stock SELECT n, 10, 'made' FROM generate_series(1, 9) n;
+UPDATE stock SET on_hand = NULL WHERE id = 5;
+SELECT rowbranch.enable('stock');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.set_merge_rule('stock', 'on_hand', 'sum'), rowbranch.set_merge_rule('stock', 'touched', 'mine');
+ set_merge_rule | set_merge_rule 
+----------------+----------------
+                | 
+(1 row)
+
+SELECT * FROM rowbranch.merge_rules() ORDER BY column_name;
+  tbl  | column_name | rule 
+-------+-------------+------
+ stock | on_hand     | sum
+ stock | touched     | mine
+(2 rows)
+
+\echo == each side sells
+== each side sells
+SELECT rowbranch.create_branch('w');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE stock SET on_hand = on_hand - 1 WHERE id IN (1, 2, 3, 4, 7);
+UPDATE stock SET note = 'main' WHERE id IN (3, 4);
+UPDATE stock SET on_hand = 8 WHERE id = 5;
+UPDATE stock SET on_hand = NULL WHERE id = 6;
+DELETE FROM stock WHERE id = 8;
+INSERT INTO stock VALUES (20, 5, 'new'), (21, 5, 'new');
+SET rowbranch.branch = 'w';
+UPDATE stock SET on_hand = on_hand - 1 WHERE id IN (1, 6, 8);
+UPDATE stock SET on_hand = on_hand - 2 WHERE id IN (2, 3, 4);
+UPDATE stock SET note = 'w' WHERE id IN (3, 4);
+UPDATE stock SET on_hand = 7 WHERE id = 5;
+DELETE FROM stock WHERE id = 7;
+INSERT INTO stock VALUES (20, 5, 'new'), (21, 4, 'new');
+RESET rowbranch.branch;
+SELECT pk, columns FROM rowbranch.conflicts_from('w') ORDER BY pk;
+     pk     |  columns  
+------------+-----------
+ {"id": 3}  | {note}
+ {"id": 4}  | {note}
+ {"id": 5}  | {on_hand}
+ {"id": 6}  | {on_hand}
+ {"id": 7}  | 
+ {"id": 8}  | 
+ {"id": 21} | 
+(7 rows)
+
+SELECT rowbranch.resolve('w', 'stock', '{"id": 1}', 'theirs');
+ERROR:  row {"id": 1} of table public.stock is not in conflict between "main" and "w"
+SELECT count(rowbranch.resolve('w', 'stock', pk, CASE WHEN pk IN ('{"id": 3}', '{"id": 7}') THEN 'mine' ELSE 'theirs' END)) FROM rowbranch.conflicts_from('w');
+ count 
+-------
+     7
+(1 row)
+
+SELECT * FROM stock ORDER BY id;
+ id | on_hand | note | touched | doubled 
+----+---------+------+---------+---------
+  1 |       9 | made |       1 |      18
+  2 |       9 | made |       1 |      18
+  3 |       9 | main |       2 |      18
+  4 |       9 | w    |       2 |      18
+  5 |       7 | made |       2 |      14
+  6 |      10 | made |       1 |      20
+  7 |       9 | made |       1 |      18
+  8 |      10 | made |       1 |      20
+  9 |      10 | made |       0 |      20
+ 20 |       5 | new  |       0 |      10
+ 21 |       4 | new  |       0 |       8
+(11 rows)
+
+UPDATE stock SET on_hand = on_hand - 3 WHERE id = 8;
+BEGIN;
+SELECT rowbranch.merge('w') AS rows_listed;
+ rows_listed 
+-------------
+          10
+(1 row)
+
+SELECT * FROM stock ORDER BY id;
+ id | on_hand | note | touched | doubled 
+----+---------+------+---------+---------
+  1 |       8 | made |       1 |      16
+  2 |       7 | made |       1 |      14
+  3 |       7 | main |       2 |      14
+  4 |       7 | w    |       2 |      14
+  5 |       7 | made |       2 |      14
+  6 |       9 | made |       1 |      18
+  7 |       9 | made |       1 |      18
+  8 |       6 | made |       2 |      12
+  9 |      10 | made |       0 |      20
+ 20 |       5 | new  |       0 |      10
+ 21 |       4 | new  |       0 |       8
+(11 rows)
+
+ROLLBACK;
+SELECT rowbranch.merge_from('w') AS rows_main_took;
+ rows_main_took 
+----------------
+              6
+(1 row)
+
+SELECT * FROM stock ORDER BY id;
+ id | on_hand | note | touched | doubled 
+----+---------+------+---------+---------
+  1 |       8 | made |       1 |      16
+  2 |       7 | made |       1 |      14
+  3 |       7 | main |       2 |      14
+  4 |       7 | w    |       2 |      14
+  5 |       7 | made |       2 |      14
+  6 |       9 | made |       1 |      18
+  7 |       9 | made |       1 |      18
+  8 |       6 | made |       2 |      12
+  9 |      10 | made |       0 |      20
+ 20 |       5 | new  |       0 |      10
+ 21 |       4 | new  |       0 |       8
+(11 rows)
+
+SELECT rowbranch.merge_from('w') AS again;
+ again 
+-------
+     0
+(1 row)
+
+\echo == both go on, and the changes go both ways
+== both go on, and the changes go both ways
+UPDATE stock SET on_hand = on_hand - 1 WHERE id IN (1, 2, 9);
+SET rowbranch.branch = 'w';
+UPDATE stock SET on_hand = on_hand - 1 WHERE id IN (1, 3, 9);
+SELECT rowbranch.create_branch('over_w', 'w');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE stock SET on_hand = on_hand - 1 WHERE id = 1;
+SET rowbranch.branch = 'over_w';
+UPDATE stock SET on_hand = on_hand - 1 WHERE id = 1;
+SET rowbranch.branch = 'w';
+SELECT rowbranch.merge_from('main') AS rows_w_took;
+ rows_w_took 
+-------------
+           7
+(1 row)
+
+SELECT id, on_hand, note FROM stock WHERE id IN (1, 2, 3, 9) ORDER BY id;
+ id | on_hand | note 
+----+---------+------
+  1 |       5 | made
+  2 |       6 | made
+  3 |       6 | main
+  9 |       8 | made
+(4 rows)
+
+SELECT pk, old_row ->> 'on_hand' AS was, new_row ->> 'on_hand' AS is_now FROM rowbranch.diff('w') WHERE new_row ->> 'on_hand' <> old_row ->> 'on_hand' ORDER BY pk;
+    pk     | was | is_now 
+-----------+-----+--------
+ {"id": 1} | 7   | 5
+ {"id": 3} | 7   | 6
+ {"id": 9} | 9   | 8
+(3 rows)
+
+SELECT rowbranch.merge_from('main') AS again;
+ again 
+-------
+     0
+(1 row)
+
+SELECT rowbranch.merge('over_w') AS rows_listed;
+ rows_listed 
+-------------
+           1
+(1 row)
+
+SELECT on_hand FROM stock WHERE id = 1;
+ on_hand 
+---------
+       4
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('beside_w');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'beside_w';
+UPDATE stock SET on_hand = on_hand + 5 WHERE id = 1;
+RESET rowbranch.branch;
+SELECT rowbranch.merge('w') AS rows_listed;
+ rows_listed 
+-------------
+           3
+(1 row)
+
+SELECT rowbranch.merge('beside_w') AS rows_listed;
+ rows_listed 
+-------------
+           1
+(1 row)
+
+SELECT id, on_hand, note FROM stock WHERE id < 4 ORDER BY id;
+ id | on_hand | note 
+----+---------+------
+  1 |       9 | made
+  2 |       6 | made
+  3 |       6 | main
+(3 rows)
+
+SELECT rowbranch.drop_branch('over_w'), rowbranch.drop_branch('beside_w');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+\echo == a rule taken back, one that cannot be followed for a while, and one set between two merges
+== a rule taken back, one that cannot be followed for a while, and one set between two merges
+SELECT rowbranch.merge('w') AS rows_listed;
+ rows_listed 
+-------------
+           0
+(1 row)
+
+UPDATE stock SET on_hand = on_hand - 1 WHERE id < 3;
+SET rowbranch.branch = 'w';
+UPDATE stock SET on_hand = on_hand - id WHERE id < 3;
+RESET rowbranch.branch;
+SELECT rowbranch.set_merge_rule('stock', 'on_hand', NULL);
+ set_merge_rule 
+----------------
+ 
+(1 row)
+
+SELECT pk, columns FROM rowbranch.conflicts_from('w');
+    pk     |  columns  
+-----------+-----------
+ {"id": 2} | {on_hand}
+(1 row)
+
+SELECT rowbranch.set_merge_rule('stock', 'on_hand', 'sum');
+ set_merge_rule 
+----------------
+ 
+(1 row)
+
+CREATE UNIQUE INDEX stock_with_on_hand ON stock (id) INCLUDE (on_hand);
+SELECT count(*) FROM rowbranch.conflicts_from('w');
+ count 
+-------
+     0
+(1 row)
+
+CREATE UNIQUE INDEX stock_by_on_hand ON stock (on_hand, id);
+SELECT column_name FROM rowbranch.merge_rules() WHERE rule = 'sum';
+ column_name 
+-------------
+ on_hand
+(1 row)
+
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SELECT rowbranch.merge('w');
+ERROR:  column "on_hand" of table public.stock has the merge rule 'sum' and can no longer be added up
+DETAIL:  The unique index public.stock_by_on_hand compares its values.
+HINT:  Drop that index or constraint, or take the rule away with rowbranch.set_merge_rule('public.stock', 'on_hand', NULL).
+\set VERBOSITY terse
+SELECT rowbranch.merge_from('w');
+ERROR:  column "on_hand" of table public.stock has the merge rule 'sum' and can no longer be added up
+SELECT count(*) FROM rowbranch.conflicts('w');
+ERROR:  column "on_hand" of table public.stock has the merge rule 'sum' and can no longer be added up
+SELECT count(*) FROM rowbranch.conflicts_from('w');
+ERROR:  column "on_hand" of table public.stock has the merge rule 'sum' and can no longer be added up
+SELECT rowbranch.resolve('w', 'stock', '{"id": 1}', 'undecided');
+ERROR:  column "on_hand" of table public.stock has the merge rule 'sum' and can no longer be added up
+SET rowbranch.branch = 'w';
+SELECT rowbranch.merge_from('main');
+ERROR:  column "on_hand" of table public.stock has the merge rule 'sum' and can no longer be added up
+RESET rowbranch.branch;
+SELECT count(*) FROM rowbranch.diff('w');
+ count 
+-------
+     2
+(1 row)
+
+DROP INDEX stock_with_on_hand, stock_by_on_hand;
+SELECT id, on_hand FROM stock WHERE id < 3 ORDER BY id;
+ id | on_hand 
+----+---------
+  1 |       8
+  2 |       5
+(2 rows)
+
+SELECT rowbranch.merge('w') AS rows_listed;
+ rows_listed 
+-------------
+           2
+(1 row)
+
+SELECT id, on_hand FROM stock WHERE id < 3 ORDER BY id;
+ id | on_hand 
+----+---------
+  1 |       7
+  2 |       3
+(2 rows)
+
+\echo == a decision about another column, through an ALTER TABLE
+== a decision about another column, through an ALTER TABLE
+ALTER TABLE stock DROP doubled;
+UPDATE stock SET on_hand = on_hand - 1, note = 'main again' WHERE id < 3;
+SET rowbranch.branch = 'w';
+UPDATE stock SET on_hand = on_hand - 2, note = 'w again' WHERE id < 3;
+RESET rowbranch.branch;
+SELECT count(rowbranch.resolve('w', 'stock', pk, 'mine')) FROM rowbranch.conflicts_from('w');
+ count 
+-------
+     2
+(1 row)
+
+SET rowbranch.branch = 'w';
+UPDATE stock SET note = note WHERE id < 3;
+RESET rowbranch.branch;
+BEGIN;
+ALTER TABLE stock ALTER on_hand TYPE bigint;
+SELECT pk, columns FROM rowbranch.conflicts_from('w');
+ pk | columns 
+----+---------
+(0 rows)
+
+SELECT rowbranch.merge('w') AS rows_listed;
+ rows_listed 
+-------------
+           2
+(1 row)
+
+SELECT id, on_hand, note FROM stock WHERE id < 3 ORDER BY id;
+ id | on_hand |    note    
+----+---------+------------
+  1 |       4 | main again
+  2 |       0 | main again
+(2 rows)
+
+ROLLBACK;
+BEGIN;
+ALTER TABLE stock ALTER on_hand TYPE text;
+SAVEPOINT altered;
+\set VERBOSITY default
+SELECT count(*) FROM rowbranch.conflicts_from('w');
+ERROR:  column "on_hand" of table public.stock has the merge rule 'sum' and can no longer be added up
+DETAIL:  Its type text has no sum.
+HINT:  Give the column a type that has a sum, or take the rule away with rowbranch.set_merge_rule('public.stock', 'on_hand', NULL).
+\set VERBOSITY terse
+ROLLBACK TO altered;
+SELECT rowbranch.set_merge_rule('stock', 'on_hand', NULL);
+ set_merge_rule 
+----------------
+ 
+(1 row)
+
+SELECT pk, columns FROM rowbranch.conflicts_from('w') ORDER BY pk;
+    pk     |    columns     
+-----------+----------------
+ {"id": 1} | {on_hand,note}
+ {"id": 2} | {on_hand,note}
+(2 rows)
+
+ROLLBACK;
+SET rowbranch.branch = 'w';
+UPDATE stock SET on_hand = on_hand - 1 WHERE id = 2;
+RESET rowbranch.branch;
+SELECT pk, columns FROM rowbranch.conflicts_from('w');
+    pk     | columns 
+-----------+---------
+ {"id": 2} | {note}
+(1 row)
+
+SELECT rowbranch.drop_branch('w');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+\echo == a merge that waited for another session adds to what that session left
+== a merge that waited for another session adds to what that session left
+SELECT '/tmp/rowbranch_merge_sums_' || pg_backend_pid() AS scratch \gset
+\setenv ROWBRANCH_SCRATCH :scratch
+CREATE FUNCTION waits_for_a_row() RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+    FOR attempt IN 1..200 LOOP
+        IF EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted) THEN
+            RETURN true;
+        END IF;
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+    RETURN false;
+END $$;
+CREATE TABLE trolley (id integer PRIMARY KEY, place text, note text);
+INSERT INTO trolley VALUES (1, 'left', 'made');
+SELECT rowbranch.enable('trolley'), rowbranch.create_branch('w');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+SET rowbranch.branch = 'w';
+UPDATE stock SET on_hand = on_hand - 7 WHERE id < 3;
+UPDATE trolley SET place = 'right';
+INSERT INTO stock VALUES (30, 5, 'new');
+RESET rowbranch.branch;
+SELECT id, on_hand FROM stock WHERE id < 3 ORDER BY id;
+ id | on_hand 
+----+---------
+  1 |       6
+  2 |       2
+(2 rows)
+
+\! psql -X -q -At -c "BEGIN" -c "UPDATE stock SET on_hand = on_hand - 40 WHERE id = 1" -c "UPDATE trolley SET note = 'main'" -c "\! touch $ROWBRANCH_SCRATCH.written" -c "SELECT waits_for_a_row()" -c "COMMIT" > $ROWBRANCH_SCRATCH.answer 2>&1 &
+\! for i in $(seq 200); do test -e $ROWBRANCH_SCRATCH.written && break; sleep 0.05; done; rm $ROWBRANCH_SCRATCH.written
+SELECT rowbranch.merge('w') AS rows_listed;
+ rows_listed 
+-------------
+           4
+(1 row)
+
+\! cat $ROWBRANCH_SCRATCH.answer; rm $ROWBRANCH_SCRATCH.answer
+t
+SELECT id, on_hand FROM stock WHERE id < 3 ORDER BY id;
+ id | on_hand 
+----+---------
+  1 |     -41
+  2 |      -5
+(2 rows)
+
+SELECT * FROM trolley;
+ id | place | note 
+----+-------+------
+  1 | right | main
+(1 row)
+
+SET rowbranch.branch = 'w';
+UPDATE stock SET on_hand = on_hand - 1 WHERE id = 2;
+UPDATE trolley SET place = 'middle';
+RESET rowbranch.branch;
+\! psql -X -q -At -c "BEGIN" -c "UPDATE trolley SET note = 'main again'" -c "\! touch $ROWBRANCH_SCRATCH.written" -c "SELECT waits_for_a_row()" -c "COMMIT" > $ROWBRANCH_SCRATCH.answer 2>&1 &
+\! for i in $(seq 200); do test -e $ROWBRANCH_SCRATCH.written && break; sleep 0.05; done; rm $ROWBRANCH_SCRATCH.written
+SELECT rowbranch.merge('w') AS rows_listed;
+ rows_listed 
+-------------
+           2
+(1 row)
+
+\! cat $ROWBRANCH_SCRATCH.answer; rm $ROWBRANCH_SCRATCH.answer
+t
+SELECT * FROM trolley;
+ id | place  |    note    
+----+--------+------------
+  1 | middle | main again
+(1 row)
+
+DROP TABLE trolley;
+CREATE RULE keeps_out AS ON INSERT TO stock DO INSTEAD NOTHING;
+ALTER TABLE stock DISABLE RULE keeps_out;
+SET rowbranch.branch = 'w';
+UPDATE stock SET on_hand = on_hand - 1 WHERE id = 2;
+INSERT INTO stock VALUES (31, 5, 'new');
+RESET rowbranch.branch;
+\! psql -X -q -At -c "BEGIN" -c "INSERT INTO stock VALUES (31, 5, 'new')" -c "\! touch $ROWBRANCH_SCRATCH.written" -c "SELECT waits_for_a_row()" -c "COMMIT" > $ROWBRANCH_SCRATCH.answer 2>&1 &
+\! for i in $(seq 200); do test -e $ROWBRANCH_SCRATCH.written && break; sleep 0.05; done; rm $ROWBRANCH_SCRATCH.written
+\set VERBOSITY sqlstate
+SELECT rowbranch.merge('w');
+ERROR:  40001
+\set VERBOSITY terse
+\! cat $ROWBRANCH_SCRATCH.answer; rm $ROWBRANCH_SCRATCH.answer
+t
+SELECT on_hand FROM stock WHERE id = 2;
+ on_hand 
+---------
+      -6
+(1 row)
+
+SELECT rowbranch.merge('w') AS rows_listed;
+ rows_listed 
+-------------
+           2
+(1 row)
+
+SELECT on_hand FROM stock WHERE id = 2;
+ on_hand 
+---------
+      -7
+(1 row)
+
+SELECT rowbranch.drop_branch('w');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE stock;
+\echo == rows whose sum is refused, and all the others decided at once
+== rows whose sum is refused, and all the others decided at once
+CREATE TABLE till (id integer PRIMARY KEY, amount integer, note text);
+INSERT INTO till SELECT n, 100, 'made' FROM generate_series(1, 6) n;
+CREATE FUNCTION tills() RETURNS text LANGUAGE sql AS $$ SELECT string_agg(concat_ws(' ', id, amount, note), ', ' ORDER BY id) FROM till $$;
+SELECT rowbranch.enable('till'), rowbranch.set_merge_rule('till', 'amount', 'sum'), rowbranch.create_branch('w');
+ enable | set_merge_rule | create_branch 
+--------+----------------+---------------
+        |                | 
+(1 row)
+
+SET rowbranch.branch = 'w';
+UPDATE till SET amount = amount - 10;
+RESET rowbranch.branch;
+UPDATE till SET amount = amount - 10 WHERE id = 2;
+UPDATE till SET amount = amount - 3 WHERE id = 3;
+SELECT count(rowbranch.resolve('w', 'till', jsonb_build_object('id', n), 'mine')) AS refused FROM generate_series(1, 4) n;
+ refused 
+---------
+       4
+(1 row)
+
+SELECT pk, base_row ->> 'amount' AS was, session_row ->> 'amount' AS here, branch_row ->> 'amount' AS there, columns FROM rowbranch.decided_from('w') ORDER BY pk;
+    pk     | was | here | there | columns  
+-----------+-----+------+-------+----------
+ {"id": 1} | 100 | 100  | 90    | {amount}
+ {"id": 2} | 100 | 90   | 90    | {amount}
+ {"id": 3} | 100 | 97   | 90    | {amount}
+ {"id": 4} | 100 | 100  | 90    | {amount}
+(4 rows)
+
+SELECT rowbranch.merge_from('w') AS rows_main_took, tills();
+ rows_main_took |                               tills                                
+----------------+--------------------------------------------------------------------
+              2 | 1 100 made, 2 90 made, 3 97 made, 4 100 made, 5 90 made, 6 90 made
+(1 row)
+
+SET rowbranch.branch = 'w';
+UPDATE till SET amount = amount - 1 WHERE id IN (1, 3, 4);
+UPDATE till SET amount = amount - 5, note = 'w' WHERE id > 4;
+RESET rowbranch.branch;
+UPDATE till SET amount = amount - 2, note = 'main' WHERE id = 5;
+DELETE FROM till WHERE id = 6;
+SELECT pk, base_row ->> 'amount' AS was, session_row ->> 'amount' AS here, branch_row ->> 'amount' AS there, columns FROM rowbranch.conflicts_from('w') ORDER BY pk;
+    pk     | was | here | there | columns  
+-----------+-----+------+-------+----------
+ {"id": 1} | 90  | 100  | 89    | {amount}
+ {"id": 3} | 90  | 97   | 89    | {amount}
+ {"id": 4} | 90  | 100  | 89    | {amount}
+ {"id": 5} | 90  | 88   | 85    | {note}
+ {"id": 6} | 90  |      | 85    | 
+(5 rows)
+
+SELECT rowbranch.merge_from('w');
+ERROR:  "w" changed rows again that "main" had refused
+SELECT rowbranch.resolve('w', 'till', '{"id": 1}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.resolve('w', 'theirs') AS decided;
+ decided 
+---------
+       4
+(1 row)
+
+SELECT tills();
+                            tills                             
+--------------------------------------------------------------
+ 1 100 made, 2 90 made, 3 97 made, 4 100 made, 5 88 w, 6 90 w
+(1 row)
+
+SELECT rowbranch.merge_from('w') AS rows_main_took, tills();
+ rows_main_took |                            tills                            
+----------------+-------------------------------------------------------------
+              4 | 1 100 made, 2 90 made, 3 96 made, 4 99 made, 5 83 w, 6 85 w
+(1 row)
+
+SELECT rowbranch.merge('w') AS rows_listed, tills();
+ rows_listed |                            tills                            
+-------------+-------------------------------------------------------------
+           0 | 1 100 made, 2 90 made, 3 96 made, 4 99 made, 5 83 w, 6 85 w
+(1 row)
+
+UPDATE till SET amount = amount - 20 WHERE id < 3;
+SET rowbranch.branch = 'w';
+UPDATE till SET amount = amount - 1 WHERE id = 2;
+SELECT count(rowbranch.resolve('main', 'till', jsonb_build_object('id', n), 'mine')) AS refused FROM generate_series(1, 2) n;
+ refused 
+---------
+       2
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.create_branch('untouched');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE till SET amount = amount - 1 WHERE id = 6;
+SET rowbranch.branch = 'untouched';
+SELECT rowbranch.resolve('main', 'till', '{"id": 6}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+RESET rowbranch.branch;
+BEGIN;
+CREATE UNIQUE INDEX till_by_amount ON till (amount, id);
+SET LOCAL rowbranch.branch = 'untouched';
+SELECT count(*) FROM rowbranch.decided_from('main');
+ERROR:  column "amount" of table public.till has the merge rule 'sum' and can no longer be added up
+ROLLBACK;
+SELECT rowbranch.drop_branch('untouched');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'w';
+SELECT rowbranch.merge_from('main') AS rows_w_took, tills();
+ rows_w_took |                            tills                            
+-------------+-------------------------------------------------------------
+           1 | 1 100 made, 2 89 made, 3 96 made, 4 99 made, 5 83 w, 6 84 w
+(1 row)
+
+RESET rowbranch.branch;
+UPDATE till SET amount = amount - 3 WHERE id < 3;
+SELECT rowbranch.merge('w') AS rows_listed;
+ rows_listed 
+-------------
+           2
+(1 row)
+
+SELECT tills();
+                           tills                            
+------------------------------------------------------------
+ 1 97 made, 2 86 made, 3 96 made, 4 99 made, 5 83 w, 6 84 w
+(1 row)
+
+SET rowbranch.branch = 'w';
+UPDATE till SET amount = amount - 1 WHERE id = 1;
+RESET rowbranch.branch;
+CREATE TABLE beside_till (LIKE till);
+CREATE RULE keeps_out AS ON UPDATE TO till DO INSTEAD UPDATE beside_till SET amount = NEW.amount WHERE id = OLD.id RETURNING beside_till.*;
+\set VERBOSITY sqlstate
+SELECT rowbranch.merge('w');
+ERROR:  09000
+\set VERBOSITY terse
+SELECT rowbranch.drop_branch('w');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE till, beside_till;
+DROP FUNCTION tills();
+\echo == every type that adds up, and what ends a sum
+== every type that adds up, and what ends a sum
+CREATE DOMAIN regress_rb_pieces AS integer CHECK (VALUE >= 0);
+CREATE TABLE tally (
+    id integer PRIMARY KEY,
+    a_small smallint,
+    a_big bigint,
+    a_numeric numeric(10, 2),
+    a_real real,
+    a_double double precision,
+    a_price money,
+    a_time interval,
+    pieces regress_rb_pieces,
+    checked integer CHECK (checked >= 0),
+    said text,
+    is_unique integer UNIQUE,
+    of_another integer REFERENCES tally,
+    is_excluded integer,
+    EXCLUDE (is_excluded WITH =)
+);
+INSERT INTO tally SELECT n, 100, 100, 100, 100, 100, 100::money, '1 mon 2 days 03:00', 1, 1, 'made', n FROM generate_series(1, 6) n;
+SELECT rowbranch.enable('tally');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT count(rowbranch.set_merge_rule('tally', c.name, 'sum')) FROM unnest('{a_small,a_big,a_numeric,a_real,a_double,a_price,a_time,pieces,checked}'::name[]) AS c(name);
+ count 
+-------
+     9
+(1 row)
+
+\set VERBOSITY default
+SELECT rowbranch.set_merge_rule('tally', 'is_unique', 'sum');
+ERROR:  a merge cannot add up column "is_unique" of table public.tally
+DETAIL:  The unique index public.tally_is_unique_key compares its values.
+SELECT rowbranch.set_merge_rule('tally', 'is_excluded', 'sum');
+ERROR:  a merge cannot add up column "is_excluded" of table public.tally
+DETAIL:  The exclusion constraint public.tally_is_excluded_excl compares its values.
+SELECT rowbranch.set_merge_rule('tally', 'of_another', 'sum');
+ERROR:  a merge cannot add up column "of_another" of table public.tally
+DETAIL:  It references table public.tally by the foreign key tally_of_another_fkey.
+SELECT rowbranch.set_merge_rule('tally', 'said', 'sum');
+ERROR:  a merge cannot add up column "said" of table public.tally
+DETAIL:  Its type text has no sum.
+\set VERBOSITY terse
+SELECT rowbranch.create_branch('w');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE tally SET a_small = a_small - 2, a_big = a_big - 2, a_numeric = a_numeric - 0.15, a_real = a_real - 0.25, a_double = a_double - 0.2, a_price = a_price - '0.15',
+                 a_time = a_time - '1 mon -1 hour', pieces = pieces + 1, checked = checked + 1 WHERE id = 1;
+UPDATE tally SET a_double = 1 WHERE id = 2;
+SET rowbranch.branch = 'w';
+UPDATE tally SET a_small = a_small - 1, a_big = a_big - 1, a_numeric = a_numeric - 0.1, a_real = a_real - 0.5, a_double = a_double - 0.1, a_price = a_price - '0.10',
+                 a_time = a_time + '1 day 5 min', pieces = pieces + 1, checked = checked + 1 WHERE id = 1;
+UPDATE tally SET a_double = 'NaN' WHERE id = 2;
+UPDATE tally SET pieces = 0 WHERE id = 3;
+UPDATE tally SET checked = 0 WHERE id = 4;
+UPDATE tally SET a_small = 32000 WHERE id = 5;
+RESET rowbranch.branch;
+SELECT pk, columns FROM rowbranch.conflicts_from('w');
+    pk     |  columns   
+-----------+------------
+ {"id": 2} | {a_double}
+(1 row)
+
+SELECT rowbranch.resolve('w', 'tally', '{"id": 2}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+BEGIN;
+UPDATE tally SET pieces = 0 WHERE id = 3;
+SELECT rowbranch.merge('w');
+ERROR:  value for domain regress_rb_pieces violates check constraint "regress_rb_pieces_check"
+ROLLBACK;
+BEGIN;
+UPDATE tally SET checked = 0 WHERE id = 4;
+SELECT rowbranch.merge('w');
+ERROR:  new row for relation "tally" violates check constraint "tally_checked_check"
+ROLLBACK;
+\set VERBOSITY sqlstate
+BEGIN;
+UPDATE tally SET a_small = 32000 WHERE id = 5;
+SELECT rowbranch.merge('w');
+ERROR:  22003
+ROLLBACK;
+\set VERBOSITY terse
+CREATE ROLE regress_rb_teller;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_teller;
+GRANT EXECUTE ON FUNCTION rowbranch.merge(text), rowbranch.merge_from(text) TO regress_rb_teller;
+GRANT SELECT, UPDATE ON tally TO regress_rb_teller;
+ALTER TABLE tally ENABLE ROW LEVEL SECURITY;
+CREATE POLICY not_below ON tally USING (true) WITH CHECK (a_small >= 98);
+SET ROLE regress_rb_teller;
+SELECT rowbranch.merge('w');
+ERROR:  permission denied for table tally
+RESET ROLE;
+ALTER POLICY not_below ON tally WITH CHECK ((to_jsonb(tally) ->> 'a_small')::integer >= 97);
+SET ROLE regress_rb_teller;
+SELECT rowbranch.merge('w') AS rows_listed;
+ rows_listed 
+-------------
+           5
+(1 row)
+
+RESET ROLE;
+UPDATE tally SET a_small = a_small - 2 WHERE id = 6;
+SET rowbranch.branch = 'w';
+UPDATE tally SET a_small = a_small - 2 WHERE id = 6;
+SET ROLE regress_rb_teller;
+SELECT rowbranch.merge_from('main');
+ERROR:  permission denied for table tally
+RESET ROLE;
+RESET rowbranch.branch;
+\x on
+SELECT * FROM tally WHERE id = 1;
+-[ RECORD 1 ]------------------------
+id          | 1
+a_small     | 97
+a_big       | 97
+a_numeric   | 99.75
+a_real      | 99.25
+a_double    | 99.7
+a_price     | $99.75
+a_time      | @ 3 days 4 hours 5 mins
+pieces      | 3
+checked     | 3
+said        | made
+is_unique   | 1
+of_another  | 
+is_excluded | 
+
+\x off
+SELECT a_double FROM tally WHERE id = 2;
+ a_double 
+----------
+        1
+(1 row)
+
+CREATE UNIQUE INDEX tally_by_a_big ON tally (a_big, id);
+GRANT DELETE ON tally TO regress_rb_teller;
+GRANT EXECUTE ON FUNCTION rowbranch.drop_branch(text) TO regress_rb_teller;
+SET ROLE regress_rb_teller;
+SELECT rowbranch.merge('w');
+ERROR:  column "a_big" of table public.tally has the merge rule 'sum' and can no longer be added up
+SELECT rowbranch.drop_branch('w');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+RESET ROLE;
+DROP TABLE tally;
+DROP DOMAIN regress_rb_pieces;
+DROP OWNED BY regress_rb_teller;
+DROP ROLE regress_rb_teller;
+\echo == a row deleted here whose sum alone the other side changed, and its children
+== a row deleted here whose sum alone the other side changed, and its children
+CREATE TABLE parcel (id integer PRIMARY KEY, items integer);
+CREATE TABLE label (id integer PRIMARY KEY, parcel integer REFERENCES parcel ON DELETE CASCADE);
+INSERT INTO parcel VALUES (1, 10);
+INSERT INTO label VALUES (1, 1);
+SELECT rowbranch.enable('parcel'), rowbranch.enable('label'), rowbranch.set_merge_rule('parcel', 'items', 'sum'), rowbranch.create_branch('w');
+ enable | enable | set_merge_rule | create_branch 
+--------+--------+----------------+---------------
+        |        |                | 
+(1 row)
+
+DELETE FROM parcel;
+SET rowbranch.branch = 'w';
+UPDATE parcel SET items = items - 1;
+RESET rowbranch.branch;
+SELECT rowbranch.resolve('w', 'parcel', '{"id": 1}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT tbl, pk FROM rowbranch.conflicts_from('w');
+  tbl  |    pk     
+-------+-----------
+ label | {"id": 1}
+(1 row)
+
+SELECT rowbranch.resolve('w', 'label', '{"id": 1}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.merge('w') AS rows_listed;
+ rows_listed 
+-------------
+           1
+(1 row)
+
+SELECT items FROM parcel;
+ items 
+-------
+     9
+(1 row)
+
+SELECT rowbranch.drop_branch('w');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE label, parcel;
+DROP FUNCTION touch(), waits_for_a_row();
+\set VERBOSITY default

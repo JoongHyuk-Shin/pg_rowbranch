@@ -42,7 +42,7 @@ What decides against it:
 - A table needs a primary key. A partitioned table, a partition and a table with inheritance children cannot have branches. See [Tables that enable refuses](docs/enabling-tables.md#tables-that-enable-refuses)
 - Rows have branches, the schema has none: an `ALTER TABLE` reaches every branch and tag. See [Schema changes and migrations](docs/schema-changes.md)
 - A sequence and a table that is not enabled are the same for every branch. See [What every branch shares](docs/reading-and-writing.md#what-every-branch-shares)
-- A merge compares values and adds nothing up: two sides that each add 10 to one balance end with one 10. See [How two changed rows are combined](docs/merging.md#how-two-changed-rows-are-combined)
+- A merge compares values: two sides that each add 10 to one balance end with one 10, unless the column has the rule `'sum'`. See [Columns that add up](docs/merging.md#columns-that-add-up)
 - A merge does not fire the table's triggers for the rows it carries over. See [Triggers and rules in merge, merge_from and resolve](docs/constraints-and-triggers.md#triggers-and-rules-in-merge-merge_from-and-resolve)
 - A tag cannot be written, and no branch can be made from one. See [Tags](docs/tags-and-history.md#tags)
 - A write of many rows takes longer than on a plain table, on `main` too, and a join on a branch reads the whole table. See [How fast it is](docs/performance.md)
@@ -285,7 +285,7 @@ All functions are in schema `rowbranch`.
 | `resolve(branch text, tbl regclass, pk jsonb, keep text)` | `void` | Decides a row in conflict: `'mine'`, `'theirs'` or `'undecided'`. `'mine'` also refuses a row that `branch` alone changed. See [Deciding conflicts](docs/merging.md#deciding-conflicts) and [Refusing a change](docs/merging.md#refusing-a-change) |
 | `resolve(branch text, tbl regclass, pk jsonb, keep text, session_row jsonb, branch_row jsonb)` | `void` | The same, if the two rows are still those that `conflicts_from` listed |
 | `resolve(branch text, keep text)` | `bigint` | Decides every row that `conflicts_from` still lists. See [Deciding all of them at once](docs/merging.md#deciding-all-of-them-at-once) |
-| `set_merge_rule(tbl regclass, column_name name, rule text)` | `void` | `'mine'` takes a column out of conflicts; NULL takes that back. See [Columns that never clash](docs/merging.md#columns-that-never-clash) |
+| `set_merge_rule(tbl regclass, column_name name, rule text)` | `void` | `'mine'` [takes a column out of conflicts](docs/merging.md#columns-that-never-clash), `'sum'` [adds up what both sides changed in it](docs/merging.md#columns-that-add-up), and NULL takes the rule back |
 | `merge_rules()` | `TABLE (tbl regclass, column_name name, rule text)` | The columns that have a rule |
 | `bind_role(role regrole, branch text)` | `void` | Lets a role write enabled tables on that branch only. See [A role that writes on one branch](docs/roles.md#a-role-that-writes-on-one-branch) |
 | `unbind_role(role regrole)` | `void` | Takes that back |

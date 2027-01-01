@@ -1442,7 +1442,7 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     key_by_number text := (SELECT string_agg(format('x.%I AS rb_key_%s', a.attname, a.attnum), ', ')
                              FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (rowbranch.columns_of_the_key(tbl)));
-    under_a_rule smallint[] := ARRAY(SELECT r.attnum FROM rowbranch.merge_rule_list r WHERE r.tbl = keep_the_decisions.tbl);
+    under_a_rule smallint[] := ARRAY(SELECT r.attnum FROM rowbranch.merge_rule_list r WHERE r.tbl = keep_the_decisions.tbl AND r.rule = 'mine');
     kept text := rowbranch.keep_rows(caller, (
         SELECT string_agg(format('SELECT %L::text AS rb_taker, %L::text AS rb_giver, %s AS rb_pk, CASE WHEN %s THEN ''{}'' ELSE %L::smallint[] END AS rb_not_seen, %s, %s AS rb_clashed FROM (%s) x WHERE CASE WHEN %s THEN true ELSE false END',
                                  c.taker, c.giver, rowbranch.recorded_key_sql(tbl, 'x'), rowbranch.is_decided_sql(c.taker, c.giver, tbl, 'x', c.row_of_the_giver, goes_by_the_rules => false, clashing => NULL),
@@ -2040,9 +2040,9 @@ BEGIN
     IF pg_has_role(caller, (SELECT c.relowner FROM pg_class c WHERE c.oid = tbl), 'USAGE') IS NOT TRUE THEN
         RAISE EXCEPTION 'must be owner of table %', coalesce((SELECT c.relname::text FROM pg_class c WHERE c.oid = tbl), tbl::text, 'NULL') USING ERRCODE = '42501';
     END IF;
-    IF rule <> 'mine' THEN
+    IF rule NOT IN ('mine', 'sum') THEN
         RAISE EXCEPTION 'merge rule "%" does not exist', rule
-            USING ERRCODE = 'RB400', HINT = 'This version has the rule ''mine''. NULL takes the rule of a column away.';
+            USING ERRCODE = 'RB400', HINT = 'The rules are ''mine'' and ''sum''. NULL takes the rule of a column away.';
     END IF;
     EXECUTE format('LOCK TABLE %s IN SHARE UPDATE EXCLUSIVE MODE', tbl);
     LOCK TABLE rowbranch.merge_rule_list IN EXCLUSIVE MODE;
@@ -2064,6 +2064,10 @@ BEGIN
     END IF;
     IF ruled.is_generated THEN
         RAISE EXCEPTION 'column "%" of table % is generated, and a merge computes it from the merged row', set_merge_rule_body.column_name, tbl USING ERRCODE = 'RB400';
+    END IF;
+    IF rule = 'sum' AND rowbranch.what_keeps_from_adding_up(tbl, ruled.attnum) IS NOT NULL THEN
+        RAISE EXCEPTION 'a merge cannot add up column "%" of table %', set_merge_rule_body.column_name, tbl
+            USING ERRCODE = 'RB400', DETAIL = rowbranch.what_keeps_from_adding_up(tbl, ruled.attnum);
     END IF;
     DELETE FROM rowbranch.merge_rule_list r WHERE r.tbl = set_merge_rule_body.tbl AND r.attnum = ruled.attnum;
     IF rule IS NOT NULL THEN
@@ -2407,6 +2411,9 @@ BEGIN
             CONTINUE;
         END IF;
         PERFORM rowbranch.refuse_a_key_compared_by_names(storage.relid, caller);
+        IF call NOT IN ('diff', 'drop_branch') THEN
+            PERFORM rowbranch.refuse_a_sum_that_cannot_be_made(storage.relid);
+        END IF;
         RETURN NEXT storage;
     END LOOP;
 END
@@ -2520,11 +2527,13 @@ $$;
 CREATE FUNCTION rowbranch.is_policed(tbl oid, checked_role oid) RETURNS boolean
 LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_is_policed';
 
-CREATE FUNCTION rowbranch.passes_sql(tbl regclass, caller oid, asked text, column_of_the_row text) RETURNS text
+CREATE FUNCTION rowbranch.passes_sql(tbl regclass, caller oid, asked text, column_of_the_row text, column_added_up text DEFAULT NULL) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT CASE WHEN rowbranch.is_policed(tbl, caller)
                 THEN format('EXISTS (SELECT 1 FROM (SELECT %s) AS "rb_policed %s %s")',
-                            (SELECT string_agg(CASE WHEN a.attisdropped THEN rowbranch.in_place_of_a_dropped_column(a.attlen, a.attalign, a.attnum) ELSE format(column_of_the_row, a.attname) END, ', ' ORDER BY a.attnum)
+                            (SELECT string_agg(CASE WHEN a.attisdropped THEN rowbranch.in_place_of_a_dropped_column(a.attlen, a.attalign, a.attnum)
+                                                    WHEN column_added_up IS NOT NULL AND a.attname = ANY (rowbranch.columns_added_up(tbl)) THEN format(column_added_up, a.attname, format_type(a.atttypid, a.atttypmod))
+                                                    ELSE format(column_of_the_row, a.attname) END, ', ' ORDER BY a.attnum)
                                FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum > 0), asked, tbl::oid)
                 ELSE 'true' END
 $$;
@@ -3269,6 +3278,7 @@ BEGIN
                 RETURN;
             END IF;
             PERFORM rowbranch.refuse_a_key_compared_by_names(storage.relid, caller);
+            PERFORM rowbranch.refuse_a_sum_that_cannot_be_made(storage.relid);
             place := array_position(tables, storage.relid);
             refused_in := refused_in || storage.relid;
             refused := refused || rowbranch.keep_rows(caller, format(
@@ -3297,7 +3307,8 @@ LANGUAGE sql STABLE AS $$
                   CASE giver WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END, rowbranch.key_list(tbl, 'k.%I', ', ') || CASE WHEN with_the_recorded_key THEN ', k.rb_pk' ELSE '' END, rowbranch.column_list(tbl, 'rb_was.%I', 'carried'), tbl,
                   rowbranch.column_list(tbl, 'rb_mine.%I', 'carried'), rowbranch.column_list(tbl, 'rb_source.%I', 'carried'),
                   rowbranch.sides_of_a_key_sql(tbl, keys, compared, NULL, NULL, NULL, rowbranch.rows_of_the_source_sql(tbl, compared, source_pin)),
-                  rowbranch.is_same_side_sql(tbl, CASE giver WHEN compared.name THEN 'rb_mine' ELSE 'rb_source' END, 'rb_was'), rowbranch.is_same_side_sql(tbl, 'rb_mine', 'rb_source'))
+                  rowbranch.is_same_side_sql(tbl, CASE giver WHEN compared.name THEN 'rb_mine' ELSE 'rb_source' END, 'rb_was'),
+                  '(' || rowbranch.is_same_side_sql(tbl, 'rb_mine', 'rb_source') || rowbranch.but_for_sums_sql(tbl, 'rb_mine.%I', 'rb_was.%I', 'rb_source.%I') || ')')
 $$;
 
 CREATE FUNCTION rowbranch.keys_the_giver_changed_sql(tbl regclass, compared rowbranch.branch_list, giver text) RETURNS text
@@ -3397,7 +3408,8 @@ LANGUAGE sql STABLE AS $$
                                      (SELECT string_agg(format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod)), ', ')
                                         FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY ((i.indkey::smallint[])[0:i.indnkeyatts - 1]) WHERE i.indrelid = d.tbl AND i.indisprimary),
                                      d.tbl::oid, d.taker, d.giver), compared, NULL, NULL, NULL, rowbranch.rows_of_the_source_sql(d.tbl, compared, source_pin)),
-                                 rowbranch.is_set_back_sql(d.tbl, sides.of_the_taker || '.%I'), rowbranch.is_set_back_sql(d.tbl, sides.of_the_giver || '.%I'), sides.of_the_taker)
+                                 rowbranch.is_set_back_sql(d.tbl, sides.of_the_taker || '.%I') || ' AND NOT '
+                                 || rowbranch.is_set_back_sql(d.tbl, sides.of_the_taker || '.%I', sides.of_the_giver || '.%I', 'coalesce(rb_was.%1$I, ' || sides.of_the_giver || '.%1$I)'), rowbranch.is_set_back_sql(d.tbl, sides.of_the_giver || '.%I'), sides.of_the_taker)
       FROM (SELECT DISTINCT d.tbl::regclass AS tbl, d.taker, d.giver
               FROM rowbranch.decisions d
              WHERE d.is_written_back AND (d.taker, d.giver) IN ((compared.name, compared.source), (compared.source, compared.name))
@@ -3446,9 +3458,9 @@ LANGUAGE sql STABLE AS $$
       FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (rowbranch.columns_of_the_key(tbl))
 $$;
 
-CREATE FUNCTION rowbranch.is_set_back_sql(tbl regclass, of_the_side text, of_the_common_row text DEFAULT 'rb_was.%I') RETURNS text
+CREATE FUNCTION rowbranch.is_set_back_sql(tbl regclass, of_the_side text, of_the_common_row text DEFAULT 'rb_was.%I', of_a_sum text DEFAULT NULL) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT format('rowbranch.same_values(ROW(%s), ROW(%s))', rowbranch.column_list(tbl, of_the_side, 'compared', without_a_rule.names), rowbranch.column_list(tbl, of_the_common_row, 'compared', without_a_rule.names))
+    SELECT format('rowbranch.same_values(ROW(%s), ROW(%s))', rowbranch.column_list(tbl, of_the_side, 'compared', without_a_rule.names), rowbranch.column_list(tbl, of_the_common_row, 'compared', without_a_rule.names, of_a_sum))
       FROM rowbranch.columns_by_rule(tbl, false) AS without_a_rule(names)
 $$;
 
@@ -3638,6 +3650,7 @@ DECLARE
     tables_along regclass[];
     kept_along text[];
     changes_left_out bigint := 0;
+    rows_held_first text;
 BEGIN
     listed := 0;
     applied := 0;
@@ -3668,8 +3681,11 @@ BEGIN
            CASE WHEN asks_policies
                 THEN format('SELECT count(*) FILTER (WHERE rb_answer = ''clashing''), min(rb_tbl) FILTER (WHERE rb_answer = ''forbidden''), coalesce(bool_or(NOT rb_seen) FILTER (WHERE rb_answer = ''clashing''), false) FROM (%s) rb_asked',
                             string_agg(format('SELECT %s::oid AS rb_tbl, c.rb_answer, c.rb_seen FROM (%s) c', e.relid::oid, answered.changes), ' UNION ALL ')) END,
-           array_agg(e.relid), array_agg(kept.changes)
-      INTO writes, asked_first, changed, kept_of
+           array_agg(e.relid), array_agg(kept.changes),
+           CASE WHEN NOT asks_policies AND bool_or(needed.updated && rowbranch.columns_added_up(e.relid))
+                THEN 'SELECT ' || string_agg(format('(SELECT count(*) FROM (SELECT 1 FROM %s m, %I x WHERE %s FOR NO KEY UPDATE OF m) held)', e.relid, kept.changes, rowbranch.key_list(e.relid, 'rowbranch.same_key(m.%1$I, x.%1$I)', ' AND ')), ' + ' ORDER BY e.relid)
+                                 FILTER (WHERE cardinality(needed.updated) > 0) END
+      INTO writes, asked_first, changed, kept_of, rows_held_first
       FROM unnest(held) e
      CROSS JOIN LATERAL (SELECT CASE WHEN asks_policies
                                      THEN rowbranch.answered_changes_sql(e.relid, rowbranch.changes_sql(e.relid, merged, true, left_out => kept_along[array_position(tables_along, e.relid)]), merged.source, merged.name, caller, rowbranch.computes_from_rows(e.relid))
@@ -3694,6 +3710,9 @@ BEGIN
     END IF;
     PERFORM rowbranch.give_from(merged.name, EXISTS (SELECT 1 FROM rowbranch.decisions d WHERE d.taker = merged.source AND d.giver = merged.name AND NOT (d.is_written_back AND d.was_changed_by_the_giver IS NULL)));
     IF writes IS NOT NULL THEN
+        IF rows_held_first IS NOT NULL THEN
+            PERFORM 1 FROM rowbranch.rows_as(caller, rows_held_first, caller_path, false, past_policies => true) AS locked(c1 bigint);
+        END IF;
         LOOP
             IF asked_first IS NOT NULL THEN
                 SELECT asked.c1, asked.c2, asked.c3 INTO changed_differently, keeps_rows_from_the_role, hides_some
@@ -3713,9 +3732,9 @@ BEGIN
             END IF;
             applied := applied + written;
             EXIT WHEN written = due;
-            IF asks_policies THEN
+            IF asks_policies OR rows_held_first IS NOT NULL THEN
                 RAISE EXCEPTION 'rowbranch.%() could not write % row(s) of branch "%": another transaction changed them, or a rule of the table kept them out', call, due - written, take_from_branch.branch
-                    USING ERRCODE = '40001';
+                    USING ERRCODE = CASE WHEN EXISTS (SELECT 1 FROM pg_rewrite r WHERE r.ev_class = ANY (changed) AND r.is_instead AND r.ev_enabled <> 'D') THEN '09000' ELSE '40001' END;
             END IF;
             IF due >= due_before THEN
                 RAISE EXCEPTION 'rowbranch.%() could not write % row(s) of branch "%": a rule of the table kept them out', call, due, take_from_branch.branch
@@ -3988,7 +4007,8 @@ LANGUAGE sql STABLE AS $$
                   CASE WHEN shows_inserted_rows OR NOT rowbranch.may_insert(tbl, caller) THEN 'c.rb_new' ELSE 'false' END, rowbranch.is_decided_sql(taker, giver, tbl, 'c', 'rb_now'),
                   rowbranch.passes_sql(tbl, caller, 'deleted', '(c.rb_parent).%I'), rowbranch.passes_sql(tbl, caller, 'inserted', '(c.rb_now).%I'),
                   rowbranch.passes_sql(tbl, caller, 'updated', '(c.rb_parent).%I'), rowbranch.passes_sql(tbl, caller, 'updated to', '(c.rb_now).%I'),
-                  rowbranch.passes_sql(tbl, caller, 'combined to', 'CASE WHEN rowbranch.same_values(ROW((c.rb_parent).%1$I), ROW((c.rb_was).%1$I)) THEN (c.rb_now).%1$I ELSE (c.rb_parent).%1$I END'),
+                  rowbranch.passes_sql(tbl, caller, 'combined to', rowbranch.combined_sql('(c.rb_parent).%1$I', '(c.rb_was).%1$I', '(c.rb_now).%1$I'),
+                                       rowbranch.combined_sql('(c.rb_parent).%1$I', '(c.rb_was).%1$I', '(c.rb_now).%1$I', adds_up => true)),
                   rowbranch.are_seen_sql(tbl, caller, ARRAY['x.rb_was', 'x.rb_now']), rowbranch.are_seen_sql(tbl, caller, ARRAY['x.rb_parent']), changes_beside_the_taker)
 $$;
 
@@ -4284,6 +4304,7 @@ BEGIN
         CONTINUE WHEN NOT holds_rows AND NOT source_changed;
         CONTINUE WHEN NOT rowbranch.hold(storage.relid, false);
         PERFORM rowbranch.refuse_a_key_compared_by_names(storage.relid, caller);
+        PERFORM rowbranch.refuse_a_sum_that_cannot_be_made(storage.relid);
         IF holds_rows THEN
             PERFORM 1 FROM rowbranch.rows_as(caller, format('SELECT rowbranch.refuse_code_without_a_path_of(%s)', storage.relid::oid), caller_path, true) AS asked(is_computed boolean);
         END IF;
@@ -4471,8 +4492,8 @@ BEGIN
     SELECT counted.c1 INTO written
       FROM rowbranch.rows_as(caller, format(
                'WITH w AS (UPDATE %1$s t SET %2$s FROM %3$I x WHERE %4$s AND %5$s RETURNING 1) SELECT count(*) FROM w', tbl,
-               rowbranch.column_list(tbl, '%1$I = CASE WHEN rowbranch.same_values(ROW(t.%1$I), ROW((x.rb_was).%1$I)) THEN (x.rb_parent).%1$I ELSE t.%1$I END',
-                                     'updated', columns),
+               rowbranch.column_list(tbl, '%1$I = ' || rowbranch.combined_sql('t.%1$I', '(x.rb_was).%1$I', '(x.rb_parent).%1$I'), 'updated', columns,
+                                     '%1$I = ' || rowbranch.combined_sql('t.%1$I', '(x.rb_was).%1$I', '(x.rb_parent).%1$I', adds_up => true)),
                kept, rowbranch.key_list(tbl, 'rowbranch.same_key(t.%1$I, x.%1$I)', ' AND '), is_combined), caller_path, false, true, past_policies => true) AS counted(c1 bigint);
     IF written <> due THEN
         RAISE EXCEPTION 'rowbranch.merge_from() could not write % row(s) of branch "%": a rule of the table kept them out', due - written, branch
@@ -4577,7 +4598,8 @@ LANGUAGE sql STABLE AS $$
         ', CASE WHEN rb_source.rb_there THEN ROW(%2$s)::%5$s END AS rb_now, CASE WHEN rb_was.rb_there THEN ROW(%3$s)::%5$s END AS rb_was'
         ', CASE WHEN rb_mine.rb_there THEN ROW(%4$s)::%5$s END AS rb_parent, %6$s AS rb_parent_is_base, %7$s AS rb_parent_is_branch FROM %8$s WHERE NOT %9$s',
         rowbranch.key_list(tbl, 'k.%I', ', '), rowbranch.column_list(tbl, 'rb_source.%I', 'carried'), rowbranch.column_list(tbl, 'rb_was.%I', 'carried'),
-        rowbranch.column_list(tbl, 'rb_mine.%I', 'carried'), tbl, rowbranch.is_same_side_sql(tbl, 'rb_mine', 'rb_was'), rowbranch.is_same_side_sql(tbl, 'rb_mine', 'rb_source'),
+        rowbranch.column_list(tbl, 'rb_mine.%I', 'carried'), tbl, rowbranch.is_same_side_sql(tbl, 'rb_mine', 'rb_was'),
+        rowbranch.is_same_side_sql(tbl, 'rb_mine', 'rb_source') || rowbranch.but_for_sums_sql(tbl, 'rb_mine.%I', 'rb_was.%I', 'rb_source.%I'),
         rowbranch.sides_of_a_key_sql(tbl, changed_keys, taker, new_pin, new_layers, new_pins_under), rowbranch.is_same_side_sql(tbl, 'rb_source', 'rb_was')) AS changes) AS listed
 $$;
 
@@ -4710,6 +4732,7 @@ BEGIN
     IF NOT has_any_column_privilege(caller, tbl, 'INSERT, UPDATE') AND NOT has_table_privilege(caller, tbl, 'DELETE') THEN
         RAISE EXCEPTION 'permission denied for table %', (SELECT c.relname FROM pg_class c WHERE c.oid = tbl) USING ERRCODE = '42501';
     END IF;
+    PERFORM rowbranch.refuse_a_sum_that_cannot_be_made(tbl);
     IF keep = 'undecided' THEN
         IF NOT rowbranch.is_policed(tbl, caller) AND rows_shown IS NULL THEN
             SELECT found.c1 INTO key_given
@@ -4974,7 +4997,8 @@ CREATE FUNCTION rowbranch.changes_of_a_decision_sql(tbl regclass, kept text, min
 LANGUAGE sql STABLE AS $$
     SELECT format('SELECT %1$s, x.%2$I IS NOT DISTINCT FROM NULL AS rb_gone, x.%3$I IS NOT DISTINCT FROM NULL AS rb_new, CASE WHEN x.%2$I IS DISTINCT FROM NULL THEN ROW(%4$s)::%5$s END AS rb_now'
                   ', x.%3$I AS rb_was, x.%3$I AS rb_parent, true AS rb_parent_is_base, false AS rb_only_branch, ''written'' AS rb_answer FROM %6$I x', rowbranch.key_list(tbl, 'x.%I', ', '), theirs, mine,
-                  rowbranch.column_list(tbl, format('CASE WHEN x.rb_takes IS NULL OR %%1$L = ANY (x.rb_takes) THEN (x.%I).%%1$I ELSE (x.%I).%%1$I END', theirs, mine), 'carried'), tbl, kept)
+                  rowbranch.column_list(tbl, format('CASE WHEN x.rb_takes IS NULL OR %%1$L = ANY (x.rb_takes) THEN (x.%I).%%1$I ELSE (x.%I).%%1$I END', theirs, mine), 'carried', NULL,
+                                        format('CASE WHEN x.rb_takes IS NULL OR %%1$L = ANY (x.rb_takes) THEN coalesce((x.rb_was).%%1$I, (x.%I).%%1$I) ELSE (x.%I).%%1$I END', theirs, mine)), tbl, kept)
 $$;
 
 CREATE FUNCTION rowbranch.remember_rows_taken(tbl regclass, kept text, mine text, theirs text, taker text, giver text, caller oid) RETURNS void
@@ -5130,7 +5154,7 @@ LANGUAGE sql STABLE AS $$
         ' UNION ALL SELECT %s, x.rb_was, x.rb_now, x.rb_parent, %s FROM (%s) x) y WHERE CASE WHEN %s THEN y.rb_taken%s%s ELSE false END LIMIT 1',
         rowbranch.recorded_key_sql(tbl, 'y'), side.kept, rowbranch.passes_sql(tbl, caller, 'deleted', '(y.rb_was).%I'), rowbranch.passes_sql(tbl, caller, 'updated', '(y.' || side.kept || ').%I'),
         rowbranch.key_list(tbl, 'x.%I', ', '),
-        rowbranch.each_column_sql(tbl, 'rowbranch.same_values(ROW(%1$s), ROW(%3$s)) AND NOT rowbranch.same_values(ROW(%1$s), ROW(%2$s))', ' OR ', '(x.rb_parent).%I', '(x.rb_was).%I', '(x.rb_now).%I', rowbranch.columns_by_rule(tbl, false)),
+        rowbranch.each_column_sql(tbl, 'rowbranch.same_values(ROW(%1$s), ROW(%3$s)) AND NOT rowbranch.same_values(ROW(%1$s), ROW(%2$s)) AND NOT %5$s', ' OR ', '(x.rb_parent).%I', '(x.rb_was).%I', '(x.rb_now).%I', rowbranch.columns_by_rule(tbl, false)),
         rowbranch.changes_sql(tbl, compared, true), rowbranch.key_list(tbl, 'x.%I', ', '), rowbranch.has_values_of_sql(tbl, 'x.rb_now', 'x.rb_parent'),
         rowbranch.changes_of_a_side_sql(tbl, compared, compared.source, NULL, NULL, rowbranch.keys_decided_sql(tbl, taker, giver, true)),
         rowbranch.are_seen_sql(tbl, caller, ARRAY['y.rb_was', 'y.rb_now', 'y.rb_parent']), rowbranch.is_the_row_sql(tbl, 'y', pk),
@@ -5325,19 +5349,77 @@ LANGUAGE sql STABLE AS $$
     SELECT coalesce(array_agg(a.attname::text), '{}')
       FROM pg_attribute a
      WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped
-       AND are_ruled = EXISTS (SELECT 1 FROM rowbranch.merge_rule_list r WHERE r.tbl = a.attrelid AND r.attnum = a.attnum)
+       AND are_ruled = EXISTS (SELECT 1 FROM rowbranch.merge_rule_list r WHERE r.tbl = a.attrelid AND r.attnum = a.attnum AND r.rule = 'mine')
+$$;
+
+CREATE FUNCTION rowbranch.has_a_sum(type oid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT pg_basetype(type) = ANY ('{int2,int4,int8,numeric,float4,float8,money,interval}'::regtype[])
+$$;
+
+CREATE FUNCTION rowbranch.what_keeps_from_adding_up(tbl oid, attnum smallint) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN NOT rowbranch.has_a_sum(a.atttypid) THEN format('Its type %s has no sum.', format_type(a.atttypid, a.atttypmod))
+                ELSE coalesce((SELECT format('The %s %s compares its values.', CASE WHEN i.indisexclusion THEN 'exclusion constraint' ELSE 'unique index' END, i.indexrelid::regclass)
+                                 FROM pg_index i WHERE i.indrelid = a.attrelid AND (i.indisunique OR i.indisexclusion) AND a.attnum = ANY ((i.indkey::smallint[])[0:i.indnkeyatts - 1])
+                                ORDER BY i.indexrelid LIMIT 1),
+                              (SELECT format('It references table %s by the foreign key %I.', c.confrelid::regclass, c.conname)
+                                 FROM pg_constraint c WHERE c.conrelid = a.attrelid AND c.contype = 'f' AND a.attnum = ANY (c.conkey) ORDER BY c.oid LIMIT 1)) END
+      FROM pg_attribute a WHERE a.attrelid = what_keeps_from_adding_up.tbl AND a.attnum = what_keeps_from_adding_up.attnum
+$$;
+
+CREATE FUNCTION rowbranch.refuse_a_sum_that_cannot_be_made(tbl regclass) RETURNS void
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    barred record;
+BEGIN
+    SELECT a.attname, a.atttypid, kept.reason INTO barred
+      FROM rowbranch.merge_rule_list r
+      JOIN pg_attribute a ON a.attrelid = r.tbl AND a.attnum = r.attnum AND NOT a.attisdropped
+     CROSS JOIN LATERAL rowbranch.what_keeps_from_adding_up(r.tbl, r.attnum) AS kept(reason)
+     WHERE r.tbl = refuse_a_sum_that_cannot_be_made.tbl AND r.rule = 'sum' AND kept.reason IS NOT NULL
+     ORDER BY a.attnum LIMIT 1;
+    IF FOUND THEN
+        RAISE EXCEPTION 'column "%" of table % has the merge rule ''sum'' and can no longer be added up', barred.attname, tbl
+            USING ERRCODE = 'RB400', DETAIL = barred.reason, HINT = format('%s, or take the rule away with rowbranch.set_merge_rule(%L, %L, NULL).',
+                                                                                CASE WHEN rowbranch.has_a_sum(barred.atttypid) THEN 'Drop that index or constraint' ELSE 'Give the column a type that has a sum' END, tbl, barred.attname);
+    END IF;
+END
+$$;
+
+CREATE FUNCTION rowbranch.columns_added_up(tbl regclass) RETURNS text[]
+LANGUAGE sql STABLE AS $$
+    SELECT ARRAY(SELECT a.attname::text FROM rowbranch.merge_rule_list r JOIN pg_attribute a ON a.attrelid = r.tbl AND a.attnum = r.attnum
+                  WHERE r.tbl = columns_added_up.tbl AND r.rule = 'sum')
+$$;
+
+CREATE FUNCTION rowbranch.adds_up_sql(taker text, base text, giver text) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT format('((rowbranch.same_values(ROW(%1$s), ROW(%2$s)) OR rowbranch.same_values(ROW(%3$s), ROW(%2$s)) OR %1$s::text || %2$s::text || %3$s::text ~ ''NaN|[Ii]nfinity'') IS FALSE)', taker, base, giver)
+$$;
+
+CREATE FUNCTION rowbranch.combined_sql(taker text, base text, giver text, adds_up boolean DEFAULT false) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT format('CASE WHEN rowbranch.same_values(ROW(%1$s), ROW(%2$s)) THEN %3$s%4$s ELSE %1$s END', taker, base, giver,
+                  CASE WHEN adds_up THEN format(' WHEN %4$s THEN (%1$s OPERATOR(pg_catalog.+) (%3$s OPERATOR(pg_catalog.-) %2$s))::%%2$s', taker, base, giver, rowbranch.adds_up_sql(taker, base, giver)) END)
 $$;
 
 CREATE FUNCTION rowbranch.each_column_sql(tbl regclass, template text, separator text, taker text, base text, giver text, among text[] DEFAULT NULL) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT string_agg(format(template, format(taker, a.attname), format(base, a.attname), format(giver, a.attname), quote_literal(a.attname)), separator ORDER BY a.attnum)
-      FROM pg_attribute a
+    SELECT string_agg(format(template, format(taker, a.attname), format(base, a.attname), format(giver, a.attname), quote_literal(a.attname),
+                             CASE WHEN a.attname = ANY (added_up.names) THEN rowbranch.adds_up_sql(format(taker, a.attname), format(base, a.attname), format(giver, a.attname)) ELSE 'false' END), separator ORDER BY a.attnum)
+      FROM pg_attribute a CROSS JOIN rowbranch.columns_added_up(tbl) AS added_up(names)
      WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' AND (among IS NULL OR a.attname = ANY (among))
+$$;
+
+CREATE FUNCTION rowbranch.but_for_sums_sql(tbl regclass, taker text, base text, giver text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT coalesce(' AND NOT (' || rowbranch.each_column_sql(tbl, '%5$s', ' OR ', taker, base, giver, rowbranch.columns_added_up(tbl)) || ')', '')
 $$;
 
 CREATE FUNCTION rowbranch.clash_sql(tbl regclass, taker text, base text, giver text) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT 'array_remove(ARRAY[' || rowbranch.each_column_sql(tbl, 'CASE WHEN NOT (rowbranch.same_values(ROW(%1$s), ROW(%2$s)) OR rowbranch.same_values(ROW(%3$s), ROW(%2$s)) OR rowbranch.same_values(ROW(%1$s), ROW(%3$s))) THEN %4$s::text END', ', ', taker, base, giver, rowbranch.columns_by_rule(tbl, false)) || '], NULL)'
+    SELECT 'array_remove(ARRAY[' || rowbranch.each_column_sql(tbl, 'CASE WHEN NOT (rowbranch.same_values(ROW(%1$s), ROW(%2$s)) OR rowbranch.same_values(ROW(%3$s), ROW(%2$s)) OR rowbranch.same_values(ROW(%1$s), ROW(%3$s)) OR %5$s) THEN %4$s::text END', ', ', taker, base, giver, rowbranch.columns_by_rule(tbl, false)) || '], NULL)'
 $$;
 
 CREATE FUNCTION rowbranch.keeps_by_rule_sql(tbl regclass, taker text, base text, giver text) RETURNS text
@@ -5359,7 +5441,7 @@ $$;
 
 CREATE FUNCTION rowbranch.takes_sql(tbl regclass, taker text, base text, giver text) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT '(' || rowbranch.each_column_sql(tbl, '(rowbranch.same_values(ROW(%1$s), ROW(%2$s)) AND NOT rowbranch.same_values(ROW(%3$s), ROW(%2$s)))', ' OR ', taker, base, giver) || ')'
+    SELECT '(' || rowbranch.each_column_sql(tbl, '(rowbranch.same_values(ROW(%1$s), ROW(%2$s)) AND NOT rowbranch.same_values(ROW(%3$s), ROW(%2$s))) OR %5$s', ' OR ', taker, base, giver) || ')'
 $$;
 
 CREATE FUNCTION rowbranch.both_changed_sql(tbl regclass, rows_beside_the_parent text) RETURNS text
@@ -5378,8 +5460,8 @@ CREATE FUNCTION rowbranch.merge_sql(tbl regclass, mark oid, deletes boolean, ins
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     assignments text := rowbranch.column_list(tbl, '%1$I = (c.rb_now).%1$I', 'updated', updated);
-    combined_assignments text := rowbranch.column_list(
-        tbl, '%1$I = CASE WHEN rowbranch.same_values(ROW(m.%1$I), ROW((c.rb_was).%1$I)) THEN (c.rb_now).%1$I ELSE m.%1$I END', 'updated', updated);
+    combined_assignments text := rowbranch.column_list(tbl, '%1$I = ' || rowbranch.combined_sql('m.%1$I', '(c.rb_was).%1$I', '(c.rb_now).%1$I'), 'updated', updated,
+                                                       '%1$I = ' || rowbranch.combined_sql('m.%1$I', '(c.rb_was).%1$I', '(c.rb_now).%1$I', adds_up => true));
     combine_arm text := format('SELECT 1 WHERE (SELECT count(*) FROM u_%s) < 0', mark);
     delete_arm text := 'SELECT 1 WHERE false';
     update_arm text := format('SELECT 1 WHERE (SELECT count(*) FROM d_%s) < 0', mark);
@@ -5511,16 +5593,18 @@ BEGIN
     RETURN format(
         ', CASE WHEN NOT %1$s THEN ROW(%2$s)::%3$s END AS rb_parent'
         ', CASE WHEN %4$s THEN %1$s WHEN %1$s THEN false ELSE rowbranch.same_values(ROW(%5$s), ROW(%6$s)) END AS rb_parent_is_base'
-        ', CASE WHEN %7$s THEN %1$s WHEN %1$s THEN false ELSE rowbranch.same_values(ROW(%5$s), ROW(%8$s)) END AS rb_parent_is_branch',
+        ', CASE WHEN %7$s THEN %1$s WHEN %1$s THEN false ELSE rowbranch.same_values(ROW(%5$s), ROW(%8$s))%9$s END AS rb_parent_is_branch',
         parent_is_absent, rowbranch.column_list(tbl, 'rb_parent.%I', 'carried'), tbl, is_new,
         rowbranch.column_list(tbl, 'rb_parent.%I', 'compared'), rowbranch.column_list(tbl, base_column, 'compared'),
-        is_gone, rowbranch.column_list(tbl, branch_column, 'compared'));
+        is_gone, rowbranch.column_list(tbl, branch_column, 'compared'), rowbranch.but_for_sums_sql(tbl, 'rb_parent.%I', base_column, branch_column));
 END
 $$;
 
-CREATE FUNCTION rowbranch.column_list(tbl regclass, pattern text, kept text, among text[] DEFAULT NULL) RETURNS text
+CREATE FUNCTION rowbranch.column_list(tbl regclass, pattern text, kept text, among text[] DEFAULT NULL, pattern_added_up text DEFAULT NULL) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT string_agg(CASE WHEN kept = 'carried' AND a.attgenerated = 'v' THEN 'NULL' ELSE format(pattern, a.attname) END, ', ' ORDER BY a.attnum)
+    SELECT string_agg(CASE WHEN kept = 'carried' AND a.attgenerated = 'v' THEN 'NULL'
+                           WHEN pattern_added_up IS NOT NULL AND a.attname = ANY (rowbranch.columns_added_up(tbl)) THEN format(pattern_added_up, a.attname, format_type(a.atttypid, a.atttypmod))
+                           ELSE format(pattern, a.attname) END, ', ' ORDER BY a.attnum)
       FROM pg_attribute a
      WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped AND (among IS NULL OR a.attname = ANY (among))
        AND CASE kept WHEN 'compared' THEN a.attgenerated = ''

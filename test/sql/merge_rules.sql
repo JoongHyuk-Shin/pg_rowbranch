@@ -22,7 +22,7 @@ SELECT rowbranch.set_merge_rule('doc', 'id', 'mine');
 SELECT rowbranch.set_merge_rule('doc', 'long', 'mine');
 SELECT rowbranch.set_merge_rule('doc', 'gone', 'mine');
 \set VERBOSITY default
-SELECT rowbranch.set_merge_rule('doc', 'body', 'sum');
+SELECT rowbranch.set_merge_rule('doc', 'body', 'greatest');
 \set VERBOSITY terse
 CREATE ROLE regress_rb_ruler;
 GRANT USAGE ON SCHEMA rowbranch TO regress_rb_ruler;

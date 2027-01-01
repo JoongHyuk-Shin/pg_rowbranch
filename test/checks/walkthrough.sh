@@ -7,7 +7,7 @@ trap 'rm -rf "$w"' EXIT
 
 awk -v w="$w" '
   /^## / {
-    inside = ($0 == "## A short example" || $0 == "## Walkthrough" || $0 == "## Migrations" || $0 == "## A role that writes on one branch" || $0 == "## Refusing a change")
+    inside = ($0 == "## A short example" || $0 == "## Walkthrough" || $0 == "## Migrations" || $0 == "## A role that writes on one branch" || $0 == "## Refusing a change" || $0 == "## Columns that add up")
     next
   }
   !inside { next }
@@ -29,7 +29,7 @@ for block in "$w"/*.sql; do
 done
 dropdb "$db"
 dropuser agent
-if [ "$wrong" = 0 ] && [ "$blocks" -ge 19 ]; then
+if [ "$wrong" = 0 ] && [ "$blocks" -ge 20 ]; then
   echo "walkthrough: PASS, $blocks blocks print what the README and docs say"
 else
   echo "walkthrough: FAIL, of $blocks blocks"

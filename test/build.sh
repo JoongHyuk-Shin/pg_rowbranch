@@ -2366,7 +2366,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function take_from_source '            changed_differently := changed_differently + given.clashing;
 ' '' ;;
   combined_row_gives_up_the_columns_of_the_branch)
-    in_function combine_rows_of_the_branch 'ELSE t.%1$I END' 'ELSE (x.rb_parent).%1$I END' ;;
+    in_function combine_rows_of_the_branch "rowbranch.combined_sql('t.%1\$I', '(x.rb_was).%1\$I', '(x.rb_parent).%1\$I')," "'(x.rb_parent).%1\$I'," ;;
   combined_rows_written_over_an_identity_column)
     in_function combine_rows_of_the_branch 'a.attidentity = '"'"'a'"'"'' false ;;
   combined_rows_not_counted)
@@ -2392,9 +2392,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   change_passed_over_for_the_bytes_of_the_taker)
     in_function takes_sql 'rowbranch.same_values(ROW(%1$s), ROW(%2$s)) AND' 'record_image_eq(ROW(%1$s), ROW(%2$s)) AND' ;;
   value_of_the_taker_kept_for_its_bytes)
-    in_function merge_sql 'rowbranch.same_values(' 'record_image_eq(' ;;
+    in_function merge_sql "rowbranch.combined_sql('m.%1\$I', '(c.rb_was).%1\$I', '(c.rb_now).%1\$I')," "replace(rowbranch.combined_sql('m.%1\$I', '(c.rb_was).%1\$I', '(c.rb_now).%1\$I'), 'rowbranch.same_values(', 'record_image_eq(')," ;;
   value_of_the_branch_kept_for_its_bytes)
-    in_function combine_rows_of_the_branch 'rowbranch.same_values(' 'record_image_eq(' ;;
+    in_function combine_rows_of_the_branch "rowbranch.combined_sql('t.%1\$I', '(x.rb_was).%1\$I', '(x.rb_parent).%1\$I')," "replace(rowbranch.combined_sql('t.%1\$I', '(x.rb_was).%1\$I', '(x.rb_parent).%1\$I'), 'rowbranch.same_values(', 'record_image_eq(')," ;;
   row_of_the_parent_a_changed_one_for_its_bytes)
     in_function parent_columns_sql 'rowbranch.same_values(ROW(%5$s), ROW(%6$s))' 'record_image_eq(ROW(%5$s), ROW(%6$s))' ;;
   row_inserted_by_both_a_clash_for_its_bytes)
@@ -2490,7 +2490,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   column_one_side_changed_named_as_clashing)
     in_function clash_sql 'CASE WHEN NOT (rowbranch.same_values(ROW(%1$s), ROW(%2$s)) OR' 'CASE WHEN NOT (false OR' ;;
   two_empty_values_taken_as_a_clash)
-    in_function clash_sql 'rowbranch.same_values(ROW(%1$s), ROW(%3$s))) THEN' 'coalesce(%1$s::text = %3$s::text, false)) THEN' ;;
+    in_function clash_sql 'rowbranch.same_values(ROW(%1$s), ROW(%3$s)) OR %5$s) THEN' 'coalesce(%1$s::text = %3$s::text, false) OR %5$s) THEN' ;;
   column_under_a_rule_clashes)
     in_function clash_sql 'rowbranch.columns_by_rule(tbl, false)' 'NULL' ;;
   column_under_a_rule_given_up_by_the_branch)
@@ -2514,7 +2514,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rule_set_by_a_role_that_is_not_the_owner)
     in_function set_merge_rule_body ''"'"'USAGE'"'"') IS NOT TRUE THEN' ''"'"'USAGE'"'"') IS NULL THEN' ;;
   unknown_rule_set)
-    in_function set_merge_rule_body 'IF rule <> '"'"'mine'"'"' THEN' 'IF false THEN' ;;
+    in_function set_merge_rule_body "IF rule NOT IN ('mine', 'sum') THEN" 'IF false THEN' ;;
   rule_set_on_a_table_that_is_not_enabled)
     in_function set_merge_rule_body 'IF NOT EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = tbl) THEN' 'IF false THEN' ;;
   rule_set_on_a_key)
@@ -2543,6 +2543,78 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rule_restored_by_the_number_it_had)
     sed -i 's/^    FOR EACH ROW EXECUTE FUNCTION rowbranch.find_the_column_of_a_rule();$/    FOR EACH ROW WHEN (NEW.tbl IS NULL) EXECUTE FUNCTION rowbranch.find_the_column_of_a_rule();/' pg_rowbranch--0.2.sql
     grep -c 'WHEN (NEW.tbl IS NULL) EXECUTE' pg_rowbranch--0.2.sql ;;
+  sum_of_equal_changes_taken_for_settled)
+    in_function parent_columns_sql "rowbranch.but_for_sums_sql(tbl, 'rb_parent.%I', base_column, branch_column)" "''" ;;
+  policies_not_asked_about_a_sum_of_equal_changes)
+    in_function changes_of_the_source_sql " || rowbranch.but_for_sums_sql(tbl, 'rb_mine.%I', 'rb_was.%I', 'rb_source.%I')" '' ;;
+  column_added_up_clashes)
+    in_function clash_sql ' OR %5$s) THEN' ') THEN' ;;
+  column_added_up_not_seen_as_a_change_to_take)
+    in_function takes_sql ' OR %5$s' '' ;;
+  row_with_a_sum_to_come_taken_for_one_taken_before)
+    in_function row_taken ' AND NOT %5$s' '' ;;
+  side_that_is_merged_into_adds_nothing_up)
+    in_function merge_sql "'(c.rb_now).%1\$I', adds_up => true)" "'(c.rb_now).%1\$I')" ;;
+  branch_that_takes_from_its_source_adds_nothing_up)
+    in_function combine_rows_of_the_branch "'(x.rb_parent).%1\$I', adds_up => true)" "'(x.rb_parent).%1\$I')" ;;
+  policies_not_asked_about_the_sum)
+    in_function answered_changes_sql "'(c.rb_now).%1\$I', adds_up => true)" "'(c.rb_now).%1\$I')" ;;
+  rows_added_up_not_held_first)
+    in_function take_from_branch 'IF rows_held_first IS NOT NULL THEN' 'IF false THEN' ;;
+  rows_beside_a_sum_not_held_first)
+    in_function take_from_branch 'FILTER (WHERE cardinality(needed.updated) > 0) END' 'FILTER (WHERE needed.updated && rowbranch.columns_added_up(e.relid)) END' ;;
+  sum_added_again_after_a_row_of_another_session)
+    in_function take_from_branch 'IF asks_policies OR rows_held_first IS NOT NULL THEN' 'IF asks_policies THEN' ;;
+  rows_that_a_rule_keeps_out_told_as_changed_by_another_session)
+    in_function take_from_branch "THEN '09000' ELSE '40001' END" "THEN '40001' ELSE '40001' END" ;;
+  rows_changed_by_another_session_told_as_kept_out_by_a_disabled_rule)
+    in_function take_from_branch " AND r.ev_enabled <> 'D'" '' ;;
+  sum_shown_to_the_policies_in_another_type)
+    in_function combined_sql ')::%%2$s' ')' ;;
+  values_that_are_no_quantities_added_up)
+    in_function adds_up_sql 'NaN|[Ii]nfinity' 'x^' ;;
+  change_of_the_other_side_written_and_added_again)
+    in_function changes_of_a_decision_sql 'THEN coalesce((x.rb_was).%%1$I, (x.%I).%%1$I) ELSE' 'THEN (x.%I).%%1$I ELSE' ;;
+  sum_of_equal_changes_not_refused)
+    in_function changes_of_the_giver_sql " || rowbranch.but_for_sums_sql(tbl, 'rb_mine.%I', 'rb_was.%I', 'rb_source.%I')" '' ;;
+  children_of_a_row_whose_sum_is_to_come_not_asked_about)
+    in_function rows_deleted_in_a_conflict " || ' AND NOT '" " || ' AND true OR false AND '" ;;
+  decision_forgets_a_column_added_up)
+    in_function keep_the_decisions " AND r.rule = 'mine'" '' ;;
+  column_that_adds_up_no_more_decided_by_a_rewrite)
+    in_function columns_added_up " AND r.rule = 'sum'" " AND r.rule = 'sum' AND rowbranch.has_a_sum(a.atttypid)" ;;
+  column_added_up_left_out_of_the_row)
+    in_function columns_by_rule " AND r.rule = 'mine'" '' ;;
+  column_kept_by_its_rule_added_up)
+    in_function columns_added_up " AND r.rule = 'sum'" '' ;;
+  sum_of_a_type_that_has_none)
+    in_function has_a_sum "pg_basetype(type) = ANY ('{int2,int4,int8,numeric,float4,float8,money,interval}'::regtype[])" 'true' ;;
+  sum_refused_for_a_domain)
+    in_function has_a_sum 'pg_basetype(type)' 'type' ;;
+  values_of_a_unique_index_added_up)
+    in_function what_keeps_from_adding_up '(i.indisunique OR i.indisexclusion)' 'i.indisexclusion' ;;
+  values_of_an_exclusion_constraint_added_up)
+    in_function what_keeps_from_adding_up ' OR i.indisexclusion' '' ;;
+  sum_refused_for_an_included_column)
+    in_function what_keeps_from_adding_up '[0:i.indnkeyatts - 1]' '' ;;
+  references_added_up)
+    in_function what_keeps_from_adding_up "c.contype = 'f'" 'false' ;;
+  sum_set_for_any_column)
+    in_function set_merge_rule_body "IF rule = 'sum' AND rowbranch.what_keeps_from_adding_up(tbl, ruled.attnum) IS NOT NULL THEN" 'IF false THEN' ;;
+  sum_that_cannot_be_made_passed_over_by_the_lists_and_a_merge)
+    in_function held_tables 'PERFORM rowbranch.refuse_a_sum_that_cannot_be_made(storage.relid);' '' ;;
+  sum_that_cannot_be_made_passed_over_beside_a_refusal)
+    in_function rows_in_conflict 'PERFORM rowbranch.refuse_a_sum_that_cannot_be_made(storage.relid);' '' ;;
+  sum_that_cannot_be_made_passed_over_where_a_branch_takes_from_its_source)
+    in_function take_from_source 'PERFORM rowbranch.refuse_a_sum_that_cannot_be_made(storage.relid);' '' ;;
+  sum_that_cannot_be_made_passed_over_where_a_row_is_resolved)
+    in_function decide_between 'PERFORM rowbranch.refuse_a_sum_that_cannot_be_made(tbl);' '' ;;
+  sum_that_cannot_be_made_refused_by_diff)
+    in_function held_tables "IF call NOT IN ('diff', 'drop_branch') THEN" "IF call <> 'drop_branch' THEN" ;;
+  sum_that_cannot_be_made_refused_by_drop_branch)
+    in_function held_tables "IF call NOT IN ('diff', 'drop_branch') THEN" "IF call <> 'diff' THEN" ;;
+  mine_refused_for_a_column_that_has_no_sum)
+    in_function refuse_a_sum_that_cannot_be_made " AND r.rule = 'sum'" '' ;;
   check_alone_not_looked_at)
     in_function is_out_of_step 'OR EXISTS (SELECT 1 FROM rowbranch.checks_out_of_step(ARRAY[storage]))' '' ;;
   checks_kept_while_the_columns_are_followed)
@@ -4392,7 +4464,7 @@ BEGIN
     OLD='	rows->security_barrier = true;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   dropped_columns_left_out_of_the_rows_policies_read)
-    in_function passes_sql 'CASE WHEN a.attisdropped THEN rowbranch.in_place_of_a_dropped_column(a.attlen, a.attalign, a.attnum) ELSE format(column_of_the_row, a.attname) END' 'CASE WHEN NOT a.attisdropped THEN format(column_of_the_row, a.attname) END' ;;
+    in_function passes_sql 'rowbranch.in_place_of_a_dropped_column(a.attlen, a.attalign, a.attnum)' 'NULL' ;;
   broken_key_named_to_a_role_without_rights)
     in_function rows_told 'CASE WHEN may_be_shown THEN' 'CASE WHEN true THEN' ;;
   broken_key_named_to_a_role_under_policies)
@@ -4540,9 +4612,7 @@ BEGIN
   combined_rows_judged_again)
     in_function combine_rows_of_the_branch 'false, true, past_policies => true' 'false, true' ;;
   rows_changed_after_the_policies_were_asked_tried_again)
-    in_function take_from_branch 'IF asks_policies THEN
-                RAISE' 'IF false THEN
-                RAISE' ;;
+    in_function take_from_branch 'IF asks_policies OR rows_held_first IS NOT NULL THEN' 'IF rows_held_first IS NOT NULL THEN' ;;
   value_tried_on_a_branch_told_right_from_wrong)
     in_function is_only_locked 'IF NOT rowbranch.may_read(tbl, caller) THEN' 'IF false THEN' ;;
   value_tried_on_a_row_the_role_could_not_delete_told_by_a_drop)
@@ -6089,7 +6159,7 @@ BEGIN
   row_changed_alike_refused)
     in_function row_taken 'ELSE %s END AS rb_taken' 'ELSE false AND (%s) END AS rb_taken' ;;
   row_changed_in_other_columns_taken_for_one_changed_alike)
-    in_function row_taken " AND NOT rowbranch.same_values(ROW(%1\$s), ROW(%2\$s))'" "'" ;;
+    in_function row_taken " AND NOT rowbranch.same_values(ROW(%1\$s), ROW(%2\$s)) AND" ' AND' ;;
   row_changed_under_a_rule_taken_for_one_changed_alike)
     in_function row_taken 'rowbranch.columns_by_rule(tbl, false)' 'NULL' ;;
   row_written_back_refused_again)

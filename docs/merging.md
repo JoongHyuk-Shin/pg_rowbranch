@@ -12,6 +12,7 @@ How to see what a branch changed, which rows are in conflict, how to decide them
 - [How long a decision holds](#how-long-a-decision-holds)
 - [Deciding with the rows as they were shown](#deciding-with-the-rows-as-they-were-shown)
 - [Columns that never clash](#columns-that-never-clash)
+- [Columns that add up](#columns-that-add-up)
 - [Foreign keys in a merge](#foreign-keys-in-a-merge)
 - [Deleted rows and the rows that reference them](#deleted-rows-and-the-rows-that-reference-them)
 - [Unique values in a merge](#unique-values-in-a-merge)
@@ -59,9 +60,9 @@ The call raises `RB409` and takes nothing:
 - where one side deleted a row the other changed
 - where both inserted one key with different rows
 
-Columns with a rule are [left out of this](#columns-that-never-clash).
+A rule for a column [leaves it out of this](#columns-that-never-clash) or [adds both changes up](#columns-that-add-up).
 
-Values are compared, not what was done to them. Two sides that each add 10 to one balance have both 110 and no conflict, and one 10 is left after the merge.
+Without a rule values are compared, not what was done to them. Two sides that each add 10 to one balance have both 110 and no conflict, and one 10 is left after the merge.
 
 Where a trigger sets a column at each write, such as `updated_at`, a row that both sides changed conflicts in that column, also where the two changed different columns. A [rule](#columns-that-never-clash) for that column ends that.
 
@@ -200,7 +201,7 @@ A decision holds in every session, whatever its `TimeZone`, `DateStyle`, `Interv
 - a decision on a table with a key column of type `money` is found only in sessions with the same `lc_monetary`
 - one with a key column that holds the name of an object, such as `regclass`, is found only in those with the same `search_path` and `quote_all_identifiers`
 
-A decision holds through a change of a generated column or of one with a rule, and through `ADD COLUMN`, `DROP COLUMN` and an `ALTER TABLE` that gives a column another type or [rewrites the table](schema-changes.md#decisions-through-a-rewrite). Once a column was added with a default, a `VACUUM FULL` or `CLUSTER` of the table makes the row be listed again. After a key column is renamed it is listed again too, unless it was refused.
+A decision holds through a change of a generated column or of one with the rule `'mine'`, and through `ADD COLUMN`, `DROP COLUMN` and an `ALTER TABLE` that gives a column another type or [rewrites the table](schema-changes.md#decisions-through-a-rewrite). Once a column was added with a default, a `VACUUM FULL` or `CLUSTER` of the table makes the row be listed again. After a key column is renamed it is listed again too, unless it was refused.
 
 [A refusal](#when-a-refused-row-changes-again) ends with a change of any column of the row of `b`, one with a rule too.
 
@@ -218,7 +219,7 @@ The rows can be listed in a session with another `TimeZone`, `DateStyle`, `Inter
 
 They have to come back with the values as the server sent them. `1.10` in a `numeric` column without a scale is another value once a client turned it into `1.1`, and so is a floating-point number listed under an `extra_float_digits` below 1.
 
-A generated column and a column with a rule are not compared. A change that the list does not show, such as the spaces in a `json` value, is not noticed. After `ADD COLUMN` the row has to be listed again.
+A generated column and a column with the rule `'mine'` are not compared. A change that the list does not show, such as the spaces in a `json` value, is not noticed. After `ADD COLUMN` the row has to be listed again.
 
 ## Columns that never clash
 
@@ -254,7 +255,59 @@ It follows the column when it or the table is renamed, goes with a dropped colum
 
 A column of the primary key, a generated column and a table that is not enabled are refused.
 
-`'mine'` is the only rule. There is none for sums: two sides that each add 10 to one balance still end with one 10, with the rule and without it.
+## Columns that add up
+
+The rule `'sum'` is for a quantity that both sides count up or down, such as a stock or a balance. Here `main` and a branch each sell 10 bolts, and nuts besides:
+
+```sql
+CREATE TABLE stock (item text PRIMARY KEY, on_hand integer CHECK (on_hand >= 0));
+INSERT INTO stock VALUES ('bolt', 100), ('nut', 100);
+SELECT rowbranch.enable('stock');
+SELECT rowbranch.set_merge_rule('stock', 'on_hand', 'sum');
+SELECT rowbranch.create_branch('shop');
+UPDATE stock SET on_hand = on_hand - 10;
+SET rowbranch.branch = 'shop';
+UPDATE stock SET on_hand = on_hand - 10 WHERE item = 'bolt';
+UPDATE stock SET on_hand = on_hand - 25 WHERE item = 'nut';
+RESET rowbranch.branch;
+SELECT rowbranch.merge('shop');
+SELECT * FROM stock ORDER BY item;
+```
+
+```text
+2
+bolt|80
+nut|65
+```
+
+Where both sides changed the column, the merge adds both changes to the value the two last had in common. Two equal changes are two changes. Each is added once, however often the two merge and in either direction. Where one side alone changed the column, its value is taken, as in any other column.
+
+The column clashes as it does without a rule where one of the three values is NULL, `NaN` or infinite, and where both sides inserted the row. A side that changed only such a column has changed the row, so it is a conflict if the other side deleted it. A row that one side deleted and inserted again with its key counts as changed, by the difference to its old value.
+
+A sum that breaks a `CHECK` or a domain raises `23514`, and a sum or a change of one side that is out of the type's range `22003`. The merge then changes nothing, and `conflicts_from` does not list the row. Change the value on one side and merge again.
+
+Where another session inserts one of the rows at that moment, a merge that adds up raises `40001` and changes nothing: call it again.
+
+### Deciding a row with such a column
+
+`'mine'` and `'theirs'` for a row that clashes in other columns leave the sum to the next merge.
+
+Where `'theirs'` writes the column too, as in a row that the session's branch deleted, it writes the value the two last had in common, and the next merge adds the change of `b`.
+
+When `b` changes such a column after a `'mine'`, the row is listed again.
+
+[Refusing a change](#refusing-a-change) leaves such a column out with the rest of the row, also where the session's branch changed it by the same amount.
+
+- Where `b` changes a refused row again after a `merge_from('b')`, `'theirs'` lets the next one add what `b` changed since, without what was refused
+- Where `b` refused what `main` changed and took the rest, a later `merge('b')` takes that amount back on `main` and keeps what `main` changed since
+
+### Which columns add up
+
+Integer, `numeric`, floating-point, `money` and `interval` columns do, and domains over these types. A key column of a unique index or an exclusion constraint and a column of a foreign key do not, and `set_merge_rule` refuses them with `RB400`.
+
+An `ALTER TABLE` or `CREATE UNIQUE INDEX` that makes such a column of one with the rule goes through. From then on `merge`, `merge_from`, `conflicts`, `conflicts_from`, `decided_from` and `resolve` raise `RB400` where they would compare rows of the table, and name the column and what stands in the way. Drop the index or the key, or take the rule away with `set_merge_rule` and NULL. `diff` and `drop_branch` go on.
+
+The rule is [set and removed](#setting-and-removing-a-rule) as `'mine'` is. It counts for the changes that are not merged yet too, also where `'mine'` decided a clash in the column before the rule was set. If `'theirs'` took some of them by then, merge first, or they are added a second time.
 
 ## Foreign keys in a merge
 
@@ -351,7 +404,7 @@ A row whose reference `SET NULL` or `SET DEFAULT` changed clashes in the columns
 
 The branches keep the rows that changed and not the statement that changed them. So a child that a statement of its own left as the action would is in conflict too: one deleted under `CASCADE`, one set to NULL under `SET NULL`, one deleted or given another reference under `SET DEFAULT`. A child given another reference under `CASCADE` or `SET NULL`, or deleted under `SET NULL`, is not.
 
-A deleted row that the other side changed only in columns with a rule is in no conflict and takes no other row into one. Once a side has set back what it did to the row, its children, but for those decided with `'mine'`, follow the side that changed them.
+A deleted row that the other side changed only in columns with the rule `'mine'` is in no conflict and takes no other row into one. Once a side has set back what it did to the row, its children, but for those decided with `'mine'`, follow the side that changed them.
 
 ### Which row to decide first
 

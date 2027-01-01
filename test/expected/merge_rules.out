@@ -30,9 +30,9 @@ ERROR:  column "long" of table public.doc is generated, and a merge computes it 
 SELECT rowbranch.set_merge_rule('doc', 'gone', 'mine');
 ERROR:  column "gone" of table public.doc does not exist
 \set VERBOSITY default
-SELECT rowbranch.set_merge_rule('doc', 'body', 'sum');
-ERROR:  merge rule "sum" does not exist
-HINT:  This version has the rule 'mine'. NULL takes the rule of a column away.
+SELECT rowbranch.set_merge_rule('doc', 'body', 'greatest');
+ERROR:  merge rule "greatest" does not exist
+HINT:  The rules are 'mine' and 'sum'. NULL takes the rule of a column away.
 CONTEXT:  PL/pgSQL function rowbranch.set_merge_rule_body(regclass,name,text,oid,text) line 9 at RAISE
 \set VERBOSITY terse
 CREATE ROLE regress_rb_ruler;

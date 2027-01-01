@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `rowbranch.create_tag(text)`, `rowbranch.drop_tag(text)` and `rowbranch.tags()`: a tag names what `main` holds at that moment, and a session that sets `rowbranch.branch` to it goes on reading that.
 - `rowbranch.history(regclass, jsonb)`, which shows a row as each tag saw it and as it is now. Like `diff` and `conflicts`, it leaves a `VIRTUAL` column that cannot be computed for a row out of that row.
 - `rowbranch.prune(regclass)` and `rowbranch.prune()`, which delete the versions of rows that no branch and no tag reads any more. `drop_branch`, `drop_tag`, `merge` and `merge_from` do so as well, so under `SERIALIZABLE` a drop can raise `40001`, or make a transaction beside it raise it.
-- `rowbranch.set_merge_rule(regclass, name, text)`, which takes a column such as `updated_at` out of conflicts, and `rowbranch.merge_rules()`, which lists such columns.
+- `rowbranch.set_merge_rule(regclass, name, text)`, which takes a column such as `updated_at` out of conflicts or lets a merge add up what both sides changed in one such as `on_hand`, and `rowbranch.merge_rules()`, which lists the columns that have a rule.
 - `rowbranch.bind_role(regrole, text)`, which lets a role write enabled tables on one branch only, whatever `rowbranch.branch` is set to, `rowbranch.unbind_role(regrole)` and `rowbranch.unbind_role_by_name(name)`, which take that back, and `rowbranch.bound_roles()`, which lists such roles.
 - `rowbranch.conflicts(text)` returns the columns that clash in `columns`.
 
