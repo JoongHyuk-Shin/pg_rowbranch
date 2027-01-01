@@ -1481,8 +1481,21 @@ case "$mutation" in
 			rowbranch_refuse_a_database_of_0_1();
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   disable_beside_tags_alone_refused_in_the_words_of_a_branch)
-    sed -i "s/THEN 'branch' ELSE 'tag' END USING ERRCODE = 'RB400';\$/THEN 'branch' ELSE 'branch' END USING ERRCODE = 'RB400';/" pg_rowbranch--0.2.sql
-    grep -c "THEN 'branch' ELSE 'branch' END USING ERRCODE = 'RB400';\$" pg_rowbranch--0.2.sql ;;
+    in_function disable_body "THEN 'branch' ELSE 'tag' END" "THEN 'branch' ELSE 'branch' END" ;;
+  branches_to_drop_told_ahead_of_those_made_from_them)
+    in_function names_to_drop 'ORDER BY cardinality(b.layers_under) DESC, b.name' 'ORDER BY b.name' ;;
+  branches_to_drop_past_the_tenth_told)
+    in_function names_to_drop ' FILTER (WHERE n.place <= 10)' '' ;;
+  branches_to_drop_past_the_tenth_not_counted)
+    in_function names_to_drop "CASE WHEN count(*) > 10 THEN format(' and %s more', count(*) - 10) ELSE '' END" "''" ;;
+  tags_to_drop_told_as_branches)
+    in_function names_to_drop ' WHERE b.is_tag = of_tags' '' ;;
+  branches_to_drop_told_to_a_role_that_may_not_list_them)
+    in_function names_to_drop 'IF NOT has_function_privilege(' 'IF false AND NOT has_function_privilege(' ;;
+  branches_to_drop_told_by_the_right_to_list_tags)
+    in_function names_to_drop "CASE WHEN of_tags THEN 'rowbranch.tags()' ELSE 'rowbranch.branches()' END" "'rowbranch.branches()'" ;;
+  branches_to_drop_asked_about_the_login_role_alone)
+    in_function names_to_drop "CASE current_setting('role') WHEN 'none' THEN session_user ELSE current_setting('role')::name END" 'session_user' ;;
   key_comparison_left_as_a_call)
     sed -i 's/^\tif (!IsA(request, SupportRequestSimplify))$/\tif (true)/' src/keys.c
     grep -c '^	if (true)$' src/keys.c ;;

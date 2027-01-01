@@ -248,6 +248,30 @@ SELECT rowbranch.disable('guard_probe');
 ROLLBACK;
 DROP FUNCTION same_in_0_1(anycompatible, anycompatible), same_support_in_0_1(internal);
 
+\echo disable() names the branches and tags only to a role that may list them
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+CREATE ROLE regress_rb_keeper;
+GRANT USAGE ON SCHEMA rowbranch TO regress_rb_keeper;
+GRANT CREATE ON SCHEMA public TO regress_rb_keeper;
+CREATE TABLE kept_enabled (id integer PRIMARY KEY);
+SELECT rowbranch.enable('kept_enabled'), rowbranch.create_branch('not told'), rowbranch.create_tag('not told either');
+ALTER TABLE kept_enabled OWNER TO regress_rb_keeper;
+SET ROLE regress_rb_keeper;
+SELECT rowbranch.disable('kept_enabled');
+RESET ROLE;
+GRANT EXECUTE ON FUNCTION rowbranch.branches() TO regress_rb_keeper;
+SET ROLE regress_rb_keeper;
+SELECT rowbranch.disable('kept_enabled');
+RESET ROLE;
+SELECT rowbranch.disable('kept_enabled');
+SELECT rowbranch.drop_branch('not told'), rowbranch.drop_tag('not told either');
+DROP TABLE kept_enabled;
+DROP OWNED BY regress_rb_keeper;
+DROP ROLE regress_rb_keeper;
+\set VERBOSITY terse
+\set SHOW_CONTEXT errors
+
 DROP TABLE guard_probe;
 DROP VIEW not_refused, private_functions;
 DROP OWNED BY regress_rb_guard;

@@ -280,6 +280,25 @@ SELECT rowbranch.drop_tag('nothing');
 ERROR:  tag "nothing" does not exist
 SELECT rowbranch.disable('item');
 ERROR:  table item cannot be disabled while a branch exists
+BEGIN;
+SELECT rowbranch.create_branch('work again', 'work');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SELECT count(rowbranch.create_branch('later ' || g)) AS branches FROM generate_series(1, 10) g;
+ branches 
+----------
+       10
+(1 row)
+
+\set VERBOSITY default
+SELECT rowbranch.disable('item');
+ERROR:  table item cannot be disabled while a branch exists
+HINT:  Merge what is to be kept, and drop these branches in this order with rowbranch.drop_branch(): "work again", "later 1", "later 10", "later 2", "later 3", "later 4", "later 5", "later 6", "later 7", "later 8" and 2 more. Drop these tags with rowbranch.drop_tag(): "v1", "v2".
+\set VERBOSITY terse
+ROLLBACK;
 SELECT name FROM rowbranch.tags();
  name 
 ------

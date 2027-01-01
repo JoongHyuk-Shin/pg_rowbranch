@@ -307,7 +307,10 @@ BEGIN
         END IF;
         IF EXISTS (SELECT 1 FROM rowbranch.branch_list) THEN
             RAISE EXCEPTION 'table % cannot be disabled while a % exists', shown,
-                CASE WHEN EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE NOT b.is_tag) THEN 'branch' ELSE 'tag' END USING ERRCODE = 'RB400';
+                CASE WHEN EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE NOT b.is_tag) THEN 'branch' ELSE 'tag' END USING ERRCODE = 'RB400',
+                    HINT = coalesce(nullif(concat_ws(' ', 'Merge what is to be kept, and drop these branches in this order with rowbranch.drop_branch(): ' || rowbranch.names_to_drop(false) || '.',
+                                                     'Drop these tags with rowbranch.drop_tag(): ' || rowbranch.names_to_drop(true) || '.'), ''),
+                                    'A role that may call rowbranch.branches() and rowbranch.tags() can list and drop them.');
         END IF;
         EXIT WHEN is_locked;
         EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', tbl);
@@ -320,6 +323,17 @@ BEGIN
         EXECUTE format('DROP TABLE %s', array_to_string(left_behind, ', '));
     END IF;
     DELETE FROM rowbranch.kept_beside kept WHERE kept.relid = tbl;
+END
+$$;
+
+CREATE FUNCTION rowbranch.names_to_drop(of_tags boolean) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    IF NOT has_function_privilege(CASE current_setting('role') WHEN 'none' THEN session_user ELSE current_setting('role')::name END, CASE WHEN of_tags THEN 'rowbranch.tags()' ELSE 'rowbranch.branches()' END, 'EXECUTE') THEN
+        RETURN NULL;
+    END IF;
+    RETURN (SELECT string_agg(format('"%s"', n.name), ', ' ORDER BY n.place) FILTER (WHERE n.place <= 10) || CASE WHEN count(*) > 10 THEN format(' and %s more', count(*) - 10) ELSE '' END
+              FROM (SELECT b.name, row_number() OVER (ORDER BY cardinality(b.layers_under) DESC, b.name) AS place FROM rowbranch.branch_list b WHERE b.is_tag = of_tags) n);
 END
 $$;
 

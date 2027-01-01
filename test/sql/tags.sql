@@ -101,6 +101,13 @@ SELECT rowbranch.create_tag('work');
 SELECT rowbranch.drop_tag('work');
 SELECT rowbranch.drop_tag('nothing');
 SELECT rowbranch.disable('item');
+BEGIN;
+SELECT rowbranch.create_branch('work again', 'work');
+SELECT count(rowbranch.create_branch('later ' || g)) AS branches FROM generate_series(1, 10) g;
+\set VERBOSITY default
+SELECT rowbranch.disable('item');
+\set VERBOSITY terse
+ROLLBACK;
 SELECT name FROM rowbranch.tags();
 SELECT * FROM rowbranch.branches();
 
