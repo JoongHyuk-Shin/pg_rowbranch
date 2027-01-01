@@ -18,10 +18,11 @@ VACUUM ANALYZE;
 SET rowbranch.branch = 'counted';
 SELECT count(rowbranch.resolve('main', 'stock', jsonb_build_object('id', n), 'mine')) AS decided FROM generate_series(1, 3) n;
 RESET rowbranch.branch;
-CREATE FUNCTION rows_read(OUT of_the_table bigint, OUT of_the_branch bigint, OUT of_versions bigint) LANGUAGE sql AS $$
+CREATE FUNCTION rows_read(OUT of_the_table bigint, OUT of_the_branch bigint, OUT of_versions bigint, OUT columns_looked_up bigint) LANGUAGE sql AS $$
     SELECT sum(s.seq_tup_read + s.idx_tup_fetch) FILTER (WHERE s.relid = e.relid),
            sum(s.seq_tup_read + s.idx_tup_fetch) FILTER (WHERE s.relid = e.layer),
-           sum(s.seq_tup_read + s.idx_tup_fetch) FILTER (WHERE s.relid = e.history)
+           sum(s.seq_tup_read + s.idx_tup_fetch) FILTER (WHERE s.relid = e.history),
+           sum(s.seq_scan + s.idx_scan) FILTER (WHERE s.relid = 'pg_attribute'::regclass)
       FROM pg_stat_xact_all_tables s CROSS JOIN rowbranch.enabled e WHERE e.relid = 'stock'::regclass
 $$;
 
@@ -50,6 +51,28 @@ CREATE EVENT TRIGGER makes_a_type ON ddl_command_start WHEN TAG IN ('ALTER TABLE
 ALTER TABLE stock ADD COLUMN mood mood DEFAULT CASE WHEN random() < 2 THEN 'glad' END::mood;
 DROP EVENT TRIGGER makes_a_type;
 SELECT mood, count(*) FROM stock GROUP BY mood;
+
+\echo == a rewrite beside decisions
+CREATE FUNCTION calls_of(function name) RETURNS bigint LANGUAGE sql AS $$ SELECT coalesce(sum(calls), 0)::bigint FROM pg_stat_xact_user_functions WHERE funcname = function $$;
+SET track_functions = 'all';
+BEGIN;
+SELECT calls_of('same_values') AS compared, calls_of('is_row_of_image') AS compared_with_the_rows_seen, calls_of('key_under_fixed_settings') AS keyed, columns_looked_up FROM rows_read() \gset
+ALTER TABLE stock ALTER COLUMN note TYPE varchar(100);
+SELECT calls_of('same_values') - :compared < 1000 AS compares_the_rows_decided_alone, calls_of('is_row_of_image') - :compared_with_the_rows_seen < 1000 AS so_with_the_rows_seen, calls_of('key_under_fixed_settings') - :keyed < 4000 AS writes_the_key_of_a_changed_row_once;
+SELECT columns_looked_up - :columns_looked_up AS columns_looked_up_beside_three FROM rows_read() \gset
+ROLLBACK;
+SET rowbranch.branch = 'counted';
+SELECT rowbranch.resolve('main', 'mine') AS decided_too;
+RESET rowbranch.branch;
+BEGIN;
+SELECT calls_of('is_row_of_image') AS compared_with_the_rows_seen, calls_of('same_values') AS compared, columns_looked_up FROM rows_read() \gset
+ALTER TABLE stock ALTER COLUMN note TYPE varchar(100);
+SELECT calls_of('is_row_of_image') - :compared_with_the_rows_seen AS compared_with_the_rows_seen, calls_of('same_values') - :compared < 100000 AS compares_the_columns_of_a_row_once, columns_looked_up - :columns_looked_up - :columns_looked_up_beside_three < 100 AS looks_up_no_columns_for_each_decision FROM rows_read();
+COMMIT;
+RESET track_functions;
+SET rowbranch.branch = 'counted';
+SELECT count(*) AS still_decided FROM rowbranch.decided_from('main');
+RESET rowbranch.branch;
 
 \c :home :boot
 DROP DATABASE regress_rb_alter_rows_read;

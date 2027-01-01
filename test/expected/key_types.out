@@ -1098,6 +1098,8 @@ NOTICE:  1 asked by the owner
 NOTICE:  1 asked by the owner
 NOTICE:  1 asked by the owner
 NOTICE:  1 asked by the owner
+NOTICE:  1 asked by the owner
+NOTICE:  1 asked by the owner
 RESET ROLE;
 SELECT pk FROM rowbranch.decisions WHERE giver = 't';
       pk       

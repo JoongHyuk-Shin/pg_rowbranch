@@ -1432,9 +1432,14 @@ LANGUAGE sql STABLE AS $$
       FROM (SELECT DISTINCT d.taker, d.giver FROM rowbranch.decisions d WHERE d.tbl = changes_decided_about.tbl) AS pair
      CROSS JOIN LATERAL (SELECT rowbranch.direction_between(pair.taker, pair.giver) = 'from the source') AS found(from_the_source)
      CROSS JOIN LATERAL (SELECT rowbranch.branch_under_a_parent(CASE WHEN found.from_the_source THEN pair.taker ELSE pair.giver END) AS branch OFFSET 0) AS compared
-     CROSS JOIN LATERAL (SELECT rowbranch.changes_sql(tbl, compared.branch, true)
+     CROSS JOIN LATERAL (SELECT CASE WHEN keys_kept IS NULL
+                                     THEN format('%s IN (SELECT d.pk FROM rowbranch.decisions d WHERE d.tbl = %s AND d.taker = %L AND d.giver = %L AND NOT d.is_written_back)',
+                                                 rowbranch.recorded_key_sql(tbl, 'rb_changed'), tbl::oid, pair.taker, pair.giver)
+                                     ELSE format('EXISTS (SELECT 1 FROM (%s) k WHERE %s)', format(keys_kept, pair.taker, pair.giver), rowbranch.key_list(tbl, 'rowbranch.same_key(k.%1$I, rb_changed.%1$I)', ' AND ')) END) AS known(is_decided)
+     CROSS JOIN LATERAL (SELECT rowbranch.changes_sql(tbl, compared.branch, true, only_where => known.is_decided)
                          UNION ALL
-                         SELECT rowbranch.changes_of_a_side_sql(tbl, compared.branch, (compared.branch).source, NULL, NULL)
+                         SELECT rowbranch.changes_of_a_side_sql(tbl, compared.branch, (compared.branch).source, NULL, NULL,
+                                                                format('SELECT rb_changed.* FROM (%s) rb_changed WHERE %s OFFSET 0', rowbranch.keys_the_giver_changed_sql(tbl, compared.branch, (compared.branch).source), known.is_decided))
                           WHERE EXISTS (SELECT 1 FROM rowbranch.keys_that_take_rows_along() c WHERE c.conrelid = tbl)
                          UNION ALL
                          SELECT rowbranch.changes_of_the_giver_sql(tbl, compared.branch, pair.giver, coalesce(format(keys_kept, pair.taker, pair.giver), rowbranch.keys_decided_sql(tbl, pair.taker, pair.giver, false, are_refused => true)))
@@ -1467,7 +1472,8 @@ $$;
 
 CREATE FUNCTION rowbranch.numbers_of_columns_sql(tbl regclass, names text) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT format('ARRAY(SELECT rb_a.attnum FROM pg_catalog.pg_attribute rb_a WHERE rb_a.attrelid = %s AND rb_a.attname = ANY (%s))', tbl::oid, names)
+    SELECT format('ARRAY(SELECT rb_a.attnum FROM (VALUES %s) AS rb_a(attnum, attname) WHERE rb_a.attname = ANY ((SELECT %s)::text[]))', string_agg(format('(%s::smallint, %L::text)', a.attnum, a.attname), ', ' ORDER BY a.attnum), names)
+      FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped
 $$;
 
 CREATE FUNCTION rowbranch.columns_clashing_sql(tbl regclass) RETURNS text
@@ -1480,11 +1486,12 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     key_by_number text := (SELECT string_agg(format('x.%I AS rb_key_%s', a.attname, a.attnum), ', ')
                              FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (rowbranch.columns_of_the_key(tbl)));
-    under_a_rule smallint[] := ARRAY(SELECT r.attnum FROM rowbranch.merge_rule_list r WHERE r.tbl = keep_the_decisions.tbl AND r.rule = 'mine');
+    may_be_not_seen smallint[] := ARRAY(SELECT r.attnum FROM rowbranch.merge_rule_list r WHERE r.tbl = keep_the_decisions.tbl AND r.rule = 'mine') || given_other_values::smallint[];
     kept text := rowbranch.keep_rows(caller, (
-        SELECT string_agg(format('SELECT %L::text AS rb_taker, %L::text AS rb_giver, %s AS rb_pk, CASE WHEN %s THEN ''{}'' ELSE %L::smallint[] END AS rb_not_seen, %s, %s AS rb_clashed FROM (%s) x WHERE CASE WHEN %s THEN true ELSE false END',
-                                 c.taker, c.giver, rowbranch.recorded_key_sql(tbl, 'x'), rowbranch.is_decided_sql(c.taker, c.giver, tbl, 'x', c.row_of_the_giver, goes_by_the_rules => false, clashing => NULL),
-                                 under_a_rule || given_other_values::smallint[], key_by_number, rowbranch.columns_clashing_sql(tbl), c.changes, rowbranch.is_decided_sql(c.taker, c.giver, tbl, 'x', c.row_of_the_giver, clashing => NULL)), ' UNION ALL ')
+        SELECT string_agg(format('SELECT %L::text AS rb_taker, %L::text AS rb_giver, %s AS rb_pk, %s AS rb_not_seen, %s, %s AS rb_clashed FROM (%s) x WHERE CASE WHEN %s THEN true ELSE false END',
+                                 c.taker, c.giver, rowbranch.recorded_key_sql(tbl, 'x'),
+                                 CASE WHEN may_be_not_seen = '{}' THEN '''{}''::smallint[]'
+                                      ELSE format('CASE WHEN %s THEN ''{}'' ELSE %L::smallint[] END', rowbranch.is_decided_sql(c.taker, c.giver, tbl, 'x', c.row_of_the_giver, goes_by_the_rules => false, clashing => NULL), may_be_not_seen) END, key_by_number, rowbranch.columns_clashing_sql(tbl), c.changes, rowbranch.is_decided_sql(c.taker, c.giver, tbl, 'x', c.row_of_the_giver, clashing => NULL)), ' UNION ALL ')
           FROM rowbranch.changes_decided_about(tbl) c), caller_path, past_rights => true);
     written_back text := rowbranch.keep_the_rows_written_back(tbl, caller);
 BEGIN
@@ -5680,7 +5687,7 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 CREATE FUNCTION rowbranch.changes_sql(tbl regclass, changed rowbranch.branch_list, with_parent boolean, rows_of_the_source text DEFAULT NULL,
-                                      left_out text DEFAULT NULL, only_row jsonb DEFAULT NULL) RETURNS text
+                                      left_out text DEFAULT NULL, only_row jsonb DEFAULT NULL, only_where text DEFAULT NULL) RETURNS text
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     listed text;
@@ -5704,8 +5711,9 @@ BEGIN
         ' WHERE l.rb_layer = %11$s%14$s AND CASE WHEN l.rb_dead THEN NOT %2$s WHEN %2$s THEN true'
         ' ELSE NOT rowbranch.same_values(ROW(%12$s), ROW(%13$s)) END',
         rowbranch.key_list(tbl, 'l.%I', ', '), base_is_absent, rowbranch.column_list(tbl, 'l.%I', 'carried'), tbl,
-        rowbranch.column_list(tbl, 'rb_base.%I', 'carried'), parent_columns, storage.layer, rowbranch.common_point_sql(tbl, changed),
-        rowbranch.key_list(tbl, 'rowbranch.same_key(rb_at_pin.%1$I, l.%1$I)', ' AND '), parent_join, changed.layer,
+        rowbranch.column_list(tbl, 'rb_base.%I', 'carried'), parent_columns,
+        CASE WHEN only_where IS NULL THEN storage.layer::text ELSE format('(SELECT rb_changed.* FROM %s rb_changed WHERE rb_changed.rb_layer = %s AND %s OFFSET 0)', storage.layer, changed.layer, only_where) END,
+        rowbranch.common_point_sql(tbl, changed), rowbranch.key_list(tbl, 'rowbranch.same_key(rb_at_pin.%1$I, l.%1$I)', ' AND '), parent_join, changed.layer,
         rowbranch.column_list(tbl, 'l.%I', 'compared'), rowbranch.column_list(tbl, 'rb_base.%I', 'compared'), rowbranch.is_the_row_sql(tbl, 'l', only_row));
     IF left_out IS NOT NULL THEN
         listed := rowbranch.changes_but_those_left_out_sql(tbl, listed, left_out, 'a.rb_now', CASE WHEN with_parent THEN 'a.rb_parent' END);

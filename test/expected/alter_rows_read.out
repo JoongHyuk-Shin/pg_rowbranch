@@ -33,10 +33,11 @@ SELECT count(rowbranch.resolve('main', 'stock', jsonb_build_object('id', n), 'mi
 (1 row)
 
 RESET rowbranch.branch;
-CREATE FUNCTION rows_read(OUT of_the_table bigint, OUT of_the_branch bigint, OUT of_versions bigint) LANGUAGE sql AS $$
+CREATE FUNCTION rows_read(OUT of_the_table bigint, OUT of_the_branch bigint, OUT of_versions bigint, OUT columns_looked_up bigint) LANGUAGE sql AS $$
     SELECT sum(s.seq_tup_read + s.idx_tup_fetch) FILTER (WHERE s.relid = e.relid),
            sum(s.seq_tup_read + s.idx_tup_fetch) FILTER (WHERE s.relid = e.layer),
-           sum(s.seq_tup_read + s.idx_tup_fetch) FILTER (WHERE s.relid = e.history)
+           sum(s.seq_tup_read + s.idx_tup_fetch) FILTER (WHERE s.relid = e.history),
+           sum(s.seq_scan + s.idx_scan) FILTER (WHERE s.relid = 'pg_attribute'::regclass)
       FROM pg_stat_xact_all_tables s CROSS JOIN rowbranch.enabled e WHERE e.relid = 'stock'::regclass
 $$;
 \echo == a rewrite that the server refuses
@@ -82,5 +83,47 @@ SELECT mood, count(*) FROM stock GROUP BY mood;
  glad |  3000
 (1 row)
 
+\echo == a rewrite beside decisions
+== a rewrite beside decisions
+CREATE FUNCTION calls_of(function name) RETURNS bigint LANGUAGE sql AS $$ SELECT coalesce(sum(calls), 0)::bigint FROM pg_stat_xact_user_functions WHERE funcname = function $$;
+SET track_functions = 'all';
+BEGIN;
+SELECT calls_of('same_values') AS compared, calls_of('is_row_of_image') AS compared_with_the_rows_seen, calls_of('key_under_fixed_settings') AS keyed, columns_looked_up FROM rows_read() \gset
+ALTER TABLE stock ALTER COLUMN note TYPE varchar(100);
+SELECT calls_of('same_values') - :compared < 1000 AS compares_the_rows_decided_alone, calls_of('is_row_of_image') - :compared_with_the_rows_seen < 1000 AS so_with_the_rows_seen, calls_of('key_under_fixed_settings') - :keyed < 4000 AS writes_the_key_of_a_changed_row_once;
+ compares_the_rows_decided_alone | so_with_the_rows_seen | writes_the_key_of_a_changed_row_once 
+---------------------------------+-----------------------+--------------------------------------
+ t                               | t                     | t
+(1 row)
+
+SELECT columns_looked_up - :columns_looked_up AS columns_looked_up_beside_three FROM rows_read() \gset
+ROLLBACK;
+SET rowbranch.branch = 'counted';
+SELECT rowbranch.resolve('main', 'mine') AS decided_too;
+ decided_too 
+-------------
+         997
+(1 row)
+
+RESET rowbranch.branch;
+BEGIN;
+SELECT calls_of('is_row_of_image') AS compared_with_the_rows_seen, calls_of('same_values') AS compared, columns_looked_up FROM rows_read() \gset
+ALTER TABLE stock ALTER COLUMN note TYPE varchar(100);
+SELECT calls_of('is_row_of_image') - :compared_with_the_rows_seen AS compared_with_the_rows_seen, calls_of('same_values') - :compared < 100000 AS compares_the_columns_of_a_row_once, columns_looked_up - :columns_looked_up - :columns_looked_up_beside_three < 100 AS looks_up_no_columns_for_each_decision FROM rows_read();
+ compared_with_the_rows_seen | compares_the_columns_of_a_row_once | looks_up_no_columns_for_each_decision 
+-----------------------------+------------------------------------+---------------------------------------
+                        4000 | t                                  | t
+(1 row)
+
+COMMIT;
+RESET track_functions;
+SET rowbranch.branch = 'counted';
+SELECT count(*) AS still_decided FROM rowbranch.decided_from('main');
+ still_decided 
+---------------
+          1000
+(1 row)
+
+RESET rowbranch.branch;
 \c :home :boot
 DROP DATABASE regress_rb_alter_rows_read;

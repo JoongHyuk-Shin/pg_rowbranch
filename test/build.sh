@@ -839,6 +839,18 @@ case "$mutation" in
 		if (get_func_namespace(trigger->fnoid) != of_the_extension)
 			return true;
 	}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  every_change_compared_for_a_decision_before_a_rewrite)
+    in_function changes_decided_about 'changes_sql(tbl, compared.branch, true, only_where => known.is_decided)' 'changes_sql(tbl, compared.branch, true)' ;;
+  every_change_of_the_source_compared_for_a_decision_before_a_rewrite)
+    in_function changes_decided_about 'rb_changed WHERE %s OFFSET 0' 'rb_changed WHERE (%s) IS NOT NULL OFFSET 0' ;;
+  key_of_every_change_written_again_after_a_rewrite)
+    in_function changes_decided_about "ELSE format('EXISTS (SELECT 1 FROM (%s) k WHERE %s)', format(keys_kept, pair.taker, pair.giver), rowbranch.key_list(tbl, 'rowbranch.same_key(k.%1\$I, rb_changed.%1\$I)', ' AND '))" "ELSE format('EXISTS (SELECT 1 FROM (%s) k WHERE %s = %s)', format(keys_kept, pair.taker, pair.giver), rowbranch.recorded_key_sql(tbl, 'k'), rowbranch.recorded_key_sql(tbl, 'rb_changed'))" ;;
+  columns_compared_again_for_each_of_their_names)
+    in_function numbers_of_columns_sql 'ANY ((SELECT %s)::text[])' 'ANY (%s)' ;;
+  columns_looked_up_for_each_decision)
+    in_function numbers_of_columns_sql 'FROM (VALUES %s) AS rb_a(attnum, attname) WHERE' 'FROM (VALUES %s) AS rb_v(attnum, attname) JOIN pg_catalog.pg_attribute rb_a USING (attnum, attname) WHERE' ;;
+  decisions_compared_twice_before_a_rewrite)
+    in_function keep_the_decisions "WHEN may_be_not_seen = '{}' THEN" 'WHEN false THEN' ;;
   image_of_the_old_columns_left_in_place_by_a_rewrite)
     in_function keep_the_decisions '    UPDATE rowbranch.decisions d SET seen_image = rowbranch.image_of(ROW()) WHERE d.tbl = keep_the_decisions.tbl AND NOT d.is_written_back;
 ' '' ;;
