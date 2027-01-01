@@ -4003,12 +4003,12 @@ BEGIN
         broken_keys := broken_keys || CASE WHEN broken.lacks_its_parent
             THEN ROW(held.oid, '23503', format('insert or update on table "%s" violates foreign key constraint "%s"', child, held.conname),
                      rowbranch.rows_told(held, broken.children, caller, taker, rowbranch.reference_no_row(held)),
-                     format('On "%1$s" that row of "%2$s" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and ''undecided'', or, in a session on "%3$s", delete the rows of "%4$s" that reference it or let them reference another row, and %5$s.',
+                     format('On "%1$s" that row of "%2$s" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and ''undecided'', keep the rows of "%4$s" that reference it out with ''refused'', or, in a session on "%3$s", delete them or let them reference another row, and %5$s.',
                             taker, parent, giver, child, at_last))::rowbranch.broken_key
             ELSE ROW(held.oid, CASE WHEN broken.is_restricted THEN '23001' ELSE '23503' END,
                      format('update or delete on table "%s" violates %sforeign key constraint "%s" on table "%s"', parent, CASE WHEN broken.is_restricted THEN 'RESTRICT setting of ' ELSE '' END, held.conname, child),
                      rowbranch.rows_told(held, broken.children, caller, taker, rowbranch.reference_a_row_gone(held, giver)),
-                     format('Branch "%s" deleted that row of "%s" or changed its key. In a session on "%s", delete the rows of "%s" that reference it, or let them reference another row, and %s.'
+                     format('Branch "%s" deleted that row of "%s" or changed its key. In a session on "%s", refuse that with rowbranch.resolve() and ''refused'', also for each row that was deleted or changed along with it, or delete the rows of "%s" that reference it, or let them reference another row, and %s.'
                             ' Where such a row was decided ''mine'' or ''refused'', rowbranch.resolve() with ''undecided'' takes that back.', giver, parent, taker, child, at_last))::rowbranch.broken_key END;
     END LOOP;
     PERFORM rowbranch.refuse_broken_keys(VARIADIC broken_keys);
@@ -4438,8 +4438,9 @@ BEGIN
                 own_rows := format('SELECT fk.* FROM (%s) fk WHERE NOT EXISTS (%s%s)', own_rows, parents_gone, one_by_one);
             END IF;
             broken_keys := broken_keys || rowbranch.find_broken_key(held, taker.name, own_rows, referenced_rows, looks_up_each_key => has_index_beside, told_to => caller, what_they_do => rowbranch.reference_no_row(held),
-                way_on => format('In a session on "%s", delete those rows of "%s" or let them reference another row, and merge again. Where such a row was decided ''mine'' or ''refused'', rowbranch.resolve() with ''undecided'' takes that back.',
-                                 taker.name, (SELECT c.relname FROM pg_class c WHERE c.oid = held.conrelid)));
+                way_on => format('In a session on "%1$s", delete those rows of "%2$s" or let them reference another row, or, where "%3$s" deleted the row they reference, refuse that with rowbranch.resolve() and ''refused'', and merge again.'
+                                 ' Where such a row was decided ''mine'' or ''refused'', rowbranch.resolve() with ''undecided'' takes that back.',
+                                 taker.name, (SELECT c.relname FROM pg_class c WHERE c.oid = held.conrelid), taker.source));
         END IF;
         broken_keys := broken_keys || left_behind;
     END LOOP;

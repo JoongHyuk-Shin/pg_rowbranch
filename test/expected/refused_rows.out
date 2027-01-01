@@ -554,7 +554,7 @@ SELECT in_both_ways('resolved(THERE, ''bed'', ''refused'', 7)', 'rowbranch.merge
 -- from b
 refused1
 23503 insert or update on table "label" violates foreign key constraint "label_number_fkey" / On "main", 1 row(s) of "label" would reference a row of "bed" that is not there:
-{"id": 7}: (number)=(7) / On "main" that row of "bed" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "b", delete the rows of "label" that reference it or let them reference another row, and merge again.
+{"id": 7}: (number)=(7) / On "main" that row of "bed" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', keep the rows of "label" that reference it out with 'refused', or, in a session on "b", delete them or let them reference another row, and merge again.
 refused1
 6
 beds 2 20 there, 3 3 made, 4 40 made; labels 2 20 made, 3 3 made
@@ -571,14 +571,14 @@ SELECT in_both_ways('resolved(THERE, ''label'', ''refused'', 1)', 'rowbranch.mer
 -- from b
 refused1
 23503 update or delete on table "bed" violates foreign key constraint "label_number_fkey" on table "label" / On "main", 1 row(s) of "label" reference a row of "bed" that "b" deleted or whose key it changed:
-{"id": 1}: (number)=(1) / Branch "b" deleted that row of "bed" or changed its key. In a session on "main", delete the rows of "label" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back.
+{"id": 1}: (number)=(1) / Branch "b" deleted that row of "bed" or changed its key. In a session on "main", refuse that with rowbranch.resolve() and 'refused', also for each row that was deleted or changed along with it, or delete the rows of "label" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back.
 refused1
 6
 beds 1 1 made, 2 20 there, 3 3 made, 4 40 made, 7 7 there; labels 1 1 made, 2 20 made, 3 3 made, 7 7 there
 -- from main
 refused1
 23503 insert or update on table "label" violates foreign key constraint "label_number_fkey" / On "b", 1 row(s) of "label" would reference a row of "bed" that is not there:
-{"id": 1}: (number)=(1) / In a session on "b", delete those rows of "label" or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back.
+{"id": 1}: (number)=(1) / In a session on "b", delete those rows of "label" or let them reference another row, or, where "main" deleted the row they reference, refuse that with rowbranch.resolve() and 'refused', and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back.
 refused1
 6
 beds 1 1 made, 2 20 there, 3 3 made, 4 40 made, 7 7 there; labels 1 1 made, 2 20 made, 3 3 made, 7 7 there
@@ -594,7 +594,7 @@ beds 2 2 made, 3 3 made, 4 40 made, 7 7 there; labels 2 2 made, 3 3 made, 7 7 th
 -- from main
 refused1
 23503 insert or update on table "label" violates foreign key constraint "label_number_fkey" / On "b", 1 row(s) of "label" would reference a row of "bed" that is not there:
-{"id": 2}: (number)=(2) / In a session on "b", delete those rows of "label" or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back.
+{"id": 2}: (number)=(2) / In a session on "b", delete those rows of "label" or let them reference another row, or, where "main" deleted the row they reference, refuse that with rowbranch.resolve() and 'refused', and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back.
 refused1
 6
 beds 2 2 made, 3 3 made, 4 40 made, 7 7 there; labels 2 2 made, 3 3 made, 7 7 there
@@ -608,7 +608,7 @@ beds 2 20 there, 3 3 made, 4 4 made, 7 7 there; labels 2 20 made, 3 3 made, 4 4 
 -- from main
 refused1
 23503 insert or update on table "label" violates foreign key constraint "label_number_fkey" / On "b", 1 row(s) of "label" would reference a row of "bed" that is not there:
-{"id": 4}: (number)=(4) / In a session on "b", delete those rows of "label" or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back.
+{"id": 4}: (number)=(4) / In a session on "b", delete those rows of "label" or let them reference another row, or, where "main" deleted the row they reference, refuse that with rowbranch.resolve() and 'refused', and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back.
 refused1
 6
 beds 2 20 there, 3 3 made, 4 4 made, 7 7 there; labels 2 20 made, 3 3 made, 4 4 made, 7 7 there

@@ -386,8 +386,8 @@ DETAIL:  On "main", 12 row(s) of "bought" would reference a row of "buyers" that
 and 2 more
 On "main", 1 row(s) of "parcels" would reference a row of "bought" that is not there:
 {"id": 1}: (bought)=(50)
-HINT:  On "main" that row of "buyers" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "shop", delete the rows of "bought" that reference it or let them reference another row, and merge again.
-On "main" that row of "bought" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "shop", delete the rows of "parcels" that reference it or let them reference another row, and merge again.
+HINT:  On "main" that row of "buyers" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', keep the rows of "bought" that reference it out with 'refused', or, in a session on "shop", delete them or let them reference another row, and merge again.
+On "main" that row of "bought" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', keep the rows of "parcels" that reference it out with 'refused', or, in a session on "shop", delete them or let them reference another row, and merge again.
 ```
 
 Only rows that the calling role may read are counted and named. Where there are others, or the role lacks `SELECT` on the columns of either key, the detail says that rows this role may not see stop the call, and not how many.
@@ -400,13 +400,13 @@ Some keys are told alone, without the others: one with `PERIOD`, with the first 
 
 Where the branch deleted a row that a row of the other side still references, one that was inserted there, pointed there since or kept by a decision, the call raises `23503`. That is so whether the key says `CASCADE`, `SET NULL`, `SET DEFAULT` or `NO ACTION`, also where another row of the branch took the value the key references.
 
-To go on, delete the referencing row or let it reference another one, and merge again.
+To go on, [refuse](#refusing-a-change) the deletion, or delete the referencing row or let it reference another one, and merge again.
 
 ### A row whose referenced row the other side deleted
 
 Where the branch added a row, or let one reference another, and the other side has deleted the row it references, the call raises `23503`.
 
-To go on, write the referenced row there again, or delete the referencing row on the branch or let it reference another one, and merge again.
+To go on, write the referenced row there again, [refuse](#refusing-a-change) the referencing row, or delete it on the branch or let it reference another one, and merge again.
 
 ### In a session with session_replication_role = replica
 
