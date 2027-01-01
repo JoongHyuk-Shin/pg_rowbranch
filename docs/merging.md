@@ -17,6 +17,7 @@ How to see what a branch changed, which rows are in conflict, how to decide them
 - [Deleted rows and the rows that reference them](#deleted-rows-and-the-rows-that-reference-them)
 - [Unique values in a merge](#unique-values-in-a-merge)
 - [Merges that are refused](#merges-that-are-refused)
+- [Finishing a review while others write](#finishing-a-review-while-others-write)
 - [Merging inside a larger transaction](#merging-inside-a-larger-transaction)
 
 The [walkthrough](../README.md#walkthrough) shows the calls one after the other. What a role needs for them is under [Privileges](roles.md#privileges).
@@ -24,6 +25,17 @@ The [walkthrough](../README.md#walkthrough) shows the calls one after the other.
 ## What diff shows
 
 `diff('b')` lists the rows that `b` changed against the branch it was made from, before and after.
+
+`old_row` is the row that the two last had in common, when `b` was made or at the last merge between them. What the branch it was made from has changed since does not show in it. To see the rows a merge would give, merge and take it back:
+
+```sql
+BEGIN;
+SELECT rowbranch.merge('b');
+SELECT * FROM accounts ORDER BY id;
+ROLLBACK;
+```
+
+The rows it writes stay locked until the `ROLLBACK`.
 
 `diff`, `conflicts`, `conflicts_from` and `decided_from` write the dates in the rows in the ISO style, those in ranges too, whatever `DateStyle` is.
 
@@ -545,6 +557,26 @@ These raise an error:
 `merge` and `merge_from` raise `0A000` in a transaction above `READ COMMITTED`.
 
 Tables with rules are under [Triggers and rules in merge, merge_from and resolve](constraints-and-triggers.md#triggers-and-rules-in-merge-merge_from-and-resolve), and what row-level security refuses under [Row-level security](roles.md#row-level-security).
+
+## Finishing a review while others write
+
+A decision stays once it is committed, so a review needs no transaction around it:
+
+1. List `conflicts_from('b')` and decide each row [with the two rows as they were shown](#deciding-with-the-rows-as-they-were-shown). Where somebody changed a row meanwhile the call raises `RB412`, also where the change came during the call, and the next list shows the row as it is by then
+2. Call `merge('b')`. Where it raises `RB409`, go back to the list, which holds only what is new or changed again. Where it raises `23503`, do what its `HINT` says and call it again
+
+Where rows change faster than they are decided, do the last round with the writers held back:
+
+```sql
+BEGIN;
+LOCK TABLE customers, orders IN SHARE ROW EXCLUSIVE MODE;
+SELECT tbl, pk, session_row, branch_row FROM rowbranch.conflicts_from('tidy');
+SELECT rowbranch.resolve('tidy', 'customers', '{"id": 1}', 'theirs');
+SELECT rowbranch.merge('tidy');
+COMMIT;
+```
+
+`LOCK TABLE` names every table that the branch changed. It waits for the transactions that have written there. Later writes, on every branch, wait for the `COMMIT`, and reads go on. An error undoes the whole round, unless a `SAVEPOINT` stands before the call.
 
 ## Merging inside a larger transaction
 

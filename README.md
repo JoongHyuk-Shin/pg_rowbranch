@@ -276,7 +276,7 @@ All functions are in schema `rowbranch`.
 | `create_branch(branch text, source text DEFAULT 'main')` | `void` | Makes a branch of the rows that `source` holds now. No rows are copied |
 | `drop_branch(branch text)` | `void` | Drops a branch with the rows it changed |
 | `branches()` | `TABLE (name text, parent text)` | The branches, `main` included, and the branch each was made from |
-| `diff(branch text)` | `TABLE (tbl regclass, pk jsonb, op text, old_row jsonb, new_row jsonb)` | The rows that a branch changed against the branch it was made from |
+| `diff(branch text)` | `TABLE (tbl regclass, pk jsonb, op text, old_row jsonb, new_row jsonb)` | The rows that a branch changed, with the row [the two branches last had in common](docs/merging.md#what-diff-shows) as `old_row` |
 | `merge(branch text)` | `bigint` | Applies a branch's changes to the branch it was made from. See [Changes, conflicts and merging](docs/merging.md) |
 | `conflicts(branch text)` | `TABLE (tbl regclass, pk jsonb, base_row jsonb, branch_row jsonb, parent_row jsonb, columns text[])` | The rows that both sides of that merge changed differently |
 | `merge_from(branch text)` | `bigint` | Takes the changes of `branch` into the session's branch |
