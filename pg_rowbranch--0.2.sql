@@ -2282,9 +2282,12 @@ BEGIN
         PERFORM rowbranch.hold(storage.relid, false);
     END LOOP;
     PERFORM rowbranch.lock_branches_of_one_branch_of_main(branch);
-    SELECT * INTO dropped FROM rowbranch.branch_list b WHERE b.name = branch AND NOT b.is_tag FOR UPDATE;
+    SELECT * INTO dropped FROM rowbranch.branch_list b WHERE b.name = branch FOR UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'branch "%" does not exist', branch USING ERRCODE = 'RB404';
+    END IF;
+    IF dropped.is_tag THEN
+        RAISE EXCEPTION 'there is no branch "%", but a tag of that name', branch USING ERRCODE = 'RB404';
     END IF;
     EXECUTE format('LOCK TABLE rowbranch.branch_%s IN ACCESS EXCLUSIVE MODE', dropped.layer);
     PERFORM rowbranch.refuse_rows_newer_than_the_snapshot(branch, dropped.layer);

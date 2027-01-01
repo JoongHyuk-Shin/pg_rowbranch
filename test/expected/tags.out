@@ -251,7 +251,7 @@ ERROR:  "v1" is a tag, and a tag holds no changes
 SELECT * FROM rowbranch.conflicts('v1');
 ERROR:  "v1" is a tag, and a tag holds no changes
 SELECT rowbranch.drop_branch('v1');
-ERROR:  branch "v1" does not exist
+ERROR:  there is no branch "v1", but a tag of that name
 SELECT rowbranch.create_branch('v1');
 ERROR:  branch "v1" already exists
 SELECT rowbranch.create_branch('fix', 'v1');

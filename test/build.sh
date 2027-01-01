@@ -1357,7 +1357,7 @@ case "$mutation" in
     sed -i 's/^    SELECT b.name, b.source FROM rowbranch.branch_list b WHERE NOT b.is_tag$/    SELECT b.name, b.source FROM rowbranch.branch_list b/' pg_rowbranch--0.2.sql
     grep -c '^    SELECT b.name, b.source FROM rowbranch.branch_list b$' pg_rowbranch--0.2.sql ;;
   tag_dropped_as_a_branch)
-    in_function drop_branch_body ' AND NOT b.is_tag FOR UPDATE' ' FOR UPDATE' ;;
+    in_function drop_branch_body 'IF dropped.is_tag THEN' 'IF false THEN' ;;
   tag_taken_for_a_branch_with_changes)
     sed -i 's/^    IF listed.is_tag THEN$/    IF false THEN/' pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
