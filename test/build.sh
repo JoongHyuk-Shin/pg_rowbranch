@@ -1703,10 +1703,26 @@ case "$mutation" in
     sed -i "s/^\t\tif (attno > 0 \&\& get_attgenerated(held_by->rd_index->indrelid, attno) != '\\\\0')\$/\t\tif (false)/" src/routing.c
     grep -c '^		if (false)$' src/routing.c ;;
   not_null_of_the_layer_raised_as_it_is)
-    sed -i 's/^\t\traise_not_null_of_the_table(raised, holder->eref->colnames, holder->relid);$/\t\t(void) raise_not_null_of_the_table;/' src/routing.c
+    sed -i 's/^\t\traise_not_null_of_the_table(raised, holder->eref->colnames, holder->relid, query_desc->estate);$/\t\t(void) raise_not_null_of_the_table;/' src/routing.c
     grep -c '^		(void) raise_not_null_of_the_table;$' src/routing.c ;;
   row_put_on_a_branch_shown_to_a_role_that_cannot_read_the_table)
-    OLD='if (detail == NULL || !may_read_the_whole_table(table_oid))' NEW='if (detail == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='if (raised->detail == NULL || !may_read_the_whole_table(table_oid))' NEW='if (raised->detail == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  failing_row_looked_for_where_none_was_shown)
+    OLD='if (raised->detail == NULL || !may_read_the_whole_table(table_oid))' NEW='if (!may_read_the_whole_table(table_oid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  failing_row_of_a_check_looked_for_by_a_null)
+    OLD='row = raised->sqlerrcode == ERRCODE_CHECK_VIOLATION ? GetPerTupleExprContext(estate)->ecxt_scantuple : row_with_a_null_in(raised, estate);' NEW='row = raised->column_name ? row_with_a_null_in(raised, estate) : NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  failing_row_that_was_not_found_shown)
+    OLD='	if (row == NULL)
+		return NULL;
+	return without_leading_values(psprintf(' NEW='	return without_leading_values(psprintf(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  failing_row_of_an_upsert_not_found)
+    OLD='written->ri_onConflict ? written->ri_onConflict->oc_ProjSlot : NULL' NEW='NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  failing_row_looked_for_in_every_table_written)
+    OLD='		if (strcmp(RelationGetRelationName(written->ri_RelationDesc), raised->table_name) != 0)
+			continue;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  failing_row_shown_without_a_null_in_it)
+    OLD='if (!TupIsNull(rows[nth]) && slot_attisnull(rows[nth], get_attnum(RelationGetRelid(written->ri_RelationDesc), raised->column_name)))' NEW='if (!TupIsNull(rows[nth]))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   row_put_on_a_branch_shown_under_row_security)
     sed -i 's/^\t\tcheck_enable_rls(table_oid, InvalidOid, true) != RLS_ENABLED;$/\t\ttrue;/' src/routing.c
     grep -c '^		true;$' src/routing.c ;;
@@ -1735,13 +1751,9 @@ case "$mutation" in
     sed -i 's/^\t\t\tdetail = without_leading_values(without_leading_values(detail, "=(", 1), "(", 1);$/\t\t\t(void) without_leading_values;/' src/routing.c
     grep -c '^			(void) without_leading_values;$' src/routing.c ;;
   failing_row_shown_with_the_columns_of_the_layer)
-    OLD='		return without_leading_values(detail, "(", LAYER_FIXED_COLUMNS);
-' NEW='		return detail;
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  failing_row_named_with_the_columns_of_the_layer)
-    OLD='		return without_leading_values(without_leading_values(detail, ") = (", LAYER_FIXED_COLUMNS), "(", LAYER_FIXED_COLUMNS);
-' NEW='		return detail;
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD=', row->tts_tupleDescriptor, NULL, 64)),
+								  "(", LAYER_FIXED_COLUMNS);' NEW=', row->tts_tupleDescriptor, NULL, 64)),
+								  "(", 0);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   value_refused_for_a_row_outside_the_predicate)
     in_function rows_met_by_a_value_sql "' AND ', 'rb_new.rb_in'," "' AND ', 'true'," ;;
   inherited_row_outside_the_predicate_holds_its_value)
@@ -2727,7 +2739,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   check_holds_for_a_dead_row)
     OLD='list_make2(is_dead, expression)' NEW='list_make2(copyObject(expression), expression)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   check_of_the_layer_raised_as_it_is)
-    OLD='		raise_check_of_the_table(raised, holder->eref->colnames, holder->relid);
+    OLD='		raise_check_of_the_table(raised, holder->eref->colnames, holder->relid, query_desc->estate);
 ' NEW='		(void) raise_check_of_the_table;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   check_asks_the_branches_under_the_policies_of_the_owner)

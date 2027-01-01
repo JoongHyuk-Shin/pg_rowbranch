@@ -548,11 +548,12 @@ static void finish_with_the_errors_of_the_table(QueryDesc *query_desc);
 static void refuse_rows_given_to_a_partition(EState *estate);
 static void raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context);
 static void raise_lock_of_the_table(ErrorData *raised, List *names);
-static void raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid);
+static void raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid, EState *estate);
 static char *column_left_null(ErrorData *raised, Oid table_oid);
 static bool may_read_the_whole_table(Oid table_oid);
-static void raise_check_of_the_table(ErrorData *raised, List *names, Oid table_oid);
-static char *failing_row_of_the_table(char *detail, Oid table_oid);
+static void raise_check_of_the_table(ErrorData *raised, List *names, Oid table_oid, EState *estate);
+static char *failing_row_of_the_table(ErrorData *raised, Oid table_oid, EState *estate);
+static TupleTableSlot *row_with_a_null_in(ErrorData *raised, EState *estate);
 static void raise_unique_of_the_table(ErrorData *raised, List *names, Oid table_oid);
 static void raise_exclusion_of_the_table(ErrorData *raised, List *names, Oid table_oid);
 static char *without_the_layer_of_a_key(char *detail, const char *layer_name, const char *ahead, const char *columns);
@@ -5972,8 +5973,8 @@ raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context)
 		if (!is_marked(holder, PERMISSION_HOLDER_MARK) || list_length(holder->eref->colnames) < 3 ||
 			strcmp(strVal(lthird(holder->eref->colnames)), raised->table_name) != 0)
 			continue;
-		raise_not_null_of_the_table(raised, holder->eref->colnames, holder->relid);
-		raise_check_of_the_table(raised, holder->eref->colnames, holder->relid);
+		raise_not_null_of_the_table(raised, holder->eref->colnames, holder->relid, query_desc->estate);
+		raise_check_of_the_table(raised, holder->eref->colnames, holder->relid, query_desc->estate);
 		raise_unique_of_the_table(raised, holder->eref->colnames, holder->relid);
 		raise_exclusion_of_the_table(raised, holder->eref->colnames, holder->relid);
 	}
@@ -5983,8 +5984,8 @@ raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context)
 		Oid			table_oid = atooid(raised->table_name + strlen("layer_"));
 		List	   *names = list_make2(makeString(get_namespace_name(get_rel_namespace(table_oid))), makeString(get_rel_name(table_oid)));
 
-		raise_not_null_of_the_table(raised, names, table_oid);
-		raise_check_of_the_table(raised, names, table_oid);
+		raise_not_null_of_the_table(raised, names, table_oid, query_desc->estate);
+		raise_check_of_the_table(raised, names, table_oid, query_desc->estate);
 	}
 	FreeErrorData(raised);
 	MemoryContextSwitchTo(error_context);
@@ -6006,14 +6007,14 @@ raise_lock_of_the_table(ErrorData *raised, List *names)
 }
 
 static void
-raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid)
+raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid, EState *estate)
 {
 	char	   *column = column_left_null(raised, table_oid);
 	char	   *detail;
 
 	if (column == NULL)
 		return;
-	detail = failing_row_of_the_table(raised->detail, table_oid);
+	detail = failing_row_of_the_table(raised, table_oid, estate);
 	FlushErrorState();
 	ereport(ERROR,
 			(errcode(ERRCODE_NOT_NULL_VIOLATION),
@@ -6036,13 +6037,13 @@ column_left_null(ErrorData *raised, Oid table_oid)
 }
 
 static void
-raise_check_of_the_table(ErrorData *raised, List *names, Oid table_oid)
+raise_check_of_the_table(ErrorData *raised, List *names, Oid table_oid, EState *estate)
 {
 	char	   *detail;
 
 	if (raised->sqlerrcode != ERRCODE_CHECK_VIOLATION || raised->constraint_name == NULL)
 		return;
-	detail = failing_row_of_the_table(raised->detail, table_oid);
+	detail = failing_row_of_the_table(raised, table_oid, estate);
 	FlushErrorState();
 	ereport(ERROR,
 			(errcode(ERRCODE_CHECK_VIOLATION),
@@ -6054,15 +6055,38 @@ raise_check_of_the_table(ErrorData *raised, List *names, Oid table_oid)
 }
 
 static char *
-failing_row_of_the_table(char *detail, Oid table_oid)
+failing_row_of_the_table(ErrorData *raised, Oid table_oid, EState *estate)
 {
-	if (detail == NULL || !may_read_the_whole_table(table_oid))
+	TupleTableSlot *row;
+
+	if (raised->detail == NULL || !may_read_the_whole_table(table_oid))
 		return NULL;
-	if (strstr(detail, "(rb_layer, rb_dead, ") != NULL)
-		return without_leading_values(without_leading_values(detail, ") = (", LAYER_FIXED_COLUMNS), "(", LAYER_FIXED_COLUMNS);
-	if (strstr(detail, ") = (") == NULL)
-		return without_leading_values(detail, "(", LAYER_FIXED_COLUMNS);
-	return detail;
+	row = raised->sqlerrcode == ERRCODE_CHECK_VIOLATION ? GetPerTupleExprContext(estate)->ecxt_scantuple : row_with_a_null_in(raised, estate);
+	if (row == NULL)
+		return NULL;
+	return without_leading_values(psprintf(_("Failing row contains %s."), ExecBuildSlotValueDescription(table_oid, row, row->tts_tupleDescriptor, NULL, 64)),
+								  "(", LAYER_FIXED_COLUMNS);
+}
+
+static TupleTableSlot *
+row_with_a_null_in(ErrorData *raised, EState *estate)
+{
+	ListCell   *cell;
+
+	foreach(cell, estate->es_opened_result_relations)
+	{
+		ResultRelInfo *written = lfirst(cell);
+		TupleTableSlot *rows[] = {written->ri_newTupleSlot, written->ri_onConflict ? written->ri_onConflict->oc_ProjSlot : NULL};
+
+		if (strcmp(RelationGetRelationName(written->ri_RelationDesc), raised->table_name) != 0)
+			continue;
+		for (int nth = 0; nth < lengthof(rows); nth++)
+		{
+			if (!TupIsNull(rows[nth]) && slot_attisnull(rows[nth], get_attnum(RelationGetRelid(written->ri_RelationDesc), raised->column_name)))
+				return rows[nth];
+		}
+	}
+	return NULL;
 }
 
 static bool

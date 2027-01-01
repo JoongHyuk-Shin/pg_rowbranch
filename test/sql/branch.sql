@@ -1110,9 +1110,9 @@ DROP TABLE wiped, fallen, fallen_kept, falls, fell;
 DROP FUNCTION wipes(), wiped_rows();
 
 CREATE TABLE held (id integer PRIMARY KEY, email text NOT NULL UNIQUE, login text, slot integer, live boolean DEFAULT true, a integer, b integer,
-                   n integer, doubled integer GENERATED ALWAYS AS (n * 2) STORED, code text UNIQUE DEFERRABLE, per integer);
+                   n integer CONSTRAINT small CHECK (n < 1000), doubled integer GENERATED ALWAYS AS (n * 2) STORED, code text UNIQUE DEFERRABLE, per integer);
 CREATE TABLE plain_held (id integer PRIMARY KEY, email text NOT NULL UNIQUE, login text, slot integer, live boolean DEFAULT true, a integer, b integer,
-                         n integer, doubled integer GENERATED ALWAYS AS (n * 2) STORED, code text UNIQUE DEFERRABLE, per integer);
+                         n integer CONSTRAINT small CHECK (n < 1000), doubled integer GENERATED ALWAYS AS (n * 2) STORED, code text UNIQUE DEFERRABLE, per integer);
 SELECT format('CREATE UNIQUE INDEX %1$s_login ON %1$s (lower(login) COLLATE "C"); CREATE UNIQUE INDEX %1$s_slot ON %1$s (slot) WHERE live;'
               ' CREATE UNIQUE INDEX %1$s_pair ON %1$s (a, b) NULLS NOT DISTINCT WHERE a IS NOT NULL; CREATE UNIQUE INDEX %1$s_doubled ON %1$s (doubled);'
               ' CREATE UNIQUE INDEX %1$s_rate ON %1$s ((100 / per)) WHERE per <> 0;'
@@ -1134,7 +1134,7 @@ BEGIN
     EXECUTE statement;
     GET DIAGNOSTICS rows_written = ROW_COUNT;
     RETURN format('%s written', rows_written);
-EXCEPTION WHEN unique_violation OR not_null_violation THEN
+EXCEPTION WHEN unique_violation OR not_null_violation OR check_violation THEN
     GET STACKED DIAGNOSTICS state = RETURNED_SQLSTATE, message = MESSAGE_TEXT, detail = PG_EXCEPTION_DETAIL, named = CONSTRAINT_NAME,
                             of_table = TABLE_NAME, of_schema = SCHEMA_NAME, of_column = COLUMN_NAME;
     RETURN concat_ws(' / ', state, message, nullif(detail, ''), nullif(named, ''), of_schema || '.' || of_table, nullif(of_column, ''));
@@ -1209,6 +1209,10 @@ SELECT count(*) FILTER (WHERE line ~ 'Index Scan using held_by_login on held') >
 ROLLBACK;
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (27, NULL)$$);
 SELECT * FROM pg_temp.on_both($$UPDATE %s SET email = NULL WHERE id = 13$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET email = NULL, login = 'x) = (y, z' WHERE id = 13$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (email, login) VALUES ('s@x', 'x) = (y, z')$$);
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (13, 's@x') ON CONFLICT (id) DO UPDATE SET id = NULL$$);
+SELECT * FROM pg_temp.on_both($$WITH put AS (INSERT INTO held_shown VALUES (false, 'cd', '10.0.0.2', 'x') RETURNING code) INSERT INTO %s (email) SELECT 's@x' FROM put$$);
 SELECT rowbranch.create_branch('holds_more', 'holds');
 SET rowbranch.branch = 'holds_more';
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (30, 'n@x')$$);
@@ -1226,8 +1230,23 @@ RESET ROLE;
 \! psql -X -q -At -v SHOW_CONTEXT=never -c "SET SESSION AUTHORIZATION regress_rb_holder" -c "CREATE TEMP TABLE read_by_the_holder (id integer, email text, login text, slot integer, live boolean)" -c "CREATE TEMP TABLE pg_index AS SELECT * FROM pg_catalog.pg_index" -c "UPDATE pg_temp.pg_index SET indrelid = 'read_by_the_holder'::regclass, indpred = (SELECT indpred FROM pg_catalog.pg_index WHERE indexrelid = 'held_slot'::regclass) WHERE indexrelid = 'held_email_key'::regclass" -c "SET rowbranch.branch = 'holds'" -c "INSERT INTO held (id, email, live) VALUES (34, 'r@x', false) RETURNING 'written by a session that hides a catalog under a temporary table'" 2>&1
 GRANT SELECT ON held, plain_held TO regress_rb_holder;
 SET ROLE regress_rb_holder;
-SELECT pg_temp.tried('INSERT INTO held (id, email) VALUES (31, NULL)') AS on_the_branch_for_a_role_that_reads_the_table;
+SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (31, NULL)$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET email = NULL WHERE id = 13$$);
+SELECT * FROM pg_temp.on_both($$UPDATE %s SET n = 1000 WHERE id = 13$$);
+SELECT pg_temp.tried($$INSERT INTO held (email) VALUES ('s@x')$$) AS on_the_branch_without_a_key_for_a_role_that_reads_the_table;
 RESET ROLE;
+CREATE FUNCTION pg_temp.storage_altered() RETURNS integer LANGUAGE plpgsql AS $$
+BEGIN
+    EXECUTE format('ALTER TABLE rowbranch_storage.layer_%s ADD CONSTRAINT nothing_is_live CHECK (live IS NULL)', 'held_shown'::regclass::oid);
+    RETURN 1;
+END $$;
+CREATE FUNCTION pg_temp.storage_copied() RETURNS integer LANGUAGE plpgsql AS $$
+BEGIN
+    EXECUTE format('COPY rowbranch_storage.layer_%s (rb_layer, id) FROM PROGRAM %L (DELIMITER %L)', 'held'::regclass::oid, 'echo 0,90', ',');
+    RETURN 1;
+END $$;
+SELECT pg_temp.tried('UPDATE held SET n = 8 WHERE id = 13 RETURNING pg_temp.storage_altered()') AS no_row_where_the_error_tells_none,
+       pg_temp.tried('SELECT pg_temp.storage_copied()') AS no_row_where_the_statement_writes_none;
 ALTER TABLE held ENABLE ROW LEVEL SECURITY;
 ALTER TABLE plain_held ENABLE ROW LEVEL SECURITY;
 CREATE POLICY rows_above ON held TO regress_rb_holder USING (id > 100) WITH CHECK (true);
