@@ -127,6 +127,8 @@ On a server with 12 CPUs, PostgreSQL 18.7 and `shared_buffers = 1GB`, a history 
 
 The first of these calls after rows were loaded into `main`, or passed through it, with no branch and no tag deletes a version for each row of it, and writes WAL for each. `prune()` right after the load takes that on instead.
 
+A merge that deletes many rows wants an index on the columns that reference them, as a plain `DELETE` does: without one each deleted row reads the referencing table from end to end.
+
 A call that deletes versions of a table counts as a write to that table: until its transaction ends, an `ALTER TABLE` or `CREATE INDEX` of it in another session waits.
 
 A write on `main` goes past it, unless it changes a row at the very moment that such a call, or `prune()`, deletes the version kept of that row. Then it waits for the transaction of the call, and where that one goes on to write the same row, one of the two fails with a deadlock (`40P01`).
