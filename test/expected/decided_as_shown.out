@@ -56,7 +56,7 @@ ERROR:  row {"id": 1} of table public.offer is not in conflict between "b" and "
 HINT:  rowbranch.conflicts_from('main') lists the rows in conflict as they are now.
 CONTEXT:  PL/pgSQL function rowbranch.decide_rows(rowbranch.branch_list,text,text,regclass[],text[],text,oid,text,text,text,jsonb,jsonb[],boolean) line 25 at RAISE
 SQL statement "SELECT rowbranch.decide_rows(compared, taker, giver, ARRAY[tbl], ARRAY[kept], keep, caller, caller_path, mine, theirs, pk, rows_shown)"
-PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 81 at PERFORM
+PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 82 at PERFORM
 SQL statement "SELECT rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, pk, keep, caller, caller_path, ARRAY[session_row, branch_row])"
 PL/pgSQL function rowbranch.resolve_body(text,regclass,jsonb,text,jsonb,jsonb,oid,text) line 3 at PERFORM
 \set VERBOSITY terse

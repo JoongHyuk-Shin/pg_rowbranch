@@ -3915,6 +3915,17 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
         PERFORM rowbranch.keep_in_step_ahead_of_a_branch();
         PERFORM rowbranch.hold_changed_tables(taker, true, false);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  tables_below_the_changed_ones_not_held_first)
+    in_function hold_changed_tables 'PERFORM rowbranch.hold_tables_below(changed_tables);' '' ;;
+  conflicts_read_without_holding_the_tables_below)
+    in_function rows_in_conflict 'PERFORM rowbranch.hold_tables_below(tables);' '' ;;
+  conflicts_listed_with_the_columns_of_before_the_wait)
+    in_function rows_in_conflict "PERFORM rowbranch.hold_tables_below(tables);
+    IF call <> 'resolve' AND rowbranch.snapshot_is_outdated() THEN
+        RETURN;
+    END IF;" 'PERFORM rowbranch.hold_tables_below(tables);' ;;
+  tables_above_a_row_decided_not_held_first)
+    in_function decide_between 'PERFORM rowbranch.hold(above, false) FROM rowbranch.tables_above(tbl) AS above WHERE above <> tbl;' '' ;;
   merge_from_the_source_holds_no_table_first)
     OLD='        PERFORM rowbranch.hold_changed_tables(taker, true, false);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;

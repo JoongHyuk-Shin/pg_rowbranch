@@ -2402,6 +2402,7 @@ DECLARE
     storage rowbranch.enabled;
     changed rowbranch.branch_list;
     parent rowbranch.branch_list;
+    changed_tables regclass[] := '{}';
 BEGIN
     SELECT * INTO changed FROM rowbranch.branch_list b WHERE b.name = hold_changed_tables.branch;
     SELECT * INTO parent FROM rowbranch.branch_list b WHERE b.name = changed.source;
@@ -2409,9 +2410,18 @@ BEGIN
         IF rowbranch.has_rows_of(storage.layer, changed.layer)
            OR (by_the_source_too AND rowbranch.is_changed_under(storage, changed, 0, parent.layer || parent.layers_under, parent.pin || parent.pins_under)) THEN
             PERFORM rowbranch.hold(storage.relid, to_write);
+            changed_tables := changed_tables || storage.relid;
         END IF;
     END LOOP;
+    PERFORM rowbranch.hold_tables_below(changed_tables);
 END
+$$;
+
+CREATE FUNCTION rowbranch.hold_tables_below(tables regclass[]) RETURNS void
+LANGUAGE sql STABLE AS $$
+    WITH RECURSIVE below(tbl) AS (
+        SELECT tbl::oid FROM unnest(tables) AS tbl UNION SELECT c.conrelid FROM below JOIN rowbranch.keys_that_take_rows_along() c ON c.confrelid = below.tbl)
+    SELECT rowbranch.hold(tbl, false) FROM below WHERE tbl <> ALL (tables)
 $$;
 
 CREATE FUNCTION rowbranch.held_tables(changed rowbranch.branch_list, caller oid, call text, among regclass[] DEFAULT NULL) RETURNS SETOF rowbranch.enabled
@@ -3389,8 +3399,7 @@ DECLARE
     place integer;
 BEGIN
     IF only_of IS NOT NULL THEN
-        asked := ARRAY(WITH RECURSIVE above(tbl) AS (SELECT only_of::oid UNION SELECT c.confrelid FROM above JOIN rowbranch.keys_that_take_rows_along() c ON c.conrelid = above.tbl)
-                       SELECT tbl::regclass FROM above);
+        asked := ARRAY(SELECT rowbranch.tables_above(only_of));
         IF EXISTS (SELECT 1 FROM rowbranch.keys_that_take_rows_along() c WHERE c.confrelid = only_of AND c.conrelid = ANY (asked)) THEN
             only_row := NULL;
         END IF;
@@ -3406,6 +3415,10 @@ BEGIN
             caller_path, past_policies => true, past_rights => storage.relid <> only_of IS TRUE, read_only => only_of IS NULL);
         clashing := clashing || found;
     END LOOP;
+    PERFORM rowbranch.hold_tables_below(tables);
+    IF call <> 'resolve' AND rowbranch.snapshot_is_outdated() THEN
+        RETURN;
+    END IF;
     FOR along IN SELECT * FROM rowbranch.rows_taken_along(compared, taker, giver, caller, tables, clashing, asked => asked, only_of => only_of, only_row => only_row,
                                                                left_deleted_too => left_deleted_too) LOOP
         CONTINUE WHEN along.relid <> only_of;
@@ -3466,6 +3479,12 @@ LANGUAGE sql STABLE AS $$
     SELECT CASE giver WHEN compared.name THEN format('SELECT %s FROM %s l WHERE l.rb_layer = %s', rowbranch.key_list(tbl, 'l.%I', ', '), e.layer, compared.layer)
                       ELSE rowbranch.keys_changed_under_sql(e, compared, 0, parent.layer || parent.layers_under, parent.pin || parent.pins_under) END
       FROM rowbranch.enabled e LEFT JOIN rowbranch.branch_list parent ON parent.name = compared.source AND compared.source <> 'main' WHERE e.relid = tbl
+$$;
+
+CREATE FUNCTION rowbranch.tables_above(tbl regclass) RETURNS SETOF regclass
+LANGUAGE sql STABLE AS $$
+    WITH RECURSIVE above(tbl) AS (SELECT tables_above.tbl::oid UNION SELECT c.confrelid FROM above JOIN rowbranch.keys_that_take_rows_along() c ON c.conrelid = above.tbl)
+    SELECT above.tbl::regclass FROM above
 $$;
 
 CREATE FUNCTION rowbranch.keys_that_take_rows_along() RETURNS SETOF pg_constraint
@@ -4879,6 +4898,7 @@ BEGIN
     IF NOT rowbranch.hold(tbl, keep = 'theirs') THEN
         RAISE EXCEPTION 'relation with OID % does not exist', tbl::oid USING ERRCODE = '42P01';
     END IF;
+    PERFORM rowbranch.hold(above, false) FROM rowbranch.tables_above(tbl) AS above WHERE above <> tbl;
     PERFORM rowbranch.refuse_a_key_compared_by_names(tbl, caller);
     IF NOT has_any_column_privilege(caller, tbl, 'INSERT, UPDATE') AND NOT has_table_privilege(caller, tbl, 'DELETE') THEN
         RAISE EXCEPTION 'permission denied for table %', (SELECT c.relname FROM pg_class c WHERE c.oid = tbl) USING ERRCODE = '42501';
@@ -5824,7 +5844,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.bind_role(regrole, text), rowbranch.unbind_
 REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean, boolean, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_a_key_compared_by_names(regclass, oid), rowbranch.refuse_keys_compared_by_names_beside(regclass, oid, text, boolean, boolean, text[]), rowbranch.refuse_the_key(regclass), rowbranch.is_read_past(regclass, oid), rowbranch.path_where_keys_are_compared(regclass[], oid, text), rowbranch.columns_of_the_key(regclass), rowbranch.may_set_one_of(regclass, smallint[], smallint[], boolean), rowbranch.is_compared_by_names(oid), rowbranch.is_given_to_names_by(oid, oid), rowbranch.keys_broken(), rowbranch.refuse_keys_broken_by_the_writes(text, text, oid, text), rowbranch.parent_of_a_child_sql(pg_constraint, text), rowbranch.has_references_taken(regclass, text, text), rowbranch.columns_of_the_reference(pg_constraint), rowbranch.leave_the_decisions_behind(text, text), rowbranch.rows_whose_reference_was_taken_sql(pg_constraint, text, text, text), rowbranch.way_on_from_a_child_taken(regclass, text), rowbranch.refuse_a_reference_with_a_period(regclass, boolean, text[]), rowbranch.parents_before_resolving(regclass, text, text, text, text, boolean, text[]), rowbranch.refuse_children_that_lost_their_reference(pg_constraint, text, text, text, text, oid), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text, boolean), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.decide_rows(rowbranch.branch_list, text, text, regclass[], text[], text, oid, text, text, text, jsonb, jsonb[], boolean), rowbranch.take_rows_of_the_other(rowbranch.branch_list, text, text, regclass[], text[], oid, text, text, text), rowbranch.remember_rows_taken(regclass, text, text, text, text, text, oid), rowbranch.children_that_go_along(rowbranch.branch_list, text, text, regclass[], text[], oid, text, text, text), rowbranch.refuse_children_of_rows_gone(pg_constraint, text, text, text, text, oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text), rowbranch.decided_from_body(text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, jsonb, jsonb, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text, jsonb[]), rowbranch.resolve_body(text, text, oid, text), rowbranch.decide_every_row_between(text, text, text, oid, text), rowbranch.branch_held_to_decide(text, text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.refuse_rows_newer_than_the_snapshot(text, integer), rowbranch.hold(regclass, boolean), rowbranch.snapshot_is_outdated(), rowbranch.hold_changed_tables(text, boolean, boolean), rowbranch.has_rows_of(regclass, integer), rowbranch.has_rows_died_after(regclass, integer, bigint, xid8, pg_snapshot), rowbranch.is_changed_under(rowbranch.enabled, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.refuse_rows_newer_than_the_snapshot(text, integer), rowbranch.hold(regclass, boolean), rowbranch.snapshot_is_outdated(), rowbranch.hold_changed_tables(text, boolean, boolean), rowbranch.hold_tables_below(regclass[]), rowbranch.tables_above(regclass), rowbranch.has_rows_of(regclass, integer), rowbranch.has_rows_died_after(regclass, integer, bigint, xid8, pg_snapshot), rowbranch.is_changed_under(rowbranch.enabled, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.is_to_be_asked_about(regclass), rowbranch.refuse_values_inherited_too(rowbranch.enabled, bigint, integer, integer[], bigint[], oid, text, text, boolean), rowbranch.way_on_where_values_meet(text, text), rowbranch.where_conflicts_are_listed(text, text, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_in_conflict(rowbranch.branch_list, text, text, oid, text, text, regclass, jsonb, boolean), rowbranch.rows_taken_along(rowbranch.branch_list, text, text, oid, regclass[], text[], bigint, regclass[], regclass, jsonb, boolean), rowbranch.decided_rows_taken_along(rowbranch.branch_list, text, text, oid, text, bigint), rowbranch.refuse_rows_changed_since_they_were_refused(regclass, text, text, text, text, oid, text), rowbranch.refuse_to_change_rows_refused(pg_constraint, text, text, text, oid, text), rowbranch.has_kept_rows(oid, text), rowbranch.refuse_rows_that_followed_the_row(regclass, rowbranch.branch_list, text, text, text, text[], oid), rowbranch.count_changes_left_out(regclass, text, oid) FROM PUBLIC;

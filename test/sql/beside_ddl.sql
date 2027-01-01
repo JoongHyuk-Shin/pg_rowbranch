@@ -512,6 +512,32 @@ DROP TABLE mooring;
 DROP FUNCTION writes_of_the_second_row();
 DROP ROLE regress_boatman;
 
+\echo == the tables above and below a row in conflict are held before their columns are read
+CREATE TABLE quay (id integer PRIMARY KEY, note text);
+CREATE TABLE crate (id integer PRIMARY KEY, quay integer REFERENCES quay ON DELETE CASCADE, weight integer);
+INSERT INTO quay VALUES (1);
+INSERT INTO crate VALUES (1, 1);
+SELECT rowbranch.enable('quay'), rowbranch.enable('crate'), rowbranch.create_branch('afar');
+\! psql -X -q -c "SET rowbranch.branch = 'afar'" -c "UPDATE quay SET note = 'afar'"
+DELETE FROM quay;
+BEGIN;
+LOCK TABLE crate;
+\! sh -c "$ASIDE" - conflicts -c "SELECT tbl, pk FROM rowbranch.conflicts('afar')" &
+\! sh -c "$ASIDE" - resolve -c "BEGIN" -c "SELECT rowbranch.resolve('afar', 'mine')" -c "ROLLBACK" &
+SELECT waiters('relation', 2) AS calls_waiting;
+ALTER TABLE crate DROP COLUMN weight;
+COMMIT;
+\! sh -c "$ANSWERS" - conflicts resolve
+BEGIN;
+LOCK TABLE quay;
+\! sh -c "$ASIDE" - resolve -c "SELECT 'decided' FROM rowbranch.resolve('afar', 'crate', '{\"id\": 1}', 'mine')" &
+SELECT waiters('relation', 1) AS resolves_waiting;
+ALTER TABLE quay ADD COLUMN depth integer;
+COMMIT;
+\! sh -c "$ANSWERS" - resolve
+SELECT rowbranch.drop_branch('afar');
+DROP TABLE crate, quay;
+
 SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['c', 'b', 'other', 'own', 'next', 'late']) AS name;
 SELECT rowbranch.drop_tag('after');
 DROP TABLE crew, rope, harbour;
