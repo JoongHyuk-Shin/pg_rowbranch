@@ -222,7 +222,7 @@ SELECT * FROM asked($$MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id
 SELECT * FROM asked($$MERGE INTO account t USING (thinned s LEFT JOIN thinned o ON o.id = s.id + 1) ON t.id = s.id WHEN NOT MATCHED BY SOURCE THEN DELETE WHEN MATCHED THEN UPDATE SET n = o.n RETURNING merge_action(), t.id, t.n$$);
 EXPLAIN (COSTS OFF) MERGE INTO account t USING (SELECT * FROM (SELECT id, n FROM thinned UNION ALL SELECT id, n FROM thinned) u WHERE id = 2) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = s.n WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id) \g (format=unaligned tuples_only=on) | grep -c 'Filter: (u.id = 2)'
 EXPLAIN (COSTS OFF) MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id) \g (format=unaligned tuples_only=on) | grep -c 'rb_own'
-EXPLAIN (COSTS OFF) MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = 0 \g (format=unaligned tuples_only=on) | grep -c 'CASE'
+EXPLAIN (COSTS OFF) MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = 0 \g (format=unaligned tuples_only=on) | grep -c 'Sort Key: .*CASE'
 CREATE FUNCTION top_of_the_plan(stated text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE
     line text;

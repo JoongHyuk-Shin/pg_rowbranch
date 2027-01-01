@@ -373,7 +373,7 @@ case "$mutation" in
     sed -i 's/^\t\tkeep_leaky_conditions_above(inherited);$/\t\t(void) inherited;/' src/routing.c
     grep -c '(void) inherited;' src/routing.c ;;
   claim_without_touch)
-    sed -i 's/DO UPDATE SET rb_dead = rb_claim.rb_dead%[0-9]*$s/DO NOTHING/' pg_rowbranch--0.2.sql
+    sed -i 's/DO UPDATE SET rb_dead = rb_claim.rb_dead WHERE %[0-9]*$s%[0-9]*$s/DO NOTHING/' pg_rowbranch--0.2.sql
     grep -c 'AS rb_inherited ON CONFLICT .* DO NOTHING' pg_rowbranch--0.2.sql ;;
   claim_after_the_statement)
     sed -i 's/if (writer != NULL && IsA(writer, ModifyTableState) && !writer->mt_done && is_claim(writer, estate))/if (false)/' src/routing.c
@@ -1273,7 +1273,24 @@ case "$mutation" in
   oid_of_the_index_in_the_name_of_a_copy)
     in_function copies_wanted "concat_ws('/', i.indkey, " "concat_ws('/', i.indexrelid, i.indkey, " ;;
   copies_wanted_for_an_index_that_is_not_valid)
-    in_function copies_wanted ' AND i.indisvalid' '' ;;
+    in_function copies_wanted ' AND (i.indisvalid OR rowbranch.is_held_though_not_valid(i, layer))' '' ;;
+  index_let_go_once_it_is_not_valid)
+    in_function copies_wanted ' OR rowbranch.is_held_though_not_valid(i, layer)' '' ;;
+  index_held_by_a_copy_that_is_being_dropped)
+    in_function is_held_though_not_valid 'i.indrelid = layer AND i.indisvalid AND' 'i.indrelid = layer AND' ;;
+  index_held_beside_a_valid_one_like_it)
+    in_function is_held_though_not_valid 'AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = not_valid.indrelid AND i.indisvalid AND rowbranch.copy_that_holds(i.indexrelid) = held_as)' '' ;;
+  index_that_is_not_valid_looked_in)
+    in_function is_found_by_what_is_stored ' AND i.indisvalid' '' ;;
+  index_that_is_no_longer_live_held)
+    in_function is_held_though_not_valid 'not_valid.indisready
+           AND EXISTS' 'EXISTS' ;;
+  index_held_before_it_is_ready)
+    in_function is_held_though_not_valid 'not_valid.indisready' 'not_valid.indislive' ;;
+  another_row_met_by_a_claim_of_reached_rows)
+    in_function claim_of_reached_rows_sql 'rowbranch.is_met_by_its_key_sql(tbl)' "'true'" ;;
+  another_row_met_by_a_claim_of_given_rows)
+    in_function claim_of_given_rows_sql 'rowbranch.is_met_by_its_key_sql(tbl)' "'true'" ;;
   copy_that_is_not_valid_kept)
     in_function copies_out_of_step 'WHERE NOT made.indisvalid OR NOT EXISTS' 'WHERE NOT EXISTS' ;;
   copy_that_is_not_valid_counted_as_made)
@@ -3952,10 +3969,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='        CONTINUE WHEN NOT rowbranch.hold(storage.layer, true);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   copied_rows_stored_at_the_command_of_the_write)
-    OLD='		;
-	CommandCounterIncrement();
-	rowbranch_statement.writes' NEW='		;
-	rowbranch_statement.writes' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	copy_every_row(claim);
+	CommandCounterIncrement();' NEW='	copy_every_row(claim);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_index_of_a_history_found_once)
     OLD='	if (!list_member_oid(indexes_of_the_history, target->key_index_oid))
 		target->' NEW='	if (!OidIsValid(target->key_index_oid))
@@ -7694,6 +7709,14 @@ BEGIN
     OLD='(is_a_merge && matches_rows' NEW='(matches_rows' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   merge_that_reads_refused_beside_a_policy)
     OLD='asked_for->relid == table_oid && (asked_for->requiredPerms & ACL_SELECT) == 0' NEW='asked_for->relid == table_oid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  two_rows_of_one_value_met_told_as_an_upsert)
+    OLD='geterrcode() != ERRCODE_CARDINALITY_VIOLATION ||' NEW='true ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  error_of_a_subquery_told_as_one_of_a_value)
+    OLD='!TupIsNull(row_met) &&
+		' NEW='TupIsNull(row_met) ||
+		' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_met_twice_by_a_function_told_as_one_of_a_value)
+    OLD=' == claim->ps.state->es_output_cid;' NEW=' >= 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   statement_that_reads_taken_for_one_that_does_not)
     OLD='		if ((asked_for->requiredPerms & ACL_SELECT) == 0)' NEW='		if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   rows_reached_with_the_rights_of_another_role_not_looked_at)

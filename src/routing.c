@@ -507,6 +507,9 @@ static bool write_read_walker(PlanState *node, void *context);
 static void read_to_the_end(CteScanState *reader);
 static bool is_write_marked(PlanState *node, EState *estate, CmdType operation, const char *mark);
 static void run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command);
+static void copy_every_row(ModifyTableState *claim);
+static bool is_written_by(ModifyTableState *claim, TupleTableSlot *row_met);
+static void refuse_another_row(Oid table_oid);
 static TupleTableSlot *compute_at_statement_command(PlanState *rows);
 static bool is_claim(ModifyTableState *writer, EState *estate);
 static bool is_claim_ahead_of_lock(ModifyTableState *claim, EState *estate);
@@ -5499,13 +5502,51 @@ run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command)
 	estate->es_output_cid = claim_command;
 	rowbranch_note_a_command_that_copies(claim_command);
 	rowbranch_statement.writes = ROWS_ARE_COPIED;
-	while (!TupIsNull(ExecProcNode(&claim->ps)))
-		;
+	copy_every_row(claim);
 	CommandCounterIncrement();
 	rowbranch_statement.writes = write_of_the_statement;
 	estate->es_snapshot->curcid = statement_command;
 	estate->es_output_cid = statement_command;
 	MemoryContextSwitchTo(caller_context);
+}
+
+static void
+copy_every_row(ModifyTableState *claim)
+{
+	PG_TRY();
+	{
+		while (!TupIsNull(ExecProcNode(&claim->ps)))
+			;
+	}
+	PG_CATCH();
+	{
+		if (geterrcode() != ERRCODE_CARDINALITY_VIOLATION || !is_written_by(claim, claim->resultRelInfo->ri_onConflict->oc_Existing))
+			PG_RE_THROW();
+		MemoryContextSwitchTo(claim->ps.state->es_query_cxt);
+		FlushErrorState();
+		refuse_another_row(rowbranch_table_of_the_layer(claim->resultRelInfo->ri_RelationDesc));
+	}
+	PG_END_TRY();
+}
+
+static bool
+is_written_by(ModifyTableState *claim, TupleTableSlot *row_met)
+{
+	bool		is_null;
+
+	return !TupIsNull(row_met) &&
+		DatumGetCommandId(slot_getsysattr(row_met, MinCommandIdAttributeNumber, &is_null)) == claim->ps.state->es_output_cid;
+}
+
+static void
+refuse_another_row(Oid table_oid)
+{
+	char	   *table = quote_qualified_identifier(get_namespace_name(get_rel_namespace(table_oid)), get_rel_name(table_oid));
+
+	ereport(ERROR,
+			(errcode(ERRCODE_UNIQUE_VIOLATION),
+			 errmsg("a row of table %s has the value of another row of the branch under a unique index that is being dropped or made", table),
+			 errhint("If no statement is dropping an index of the table any more, change the value of that other row in a statement of its own. Or drop the index, where the table has it, and run REINDEX TABLE CONCURRENTLY %s.", table)));
 }
 
 static void

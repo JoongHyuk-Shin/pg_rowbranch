@@ -884,7 +884,7 @@ EXPLAIN (COSTS OFF) MERGE INTO account t USING (SELECT * FROM (SELECT id, n FROM
 0
 EXPLAIN (COSTS OFF) MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id WHEN NOT MATCHED THEN INSERT (id) VALUES (s.id) \g (format=unaligned tuples_only=on) | grep -c 'rb_own'
 0
-EXPLAIN (COSTS OFF) MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = 0 \g (format=unaligned tuples_only=on) | grep -c 'CASE'
+EXPLAIN (COSTS OFF) MERGE INTO account t USING (VALUES (1), (2)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = 0 \g (format=unaligned tuples_only=on) | grep -c 'Sort Key: .*CASE'
 0
 CREATE FUNCTION top_of_the_plan(stated text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE

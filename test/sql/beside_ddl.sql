@@ -356,6 +356,142 @@ SELECT waiters('relation', 1) AS merges_waiting;
 SELECT pg_advisory_unlock(20260731);
 \! sh -c "$ANSWERS" - ddl merge
 
+\echo == a unique index that is not valid is held on a branch until it is gone, and no write there passes over a row
+CREATE TABLE mooring (id integer PRIMARY KEY, ring integer, note integer);
+INSERT INTO mooring VALUES (1, 10), (2, 20), (3, 30);
+CREATE UNIQUE INDEX mooring_ring ON mooring (ring);
+SELECT rowbranch.enable('mooring'), rowbranch.create_branch('moored'), rowbranch.create_branch('moored_below', 'moored');
+SELECT layer AS moored_rows FROM rowbranch.enabled WHERE relid = 'mooring'::regclass \gset
+CREATE FUNCTION writes_of_the_second_row() RETURNS text[] LANGUAGE plpgsql AS $$
+DECLARE
+    statement text;
+    rows_reached bigint;
+    answers text[];
+BEGIN
+    FOREACH statement IN ARRAY ARRAY[
+        'UPDATE mooring SET note = 1 WHERE id = 2',
+        'DELETE FROM mooring WHERE id = 2',
+        'SELECT FROM mooring WHERE id = 2 FOR UPDATE',
+        'INSERT INTO mooring VALUES (2, 90) ON CONFLICT (id) DO UPDATE SET note = 1',
+        'MERGE INTO mooring USING (VALUES (2)) AS given(id) ON mooring.id = given.id WHEN MATCHED THEN UPDATE SET note = 1'] LOOP
+        BEGIN
+            EXECUTE statement;
+            GET DIAGNOSTICS rows_reached = ROW_COUNT;
+            RAISE SQLSTATE 'TAKEN';
+        EXCEPTION
+            WHEN SQLSTATE 'TAKEN' THEN answers := answers || rows_reached::text;
+            WHEN unique_violation THEN answers := answers || CASE WHEN SQLERRM LIKE '%another row of the branch%' THEN 'another row' ELSE SQLERRM END;
+        END;
+    END LOOP;
+    RETURN answers;
+END
+$$;
+\setenv WRITES 'psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = $1" -c "UPDATE mooring SET ring = 20 WHERE id = 1" -c "BEGIN ISOLATION LEVEL $2" -c "SELECT writes_of_the_second_row()" -c "COMMIT" 2>&1'
+SELECT pg_advisory_lock(20260731);
+BEGIN;
+SELECT count(*) FROM mooring;
+\! sh -c "$ASIDE" - drop -c "DROP INDEX CONCURRENTLY mooring_ring" &
+SELECT waiters('virtualxid', 1) AS drops_waiting;
+\! sh -c "$WRITES" - moored "READ COMMITTED"
+\! sh -c "$WRITES" - moored "REPEATABLE READ"
+\! sh -c "$WRITES" - moored_below "READ COMMITTED"
+\! sh -c "$WRITES" - moored_below "REPEATABLE READ"
+\! sh -c "$ASIDE" - read -c "BEGIN; SELECT count(*) FROM mooring; SELECT pg_advisory_xact_lock_shared(20260731); COMMIT" &
+SELECT waiters('advisory', 1) AS reads_held;
+COMMIT;
+SELECT waiters('virtualxid', 1) AS drops_waiting;
+SELECT indisvalid, indislive FROM pg_index WHERE indexrelid = 'mooring_ring'::regclass;
+\! sh -c "$WRITES" - moored "READ COMMITTED"
+\! sh -c "$WRITES" - moored "REPEATABLE READ"
+SELECT pg_advisory_unlock(20260731);
+\! sh -c "$ANSWERS" - read drop
+\! psql -X -q -c "SET rowbranch.branch = 'moored'" -c "UPDATE mooring SET ring = 10 WHERE id = 1"
+
+CREATE UNIQUE INDEX mooring_ring ON mooring ((ring * 2));
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM rope;
+LOCK TABLE :moored_rows IN SHARE UPDATE EXCLUSIVE MODE;
+\! sh -c "$ASIDE" - drop -c "DROP INDEX CONCURRENTLY mooring_ring" &
+SELECT waiters('relation', 1) AS drops_waiting;
+SET LOCAL rowbranch.branch = 'moored';
+UPDATE rope SET strands = strands WHERE id = 1;
+UPDATE mooring SET ring = 20 WHERE id = 1;
+SELECT writes_of_the_second_row();
+SELECT pg_cancel_backend(pid) FROM pg_locks WHERE locktype = 'relation' AND NOT granted;
+\! sh -c "$ANSWERS" - drop
+ROLLBACK;
+\! psql -X -q -c "SET rowbranch.branch = 'moored'" -c "BEGIN" -c "UPDATE mooring SET ring = 20 WHERE id = 1" -c "UPDATE mooring SET note = 1 WHERE id = 2" 2>&1
+BEGIN;
+UPDATE mooring SET ring = 20 WHERE id = 1;
+SELECT rowbranch.create_branch('moored_since');
+SET LOCAL rowbranch.branch = 'moored_since';
+SAVEPOINT both_rows;
+UPDATE mooring SET note = 1;
+ROLLBACK TO both_rows;
+DELETE FROM mooring WHERE ring = 20;
+ROLLBACK TO both_rows;
+SELECT id FROM mooring WHERE ring = 20 FOR UPDATE;
+ROLLBACK TO both_rows;
+UPDATE mooring SET note = 1 WHERE id = (SELECT id FROM rope);
+ROLLBACK;
+
+SELECT pg_advisory_lock(20260731), pg_advisory_lock(20260732);
+BEGIN;
+LOCK TABLE mooring IN ROW EXCLUSIVE MODE;
+\! sh -c "$ASIDE" - create -c "CREATE UNIQUE INDEX CONCURRENTLY mooring_ring ON mooring ((ring * 2))" &
+SELECT waiters('virtualxid', 1) AS builds_waiting;
+\! sh -c "$ASIDE" - row -c "BEGIN; INSERT INTO mooring VALUES (4, 40); SELECT pg_advisory_xact_lock_shared(20260731); COMMIT" &
+\! sh -c "$ASIDE" - lock -c "BEGIN; LOCK TABLE mooring IN ROW EXCLUSIVE MODE; SELECT pg_advisory_xact_lock_shared(20260732); COMMIT" &
+SELECT waiters('advisory', 2) AS writes_held;
+COMMIT;
+SELECT waiters('virtualxid', 1) AS builds_waiting;
+SELECT pg_advisory_unlock(20260731);
+\! sh -c "$ANSWERS" - row
+SELECT indisvalid, indisready FROM pg_index WHERE indexrelid = 'mooring_ring'::regclass;
+SELECT rowbranch.create_branch('moored_late');
+\! sh -c "$WRITES" - moored "READ COMMITTED"
+\! psql -X -q -v VERBOSITY=terse -c "SET rowbranch.branch = 'moored_late'" -c "UPDATE mooring SET ring = 40 WHERE id = 1" 2>&1
+SELECT pg_advisory_unlock(20260732);
+\! sh -c "$ANSWERS" - lock create
+SELECT rowbranch.drop_branch('moored_late');
+DELETE FROM mooring WHERE id = 4;
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+LOCK TABLE :moored_rows IN ACCESS SHARE MODE;
+\! sh -c "$ASIDE" - drop -c "DROP INDEX CONCURRENTLY mooring_ring" &
+SELECT waiters('virtualxid', 1) AS drops_waiting;
+SELECT count(*) FROM rope;
+\! sh -c "$ASIDE" - create -c "CREATE UNIQUE INDEX CONCURRENTLY mooring_ring ON mooring ((ring * 2))" &
+SELECT waiters('virtualxid', 2) AS drops_and_builds_waiting;
+\! sh -c "$WRITES" - moored "READ COMMITTED"
+\! psql -X -q -c "SET rowbranch.branch = 'moored'" -c "UPDATE mooring SET ring = 10 WHERE id = 1"
+COMMIT;
+\! sh -c "$ANSWERS" - drop create
+
+CREATE ROLE regress_boatman;
+GRANT SELECT, UPDATE ON mooring TO regress_boatman;
+ALTER TABLE mooring ENABLE ROW LEVEL SECURITY;
+CREATE POLICY his_own ON mooring USING (id < 3);
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM rope;
+\! sh -c "$ASIDE" - reindex -c "REINDEX INDEX CONCURRENTLY mooring_ring" &
+SELECT waiters('virtualxid', 1) AS builds_waiting;
+\! psql -X -q -At -v VERBOSITY=terse -c "SET ROLE regress_boatman" -c "SET rowbranch.branch = 'moored'" -c "UPDATE mooring SET ring = 21 WHERE id = 1 RETURNING ring"
+COMMIT;
+\! sh -c "$ANSWERS" - reindex
+
+BEGIN;
+UPDATE mooring SET note = 6 WHERE id = 3;
+\! psql -X -q -v VERBOSITY=terse -c "SET lock_timeout = '200ms'" -c "REINDEX INDEX CONCURRENTLY mooring_ring" 2>&1
+COMMIT;
+DROP INDEX mooring_ring;
+SELECT indexrelid::regclass, indisvalid, indisready, indislive FROM pg_index WHERE indrelid = 'mooring'::regclass AND NOT indisprimary;
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'moored'" -c "UPDATE mooring SET ring = 30 WHERE id < 3 RETURNING id, ring" 2>&1
+SELECT rowbranch.drop_branch('moored_below'), rowbranch.drop_branch('moored');
+DROP TABLE mooring;
+DROP FUNCTION writes_of_the_second_row();
+DROP ROLE regress_boatman;
+
 SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['c', 'b', 'other', 'own', 'next', 'late']) AS name;
 SELECT rowbranch.drop_tag('after');
 DROP TABLE crew, rope, harbour;
