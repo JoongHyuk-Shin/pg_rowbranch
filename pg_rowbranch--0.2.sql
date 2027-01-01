@@ -3514,10 +3514,10 @@ BEGIN
                     caller, rowbranch.changes_of_a_side_sql(held.conrelid, compared, gone_on[nth], source_pin, CASE held.conrelid WHEN only_of THEN only_row END), 'pg_catalog, pg_temp', past_rights => true, read_only => NOT of_decisions));
             END IF;
             CONTINUE WHEN changes_of ->> place IS NULL;
-            found := rowbranch.keep_rows(caller, rowbranch.children_taken_along_sql(held, changes_of ->> place, rows_gone[nth], CASE gone_on[nth] WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END,
+            found := rowbranch.keep_rows(caller, format('SELECT x.* FROM (%s) x%s', rowbranch.children_taken_along_sql(held, changes_of ->> place, rows_gone[nth], CASE gone_on[nth] WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END,
                                                                                     CASE gone_on[nth] WHEN compared.name THEN 'rb_parent' ELSE 'rb_now' END,
-                                                                                    CASE WHEN kept_by[nth] IS NULL THEN ARRAY(SELECT jsonb_array_elements_text(parts_of -> held.conrelid::oid::text)) END)
-                                                 || CASE WHEN kept_by[nth] IS NOT NULL THEN ' AND ' || rowbranch.is_decided_sql(kept_by[nth], gone_on[nth], held.conrelid, 'x', CASE gone_on[nth] WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END, clashing => NULL) ELSE '' END,
+                                                                                    CASE WHEN kept_by[nth] IS NULL THEN ARRAY(SELECT jsonb_array_elements_text(parts_of -> held.conrelid::oid::text)) END),
+                                                 CASE WHEN kept_by[nth] IS NOT NULL THEN ' WHERE ' || rowbranch.is_decided_sql(kept_by[nth], gone_on[nth], held.conrelid, 'x', CASE gone_on[nth] WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END, clashing => 'rb_columns') END),
                                          'pg_catalog, pg_temp', past_rights => true, read_only => NOT of_decisions);
             CONTINUE WHEN NOT rowbranch.has_kept_rows(caller, found);
             parts_of := parts_of || jsonb_build_object(held.conrelid::oid::text, coalesce(parts_of -> held.conrelid::oid::text, '[]') || to_jsonb(found));

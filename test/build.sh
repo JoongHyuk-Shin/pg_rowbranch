@@ -6213,6 +6213,8 @@ BEGIN
     in_function rows_taken_along 'asked, only_of, only_row) LOOP' 'asked, only_of, only_row) AS beside WHERE beside.kept_by IS NULL OR beside.kept_by = taker LOOP' ;;
   children_undecided_asked_about_beside_one_that_is_kept)
     in_function rows_taken_along 'WHEN kept_by[nth] IS NOT NULL THEN' 'WHEN false THEN' ;;
+  child_decided_in_another_column_asked_about_its_reference)
+    in_function rows_taken_along "ELSE 'rb_parent' END, clashing => 'rb_columns') END)," "ELSE 'rb_parent' END, clashing => NULL) END)," ;;
   hidden_key_cast_to_json_for_a_row_taken_already)
     in_function row_taken 'rowbranch.changes_sql(tbl, compared, true)' 'rowbranch.changes_sql(tbl, compared, true, only_row => pk)' ;;
   row_gone_with_another_refused)

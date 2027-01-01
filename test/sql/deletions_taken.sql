@@ -175,6 +175,24 @@ RESET rowbranch.branch;
 SELECT * FROM both_ways(:'renames_ann', 'UPDATE debt SET code = 3; ' || :'ann_leaves', :'take_ann', 'merge');
 ROLLBACK;
 
+\echo == a decision about another column leaves the reference to the merge
+BEGIN;
+ALTER TABLE note ADD COLUMN said text;
+CREATE FUNCTION notes() RETURNS text LANGUAGE sql AS $$
+    SELECT concat('notes ', (SELECT string_agg(concat_ws(' ', id, 'of', owner, said), ', ' ORDER BY id) FROM note), '; asked about ', (SELECT string_agg(concat(pk, columns), ', ') FROM rowbranch.conflicts_from('b')))
+$$;
+SET rowbranch.branch = 'b';
+UPDATE note SET said = 'there';
+DELETE FROM owner WHERE id = 1 AND town = 1;
+RESET rowbranch.branch;
+UPDATE note SET said = 'here';
+SELECT notes();
+SELECT rowbranch.resolve('b', 'note', '{"id": 1}', 'mine');
+SELECT notes();
+SELECT rowbranch.merge('b');
+SELECT notes();
+ROLLBACK;
+
 \echo == no trigger of a row that goes along fires
 CREATE FUNCTION say() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE WARNING '% of %', TG_OP, TG_TABLE_NAME; RETURN coalesce(NEW, OLD); END $$;
 SET rowbranch.branch = 'late';
