@@ -532,6 +532,12 @@ $$;
 \! psql -X -q -A -t -c "BEGIN" -c "SET rowbranch.branch = 'written'" -c "INSERT INTO kept.first_written VALUES (3, 'c', 3)" -c "SELECT sum(seq_tup_read) < 20000 FROM pg_stat_xact_sys_tables"
 \! psql -X -q -A -t -c "BEGIN" -c "SET rowbranch.branch = 'written'" -c "UPDATE kept.first_written SET n = 3 - n WHERE n < 3" -c "SET CONSTRAINTS ALL IMMEDIATE" -c "SELECT sum(seq_tup_read) < 20000 FROM pg_stat_xact_sys_tables"
 \! psql -X -q -A -t -c "BEGIN" -c "SET rowbranch.branch = 'written'" -c "INSERT INTO kept.first_written VALUES (6, 'f', 6) ON CONFLICT (word) DO NOTHING" -c "SELECT sum(seq_tup_read) < 20000 FROM pg_stat_xact_sys_tables"
+DO $$
+BEGIN
+    PERFORM pg_clear_attribute_stats(schemaname, tablename, attname, inherited) FROM pg_stats WHERE schemaname = 'pg_catalog' AND tablename IN ('pg_class', 'pg_depend', 'pg_index');
+    PERFORM pg_clear_relation_stats('pg_catalog', name) FROM unnest(ARRAY['pg_class', 'pg_depend', 'pg_index']) AS name;
+END
+$$;
 \! psql -X -q -A -t -c "BEGIN" -c "SET rowbranch.branch = 'written_below'" -c "SELECT rowbranch.merge_from('written')" -c "SELECT sum(seq_tup_read) < 2000000 FROM pg_stat_xact_sys_tables"
 \setenv PGOPTIONS
 SELECT rowbranch.drop_branch('written_below'), rowbranch.drop_branch('written');

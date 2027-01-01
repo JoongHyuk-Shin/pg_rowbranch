@@ -1170,6 +1170,56 @@ SELECT * FROM listed('main');
 (0 rows)
 
 RESET rowbranch.branch;
+\echo == a row written back is known by the name its key has under another search_path
+== a row written back is known by the name its key has under another search_path
+CREATE SCHEMA cupboard;
+CREATE TABLE cupboard.drawer ();
+CREATE TABLE plank (drawer regclass PRIMARY KEY, colour text);
+CREATE TABLE nail (id integer PRIMARY KEY, drawer regclass REFERENCES plank ON DELETE CASCADE);
+INSERT INTO plank VALUES ('cupboard.drawer', 'made');
+INSERT INTO nail VALUES (1, 'cupboard.drawer');
+SELECT rowbranch.enable('plank'), rowbranch.enable('nail'), rowbranch.create_branch('planks');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
+(1 row)
+
+UPDATE plank SET colour = 'main';
+SET rowbranch.branch = 'planks';
+DELETE FROM plank;
+SELECT set_config('search_path', current_setting('search_path') || ', cupboard', false) AS path_with_the_drawer, current_setting('search_path') AS path_before \gset
+SELECT rowbranch.resolve('main', 'plank', '{"drawer": "drawer"}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+DELETE FROM plank;
+SELECT rowbranch.resolve('main', 'plank', '{"drawer": "drawer"}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT rowbranch.merge_from('main') AS rows_main_changed;
+ rows_main_changed 
+-------------------
+                 0
+(1 row)
+
+SELECT set_config('search_path', :'path_before', false) = :'path_before' AS path_is_back;
+ path_is_back 
+--------------
+ t
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('planks');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 \echo == a child written back whose key is written otherwise after its table is rewritten
 == a child written back whose key is written otherwise after its table is rewritten
 CREATE TABLE reel (id date PRIMARY KEY, note text);
@@ -1636,7 +1686,7 @@ SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name I
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'shop'::regnamespace);
  count 
 -------
-    34
+    36
 (1 row)
 
 \echo == a row set aside is listed while the server forgets each table it looked up
@@ -1657,7 +1707,7 @@ NOTICE:  drop cascades to cast from clay to json
 DROP ROLE regress_rb_clerk, regress_rb_potter;
 RESET search_path;
 SET client_min_messages = warning;
-DROP SCHEMA shop, annex CASCADE;
+DROP SCHEMA shop, annex, cupboard CASCADE;
 RESET client_min_messages;
 \set VERBOSITY default
 \set SHOW_CONTEXT errors

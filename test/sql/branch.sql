@@ -1530,8 +1530,24 @@ UPDATE descending t SET n = 1 WHERE EXISTS (SELECT FROM w WHERE w.id BETWEEN t.i
 SELECT 2000 - count(*) AS deleted FROM fed;
 ROLLBACK;
 RESET rowbranch.branch;
-SELECT rowbranch.drop_branch('feeding');
-DROP TABLE descending, descending_plain, fed, feed;
+CREATE TABLE giving (id integer PRIMARY KEY, n integer);
+CREATE TABLE given (id integer PRIMARY KEY);
+INSERT INTO giving SELECT g, 0 FROM generate_series(1, 40) g;
+SELECT rowbranch.enable('giving'), rowbranch.enable('given'), rowbranch.create_branch('giving');
+SET rowbranch.branch = 'giving';
+INSERT INTO given SELECT g FROM generate_series(1, 40) g;
+UPDATE giving SET n = 2 WHERE id = 40;
+ANALYZE giving, given;
+BEGIN;
+SET LOCAL enable_nestloop = off;
+SET LOCAL enable_mergejoin = off;
+WITH w AS (DELETE FROM given USING giving WHERE giving.id = given.id RETURNING given.id)
+UPDATE giving SET n = 1 WHERE EXISTS (SELECT FROM w);
+SELECT count(*) AS given_left FROM given;
+ROLLBACK;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('giving'), rowbranch.drop_branch('feeding');
+DROP TABLE descending, descending_plain, fed, feed, giving, given;
 DROP FUNCTION touched(integer);
 
 CREATE TABLE pay (id integer PRIMARY KEY, salary integer);

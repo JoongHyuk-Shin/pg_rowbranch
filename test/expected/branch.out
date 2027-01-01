@@ -3911,13 +3911,39 @@ SELECT 2000 - count(*) AS deleted FROM fed;
 
 ROLLBACK;
 RESET rowbranch.branch;
-SELECT rowbranch.drop_branch('feeding');
- drop_branch 
--------------
- 
+CREATE TABLE giving (id integer PRIMARY KEY, n integer);
+CREATE TABLE given (id integer PRIMARY KEY);
+INSERT INTO giving SELECT g, 0 FROM generate_series(1, 40) g;
+SELECT rowbranch.enable('giving'), rowbranch.enable('given'), rowbranch.create_branch('giving');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
 (1 row)
 
-DROP TABLE descending, descending_plain, fed, feed;
+SET rowbranch.branch = 'giving';
+INSERT INTO given SELECT g FROM generate_series(1, 40) g;
+UPDATE giving SET n = 2 WHERE id = 40;
+ANALYZE giving, given;
+BEGIN;
+SET LOCAL enable_nestloop = off;
+SET LOCAL enable_mergejoin = off;
+WITH w AS (DELETE FROM given USING giving WHERE giving.id = given.id RETURNING given.id)
+UPDATE giving SET n = 1 WHERE EXISTS (SELECT FROM w);
+SELECT count(*) AS given_left FROM given;
+ given_left 
+------------
+          0
+(1 row)
+
+ROLLBACK;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('giving'), rowbranch.drop_branch('feeding');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+DROP TABLE descending, descending_plain, fed, feed, giving, given;
 DROP FUNCTION touched(integer);
 CREATE TABLE pay (id integer PRIMARY KEY, salary integer);
 INSERT INTO pay SELECT n, 5000 + n % 3 FROM generate_series(1, 300) n;

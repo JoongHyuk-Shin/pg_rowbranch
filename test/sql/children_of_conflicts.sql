@@ -375,6 +375,26 @@ DELETE FROM knob WHERE id = 6;
 SELECT * FROM listed('main');
 RESET rowbranch.branch;
 
+\echo == a row written back is known by the name its key has under another search_path
+CREATE SCHEMA cupboard;
+CREATE TABLE cupboard.drawer ();
+CREATE TABLE plank (drawer regclass PRIMARY KEY, colour text);
+CREATE TABLE nail (id integer PRIMARY KEY, drawer regclass REFERENCES plank ON DELETE CASCADE);
+INSERT INTO plank VALUES ('cupboard.drawer', 'made');
+INSERT INTO nail VALUES (1, 'cupboard.drawer');
+SELECT rowbranch.enable('plank'), rowbranch.enable('nail'), rowbranch.create_branch('planks');
+UPDATE plank SET colour = 'main';
+SET rowbranch.branch = 'planks';
+DELETE FROM plank;
+SELECT set_config('search_path', current_setting('search_path') || ', cupboard', false) AS path_with_the_drawer, current_setting('search_path') AS path_before \gset
+SELECT rowbranch.resolve('main', 'plank', '{"drawer": "drawer"}', 'theirs');
+DELETE FROM plank;
+SELECT rowbranch.resolve('main', 'plank', '{"drawer": "drawer"}', 'mine');
+SELECT rowbranch.merge_from('main') AS rows_main_changed;
+SELECT set_config('search_path', :'path_before', false) = :'path_before' AS path_is_back;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('planks');
+
 \echo == a child written back whose key is written otherwise after its table is rewritten
 CREATE TABLE reel (id date PRIMARY KEY, note text);
 CREATE TABLE scene (id date PRIMARY KEY, shot integer UNIQUE, reel date REFERENCES reel ON DELETE CASCADE);
@@ -621,7 +641,7 @@ DROP OWNED BY regress_rb_clerk, regress_rb_potter CASCADE;
 DROP ROLE regress_rb_clerk, regress_rb_potter;
 RESET search_path;
 SET client_min_messages = warning;
-DROP SCHEMA shop, annex CASCADE;
+DROP SCHEMA shop, annex, cupboard CASCADE;
 RESET client_min_messages;
 \set VERBOSITY default
 \set SHOW_CONTEXT errors
