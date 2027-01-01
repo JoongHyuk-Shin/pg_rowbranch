@@ -265,6 +265,7 @@ static bool is_the_read(Node *node);
 static bool note_expected_calls(Node *node, void *calls);
 static double rows_asked_about(Scan *scan, int processes);
 static bool give_a_branch_read_the_statistics_of_its_table(PlannerInfo *root, RangeTblEntry *entry, AttrNumber attnum, VariableStatData *found);
+static bool leave_the_statistics_out(RangeTblEntry *entry, AttrNumber attnum, VariableStatData *found);
 static void tell_the_share_of_one_layer(PlannerInfo *root, RangeTblEntry *entry, VariableStatData *found);
 static bool names_one_key_of_a_layer(RelOptInfo *rel);
 static RangeTblEntry *read_of_the_arm(PlannerInfo *root, RangeTblEntry *entry);
@@ -331,6 +332,8 @@ static uint64 cached_reads_generation = 0;
 static bool cache_callbacks_registered = false;
 static uint64 pins_taken_before_this_transaction = 0;
 static bool next_statement_is_own = false;
+static bool next_plan_is_for_a_call = false;
+static bool plans_for_a_call = false;
 static const char *path_the_next_own_statement_runs_under = NULL;
 static Oid	role_the_next_own_statement_runs_as = InvalidOid;
 static Oid	role_the_next_own_statement_asks_about = InvalidOid;
@@ -729,6 +732,7 @@ void
 rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as, TableReads table_reads)
 {
 	next_statement_is_own = marked;
+	next_plan_is_for_a_call = marked;
 	path_the_next_own_statement_runs_under = marked ? path_to_run_under : NULL;
 	role_the_next_own_statement_runs_as = marked ? role_to_run_as : InvalidOid;
 	role_the_next_own_statement_asks_about = role_the_next_own_statement_runs_as;
@@ -969,6 +973,8 @@ give_a_branch_read_the_statistics_of_its_table(PlannerInfo *root, RangeTblEntry 
 
 	if (previous_get_relation_stats_hook && previous_get_relation_stats_hook(root, entry, attnum, found))
 		return true;
+	if (plans_for_a_call && leave_the_statistics_out(entry, attnum, found))
+		return true;
 	if (!is_on_branch() || attnum <= 0)
 		return false;
 	is_read = entry->rtekind == RTE_SUBQUERY && OidIsValid(entry->relid) && entry->relkind == RELKIND_RELATION;
@@ -981,6 +987,17 @@ give_a_branch_read_the_statistics_of_its_table(PlannerInfo *root, RangeTblEntry 
 	found->acl_ok = list_length(read->securityQuals) <= 1 && pg_class_aclcheck(read->relid, GetUserId(), ACL_SELECT) == ACLCHECK_OK;
 	if (is_arm && attnum == LAYER_NUMBER_ATTNO && HeapTupleIsValid(found->statsTuple) && rowbranch_is_layer(entry->relid))
 		tell_the_share_of_one_layer(root, entry, found);
+	return true;
+}
+
+static bool
+leave_the_statistics_out(RangeTblEntry *entry, AttrNumber attnum, VariableStatData *found)
+{
+	if (entry->rtekind != RTE_RELATION || attnum <= 0 || get_rel_namespace(entry->relid) != get_namespace_oid("rowbranch_storage", false) ||
+		strcmp(get_attname(entry->relid, attnum, false), "rb_layer") == 0)
+		return false;
+	found->statsTuple = NULL;
+	found->isunique = rowbranch_is_the_key_beside(entry->relid, attnum);
 	return true;
 }
 
@@ -1688,7 +1705,10 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 	ListCell   *cell;
 	bool		is_rule_statement_of_key_action = is_on_branch() && InNoForceRLSOperation() && parse->querySource != QSRC_ORIGINAL;
 	bool		asks_again = is_on_branch() && rowbranch_has_a_volatile_condition(parse);
+	bool		caller_plans_for_a_call = plans_for_a_call;
 
+	plans_for_a_call = next_plan_is_for_a_call;
+	next_plan_is_for_a_call = false;
 	rowbranch_begin_plan();
 	if (is_on_branch() && (!InNoForceRLSOperation() || rowbranch_relay_is_under_way()))
 	{
@@ -1713,6 +1733,7 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 		plan = previous_planner_hook(parse, query_string, cursor_options, bound_params);
 	else
 		plan = standard_planner(parse, query_string, cursor_options, bound_params);
+	plans_for_a_call = caller_plans_for_a_call;
 	if (is_on_branch())
 	{
 		expect_calls(plan->planTree, 1, 1, 1);
@@ -5106,7 +5127,15 @@ plan_small_relation_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhpa
 	if (previous_get_relation_info_hook)
 		previous_get_relation_info_hook(root, relation_oid, inhparent, rel);
 	if (get_rel_namespace(relation_oid) == get_namespace_oid("rowbranch_storage", true))
+	{
 		rowbranch_leave_copies_for_writes_out(rel, relation_oid);
+		foreach_node(IndexOptInfo, index, rel->indexlist)
+		{
+			index->tuples = Max(index->tuples, index->pages);
+			if (index->indpred == NIL)
+				rel->tuples = Max(rel->tuples, Min(index->tuples, rel->pages));
+		}
+	}
 	else if (!is_table_arm(root->simple_rte_array[rel->relid], &planned_pin))
 		return;
 	else if (!asks_for_a_key_to_write(root))

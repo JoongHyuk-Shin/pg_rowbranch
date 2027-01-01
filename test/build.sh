@@ -2449,6 +2449,29 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function answered_changes_sql 'cardinality(c.rb_clash) IS DISTINCT FROM 0' 'c.rb_clash IS NULL' ;;
   every_change_compared_before_a_refusal)
     perl -0pi -e 's/(    IF changed_differently > 0 THEN\n        RAISE EXCEPTION [^;]*take_from_source\.branch.*?)(    FOR storage IN SELECT e\.\* FROM rowbranch\.enabled e WHERE e\.relid = ANY \(changed_by_the_taker\).*?\n    END LOOP;\n)/$places++; $2 . $1/se; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  index_planned_with_more_entries_than_rows)
+    OLD='			rel->tuples = Max(rel->tuples, Min(index->tuples, rel->pages));' NEW='			(void) rel;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_beside_a_table_counted_by_the_pages_of_an_index)
+    OLD='Min(index->tuples, rel->pages)' NEW='index->tuples' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  index_beside_a_table_planned_with_pages_that_hold_nothing)
+    OLD='		index->tuples = Max(index->tuples, index->pages);' NEW='		(void) index;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  call_planned_by_old_statistics)
+    OLD='	if (plans_for_a_call && leave_the_statistics_out(' NEW='	if (false && leave_the_statistics_out(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  functions_planned_as_the_call_that_runs_them)
+    OLD='	next_plan_is_for_a_call = false;
+	rowbranch_begin_plan();' NEW='	rowbranch_begin_plan();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  call_planned_by_old_statistics_after_a_plan_inside_it)
+    OLD='	plans_for_a_call = caller_plans_for_a_call;' NEW='	(void) caller_plans_for_a_call;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_a_layer_not_counted_as_all_in_a_call)
+    OLD=' ||
+		strcmp(get_attname(entry->relid, attnum, false), "rb_layer") == 0)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  statistics_left_out_without_saying_so)
+    OLD='	found->statsTuple = NULL;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_beside_a_table_not_told_as_unique)
+    OLD='	found->isunique = rowbranch_is_the_key_beside(entry->relid, attnum);' NEW='	found->isunique = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  each_column_of_a_key_told_as_unique)
+    OLD='	return is_in_the_key && key_columns == 1;' NEW='	return is_in_the_key && key_columns > 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   clashing_rows_passed_over_when_the_branch_takes)
     in_function take_from_source '            changed_differently := changed_differently + given.clashing;
 ' '' ;;
