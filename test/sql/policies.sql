@@ -493,6 +493,13 @@ SET client_min_messages = warning;
 SELECT rowbranch.merge('graded');
 RESET client_min_messages;
 SELECT * FROM report ORDER BY n;
+SET rowbranch.branch = 'graded';
+UPDATE report SET note = 'branch' WHERE n = 'low';
+RESET rowbranch.branch;
+UPDATE report SET note = 'both see it' WHERE n = 'low';
+SET ROLE regress_rb_ann;
+SELECT rowbranch.merge('graded');
+RESET ROLE;
 SELECT rowbranch.drop_branch('graded');
 
 \echo == a decision is asked about on the branch that is written
@@ -504,6 +511,7 @@ RESET rowbranch.branch;
 UPDATE box SET note = 'main' WHERE id = 2;
 SET ROLE regress_rb_ann;
 SET rowbranch.branch = 'shelves';
+SELECT rowbranch.merge_from('main');
 SELECT rowbranch.resolve('main', 'box', '{"id": 2}', 'mine');
 SELECT rowbranch.merge_from('main');
 SELECT * FROM box;

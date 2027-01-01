@@ -262,7 +262,10 @@ SELECT rowbranch.merge('d');
 RESET ROLE;
 SELECT rowbranch.resolve('d', 'price', '{"id": 71}', 'mine');
 SET ROLE regress_rb_clerk;
+\set VERBOSITY default
+\set SHOW_CONTEXT never
 SELECT rowbranch.merge('d');
+\set VERBOSITY terse
 RESET ROLE;
 SELECT rowbranch.merge('d') AS rows_d_changed;
 SELECT * FROM rows_of(7);

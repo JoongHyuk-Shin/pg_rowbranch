@@ -6045,7 +6045,7 @@ BEGIN
 ' NEW='		SPI_finish();
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   merged_with_children_undecided)
-    in_function decided_rows_taken_along 'IF FOUND THEN' 'IF false THEN' ;;
+    in_function decided_rows_taken_along 'IF hides_some IS NOT NULL THEN' 'IF false THEN' ;;
   children_kept_by_a_decision_deleted_by_merge)
     in_function take_from_branch 'merged, false, left_out => kept_along[array_position(tables_along, e.relid)])' 'merged, false)' ;;
   children_kept_by_a_decision_deleted_by_merge_under_policies)
@@ -7351,6 +7351,16 @@ BEGIN
 		rowbranch_refuse_rows_left_on_no_branch(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   last_row_left_on_no_branch_unseen)
     OLD='index_by_layer_of(layer), true, SnapshotSelf,' NEW='index_by_layer_of(layer), true, GetActiveSnapshot(),' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  conflicts_hidden_from_a_merge_unsaid)
+    in_function take_from_branch 'bool_or(NOT rb_seen)' 'bool_or(false)' ;;
+  conflicts_shown_to_a_merge_called_hidden)
+    in_function take_from_branch 'bool_or(NOT rb_seen)' 'bool_or(true)' ;;
+  conflicts_hidden_from_merge_from_unsaid)
+    in_function count_rows_to_take 'bool_or(NOT x.rb_seen)' 'bool_or(false)' ;;
+  conflicts_shown_to_merge_from_called_hidden)
+    in_function count_rows_to_take 'bool_or(NOT x.rb_seen)' 'bool_or(true)' ;;
+  children_in_conflict_hidden_from_a_merge_unsaid)
+    in_function decided_rows_taken_along 'bool_or(NOT x.rb_seen)' 'bool_or(false)' ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

@@ -849,8 +849,13 @@ SELECT rowbranch.resolve('d', 'price', '{"id": 71}', 'mine');
 (1 row)
 
 SET ROLE regress_rb_clerk;
+\set VERBOSITY default
+\set SHOW_CONTEXT never
 SELECT rowbranch.merge('d');
 ERROR:  branch "d" changed rows that its parent changed differently
+DETAIL:  Rows of table "price" that a foreign key deleted or changed with a row in conflict are not decided.
+HINT:  rowbranch.conflicts_from('d') lists those that this role may see in a session on "main". Row-level security hides others from it: a role that sees them has to decide them and merge.
+\set VERBOSITY terse
 RESET ROLE;
 SELECT rowbranch.merge('d') AS rows_d_changed;
  rows_d_changed 

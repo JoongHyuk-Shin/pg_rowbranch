@@ -185,7 +185,29 @@ The rest of this section is about calls of a role that row-level security applie
 
 A policy that reads another enabled table reads it on the session's branch in `diff`, `conflicts`, `conflicts_from`, `history` and `resolve`, on the branch that is written, as it was before the call, in `merge` and `merge_from`, and on the dropped branch in `drop_branch`. So a permission that was withdrawn on `main` goes on counting for `diff` and `history` in a session on an older branch, also for rows written after that.
 
+Neither call says that it left rows out: that would tell the role about rows its policies hide. With `SET row_security = off` they raise `42501` instead, for a role that any policy applies to, so a call that answers has left out nothing.
+
 A role that can write over a row its `SELECT` policies hide, by its `UPDATE` policies or by those for `DELETE` and `INSERT`, can still learn whether the row already held the values it wrote: a row written on a branch with the values it had is no change, and the answer of `merge`, `merge_from` or `drop_branch` shows that.
+
+### A policy for the role that reviews
+
+A role that reviews and merges a branch needs policies that show it every row. One that looks for the parent of a row does not, though the role may see every parent:
+
+```sql
+CREATE POLICY of_an_order ON lines USING (EXISTS (SELECT FROM orders WHERE orders.id = order_id));
+```
+
+A branch inserts order 3 with a line and deletes order 2 with its line. In a session on `main` the policy finds no order 3, and on the branch no order 2:
+
+- `diff` leaves out the line of order 3 in the first session, and that of order 2 in the second
+- `merge` raises `42501`
+- a line that both sides changed, and whose order one of them deleted, is not listed by `conflicts_from`, and `merge` raises `RB409` also after every listed row is decided
+
+Give the role a policy of its own beside it:
+
+```sql
+CREATE POLICY reviewed ON lines TO reviewer USING (true);
+```
 
 ### When merge, merge_from and resolve go through
 
@@ -201,7 +223,7 @@ A branch on which the role deleted a row that hidden rows reference cannot be me
 
 ### Conflicts in rows the role cannot see
 
-A row that both sides changed raises `RB409` when the policies hide one of its versions, also where the two sides are equal or could be combined, so that the answer says nothing about the hidden values. The row is not listed, and is no row in conflict for `resolve`, whatever rows it is given. What another role decided about it does not count for this one. One that both sides deleted is no conflict, and is not counted.
+A row that both sides changed raises `RB409` when the policies hide one of its versions, also where the two sides are equal or could be combined, so that the answer says nothing about the hidden values. The row is not listed, and is no row in conflict for `resolve`, whatever rows it is given. The `HINT` says that there is such a row, and not which or how many. What another role decided about it does not count for this one. One that both sides deleted is no conflict, and is not counted.
 
 In the same way a merge that keeps a row one side deleted raises `RB409` for a role that cannot see one of the rows that were deleted or changed with it: a role that sees them has to decide them and merge.
 
