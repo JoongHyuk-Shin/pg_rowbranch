@@ -1,8 +1,9 @@
 # Backup, upgrade and replication
 
-What `pg_dump`, `pg_upgrade` and logical replication do with branches, how partitioned tables and inheritance go together with them, and what differs on a server that does not preload the library.
+What `pg_dump`, `pg_basebackup`, `pg_upgrade` and logical replication do with branches, how partitioned tables and inheritance go together with them, and what differs on a server that does not preload the library.
 
 - [pg_dump](#pg_dump)
+- [pg_basebackup](#pg_basebackup)
 - [pg_upgrade](#pg_upgrade)
 - [Logical replication](#logical-replication)
 - [Standby servers and read-only transactions](#standby-servers-and-read-only-transactions)
@@ -13,7 +14,13 @@ What `pg_dump`, `pg_upgrade` and logical replication do with branches, how parti
 
 `pg_dump` does not carry branches. In the restored database an enabled table is a plain table with the rows of `main`, and there is no branch and no tag.
 
-The extension's storage relations arrive there as plain tables and views that nothing reads, which `enable` and `create_branch` replace where they need the name.
+Run it with `-N rowbranch_storage`, which leaves out the extension's storage relations:
+
+```sh
+pg_dump -N rowbranch_storage -Fc shop > shop.dump
+```
+
+Without the option the file holds the rows of the branches and of the history, also values that were changed, deleted or refused since. The restored database keeps them in plain tables and views that nothing reads. `enable` and `create_branch` replace those whose name they need, and `DROP EXTENSION` asks for `CASCADE` (`2BP01`) while one is left.
 
 A session that sets `rowbranch.branch` to a branch's old name reads the rows of `main` there.
 
@@ -22,8 +29,14 @@ The rules of `set_merge_rule` are carried, and count once the table is enabled a
 ### Running it
 
 - For a role whose setting names a branch `pg_dump` fails (`55000`). Run it with `PGOPTIONS='-c rowbranch.branch='`
-- A table owner who may not read schema `rowbranch_storage` runs it with `-N rowbranch_storage`, and one without `USAGE` on schema `rowbranch` with `-N rowbranch` besides
-- Where a table with a column of a `NOT NULL` domain was rewritten beside a branch or a tag, or where the expression of a unique index [raises an error on a version](performance.md#expressions-that-raise-an-error) the history keeps, a restore can report an error for its history, which nothing reads there. A dump made with `-N rowbranch_storage` has none
+- A table owner without `USAGE` on schema `rowbranch` runs it with `-N rowbranch` besides. The merge rules are then not in the file, and the restore reports that schema `rowbranch` is not there: run `CREATE EXTENSION` afterwards
+- Without `-N rowbranch_storage`, `pg_dump` fails for a table owner who may not read that schema. A restore can report an error for the history of a table with a column of a `NOT NULL` domain that was rewritten beside a branch or a tag, or with a unique index whose expression [raises an error on a version](performance.md#expressions-that-raise-an-error) the history keeps
+
+## pg_basebackup
+
+A `pg_basebackup` of the server carries everything: branches, tags, the history and the decisions of `resolve`. The server restored from it, also to a point in time, has them as they were at that moment and goes on with them. It needs the library preloaded too.
+
+To keep branches, take such a backup beside the `pg_dump`.
 
 ## pg_upgrade
 
