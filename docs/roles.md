@@ -343,7 +343,7 @@ A path set by `set_config` or `SET` in a function's body does not count.
 - Nor are the policies of a table that a built-in function reads by its name or `regclass`, as `table_to_xml` does: their functions need a `search_path` of their own
 - The functions that compare, order or hash the type of a column in a key, or of values that an expression compares inside an array or a row or with `GREATEST` or `LEAST`, are not asked for a `search_path`, and look names up under the session's in a write with the rights of another role. The superuser who makes such an operator class should give each of them that is in SQL or PL/pgSQL a `SET search_path` clause that ends in `pg_temp`
 
-An enabled table calls the comparison functions of its primary key where a plain table calls none, on `main` too. The action of a foreign key that deletes or changes a row of the table calls them with the rights of the table's owner, so an unqualified name in them can find a function of the session's role, which then runs with those rights.
+An enabled table calls the comparison functions of its primary key where a plain table calls none, on `main` too. The action of a foreign key that deletes or changes a row of the table calls them with the rights of the table's owner, so an unqualified name in them can find a function of the session's role, which then runs with those rights. The check of a foreign key calls the functions that compare its columns with the rights of the owner of the table it looks in, for a row that is only inserted too, on a plain table as on a branch.
 
 ### How a search_path clause is read on a branch
 
