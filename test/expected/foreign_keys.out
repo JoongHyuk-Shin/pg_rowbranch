@@ -3725,7 +3725,7 @@ RESET rowbranch.branch;
 \echo == a merge names the rows of every foreign key that stops it
 == a merge names the rows of every foreign key that stops it
 CREATE TABLE buyers (id integer PRIMARY KEY);
-CREATE TABLE bought (id integer PRIMARY KEY, buyer integer REFERENCES buyers);
+CREATE TABLE bought (id integer PRIMARY KEY, buyer integer REFERENCES buyers, x integer);
 CREATE TABLE parcels (id integer PRIMARY KEY, bought integer REFERENCES bought);
 CREATE TABLE notes (buyer integer REFERENCES buyers);
 INSERT INTO buyers VALUES (1), (2);

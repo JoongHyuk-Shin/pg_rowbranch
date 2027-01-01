@@ -945,7 +945,7 @@ action_text(ActingKey *key, ChildrenAskedFor asked_for)
 	if (asked_for == CHILDREN_THERE_WERE)
 		appendStringInfo(&text, "SELECT %s FROM %s%s x", place_of_the_child(table), table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY ", table_name);
 	else if (only_asks(key))
-		appendStringInfo(&text, "SELECT x FROM %s%s x", table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY ", table_name);
+		appendStringInfo(&text, "SELECT (x.*)::%s FROM %s%s x", table_name, table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY ", table_name);
 	else
 	{
 		appendStringInfo(&text, "UPDATE %s%s x SET ", table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY ", table_name);

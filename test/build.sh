@@ -4098,7 +4098,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   children_in_plain_tables_asked_of_the_branch)
     OLD='has_a_new_holder = rowbranch_is_enabled_table(trigger->tgconstrrelid) &&' NEW='has_a_new_holder =' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   children_in_partitions_not_told)
-    OLD='"SELECT x FROM %s%s x", table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY "' NEW='"SELECT x FROM %s%s x", "ONLY "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+    OLD='FROM %s%s x", table_name, table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY "' NEW='FROM %s%s x", table_name, "ONLY "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  column_named_x_told_as_the_row)
+    OLD='"SELECT (x.*)::%s FROM %s%s x", table_name,' NEW='"SELECT x FROM %s%s x",' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   rows_under_a_lock_moved_by_a_merge)
     OLD='    PERFORM rowbranch.refuse_rows_under_a_lock(layer_id);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
