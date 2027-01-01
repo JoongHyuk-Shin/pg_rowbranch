@@ -108,7 +108,7 @@ Without it the branches keep their values too, but the row that `names` had edit
 
 A tag cannot be written: what a new column has there comes from its default or its expression. Drop the tags that show a NULL before `SET NOT NULL`.
 
-`ADD COLUMN ... NOT NULL DEFAULT` with a constant needs neither that nor a `merge_from`.
+`ADD COLUMN ... NOT NULL DEFAULT` with a constant needs neither that nor a `merge_from`. It rewrites no row, but while it holds the table locked it reads every row that a branch has written.
 
 ### New tables
 
