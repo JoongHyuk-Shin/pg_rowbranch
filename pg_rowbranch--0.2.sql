@@ -5269,9 +5269,9 @@ BEGIN
     SELECT found.why, coalesce(': ' || found.keys || CASE WHEN found.are_all_told THEN '' ELSE ', and more' END, '') AS told,
            CASE WHEN found.are_all_shown THEN '' ELSE format(' There are rows of "%s" among them that the role may not read.', child) END AS not_shown INTO refused
       FROM rowbranch.rows_as(caller, format(
-               'SELECT x.rb_answer, string_agg(CASE WHEN x.is_told THEN jsonb_build_object(%s)::text END, '', '' ORDER BY x.place), bool_and(x.is_told) FILTER (WHERE x.is_shown), bool_and(x.is_shown)'
-               ' FROM (SELECT s.*, s.is_shown AND row_number() OVER (PARTITION BY s.rb_answer, s.is_shown ORDER BY s.place) <= 10 AS is_told'
-               ' FROM (SELECT y.*, %s AS is_shown, row_number() OVER (ORDER BY %s) AS place'
+               'SELECT x.rb_answer, string_agg(CASE WHEN x.rb_is_told THEN jsonb_build_object(%s)::text END, '', '' ORDER BY x.rb_place), bool_and(x.rb_is_told) FILTER (WHERE x.rb_is_shown), bool_and(x.rb_is_shown)'
+               ' FROM (SELECT s.*, s.rb_is_shown AND row_number() OVER (PARTITION BY s.rb_answer, s.rb_is_shown ORDER BY s.rb_place) <= 10 AS rb_is_told'
+               ' FROM (SELECT y.*, %s AS rb_is_shown, row_number() OVER (ORDER BY %s) AS rb_place'
                ' FROM %I y WHERE y.rb_answer IN (''left'', ''without a parent'')) s) x GROUP BY x.rb_answer ORDER BY x.rb_answer LIMIT 1',
                rowbranch.key_list(held.conrelid, '%1$L, x.%1$I', ', '),
                CASE WHEN (SELECT bool_and(has_column_privilege(caller, held.conrelid, k.attnum, 'SELECT')) FROM unnest(rowbranch.columns_of_the_key(held.conrelid)) AS k(attnum))

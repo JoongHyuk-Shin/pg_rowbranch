@@ -4096,6 +4096,14 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='FROM %s%s x", table_name, table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY "' NEW='FROM %s%s x", table_name, "ONLY "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   column_named_x_told_as_the_row)
     OLD='"SELECT (x.*)::%s FROM %s%s x", table_name,' NEW='"SELECT x FROM %s%s x",' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  column_named_x_recorded_as_the_key)
+    in_function recorded_key_sql '(SELECT rb_key FROM (SELECT %s) AS rb_key)' '(SELECT x FROM (SELECT %s) AS x)' ;;
+  column_named_place_told_as_the_place_of_a_child)
+    in_function refuse_children_of_rows_gone "ORDER BY x.rb_place), bool_and(x.rb_is_told) FILTER (WHERE x.rb_is_shown), bool_and(x.rb_is_shown)'
+               ' FROM (SELECT s.*, s.rb_is_shown AND row_number() OVER (PARTITION BY s.rb_answer, s.rb_is_shown ORDER BY s.rb_place) <= 10 AS rb_is_told'
+               ' FROM (SELECT y.*, %s AS rb_is_shown, row_number() OVER (ORDER BY %s) AS rb_place'" "ORDER BY x.place), bool_and(x.rb_is_told) FILTER (WHERE x.rb_is_shown), bool_and(x.rb_is_shown)'
+               ' FROM (SELECT s.*, s.rb_is_shown AND row_number() OVER (PARTITION BY s.rb_answer, s.rb_is_shown ORDER BY s.place) <= 10 AS rb_is_told'
+               ' FROM (SELECT y.*, %s AS rb_is_shown, row_number() OVER (ORDER BY %s) AS place'" ;;
   rows_under_a_lock_moved_by_a_merge)
     OLD='    PERFORM rowbranch.refuse_rows_under_a_lock(layer_id);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
@@ -7507,7 +7515,7 @@ BEGIN
   deletion_under_a_deferrable_key_with_an_action_left_to_the_key)
     in_function refuse_children_of_rows_gone "held.condeferrable AND held.confdeltype = 'a'" 'held.condeferrable' ;;
   children_of_rows_gone_told_past_the_policies)
-    in_function refuse_children_of_rows_gone 's.is_shown AND row_number()' 'row_number()' ;;
+    in_function refuse_children_of_rows_gone 's.rb_is_shown AND row_number()' 'row_number()' ;;
   children_left_told_past_the_rights)
     in_function refuse_children_of_rows_gone "has_column_privilege(caller, held.conrelid, k.attnum, 'SELECT')" 'true' ;;
   children_left_not_told_to_be_hidden)
@@ -7516,7 +7524,7 @@ BEGIN
     OLD='    PERFORM rowbranch.refuse_keys_broken_by_the_writes(taker, giver, caller, '"'decide the row again'"');
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   children_left_that_are_hidden_told_as_more)
-    in_function refuse_children_of_rows_gone ' FILTER (WHERE x.is_shown)' '' ;;
+    in_function refuse_children_of_rows_gone ' FILTER (WHERE x.rb_is_shown)' '' ;;
   children_that_go_along_found_without_the_path_of_the_session)
     in_function path_where_keys_are_compared 'ELSE caller_path END' "ELSE 'pg_catalog, pg_temp' END" ;;
   children_that_go_along_found_under_a_path_of_the_role)

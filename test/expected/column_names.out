@@ -1,0 +1,189 @@
+\set VERBOSITY default
+\set SHOW_CONTEXT never
+SET client_min_messages = warning;
+CREATE EXTENSION IF NOT EXISTS pg_rowbranch;
+RESET client_min_messages;
+CREATE SCHEMA l;
+SET search_path = l;
+\echo == tables, columns and a schema named like the aliases in the text of the extension
+== tables, columns and a schema named like the aliases in the text of the extension
+CREATE TYPE pair AS (x integer, rb_there boolean);
+CREATE TABLE x (x integer, l text, k integer[] UNIQUE, pk pair, "row" text, clashing integer CHECK (clashing > 0), c boolean, "new" text GENERATED ALWAYS AS (upper("row")) STORED, PRIMARY KEY (x, l));
+CREATE TABLE fk (pk integer PRIMARY KEY, x integer, l text, g text, held pair, "user" integer[], FOREIGN KEY (x, l) REFERENCES x);
+CREATE TABLE asked (x pair, fk integer PRIMARY KEY, d text, k integer, l text, FOREIGN KEY (k, l) REFERENCES x ON DELETE CASCADE);
+INSERT INTO x SELECT n, 'l' || n, ARRAY[n], format('(%s,t)', n)::pair, 'r' || n, n, n % 2 = 0 FROM generate_series(1, 6) n;
+INSERT INTO fk SELECT n, n, 'l' || n, 'g' || n, format('(%s,f)', n)::pair, ARRAY[n] FROM generate_series(1, 2) n;
+INSERT INTO asked SELECT format('(%s,)', n)::pair, n, 'd' || n, n, 'l' || n FROM generate_series(1, 4) n;
+CREATE FUNCTION told() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE '% % to %', TG_TABLE_NAME, OLD, NEW; RETURN NULL; END $$;
+CREATE TRIGGER x AFTER UPDATE ON x FOR EACH ROW WHEN (OLD.* IS DISTINCT FROM NEW.*) EXECUTE FUNCTION told();
+SELECT rowbranch.enable('x'), rowbranch.enable('fk'), rowbranch.enable('asked'), rowbranch.create_branch('m');
+ enable | enable | enable | create_branch 
+--------+--------+--------+---------------
+        |        |        | 
+(1 row)
+
+\echo == both sides write them
+== both sides write them
+UPDATE x SET "row" = 'of main' WHERE x IN (1, 2);
+NOTICE:  x (1,l1,{1},"(1,t)",r1,1,f,R1) to (1,l1,{1},"(1,t)","of main",1,f,"OF MAIN")
+NOTICE:  x (2,l2,{2},"(2,t)",r2,2,t,R2) to (2,l2,{2},"(2,t)","of main",2,t,"OF MAIN")
+INSERT INTO x VALUES (8, 'l8', '{8}', '(8,t)', 'r8', 8, true);
+SET rowbranch.branch = 'm';
+UPDATE x SET "row" = 'of m', c = NULL WHERE x.x IN (2, 3);
+NOTICE:  x (2,l2,{2},"(2,t)",r2,2,t,R2) to (2,l2,{2},"(2,t)","of m",2,,"OF M")
+NOTICE:  x (3,l3,{3},"(3,t)",r3,3,f,R3) to (3,l3,{3},"(3,t)","of m",3,,"OF M")
+INSERT INTO x VALUES (1, 'l1', '{1}', NULL, 'again', 1, true) ON CONFLICT (x, l) DO UPDATE SET pk = excluded.pk, clashing = x.clashing + 1 RETURNING x, clashing, x.*::text;
+NOTICE:  x (1,l1,{1},"(1,t)",r1,1,f,R1) to (1,l1,{1},,r1,2,f,R1)
+ x | clashing |           x           
+---+----------+-----------------------
+ 1 |        2 | (1,l1,{1},,r1,2,f,R1)
+(1 row)
+
+WITH merged AS (MERGE INTO asked USING fk ON asked.fk = fk.pk WHEN MATCHED AND fk.x = 1 THEN DELETE WHEN MATCHED THEN UPDATE SET d = fk.g RETURNING merge_action(), asked.fk, asked.d) SELECT * FROM merged ORDER BY fk;
+ merge_action | fk | d  
+--------------+----+----
+ DELETE       |  1 | d1
+ UPDATE       |  2 | g2
+(2 rows)
+
+DELETE FROM x WHERE x = 4;
+SELECT x.*::text FROM x ORDER BY x.x FOR UPDATE;
+                  x                  
+-------------------------------------
+ (1,l1,{1},,r1,2,f,R1)
+ (2,l2,{2},"(2,t)","of m",2,,"OF M")
+ (3,l3,{3},"(3,t)","of m",3,,"OF M")
+ (5,l5,{5},"(5,t)",r5,5,f,R5)
+ (6,l6,{6},"(6,t)",r6,6,t,R6)
+(5 rows)
+
+SELECT asked.*::text FROM asked ORDER BY fk;
+       asked        
+--------------------
+ ("(2,)",2,g2,2,l2)
+ ("(3,)",3,d3,3,l3)
+(2 rows)
+
+\echo == the lists, a decision and the merge
+== the lists, a decision and the merge
+RESET rowbranch.branch;
+SELECT tbl, pk, op, new_row FROM rowbranch.diff('m') ORDER BY tbl::text, pk::text;
+  tbl  |         pk          |   op   |                                                         new_row                                                         
+-------+---------------------+--------+-------------------------------------------------------------------------------------------------------------------------
+ asked | {"fk": 1}           | delete | 
+ asked | {"fk": 2}           | update | {"d": "g2", "k": 2, "l": "l2", "x": {"x": 2, "rb_there": null}, "fk": 2}
+ asked | {"fk": 4}           | delete | 
+ x     | {"l": "l1", "x": 1} | update | {"c": false, "k": [1], "l": "l1", "x": 1, "pk": null, "new": "R1", "row": "r1", "clashing": 2}
+ x     | {"l": "l2", "x": 2} | update | {"c": null, "k": [2], "l": "l2", "x": 2, "pk": {"x": 2, "rb_there": true}, "new": "OF M", "row": "of m", "clashing": 2}
+ x     | {"l": "l3", "x": 3} | update | {"c": null, "k": [3], "l": "l3", "x": 3, "pk": {"x": 3, "rb_there": true}, "new": "OF M", "row": "of m", "clashing": 3}
+ x     | {"l": "l4", "x": 4} | delete | 
+(7 rows)
+
+SELECT tbl, pk, session_row, branch_row, columns FROM rowbranch.conflicts_from('m');
+ tbl |         pk          |                                                          session_row                                                          |                                                       branch_row                                                        | columns 
+-----+---------------------+-------------------------------------------------------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------+---------
+ x   | {"l": "l2", "x": 2} | {"c": true, "k": [2], "l": "l2", "x": 2, "pk": {"x": 2, "rb_there": true}, "new": "OF MAIN", "row": "of main", "clashing": 2} | {"c": null, "k": [2], "l": "l2", "x": 2, "pk": {"x": 2, "rb_there": true}, "new": "OF M", "row": "of m", "clashing": 2} | {row}
+(1 row)
+
+SELECT rowbranch.resolve('m', 'x', '{"x": 2, "l": "l2"}', 'mine');
+ resolve 
+---------
+ 
+(1 row)
+
+SELECT pk, columns FROM rowbranch.decided_from('m');
+         pk          | columns 
+---------------------+---------
+ {"l": "l2", "x": 2} | {row}
+(1 row)
+
+SELECT rowbranch.merge('m');
+ merge 
+-------
+     7
+(1 row)
+
+SELECT x.*::text FROM x ORDER BY x.x;
+                     x                     
+-------------------------------------------
+ (1,l1,{1},,"of main",2,f,"OF MAIN")
+ (2,l2,{2},"(2,t)","of main",2,,"OF MAIN")
+ (3,l3,{3},"(3,t)","of m",3,,"OF M")
+ (5,l5,{5},"(5,t)",r5,5,f,R5)
+ (6,l6,{6},"(6,t)",r6,6,t,R6)
+ (8,l8,{8},"(8,t)",r8,8,t,R8)
+(6 rows)
+
+SELECT asked.*::text FROM asked ORDER BY fk;
+       asked        
+--------------------
+ ("(2,)",2,g2,2,l2)
+ ("(3,)",3,d3,3,l3)
+(2 rows)
+
+\echo == children that stop a decision
+== children that stop a decision
+CREATE TABLE gone (x integer PRIMARY KEY, is_shown text);
+CREATE TABLE "old" (place integer, is_told integer, shown integer REFERENCES gone, PRIMARY KEY (place, is_told));
+INSERT INTO gone VALUES (1, 'made');
+SELECT rowbranch.enable('gone'), rowbranch.enable('"old"');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+SET rowbranch.branch = 'm';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          0
+(1 row)
+
+DELETE FROM gone;
+RESET rowbranch.branch;
+UPDATE gone SET is_shown = 'of main';
+INSERT INTO "old" VALUES (3, 1, 1), (2, 7, 1);
+SELECT rowbranch.resolve('m', 'gone', '{"x": 1}', 'theirs');
+ERROR:  update or delete on table "gone" violates foreign key constraint "old_shown_fkey" on table "old"
+DETAIL:  "m" deleted a row of "gone" that rows of "old" on "main" reference: {"place": 2, "is_told": 7}, {"place": 3, "is_told": 1}.
+HINT:  In a session on "main", delete them or let them reference another row, and decide this row again. One that is in conflict itself can be decided first, and 'undecided' takes a 'mine' about one back. With 'mine' the row of "gone" stays.
+DELETE FROM "old";
+SELECT rowbranch.resolve('m', 'gone', '{"x": 1}', 'theirs');
+ resolve 
+---------
+ 
+(1 row)
+
+\echo == children and a unique value that stop a merge
+== children and a unique value that stop a merge
+SET rowbranch.branch = 'm';
+DELETE FROM x WHERE x = 6;
+UPDATE x SET k = '{70}' WHERE x = 5;
+NOTICE:  x (5,l5,{5},"(5,t)",r5,5,f,R5) to (5,l5,{70},"(5,t)",r5,5,f,R5)
+RESET rowbranch.branch;
+INSERT INTO fk VALUES (6, 6, 'l6', 'g6', '(6,t)', '{6}');
+SELECT rowbranch.merge('m');
+ERROR:  update or delete on table "x" violates foreign key constraint "fk_x_l_fkey" on table "fk"
+DETAIL:  On "main", 1 row(s) of "fk" reference a row of "x" that "m" deleted or whose key it changed:
+{"pk": 6}: (x, l)=(6, l6)
+HINT:  Branch "m" deleted that row of "x" or changed its key. In a session on "main", delete the rows of "fk" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+DELETE FROM fk WHERE pk = 6;
+INSERT INTO x VALUES (7, 'l7', '{70}', '(7,t)', 'r7', 7, true);
+SELECT rowbranch.merge('m');
+ERROR:  duplicate key value violates unique constraint "x_k_key"
+DETAIL:  Key (k)=({70}) already exists.
+HINT:  A row that "m" inserted or changed and a row of "main" would both hold that value. Delete or change one of the two in a session on the branch it is on, and merge again.
+SET rowbranch.branch = 'm';
+SELECT rowbranch.merge_from('main');
+ERROR:  duplicate key value violates unique constraint "x_k_key"
+DETAIL:  Key (k)=({70}) already exists.
+HINT:  A row that "m" inserted or changed and a row of "main" would both hold that value. Delete or change one of the two in a session on the branch it is on, and merge again.
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('m'), rowbranch.disable('asked'), rowbranch.disable('fk'), rowbranch.disable('x'), rowbranch.disable('"old"'), rowbranch.disable('gone');
+ drop_branch | disable | disable | disable | disable | disable 
+-------------+---------+---------+---------+---------+---------
+             |         |         |         |         | 
+(1 row)
+
+SET client_min_messages = warning;
+DROP SCHEMA l CASCADE;
