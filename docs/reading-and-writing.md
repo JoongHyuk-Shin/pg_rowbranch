@@ -52,7 +52,7 @@ The limits of each are in the sections below.
 
 - `WHERE CURRENT OF`
 - `TABLESAMPLE`
-- A read of a system column of an enabled table, such as `ctid`, `xmin` or `tableoid`. `postgres_fdw` reads `ctid` for an `UPDATE` or `DELETE` that it does not send whole
+- A read of a system column of an enabled table, such as `ctid`, `xmin` or `tableoid`, also in `RETURNING`. To ask whether an `INSERT ... ON CONFLICT` inserted the row, write `RETURNING old.id IS NULL` with a column of the key, in place of `(xmax = 0)`. `postgres_fdw` reads `ctid` for an `UPDATE` or `DELETE` that it does not send whole
 - `COPY FROM` into a table with an `INSERT` rule, where the rule would run for the session
 - A read, an `UPDATE` or a `DELETE` of a table through its inheritance parent, where the child is enabled
 - An `INSERT` or a `COPY` through a partitioned table that gives a row to an enabled partition

@@ -353,6 +353,7 @@ INSERT INTO made (v) VALUES (40) RETURNING *;
 INSERT INTO made AS rb_checked (v) VALUES (70) ON CONFLICT (id) DO UPDATE SET id = DEFAULT;
 SELECT id, (SELECT m.tableoid::regclass) FROM made m ORDER BY id;
 SELECT m.id, inner_row.c FROM made m, LATERAL (SELECT m.ctid AS c) inner_row ORDER BY id;
+INSERT INTO made (v) VALUES (41) ON CONFLICT (id) DO UPDATE SET v = excluded.v RETURNING (xmax = 0) AS is_new;
 INSERT INTO made (id, v) OVERRIDING SYSTEM VALUE VALUES (2, 60) RETURNING new.v AS new_v, old.v AS old_v, old.twice AS old_twice, old IS NULL AS old_is_null;
 SELECT * FROM made ORDER BY id;
 RESET rowbranch.branch;

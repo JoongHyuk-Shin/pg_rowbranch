@@ -4553,7 +4553,9 @@ BEGIN
     in_function take_from_source '        holds_rows := rowbranch.has_rows_of(storage.layer, taker.layer);' '        PERFORM set_config('"'"'rowbranch.branch'"'"', '"'"'main'"'"', true);
         holds_rows := rowbranch.has_rows_of(storage.layer, taker.layer);' ;;
   policies_that_read_a_system_column_guessed)
-    OLD='	if (names_system_column(question, 1))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	if (system_column_named(question, 1) != InvalidAttrNumber)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  system_columns_of_a_written_table_let_through)
+    OLD='	refuse_a_system_column(write, write->resultRelation);' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   policies_with_a_subquery_not_locked_and_expanded)
     OLD='statement->hasSubLinks |= question->hasSubLinks;' NEW='(void) statement;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   tables_of_a_policy_not_locked)

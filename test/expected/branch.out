@@ -141,7 +141,7 @@ EXECUTE by_id(3);
 (1 row)
 
 SELECT tableoid FROM item;
-ERROR:  a system column of "item" cannot be read on a branch
+ERROR:  system column "tableoid" of "item" cannot be read on a branch
 MERGE INTO item USING tag ON item.id = tag.item_id WHEN MATCHED THEN UPDATE SET id = 0;
 ERROR:  a key of "item" cannot be updated from a session on branch "feature" by INSERT ... ON CONFLICT or MERGE
 SELECT qty FROM item WHERE id = 3 FOR UPDATE;
@@ -905,9 +905,11 @@ INSERT INTO made (v) VALUES (40) RETURNING *;
 
 INSERT INTO made AS rb_checked (v) VALUES (70) ON CONFLICT (id) DO UPDATE SET id = DEFAULT;
 SELECT id, (SELECT m.tableoid::regclass) FROM made m ORDER BY id;
-ERROR:  a system column of "made" cannot be read on a branch
+ERROR:  system column "tableoid" of "made" cannot be read on a branch
 SELECT m.id, inner_row.c FROM made m, LATERAL (SELECT m.ctid AS c) inner_row ORDER BY id;
-ERROR:  a system column of "made" cannot be read on a branch
+ERROR:  system column "ctid" of "made" cannot be read on a branch
+INSERT INTO made (v) VALUES (41) ON CONFLICT (id) DO UPDATE SET v = excluded.v RETURNING (xmax = 0) AS is_new;
+ERROR:  system column "xmax" of "made" cannot be read on a branch
 INSERT INTO made (id, v) OVERRIDING SYSTEM VALUE VALUES (2, 60) RETURNING new.v AS new_v, old.v AS old_v, old.twice AS old_twice, old IS NULL AS old_is_null;
  new_v | old_v | old_twice | old_is_null 
 -------+-------+-----------+-------------

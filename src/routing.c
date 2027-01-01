@@ -208,6 +208,7 @@ typedef struct SystemColumnSearch
 {
 	Index		range_table_index;
 	int			sublevels_up;
+	AttrNumber	found;
 } SystemColumnSearch;
 
 typedef struct TemplateKey
@@ -485,7 +486,8 @@ static bool refuse_unpermitted_write_walker(Node *node, void *context);
 static bool is_closed_to_the_user(Query *query, RangeTblEntry *reference);
 static Snapshot snapshot_of_the_branch_list(void);
 static bool own_text_walker(Node *node, void *context);
-static bool names_system_column(Query *query, Index range_table_index);
+static void refuse_a_system_column(Query *query, Index range_table_index);
+static AttrNumber system_column_named(Query *query, Index range_table_index);
 static bool system_column_walker(Node *node, void *context_pointer);
 static bool keeps_sql_function_whole(Oid function_oid);
 static void refuse_what_is_not_routed(QueryDesc *query_desc, int eflags);
@@ -890,7 +892,7 @@ question_to_the_policies(const char *asked, Oid table_oid, Oid asking_role)
 	table = table_open(table_oid, AccessShareLock);
 	question->jointree = makeFromExpr(NIL, expand_generated_columns_in_expr((Node *) conditions, table, 1));
 	table_close(table, NoLock);
-	if (names_system_column(question, 1))
+	if (system_column_named(question, 1) != InvalidAttrNumber)
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 				 errmsg("a row-level security policy of \"%s\" that reads a system column cannot be applied to the rows of a branch", get_rel_name(table_oid))));
@@ -1863,6 +1865,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	target = rt_fetch(write->resultRelation, write->rtable);
 	if (target->rtekind != RTE_RELATION || !rowbranch_is_enabled_table(target->relid))
 		return write;
+	refuse_a_system_column(write, write->resultRelation);
 	table = table_open(target->relid, NoLock);
 	leave_keys_where_none_can_move(write, table);
 	if (!is_routable_write(write, table))
@@ -2128,8 +2131,6 @@ is_refused_to_move_keys(Relation table)
 static bool
 is_routable_write(Query *write, Relation table)
 {
-	if (names_system_column(write, write->resultRelation))
-		return false;
 	switch (write->commandType)
 	{
 		case CMD_INSERT:
@@ -4266,10 +4267,7 @@ is_read_of_enabled_table(Query *query, Index range_table_index, RouteContext *co
 		range_table_index == query->resultRelation || !rowbranch_is_enabled_table(reference->relid) ||
 		is_marked(reference, GIVER_ARM_MARK) || list_member_ptr(context->permission_holders, reference))
 		return false;
-	if (names_system_column(query, range_table_index))
-		ereport(ERROR,
-				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-				 errmsg("a system column of \"%s\" cannot be read on a branch", get_rel_name(reference->relid))));
+	refuse_a_system_column(query, range_table_index);
 	if (reference->tablesample != NULL)
 		ereport(ERROR,
 				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -4708,12 +4706,25 @@ rowbranch_owner_of_relation(Oid relation_oid)
 	return owner;
 }
 
-static bool
-names_system_column(Query *query, Index range_table_index)
+static void
+refuse_a_system_column(Query *query, Index range_table_index)
 {
-	SystemColumnSearch search = {.range_table_index = range_table_index,.sublevels_up = 0};
+	Oid			table_oid = rt_fetch(range_table_index, query->rtable)->relid;
+	AttrNumber	named = system_column_named(query, range_table_index);
 
-	return query_tree_walker(query, system_column_walker, &search, 0);
+	if (named != InvalidAttrNumber)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("system column \"%s\" of \"%s\" cannot be read on a branch", get_attname(table_oid, named, false), get_rel_name(table_oid))));
+}
+
+static AttrNumber
+system_column_named(Query *query, Index range_table_index)
+{
+	SystemColumnSearch search = {.range_table_index = range_table_index};
+
+	query_tree_walker(query, system_column_walker, &search, 0);
+	return search.found;
 }
 
 static bool
@@ -4727,7 +4738,10 @@ system_column_walker(Node *node, void *context_pointer)
 	{
 		Var		   *var = (Var *) node;
 
-		return var->varlevelsup == search->sublevels_up && var->varno == search->range_table_index && var->varattno < 0;
+		if (var->varlevelsup != search->sublevels_up || var->varno != search->range_table_index || var->varattno >= 0)
+			return false;
+		search->found = var->varattno;
+		return true;
 	}
 	if (IsA(node, Query))
 	{
