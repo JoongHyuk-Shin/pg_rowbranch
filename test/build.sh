@@ -3418,9 +3418,6 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='event->old_row == NULL ? CMD_INSERT : event->new_row == NULL ? CMD_DELETE : CMD_UPDATE;
 	TransitionCaptureState' NEW='event->old_row == NULL ? CMD_INSERT : CMD_UPDATE;
 	TransitionCaptureState' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
-  outer_join_of_the_source_left_to_the_first_claim)
-    OLD='			source->jointype = JOIN_INNER;
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   changed_row_compared_with_itself)
     OLD='rb_inherited.rb_in AND NOT (%10$s) AND' NEW='rb_inherited.rb_in AND' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   copies_of_a_dropped_column_left_until_later)
@@ -4979,6 +4976,11 @@ BEGIN
   keys_of_rows_without_a_source_not_taken_by_a_merge)
     OLD='		take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_NOT_MATCHED_BY_SOURCE], written, estate);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_with_a_source_locked_as_without_one)
+    OLD='	leave_own_rows_with_a_source(given_rows_of(castNode(Query, claim->ctequery)), is_without_source);' NEW='	(void) leave_own_rows_with_a_source;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_with_a_source_left_to_the_first_claim)
+    OLD='	reach->jointree = makeFromExpr(list_make1(with_source), reaches_every_row ? NULL : (Node *) make_orclause(conditions));' NEW='	reach->jointree = makeFromExpr(list_make1(with_source),
+								   make_and_qual(copyObject((Node *) is_without_source), reaches_every_row ? NULL : (Node *) make_orclause(conditions)));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_not_taken_by_a_merge_that_adds)
     OLD='	if (writer->operation == CMD_MERGE)
 	{

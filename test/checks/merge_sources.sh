@@ -153,6 +153,15 @@ for merged in "(values (1, 5)) s (id, n) on t.id = s.id when matched then update
   q -c "delete from plain.t" -c "insert into plain.t select g, g from generate_series(1, 5) g" -c "set rowbranch.branch = 'b'" -c "delete from branched.t" -c "insert into branched.t select g, g from generate_series(1, 5) g"
   beside "delete from t where id = 4" "merge into t using $merged $answers"
 done
+q -c "create function branched.another() returns setof int language plpgsql stable as 'begin return next nextval(''branched.asked'') % 5 + 1; end'" \
+  -c "select rowbranch.create_branch('c')" > /dev/null
+left=$(q -c "set rowbranch.branch = 'c'" \
+  -c "merge into branched.t using branched.another() s (id) on t.id = s.id when matched then do nothing when not matched by source then delete" \
+  -c "select count(*) from branched.t")
+if [ "$left" != 1 ]; then
+  echo "merge_sources: a merge that deletes every inherited row without a source left $left rows, its source had one"
+  wrong=$((wrong + 1))
+fi
 dropdb "$db"
 echo "merge_sources: a statement that waits for another session of its branch answers as on a plain table: wrong=$wrong"
 if [ "$wrong" = 0 ]; then echo "merge_sources: PASS"; else echo "merge_sources: FAIL"; exit 1; fi

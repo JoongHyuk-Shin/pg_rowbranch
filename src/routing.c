@@ -376,7 +376,9 @@ static Query *reach_of(Query *write);
 static bool read_again_walker(Node *node, void *context);
 static void claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, Query *write, Relation table,
 											 bool leaves_own_rows, RouteContext *context);
+static void leave_own_rows_with_a_source(Query *claimed_rows, NullTest *is_without_source);
 static void leave_own_rows_no_action_changes(Query *claimed_rows, Query *merge);
+static void leave_own_rows_unless(Query *claimed_rows, CaseExpr *changed);
 static bool raise_cte_levels_walker(Node *node, void *context_pointer);
 static void count_reference(List *with_queries, const char *name);
 static void take_rows_in_key_order(Query *claimed_rows, Relation table, Index target_index);
@@ -2510,8 +2512,15 @@ claim_of_rows_without_source(Query *merge, Relation table, bool reach_can_be_rea
 {
 	Query	   *reach = makeNode(Query);
 	RangeTblRef *target = makeNode(RangeTblRef);
+	JoinExpr   *with_source = makeNode(JoinExpr);
+	RangeTblEntry *joined = makeNode(RangeTblEntry);
+	NullTest   *is_without_source = makeNode(NullTest);
+	Node	   *source = linitial(merge->jointree->fromlist);
+	Index		source_index = IsA(source, JoinExpr) ? ((JoinExpr *) source)->rtindex : castNode(RangeTblRef, source)->rtindex;
 	List	   *conditions = NIL;
 	bool		reaches_every_row = false;
+	Var		   *source_row;
+	CommonTableExpr *claim;
 
 	foreach_node(MergeAction, action, merge->mergeActionList)
 	{
@@ -2523,21 +2532,42 @@ claim_of_rows_without_source(Query *merge, Relation table, bool reach_can_be_rea
 	}
 	if (conditions == NIL)
 		return NULL;
+	joined->rtekind = RTE_JOIN;
+	joined->jointype = with_source->jointype = JOIN_LEFT;
+	joined->eref = makeAlias("rb_with_source", NIL);
+	joined->inFromCl = true;
 	memcpy(reach, merge, sizeof(Query));
 	reach->commandType = CMD_SELECT;
-	reach->rtable = NIL;
-	foreach_node(RangeTblEntry, source, merge->rtable)
-	{
-		if (source->rtekind == RTE_JOIN)
-		{
-			source = copyObject(source);
-			source->jointype = JOIN_INNER;
-		}
-		reach->rtable = lappend(reach->rtable, source);
-	}
+	reach->rtable = lappend(list_copy(merge->rtable), joined);
 	target->rtindex = merge->resultRelation;
-	reach->jointree = makeFromExpr(list_make1(target), reaches_every_row ? NULL : (Node *) make_orclause(conditions));
-	return claim_of(reach, table, reach_can_be_read, true, context);
+	with_source->larg = (Node *) target;
+	with_source->rarg = source;
+	with_source->quals = merge->mergeJoinCondition;
+	with_source->rtindex = list_length(reach->rtable);
+	source_row = makeWholeRowVar(rt_fetch(source_index, merge->rtable), source_index, 0, false);
+	source_row->varnullingrels = bms_make_singleton(with_source->rtindex);
+	is_without_source->arg = (Expr *) source_row;
+	is_without_source->nulltesttype = IS_NULL;
+	is_without_source->location = -1;
+	reach->jointree = makeFromExpr(list_make1(with_source), reaches_every_row ? NULL : (Node *) make_orclause(conditions));
+	claim = claim_of(reach, table, reach_can_be_read, true, context);
+	leave_own_rows_with_a_source(given_rows_of(castNode(Query, claim->ctequery)), is_without_source);
+	return claim;
+}
+
+static void
+leave_own_rows_with_a_source(Query *claimed_rows, NullTest *is_without_source)
+{
+	CaseExpr   *changed = makeNode(CaseExpr);
+	CaseWhen   *when_without = makeNode(CaseWhen);
+
+	if (IsA(list_nth_node(TargetEntry, claimed_rows->targetList, LAYER_DEAD_ATTNO - 1)->expr, Const))
+		return;
+	when_without->expr = (Expr *) is_without_source;
+	when_without->result = (Expr *) makeBoolConst(true, false);
+	when_without->location = -1;
+	changed->args = list_make1(when_without);
+	leave_own_rows_unless(claimed_rows, changed);
 }
 
 static void
@@ -2565,14 +2595,8 @@ claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, 
 static void
 leave_own_rows_no_action_changes(Query *claimed_rows, Query *merge)
 {
-	TargetEntry *own_row = list_nth_node(TargetEntry, claimed_rows->targetList, LAYER_DEAD_ATTNO - 1);
 	CaseExpr   *changed = makeNode(CaseExpr);
-	CaseExpr   *claimed = makeNode(CaseExpr);
-	CaseWhen   *when_own = makeNode(CaseWhen);
 
-	changed->casetype = claimed->casetype = BOOLOID;
-	changed->location = claimed->location = when_own->location = -1;
-	changed->defresult = (Expr *) makeBoolConst(false, true);
 	foreach_node(MergeAction, action, merge->mergeActionList)
 	{
 		CaseWhen   *when_taken = makeNode(CaseWhen);
@@ -2584,6 +2608,19 @@ leave_own_rows_no_action_changes(Query *claimed_rows, Query *merge)
 		when_taken->location = -1;
 		changed->args = lappend(changed->args, when_taken);
 	}
+	leave_own_rows_unless(claimed_rows, changed);
+}
+
+static void
+leave_own_rows_unless(Query *claimed_rows, CaseExpr *changed)
+{
+	TargetEntry *own_row = list_nth_node(TargetEntry, claimed_rows->targetList, LAYER_DEAD_ATTNO - 1);
+	CaseExpr   *claimed = makeNode(CaseExpr);
+	CaseWhen   *when_own = makeNode(CaseWhen);
+
+	changed->casetype = claimed->casetype = BOOLOID;
+	changed->location = claimed->location = when_own->location = -1;
+	changed->defresult = (Expr *) makeBoolConst(false, true);
 	when_own->expr = own_row->expr;
 	when_own->result = (Expr *) changed;
 	claimed->args = list_make1(when_own);

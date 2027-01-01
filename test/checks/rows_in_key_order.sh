@@ -94,6 +94,8 @@ beside "update t set n = n + 1 where id = 161" "select 1" \
   "merge into t using (values (161, false), (162, true)) v (id, goes) on t.id = v.id when matched and not v.goes then do nothing when matched then delete returning t.id"
 beside "update t set n = n + 1 where id = 173" "select 1" \
   "merge into t using (values (171)) v (id) on t.id = v.id when matched and t.n > 9 then delete when not matched by source and t.id = 174 then delete returning t.id"
+beside "update t set n = n + 1 where id = 181" "select 1" \
+  "merge into t using (values (181)) v (id) on t.id = v.id when not matched by source and t.id in (181, 183) then update set n = t.n + 10 returning t.id, t.n"
 beside "delete from t where id = 152" "select 1" "insert into t values (152, 'taken') returning id"
 beside "delete from t where id = 155" "rollback" "insert into t values (155, 'not given up') returning id"
 beside "select id from t where id = 156 for update" "insert into t values (656, 'first')" "insert into t values (656, 'second'), (156, 'not given up')"
