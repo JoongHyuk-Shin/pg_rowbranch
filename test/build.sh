@@ -213,8 +213,8 @@ case "$mutation" in
   conflicts_of_any_target_routed)
     OLD='(write->onConflict != NULL && assigns_key(write->onConflict->onConflictSet, write->resultRelation, table))' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   small_layer_planned_at_its_size)
-    sed -i '/^\tget_relation_info_hook = plan_small_layer_as_ten_pages;$/d' src/routing.c
-    echo $((1 - $(grep -c 'get_relation_info_hook = plan_small_layer_as_ten_pages;' src/routing.c))) ;;
+    sed -i '/^\tget_relation_info_hook = plan_small_relation_as_ten_pages;$/d' src/routing.c
+    echo $((1 - $(grep -c 'get_relation_info_hook = plan_small_relation_as_ten_pages;' src/routing.c))) ;;
   given_rows_computed_again_for_the_write)
     sed -i 's/^\twrite->targetList = taken;$/\t(void) taken;/' src/routing.c
     grep -c '(void) taken;' src/routing.c ;;
@@ -5606,9 +5606,9 @@ BEGIN
   branch_from_before_the_enable_keeps_no_versions)
     in_function pins_read 'IS NOT false' "IS NOT false AND (b.is_tag OR EXISTS (SELECT 1 FROM rowbranch.enabled e JOIN pg_class c ON c.oid = e.history WHERE e.relid = tbl AND pg_visible_in_snapshot(c.xmin::text::xid8, p.snapshot)))" ;;
   empty_history_planned_as_empty)
-    OLD='	if (rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST && ' NEW='	if (!rowbranch_is_layer(relation_oid))
+    OLD='	if (rel->pages >= PAGES_PLANNED_AT_LEAST && ' NEW='	if (!rowbranch_is_layer(relation_oid))
 		return;
-	if (rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+	if (rel->pages >= PAGES_PLANNED_AT_LEAST && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_compared_whatever_their_columns)
     OLD='!are_of_one_row_type(one, other) && !is_laid_out_as(other, columns)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
   rows_of_two_row_types_never_compared)
@@ -7980,7 +7980,20 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_of_a_layer_told_for_one_key)
     OLD='	if (of_the_layer == NULL || names_one_key_of_a_layer(rel))' NEW='	if (of_the_layer == NULL || (names_one_key_of_a_layer(rel) && false))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   small_branch_not_planned_as_ten_pages)
-    OLD='	rows = Max(rows, rel->tuples * LAYER_PAGES_PLANNED_AT_LEAST / rel->pages);' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	rows = Max(rows, rel->tuples * PAGES_PLANNED_AT_LEAST / rel->pages);' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  small_table_planned_at_its_size)
+    OLD='	else if (!is_table_arm(root->simple_rte_array[rel->relid], &planned_pin))' NEW='	else if (!is_table_arm(root->simple_rte_array[rel->relid], &planned_pin) || true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  empty_table_planned_without_rows)
+    OLD='	else if (!asks_for_a_key_to_write(root))' NEW='	else if (!asks_for_a_key_to_write(root) || true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  small_table_read_expected_to_fill_ten_pages)
+    OLD='	else if (!asks_for_a_key_to_write(root))' NEW='	else if (!asks_for_a_key_to_write(root) && false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  small_table_read_planned_at_its_size)
+    OLD='		rel->pages = Max(rel->pages, PAGES_PLANNED_AT_LEAST);
+		return;' NEW='		return;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_to_change_expected_to_fill_ten_pages)
+    OLD='		if (is_claim_of_rows && (' NEW='		if (false && is_claim_of_rows && (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_an_upsert_meets_expected_as_few)
+    OLD='(writer->parent_root == NULL || writer->parent_root->parse->commandType != CMD_INSERT)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   values_of_every_branch_told_of_one)
     OLD='			read->tuples -= rel->tuples * ' NEW='			read->tuples -= 0 * ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;

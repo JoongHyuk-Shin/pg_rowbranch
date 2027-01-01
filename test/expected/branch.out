@@ -1381,6 +1381,108 @@ SELECT rowbranch.drop_branch('plans');
 (1 row)
 
 DROP FUNCTION lookups_in_the_layer(text);
+CREATE TABLE grown (id integer PRIMARY KEY, code integer UNIQUE, v integer);
+CREATE TABLE booked (room int4range, during daterange, PRIMARY KEY (room, during WITHOUT OVERLAPS));
+INSERT INTO grown VALUES (1, 1, 0), (2, 2, 0);
+SELECT rowbranch.enable('grown'), rowbranch.enable('booked');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+SELECT rowbranch.create_branch('kept_plans');
+ create_branch 
+---------------
+ 
+(1 row)
+
+VACUUM ANALYZE grown, booked;
+CREATE FUNCTION rows_expected_of_grown(statement text) RETURNS numeric LANGUAGE plpgsql AS $$
+DECLARE
+  plan jsonb;
+BEGIN
+  EXECUTE 'EXPLAIN (FORMAT JSON) ' || statement INTO plan;
+  RETURN (SELECT max((step ->> 'Plan Rows')::numeric) FROM jsonb_path_query(plan, 'strict $.** ? (@."Relation Name" == "grown")') AS step);
+END $$;
+SET rowbranch.branch = 'kept_plans';
+SELECT rows_expected_of_grown('SELECT * FROM grown') AS expected_of_a_read, rows_expected_of_grown('UPDATE grown SET v = 1 WHERE v < 5') AS expected_of_an_update;
+ expected_of_a_read | expected_of_an_update 
+--------------------+-----------------------
+                  2 |                     2
+(1 row)
+
+SET plan_cache_mode = force_generic_plan;
+PREPARE one_more (integer) AS INSERT INTO grown VALUES ($1, $1, 0);
+PREPARE one_more_or_met (integer) AS INSERT INTO grown VALUES ($1, 1, 0) ON CONFLICT (code) DO UPDATE SET v = grown.v + 1;
+PREPARE one_more_booked (integer) AS INSERT INTO booked VALUES (int4range($1, $1, '[]'), '[2026-01-01,2027-01-01)');
+PREPARE one_read (integer) AS SELECT v FROM grown WHERE id = $1;
+PREPARE one_more_booked_or_met (integer) AS INSERT INTO booked VALUES (int4range($1, $1, '[]'), '[2026-01-01,2027-01-01)') ON CONFLICT DO NOTHING;
+EXECUTE one_more(-1);
+EXECUTE one_read(1);
+ v 
+---
+ 0
+(1 row)
+
+EXECUTE one_more_or_met(-2);
+EXECUTE one_more_booked(1);
+EXECUTE one_more_booked_or_met(3);
+\! psql -X -q -c "INSERT INTO grown SELECT g, g, 0 FROM generate_series(10, 9999) g" -c "INSERT INTO booked SELECT int4range(g, g, '[]'), '[2026-01-01,2027-01-01)' FROM generate_series(10, 9999) g"
+CREATE FUNCTION rows_read_of(name) RETURNS bigint LANGUAGE sql AS 'SELECT seq_tup_read + idx_tup_fetch FROM pg_stat_xact_user_tables WHERE relname = $1';
+BEGIN;
+SELECT rows_read_of('grown') AS grown_before, rows_read_of('booked') AS booked_before \gset
+EXECUTE one_more(-3);
+SELECT rows_read_of('grown') - :grown_before < 100 AS an_insert_planned_on_a_small_table_looks_for_its_key;
+ an_insert_planned_on_a_small_table_looks_for_its_key 
+------------------------------------------------------
+ t
+(1 row)
+
+EXECUTE one_read(-3);
+ v 
+---
+ 0
+(1 row)
+
+SELECT rows_read_of('grown') - :grown_before < 100 AS a_read_planned_on_a_small_table_looks_for_its_key;
+ a_read_planned_on_a_small_table_looks_for_its_key 
+---------------------------------------------------
+ t
+(1 row)
+
+EXECUTE one_more_or_met(-4);
+SELECT rows_read_of('grown') - :grown_before < 100 AS an_upsert_looks_for_its_key;
+ an_upsert_looks_for_its_key 
+-----------------------------
+ t
+(1 row)
+
+EXECUTE one_more_booked(2);
+SELECT rows_read_of('booked') - :booked_before < 100 AS an_insert_planned_on_an_empty_table_looks_for_its_key;
+ an_insert_planned_on_an_empty_table_looks_for_its_key 
+-------------------------------------------------------
+ t
+(1 row)
+
+EXECUTE one_more_booked_or_met(4);
+SELECT rows_read_of('booked') - :booked_before < 100 AS an_upsert_planned_on_an_empty_table_looks_for_its_key;
+ an_upsert_planned_on_an_empty_table_looks_for_its_key 
+-------------------------------------------------------
+ t
+(1 row)
+
+ROLLBACK;
+DEALLOCATE ALL;
+RESET plan_cache_mode;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('kept_plans');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE grown, booked;
+DROP FUNCTION rows_read_of(name), rows_expected_of_grown(text);
 CREATE TABLE sought (id integer PRIMARY KEY, grp integer NOT NULL, v integer NOT NULL);
 INSERT INTO sought SELECT g, g % 10, 0 FROM generate_series(1, 200) g;
 CREATE INDEX sought_grp ON sought (grp);

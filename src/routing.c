@@ -89,7 +89,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define KEYS_MET_ALIAS "rb_key"
 #define POLICED_ALIAS "rb_policed "
 #define ONLY_INHERITED_ALIAS "rb_only_inherited "
-#define LAYER_PAGES_PLANNED_AT_LEAST 10
+#define PAGES_PLANNED_AT_LEAST 10
 #define FEWEST_ROWS_THAT_GO_BACK 100
 #define GIVEN_ALIAS "rb_given"
 #define MOVED_ALIAS "rb_moved"
@@ -496,7 +496,8 @@ static bool read_listed_branch(Snapshot snapshot, int64 *listed_pin, int32 *list
 static void refuse_writes_of_a_branch_inside_a_rewrite(PlannedStmt *statement);
 static void refuse_writes_of_a_branch_given(PlannedStmt *statement);
 static void refuse_write_on_a_tag(void);
-static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
+static bool asks_for_a_key_to_write(PlannerInfo *root);
+static void plan_small_relation_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
 static void run_with_the_statement_noted(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void finish_with_the_statement_noted(QueryDesc *query_desc);
 static RowbranchStatement statement_of(QueryDesc *query_desc, RowbranchStatement *caller);
@@ -594,7 +595,7 @@ rowbranch_install_routing(void)
 	previous_planner_hook = planner_hook;
 	planner_hook = route_planner;
 	previous_get_relation_info_hook = get_relation_info_hook;
-	get_relation_info_hook = plan_small_layer_as_ten_pages;
+	get_relation_info_hook = plan_small_relation_as_ten_pages;
 	previous_set_rel_pathlist_hook = set_rel_pathlist_hook;
 	set_rel_pathlist_hook = use_every_index_of_an_arm;
 	previous_needs_fmgr_hook = needs_fmgr_hook;
@@ -981,7 +982,7 @@ tell_the_share_of_one_layer(PlannerInfo *root, RangeTblEntry *entry, VariableSta
 	if (of_the_layer == NULL || names_one_key_of_a_layer(rel))
 		return;
 	rows = rowbranch_entries_counted_for_the_plan(entry->relid, DatumGetInt32(lsecond_node(Const, castNode(OpExpr, of_the_layer->clause)->args)->constvalue));
-	rows = Max(rows, rel->tuples * LAYER_PAGES_PLANNED_AT_LEAST / rel->pages);
+	rows = Max(rows, rel->tuples * PAGES_PLANNED_AT_LEAST / rel->pages);
 	counted = heap_copytuple(found->statsTuple);
 	((Form_pg_statistic) GETSTRUCT(counted))->stanullfrac = 1 - Min(1, rows / rel->tuples);
 	ReleaseSysCache(found->statsTuple);
@@ -1308,7 +1309,7 @@ sort_a_layer_told_by_distance(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry 
 	if (distances == NIL || cheapest == NULL)
 		return;
 	counted = rowbranch_entries_counted_for_the_plan(entry->relid, DatumGetInt32(lsecond_node(Const, castNode(OpExpr, of_the_layer->clause)->args)->constvalue));
-	share_there = Min(1, counted * rel->pages / (rel->tuples * LAYER_PAGES_PLANNED_AT_LEAST));
+	share_there = Min(1, counted * rel->pages / (rel->tuples * PAGES_PLANNED_AT_LEAST));
 	foreach_ptr(Path, path, distances)
 		path->startup_cost += (path->total_cost - path->startup_cost) / Max(1, path->rows * share_there);
 	foreach_ptr(List, order, orders)
@@ -4988,27 +4989,51 @@ read_listed_branch(Snapshot snapshot, int64 *listed_pin, int32 *listed_layer, bo
 	return is_listed;
 }
 
-static void
-plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel)
+static bool
+asks_for_a_key_to_write(PlannerInfo *root)
 {
+	for (PlannerInfo *writer = root->parent_root; writer != NULL; writer = writer->parent_root)
+	{
+		Query	   *write = writer->parse;
+		bool		is_claim_of_rows = write->resultRelation != 0 && is_marked_as_a_claim(rt_fetch(write->resultRelation, write->rtable));
+
+		if (is_claim_of_rows && (writer->parent_root == NULL || writer->parent_root->parse->commandType != CMD_INSERT))
+			return false;
+		if (write->commandType != CMD_SELECT)
+			return true;
+	}
+	return false;
+}
+
+static void
+plan_small_relation_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel)
+{
+	int64		planned_pin;
+
 	if (previous_get_relation_info_hook)
 		previous_get_relation_info_hook(root, relation_oid, inhparent, rel);
-	if (get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))
+	if (get_rel_namespace(relation_oid) == get_namespace_oid("rowbranch_storage", true))
+		rowbranch_leave_copies_for_writes_out(rel, relation_oid);
+	else if (!is_table_arm(root->simple_rte_array[rel->relid], &planned_pin))
 		return;
-	rowbranch_leave_copies_for_writes_out(rel, relation_oid);
-	if (rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST && rel->tuples >= MaxHeapTuplesPerPage * LAYER_PAGES_PLANNED_AT_LEAST)
+	else if (!asks_for_a_key_to_write(root))
+	{
+		rel->pages = Max(rel->pages, PAGES_PLANNED_AT_LEAST);
 		return;
-	if (rel->pages > 0 && rel->pages < LAYER_PAGES_PLANNED_AT_LEAST && rel->tuples > 0)
-		rel->tuples = rint(rel->tuples * LAYER_PAGES_PLANNED_AT_LEAST / rel->pages);
+	}
+	if (rel->pages >= PAGES_PLANNED_AT_LEAST && rel->tuples >= MaxHeapTuplesPerPage * PAGES_PLANNED_AT_LEAST)
+		return;
+	if (rel->pages > 0 && rel->pages < PAGES_PLANNED_AT_LEAST && rel->tuples > 0)
+		rel->tuples = rint(rel->tuples * PAGES_PLANNED_AT_LEAST / rel->pages);
 	else
 	{
-		Relation	layer = table_open(relation_oid, NoLock);
-		int32		row_bytes = get_rel_data_width(layer, rel->attr_widths - rel->min_attr) + MAXALIGN(SizeofHeapTupleHeader) + sizeof(ItemIdData);
+		Relation	relation = table_open(relation_oid, NoLock);
+		int32		row_bytes = get_rel_data_width(relation, rel->attr_widths - rel->min_attr) + MAXALIGN(SizeofHeapTupleHeader) + sizeof(ItemIdData);
 
-		rel->tuples = Max(rel->tuples, rint((double) (BLCKSZ - SizeOfPageHeaderData) / row_bytes * LAYER_PAGES_PLANNED_AT_LEAST));
-		table_close(layer, NoLock);
+		rel->tuples = Max(rel->tuples, rint((double) (BLCKSZ - SizeOfPageHeaderData) / row_bytes * PAGES_PLANNED_AT_LEAST));
+		table_close(relation, NoLock);
 	}
-	rel->pages = Max(rel->pages, LAYER_PAGES_PLANNED_AT_LEAST);
+	rel->pages = Max(rel->pages, PAGES_PLANNED_AT_LEAST);
 }
 
 bool
