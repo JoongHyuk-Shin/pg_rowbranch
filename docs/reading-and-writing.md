@@ -234,6 +234,8 @@ An `UPDATE`, `DELETE` or `MERGE` on a branch copies every inherited row of the t
 
 Statements that write the same rows wait for each other.
 
+An `UPDATE`, also as an action of a `MERGE`, that names a column of a unique index or of the primary key in `SET` locks its rows `FOR UPDATE` on a branch, also where the value stays as it was. Until its transaction ends, a `SELECT ... FOR KEY SHARE` of such a row and an `INSERT` that references it wait, and above `READ COMMITTED` they then raise `40001`. A plain table holds them back only where the value changes.
+
 Two statements that each write several rows, an `UPDATE`, a `DELETE`, a `MERGE` or an `INSERT ... ON CONFLICT`, do not deadlock with each other for the rows they share, with [the exceptions below](#the-order-in-which-rows-are-locked).
 
 ### A joined write that waited
