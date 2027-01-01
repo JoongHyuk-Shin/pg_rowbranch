@@ -500,6 +500,8 @@ write_as_stated(PlanState *write)
 	rowbranch_statement.writer = writer_that_reads_it;
 	rowbranch_statement.command = command_that_reads_it;
 	write->state->es_output_cid = command_of_the_caller;
+	if (TupIsNull(row))
+		rowbranch_refuse_rows_left_on_no_branch(castNode(ModifyTableState, write));
 	return row;
 }
 

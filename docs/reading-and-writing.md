@@ -31,6 +31,8 @@ A branch made before a table was enabled reads the table with the rows `main` ha
 
 `drop_branch` waits for a transaction that has written on the branch.
 
+A statement that writes a row after its own `BEFORE` trigger, or a function it calls, has dropped the branch raises `27000`, and the branch stays as it was. An `AFTER` trigger can drop it.
+
 `drop_branch` and `drop_tag` do not wait for a transaction that only reads the branch or the tag. Its next statement there raises `RB404`, in `REPEATABLE READ` and `SERIALIZABLE` too. A cursor that is open reads on to its end.
 
 `diff`, `merge`, `merge_from` and `drop_branch` look at every enabled table for rows of the branch. They wait for a transaction with an open `ALTER TABLE` of any of them, and take longer the more there are.

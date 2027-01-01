@@ -235,6 +235,7 @@ extern void rowbranch_change_behind_the_gate(void (*change) (Oid table_oid), Oid
 extern uint64 rowbranch_rows_kept_so_far(void);
 extern void rowbranch_refuse_write_of_a_branch_given(const char *branch);
 extern void rowbranch_drop_rows_kept_after(uint64 number);
+extern bool rowbranch_has_a_row_of(Relation layer, int32 layer_id);
 extern bool rowbranch_is_in_a_merge_or_a_resolve(void);
 extern Datum rowbranch_call_as_the_owner_of_the_schema(char *function_name, int argument_count, Oid *argument_types, Datum *arguments);
 extern void rowbranch_install_routing(void);
@@ -316,6 +317,7 @@ extern void rowbranch_ask_unique_indexes_at_once(UniqueIndexesAskedLate *late);
 extern void rowbranch_leave_unique_indexes_to_the_end(UniqueIndexesAskedLate *late);
 extern void rowbranch_ask_unique_indexes_again(UniqueIndexesAskedLate *late);
 extern void rowbranch_ask_no_check(ModifyTableState *writer);
+extern void rowbranch_refuse_rows_left_on_no_branch(ModifyTableState *writer);
 extern int	rowbranch_commands_stated(ModifyTableState *writer);
 extern TriggerData *rowbranch_fired_for_a_row(FunctionCallInfo fcinfo, const char *function_name, bool is_before);
 extern bool rowbranch_fires_in_the_session(Trigger *trigger);

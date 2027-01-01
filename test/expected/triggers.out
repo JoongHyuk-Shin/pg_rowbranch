@@ -2192,6 +2192,41 @@ SELECT current_setting('rowbranch.branch') AS branch, count(*) FILTER (WHERE nam
 (1 row)
 
 RESET rowbranch.branch;
+\echo == a branch dropped inside the statement that goes on writing it
+== a branch dropped inside the statement that goes on writing it
+DROP TRIGGER drop_visited ON visit;
+SELECT rowbranch.create_branch('visited');
+ create_branch 
+---------------
+ 
+(1 row)
+
+CREATE FUNCTION goes_after(id integer) RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+    IF id = 3 THEN
+        PERFORM set_config('rowbranch.branch', 'main', false), rowbranch.drop_branch('visited');
+    END IF;
+    RETURN true;
+END
+$$;
+SET rowbranch.branch = 'visited';
+INSERT INTO visit SELECT id FROM generate_series(1, 3) AS id WHERE goes_after(id);
+ERROR:  branch "visited" was dropped by an operation triggered by the current command
+WITH written AS (INSERT INTO visit VALUES (4)) SELECT goes_after(3);
+ERROR:  branch "visited" was dropped by an operation triggered by the current command
+SELECT count(*) AS rows_of_it FROM visit;
+ rows_of_it 
+------------
+          0
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('visited');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 DROP TABLE visit;
-DROP FUNCTION drop_visited();
+DROP FUNCTION drop_visited(), goes_after(integer);
 \set VERBOSITY default

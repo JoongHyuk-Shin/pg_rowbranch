@@ -914,6 +914,24 @@ SET rowbranch.branch = 'visited';
 DO $$ BEGIN EXECUTE 'EXPLAIN (ANALYZE) INSERT INTO visit VALUES (1)'; END $$;
 SELECT current_setting('rowbranch.branch') AS branch, count(*) FILTER (WHERE name = 'visited') AS left_of_it FROM rowbranch.branches();
 RESET rowbranch.branch;
+
+\echo == a branch dropped inside the statement that goes on writing it
+DROP TRIGGER drop_visited ON visit;
+SELECT rowbranch.create_branch('visited');
+CREATE FUNCTION goes_after(id integer) RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+    IF id = 3 THEN
+        PERFORM set_config('rowbranch.branch', 'main', false), rowbranch.drop_branch('visited');
+    END IF;
+    RETURN true;
+END
+$$;
+SET rowbranch.branch = 'visited';
+INSERT INTO visit SELECT id FROM generate_series(1, 3) AS id WHERE goes_after(id);
+WITH written AS (INSERT INTO visit VALUES (4)) SELECT goes_after(3);
+SELECT count(*) AS rows_of_it FROM visit;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('visited');
 DROP TABLE visit;
-DROP FUNCTION drop_visited();
+DROP FUNCTION drop_visited(), goes_after(integer);
 \set VERBOSITY default

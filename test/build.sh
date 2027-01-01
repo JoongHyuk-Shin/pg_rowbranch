@@ -7328,6 +7328,12 @@ BEGIN
     OLD='index->rd_index->indisexclusion ? index->rd_index->indimmediate :' NEW='index->rd_index->indisexclusion ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
   rows_a_merge_did_not_write_unsaid)
     OLD='if (way_on != NULL && rows_were_not_written)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  rows_left_on_no_branch_by_a_write)
+    OLD='if (TupIsNull(row))
+		rowbranch_refuse_rows_left_on_no_branch(' NEW='if (false)
+		rowbranch_refuse_rows_left_on_no_branch(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
+  last_row_left_on_no_branch_unseen)
+    OLD='index_by_layer_of(layer), true, SnapshotSelf,' NEW='index_by_layer_of(layer), true, GetActiveSnapshot(),' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

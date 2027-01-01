@@ -499,6 +499,20 @@ has_rows(Oid relation_oid, int32 layer_id, const RowbranchPin *died_after)
 	return is_found;
 }
 
+bool
+rowbranch_has_a_row_of(Relation layer, int32 layer_id)
+{
+	ScanKeyData in_the_layer;
+	SysScanDesc scan;
+	bool		is_found;
+
+	ScanKeyInit(&in_the_layer, get_attnum(RelationGetRelid(layer), "rb_layer"), BTEqualStrategyNumber, F_INT4EQ, Int32GetDatum(layer_id));
+	scan = systable_beginscan(layer, index_by_layer_of(layer), true, SnapshotSelf, 1, &in_the_layer);
+	is_found = HeapTupleIsValid(systable_getnext(scan));
+	systable_endscan(scan);
+	return is_found;
+}
+
 static bool
 finds_a_row(Relation relation, Snapshot snapshot, Oid index_by_layer, ScanKey in_the_layer, const RowbranchPin *died_after)
 {

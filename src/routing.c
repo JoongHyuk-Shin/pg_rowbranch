@@ -1466,7 +1466,7 @@ branch_lock_holder_of(Oid lock_oid, LOCKMODE mode)
 	holder->rellockmode = mode;
 	holder->inh = false;
 	holder->inFromCl = false;
-	holder->eref = makeAlias(BRANCH_LOCK_MARK, NIL);
+	holder->eref = makeAlias(BRANCH_LOCK_MARK, list_make2(makeString(get_rel_name(lock_oid)), makeString(pstrdup(session_branch))));
 	return holder;
 }
 
@@ -4345,6 +4345,23 @@ rowbranch_ask_no_check(ModifyTableState *writer)
 
 	if (constraints != NULL && constraints->num_check > 0)
 		written->ri_CheckConstraintExprs = MemoryContextAllocZero(writer->ps.state->es_query_cxt, constraints->num_check * sizeof(ExprState *));
+}
+
+void
+rowbranch_refuse_rows_left_on_no_branch(ModifyTableState *writer)
+{
+	Relation	layer = writer->resultRelInfo->ri_RelationDesc;
+
+	foreach_node(RangeTblEntry, holder, writer->ps.state->es_range_table)
+	{
+		if (is_marked(holder, BRANCH_LOCK_MARK) && !SearchSysCacheExists1(RELOID, ObjectIdGetDatum(holder->relid)) &&
+			rowbranch_has_a_row_of(layer, atoi(strVal(linitial(holder->eref->colnames)) + strlen("branch_"))))
+			ereport(ERROR,
+					(errcode(ERRCODE_TRIGGERED_DATA_CHANGE_VIOLATION),
+					 errmsg("branch \"%s\" was dropped by an operation triggered by the current command", strVal(lsecond(holder->eref->colnames))),
+					 errdetail("The rows that the command writes to \"%s\" after that would be on no branch.", get_rel_name(rowbranch_table_of_the_layer(layer))),
+					 errhint("Drop the branch after the command, or in an AFTER trigger.")));
+	}
 }
 
 int
