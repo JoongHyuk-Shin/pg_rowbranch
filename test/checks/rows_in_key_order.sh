@@ -90,12 +90,20 @@ beside "update t set n = n + 1 where id = 111" "select 1" "merge into t using (v
 beside "update t set n = n + 1 where id = 121" "select 1" \
   "merge into t using (values (121, false), (122, true)) v (id, changes) on t.id = v.id when matched and v.changes then update set n = t.n + 10 returning t.id, t.n"
 one_then_next 131 132 "merge into t using (values (131, false), (131, true), (131, false), (132, true)) v (id, changes) on t.id = v.id when matched and v.changes then update set n = t.n + 10 returning t.id, t.n"
+beside "update t set n = n + 1 where id = 161" "select 1" \
+  "merge into t using (values (161, false), (162, true)) v (id, goes) on t.id = v.id when matched and not v.goes then do nothing when matched then delete returning t.id"
+beside "update t set n = n + 1 where id = 173" "select 1" \
+  "merge into t using (values (171)) v (id) on t.id = v.id when matched and t.n > 9 then delete when not matched by source and t.id = 174 then delete returning t.id"
 beside "delete from t where id = 152" "select 1" "insert into t values (152, 'taken') returning id"
 beside "delete from t where id = 155" "rollback" "insert into t values (155, 'not given up') returning id"
 beside "select id from t where id = 156 for update" "insert into t values (656, 'first')" "insert into t values (656, 'second'), (156, 'not given up')"
 beside "insert into t values (657, 'c157', -1)" "select 1" "insert into t values (757, 'c157', -1)"
 beside "delete from t where id = 164" "select 1" "begin isolation level repeatable read; insert into t values (664, 'C164', -2) on conflict (code) do nothing returning id; commit"
 beside "insert into child values (5, 5)" "update parent set children = children + 1 where id = 6" "update parent set code = 'given ' || id where id in (5, 6)"
+beside "select id from child where id = 1 for key share" "select 1" \
+  "merge into child using (values (1)) v (id) on child.id = v.id when matched and random() >= 0 then delete when not matched then insert (id) values (v.id) returning child.id"
+beside "select id from child where id = 3 for key share" "select 1" \
+  "merge into child using (values (4)) v (id) on child.id = v.id when not matched by source and child.id = 3 and random() >= 0 then delete returning child.id"
 export PGOPTIONS="-c rowbranch.branch=b"
 apart=0
 for table in t parent child; do

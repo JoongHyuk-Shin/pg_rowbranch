@@ -3497,9 +3497,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_a_merge_matches_under_the_command_of_an_added_one)
     OLD='	estate->es_output_cid = estate->es_snapshot->curcid;
-	take_the_key_of(row, rows);
-' NEW='	take_the_key_of(row, rows);
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+	if (is_not_matched)' NEW='	if (is_not_matched)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   deleted_row_asked_the_update_policies)
     sed -i '/^fold_stated_conflict(/,/^}/s/^\t\tif (check->kind == WCO_RLS_CONFLICT_CHECK)$/\t\tif (false)/' src/routing.c
     grep -c '^		if (false)$' src/routing.c ;;
@@ -4843,8 +4841,7 @@ BEGIN
   one_given_row_claimed_with_the_own_rows)
     OLD='is_one_row ? CLAIM_GIVEN : CLAIM_GIVEN_WITH_OWN_ROWS' NEW='CLAIM_GIVEN_WITH_OWN_ROWS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   row_written_where_its_key_was_taken)
-    OLD='	place = *(ItemPointer) DatumGetPointer(found_at);' NEW='	place = *(ItemPointer) DatumGetPointer(found_at);
-	(void) table_tuple_lock(written->ri_RelationDesc, (ItemPointer) DatumGetPointer(found_at), estate->es_snapshot, ExecGetTriggerOldSlot(estate, written), estate->es_output_cid, LockTupleExclusive, LockWaitBlock, TUPLE_LOCK_FLAG_FIND_LAST_VERSION, &unused);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	take_the_key_at(*(ItemPointer) DatumGetPointer(found_at), writer->resultRelInfo, rows->state);' NEW='	(void) table_tuple_lock(writer->resultRelInfo->ri_RelationDesc, (ItemPointer) DatumGetPointer(found_at), rows->state->es_snapshot, ExecGetTriggerOldSlot(rows->state, writer->resultRelInfo), rows->state->es_output_cid, LockTupleExclusive, LockWaitBlock, TUPLE_LOCK_FLAG_FIND_LAST_VERSION, &(TM_FailureData) {0});' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_a_merge_leaves_claimed)
     OLD='	if (leaves_own_rows)
 		leave_own_rows_no_action_changes(claimed_rows, write);' NEW='	(void) leave_own_rows_no_action_changes;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
@@ -4968,9 +4965,28 @@ BEGIN
     OLD='source->rewriteRoleId == GetUserId() && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   read_kept_for_columns_there_were)
     OLD='	if (kept->plan != NULL && !rowbranch_is_plan_for_now(kept->plan))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  rows_no_action_of_a_merge_changes_locked_as_they_are_read)
+    OLD='	if (is_chosen)
+' NEW='	if (true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_taken_to_do_nothing)
+    OLD='		if (action->mas_action->commandType == CMD_NOTHING)
+			continue;
+		key = ' NEW='		key = ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_of_matched_rows_not_taken_by_a_merge)
+    OLD='		take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_MATCHED], written, estate);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_of_rows_without_a_source_not_taken_by_a_merge)
+    OLD='		take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_NOT_MATCHED_BY_SOURCE], written, estate);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_not_taken_by_a_merge_that_adds)
-    OLD='	estate->es_output_cid = estate->es_snapshot->curcid;
-	take_the_key_of(row, rows);' NEW='	estate->es_output_cid = estate->es_snapshot->curcid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	if (writer->operation == CMD_MERGE)
+	{
+		take_keys_as' NEW='	if (writer->operation == CMD_MERGE && rows->ExecProcNode == each_added_row_under_its_own_command)
+		return;
+	if (writer->operation == CMD_MERGE)
+	{
+		take_keys_as' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   own_rows_of_a_cursor_locked_as_they_are_fetched)
     perl -0pi -e 's/(\n\} RouteContext;.*?RouteContext context = \{)NIL(\};.*?bool\t\tlocks_every_row = )/$places++; "\n\tbool\t\tis_of_a_cursor;$1.is_of_a_cursor = (cursor_options & CURSOR_OPT_FAST_PLAN) != 0$2!context->is_of_a_cursor && "/gse; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   source_read_again_for_every_row_that_waited)

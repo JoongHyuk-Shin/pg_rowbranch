@@ -165,6 +165,13 @@ typedef struct KeyQuestion
 	bool		is_put_off;
 } KeyQuestion;
 
+typedef struct KeyOfAnAction
+{
+	ExprState  *condition;
+	ResultRelInfo *written;
+	EState	   *estate;
+} KeyOfAnAction;
+
 typedef struct RouteContext
 {
 	List	   *routed_reads;
@@ -508,7 +515,9 @@ static void ask_no_exclusion_again(ResultRelInfo *written, Bitmapset *changed);
 static void take_keys_from_those_who_share_them(ModifyTableState *writer, EState *estate);
 static void ask_for_the_key_after_the_constraints(ResultRelInfo *written, EState *estate);
 static void compile_the_constraints(ResultRelInfo *written, EState *estate);
-static ExprState *answered_by(ExprStateEvalFunc function, KeyQuestion *question, uint8 flags, EState *estate);
+static void take_keys_as_actions_are_chosen(List *actions, ResultRelInfo *written, EState *estate);
+static Datum choose_the_action_and_take_the_key(ExprState *asked, ExprContext *row_read, bool *is_null);
+static ExprState *answered_by(ExprStateEvalFunc function, void *asked_about, uint8 flags, EState *estate);
 static Datum refuse_a_null_and_then_ask_for_the_key(ExprState *asked, ExprContext *row_read, bool *is_null);
 static Datum put_the_key_question_off(ExprState *asked, ExprContext *row_read, bool *is_null);
 static Datum ask_the_constraint_and_then_the_key(ExprState *asked, ExprContext *row_read, bool *is_null);
@@ -516,6 +525,7 @@ static bool may_change_a_key(ModifyTableState *writer, EState *estate);
 static bool takes_keys(ResultRelInfo *written);
 static bool takes_keys_of_the_rows_of(ModifyTableState *claim, EState *estate);
 static void take_the_key_of(TupleTableSlot *row, PlanState *rows);
+static void take_the_key_at(ItemPointerData place, ResultRelInfo *written, EState *estate);
 static ModifyTableState *writer_of(PlanState *rows);
 static TupleTableSlot *each_row_once_its_key_is_taken(PlanState *rows);
 static void copy_rows_as_they_are_stored(ModifyTableState *claim);
@@ -5255,8 +5265,42 @@ take_keys_from_those_who_share_them(ModifyTableState *writer, EState *estate)
 	if (!may_change_a_key(writer, estate))
 		return;
 	written->ri_extraUpdatedCols = bms_add_member(written->ri_extraUpdatedCols, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber);
-	if (writer->operation != CMD_INSERT && rows->ExecProcNode != each_added_row_under_its_own_command)
+	if (writer->operation == CMD_MERGE)
+	{
+		take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_MATCHED], written, estate);
+		take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_NOT_MATCHED_BY_SOURCE], written, estate);
+	}
+	else if (writer->operation != CMD_INSERT)
 		rows->ExecProcNode = each_row_once_its_key_is_taken;
+}
+
+static void
+take_keys_as_actions_are_chosen(List *actions, ResultRelInfo *written, EState *estate)
+{
+	foreach_node(MergeActionState, action, actions)
+	{
+		KeyOfAnAction *key;
+
+		if (action->mas_action->commandType == CMD_NOTHING)
+			continue;
+		key = MemoryContextAlloc(estate->es_query_cxt, sizeof(KeyOfAnAction));
+		key->condition = action->mas_whenqual;
+		key->written = written;
+		key->estate = estate;
+		action->mas_whenqual = answered_by(choose_the_action_and_take_the_key, key, EEO_FLAG_IS_QUAL, estate);
+	}
+}
+
+static Datum
+choose_the_action_and_take_the_key(ExprState *asked, ExprContext *row_read, bool *is_null)
+{
+	KeyOfAnAction *key = asked->evalfunc_private;
+	bool		is_chosen = ExecQual(key->condition, row_read);
+
+	if (is_chosen)
+		take_the_key_at(row_read->ecxt_scantuple->tts_tid, key->written, key->estate);
+	*is_null = false;
+	return BoolGetDatum(is_chosen);
 }
 
 static void
@@ -5307,13 +5351,13 @@ compile_the_constraints(ResultRelInfo *written, EState *estate)
 }
 
 static ExprState *
-answered_by(ExprStateEvalFunc function, KeyQuestion *question, uint8 flags, EState *estate)
+answered_by(ExprStateEvalFunc function, void *asked_about, uint8 flags, EState *estate)
 {
 	MemoryContext caller_context = MemoryContextSwitchTo(estate->es_query_cxt);
 	ExprState  *asked = makeNode(ExprState);
 
 	asked->evalfunc = function;
-	asked->evalfunc_private = question;
+	asked->evalfunc_private = asked_about;
 	asked->flags = flags;
 	MemoryContextSwitchTo(caller_context);
 	return asked;
@@ -5397,23 +5441,22 @@ takes_keys_of_the_rows_of(ModifyTableState *claim, EState *estate)
 static void
 take_the_key_of(TupleTableSlot *row, PlanState *rows)
 {
-	EState	   *estate = rows->state;
 	ModifyTableState *writer = writer_of(rows);
-	ResultRelInfo *written;
-	TupleTableSlot *locked;
-	TM_FailureData unused;
-	ItemPointerData place;
 	Datum		found_at;
-	bool		is_not_matched;
+	bool		is_null;
 
 	if (writer == NULL || !takes_keys(writer->resultRelInfo))
 		return;
-	written = writer->resultRelInfo;
-	found_at = ExecGetJunkAttribute(row, written->ri_RowIdAttNo, &is_not_matched);
-	if (is_not_matched)
-		return;
-	place = *(ItemPointer) DatumGetPointer(found_at);
-	locked = ExecGetTriggerOldSlot(estate, written);
+	found_at = ExecGetJunkAttribute(row, writer->resultRelInfo->ri_RowIdAttNo, &is_null);
+	take_the_key_at(*(ItemPointer) DatumGetPointer(found_at), writer->resultRelInfo, rows->state);
+}
+
+static void
+take_the_key_at(ItemPointerData place, ResultRelInfo *written, EState *estate)
+{
+	TupleTableSlot *locked = ExecGetTriggerOldSlot(estate, written);
+	TM_FailureData unused;
+
 	(void) table_tuple_lock(written->ri_RelationDesc, &place, estate->es_snapshot, locked, estate->es_output_cid,
 							LockTupleExclusive, LockWaitBlock, TUPLE_LOCK_FLAG_FIND_LAST_VERSION, &unused);
 	ExecClearTuple(locked);
@@ -5552,7 +5595,6 @@ each_added_row_under_its_own_command(PlanState *rows)
 		return row;
 	(void) ExecGetJunkAttribute(row, ExecFindJunkAttributeInTlist(rows->plan->targetlist, "ctid"), &is_not_matched);
 	estate->es_output_cid = estate->es_snapshot->curcid;
-	take_the_key_of(row, rows);
 	if (is_not_matched)
 	{
 		CommandCounterIncrement();
