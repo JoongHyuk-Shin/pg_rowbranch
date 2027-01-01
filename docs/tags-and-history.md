@@ -22,6 +22,36 @@ A tag cannot be written, and no branch can be made from one.
 
 What a session that reads a tag gets when another drops it is under [Making and dropping branches](reading-and-writing.md#making-and-dropping-branches).
 
+### Comparing a tag with now
+
+`diff` is for branches: a tag holds no changes. A function with a `SET rowbranch.branch` clause reads a tag or another branch beside what the session reads, in one statement:
+
+```sql
+CREATE TABLE accounts (id int PRIMARY KEY, owner text, balance int);
+INSERT INTO accounts VALUES (1, 'ana', 100), (2, 'ben', 50), (3, 'cy', 75);
+SELECT rowbranch.enable('accounts');
+SELECT rowbranch.create_tag('month end');
+UPDATE accounts SET balance = 60 WHERE id = 2;
+DELETE FROM accounts WHERE id = 3;
+INSERT INTO accounts VALUES (4, 'dee', 20);
+CREATE FUNCTION accounts_at_month_end() RETURNS SETOF accounts
+  LANGUAGE sql STABLE SET rowbranch.branch = 'month end'
+  AS 'SELECT * FROM accounts';
+SELECT id, was, now
+  FROM accounts_at_month_end() was FULL JOIN accounts now USING (id)
+ WHERE was IS DISTINCT FROM now ORDER BY id;
+```
+
+```text
+2|(2,ben,50)|(2,ben,60)
+3|(3,cy,75)|
+4||(4,dee,20)
+```
+
+The function runs its own query to the end, so it reads the whole table also where the statement wants one row of it. Write a condition that should use an index inside the function.
+
+[What main changed since a branch last took it](merging.md#what-the-branch-it-was-made-from-changed) is found in the same way.
+
 ## The history of one row
 
 `history(table, key)` shows the row as each tag made since the table was enabled saw it, and as it is now on `main`, also when the session is on a branch.

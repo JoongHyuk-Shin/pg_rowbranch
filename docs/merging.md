@@ -41,6 +41,25 @@ The rows it writes stay locked until the `ROLLBACK`.
 
 A `VIRTUAL` column can fail to be computed for a row, such as `amount / share` where `share` is 0. `diff`, `conflicts`, `conflicts_from`, `decided_from` and `history` show such a row without that column (one that is NULL is there, as `null`), and every other column and row as usual. `merge`, `merge_from` and `resolve` take such a row like any other.
 
+### What the branch it was made from changed
+
+`diff('main')` raises `RB400`. To see what the next `merge_from('main')` of `b` would bring, compare the rows of `main` with those of `b` and leave out the ones that `b` changed:
+
+```sql
+CREATE FUNCTION accounts_on_main() RETURNS SETOF accounts
+  LANGUAGE sql STABLE SET rowbranch.branch = 'main'
+  AS 'SELECT * FROM accounts';
+SET rowbranch.branch = 'b';
+SELECT id, ours, theirs
+  FROM accounts ours FULL JOIN accounts_on_main() theirs USING (id)
+ WHERE ours IS DISTINCT FROM theirs
+   AND NOT EXISTS (SELECT FROM rowbranch.diff('b') d
+                    WHERE d.tbl = 'accounts'::regclass AND d.pk = jsonb_build_object('id', id))
+ ORDER BY id;
+```
+
+It leaves out a row that both changed. Where the two are in conflict there, `conflicts_from('main')` lists it. Without the `NOT EXISTS` the query gives every row in which `b` and `main` differ.
+
 ## The two directions: merge and merge_from
 
 `merge('b')` applies the changes of `b` to the branch it was made from. `merge_from('b')` takes the changes of `b` into the session's branch. One of the two has to be made from the other.
