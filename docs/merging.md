@@ -98,11 +98,13 @@ For a row that only one side changed, or none, the call raises `RB400`.
 
 The role needs the rights to write the row of `b` for `'mine'` and `'theirs'`.
 
-This decides every row that is left in one statement:
+### Deciding all of them at once
 
-```sql
-SELECT count(rowbranch.resolve('b', tbl, pk, 'mine')) FROM rowbranch.conflicts_from('b');
-```
+`resolve('b', 'mine')` and `resolve('b', 'theirs')` decide every row that `conflicts_from('b')` still lists, in all tables, and return how many. Rows that reference each other are decided together, so the order does not matter, and a call for many rows takes far less time than one call for each.
+
+Where one of the rows cannot be decided that way, the call raises the error that the call for that row would raise and decides none. Decide that row by itself first.
+
+A conflict that the policies hide from the role is neither decided nor counted, and the merge still raises `RB409` for it.
 
 ## How long a decision holds
 

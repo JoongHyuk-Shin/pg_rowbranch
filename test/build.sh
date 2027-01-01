@@ -142,7 +142,7 @@ case "$mutation" in
   rules_of_an_origin_refused_to_a_replica)
     OLD='SessionReplicationRole == SESSION_REPLICATION_ROLE_REPLICA ? RULE_FIRES_ON_ORIGIN : RULE_FIRES_ON_REPLICA' NEW='RULE_FIRES_ON_REPLICA' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   keep_plans_across_branches)
-    sed -i '/^branch_changed(/,/^}$/s/^\tResetPlanCache();$/\t(void) new_value;/' src/routing.c
+    sed -i '/^branch_changed(/,/^}$/s/^\t\tResetPlanCache();$/\t\t(void) new_value;/' src/routing.c
     grep -c '(void) new_value;' src/routing.c ;;
   keep_plans_of_an_undone_branch)
     sed -i '/^forget_an_undone_branch(/,/^}$/s/^\tResetPlanCache();$/\t(void) 0;/' src/routing.c
@@ -2325,7 +2325,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   decision_made_over_the_policies_of_the_role)
     in_function decide_rows 'IF met.is_kept_from_the_role THEN' 'IF false THEN' ;;
   decision_made_beside_a_drop_of_the_branch)
-    in_function decide_between ' FOR KEY SHARE' '' ;;
+    in_function branch_held_to_decide ' FOR KEY SHARE' '' ;;
   row_changed_beside_the_decision_written_over)
     in_function take_rows_of_the_other 'IF written <> due THEN' 'IF false THEN' ;;
   identity_left_apart_by_the_row_of_the_other)
@@ -2528,7 +2528,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   merge_run_beside_a_change_of_a_rule)
     in_function merge_body 'LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;' '' ;;
   resolve_run_beside_a_change_of_a_rule)
-    in_function decide_between 'LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;' '' ;;
+    in_function branch_held_to_decide 'LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;' '' ;;
   rule_left_at_the_old_name)
     in_function follow_columns_under_a_rule '<> (n.nspname, c.relname, a.attname)' '<> (r.schema_name, r.table_name, r.column_name)' ;;
   rule_of_a_dropped_column_kept)
@@ -3853,9 +3853,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='caller, '"'"'diff'"'"') LOOP
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   conflicts_written_from_an_old_snapshot)
-    in_function rows_in_conflict 'IF only_of IS NULL AND rowbranch.snapshot_is_outdated() THEN' 'IF call <> '"'"'conflicts'"'"' AND only_of IS NULL AND rowbranch.snapshot_is_outdated() THEN' ;;
+    in_function rows_in_conflict 'IF call <> '"'"'resolve'"'"' AND' 'IF call NOT IN ('"'"'resolve'"'"', '"'"'conflicts'"'"') AND' ;;
   conflicts_from_written_from_an_old_snapshot)
-    in_function rows_in_conflict 'IF only_of IS NULL AND rowbranch.snapshot_is_outdated() THEN' 'IF call <> '"'"'conflicts_from'"'"' AND only_of IS NULL AND rowbranch.snapshot_is_outdated() THEN' ;;
+    in_function rows_in_conflict 'IF call <> '"'"'resolve'"'"' AND' 'IF call NOT IN ('"'"'resolve'"'"', '"'"'conflicts_from'"'"') AND' ;;
   history_written_from_an_old_snapshot)
     OLD='    IF rowbranch.snapshot_is_outdated() THEN
         RETURN;
@@ -4096,9 +4096,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   applied_history_kept)
     OLD="c.relnamespace IN ('rowbranch'::regnamespace, 'rowbranch_storage'::regnamespace)" NEW="c.relnamespace = 'rowbranch'::regnamespace" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   rows_applied_to_the_branch_of_the_database)
-    OLD='(IsLogicalWorker() || am_walsender)' NEW='am_walsender' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='if (!branch_is_set_by_a_statement && (IsLogicalWorker() || am_walsender))' NEW='if (!branch_is_set_by_a_statement && am_walsender)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_copied_from_the_branch_of_the_database)
-    OLD='(IsLogicalWorker() || am_walsender)' NEW='IsLogicalWorker()' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='if (!branch_is_set_by_a_statement && (IsLogicalWorker() || am_walsender))' NEW='if (!branch_is_set_by_a_statement && IsLogicalWorker())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   branch_of_a_statement_passed_over_by_a_subscription)
     OLD='source >= PGC_S_SESSION;' NEW='false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   partitions_taken_off_asked_as_new_keys)
@@ -5784,10 +5784,7 @@ BEGIN
   branch_changed_for_the_session_inside_an_alter_table)
     OLD='if (branch == NULL || strcmp(branch, left.name) != 0)' NEW='if (false && branch == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   plans_of_a_table_kept_for_another_branch)
-    OLD='	is_on_main_for_a_statement = ((BranchSetting *) extra)->is_main_for_a_statement;
-	ResetPlanCache();' NEW='	is_on_main_for_a_statement = ((BranchSetting *) extra)->is_main_for_a_statement;
-	if (!is_on_main_for_a_statement)
-		ResetPlanCache();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	if (!is_as_it_was)' NEW='	if (!is_as_it_was && !is_on_main_for_a_statement)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   another_branch_chosen_for_the_session_inside_an_alter_table)
     OLD='if (branch == NULL || strcmp(branch, left.name) != 0)' NEW='if (branch == NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   main_written_inside_an_alter_table)
@@ -5885,7 +5882,7 @@ BEGIN
   wait_for_a_validation_without_the_body_check)
     OLD='	rowbranch_only_the_extension_body("wait_for_a_validation");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   altered_table_not_told_again_behind_one_inside)
-    OLD='	altered_by_the_statement = ((BranchSetting *) extra)->altered_oid;
+    OLD='	altered_by_the_statement = setting->altered_oid;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_to_a_partitioned_table_checked_at_an_old_snapshot)
     OLD='is_partitioned ? GetLatestSnapshot() : InvalidSnapshot' NEW='InvalidSnapshot' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
@@ -6295,12 +6292,12 @@ BEGIN
   child_taken_changed_by_another_session_not_waited_for)
     in_function take_from_branch "merged.name, caller, waits_for_others => true, way_on =>" "merged.name, caller, waits_for_others => false, way_on =>" ;;
   row_decided_while_another_session_takes_its_child)
-    in_function decide_between "IF keep = 'theirs' THEN
+    in_function branch_held_to_decide "IF keep = 'theirs' THEN
         PERFORM 1 FROM" "IF false THEN
         PERFORM 1 FROM" ;;
   branch_held_for_a_decision_in_two_steps)
-    in_function decide_between "LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;" "LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;
-    PERFORM 1 FROM rowbranch.branch_list b WHERE b.name IN (taker, giver) FOR KEY SHARE;" ;;
+    in_function branch_held_to_decide "LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;" "LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;
+    PERFORM 1 FROM rowbranch.branch_list b WHERE b.name = branch FOR KEY SHARE;" ;;
   child_taken_loses_its_reference_to_the_action)
     in_function parents_before_resolving 'CASE WHEN rowbranch.has_references_taken(held.conrelid, taker, giver) THEN' 'CASE WHEN false THEN' ;;
   child_taken_and_changed_since_asked_about)
@@ -7409,6 +7406,26 @@ BEGIN
     in_function take_rows_of_the_other "rowbranch.are_seen_sql(along.relid, caller, ARRAY['x.rb_was', 'x.rb_now', 'x.rb_parent'])" "'true'" ;;
   children_of_a_deletion_asked_about_by_the_snapshot)
     OLD='only_asks(key) && IsolationUsesXactSnapshot() ? GetLatestSnapshot() : InvalidSnapshot' NEW='InvalidSnapshot' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  plans_dropped_where_the_branch_stays)
+    OLD='	if (!is_as_it_was)' NEW='	if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  plans_dropped_between_main_and_no_branch)
+    OLD='strcmp(branch_named(session_branch), branch_named(new_value)) == 0' NEW='strcmp(session_branch, new_value) == 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  plans_kept_by_a_worker_that_a_function_sets_to_the_branch)
+    OLD='(branch_is_set_by_a_statement == setting->is_set_by_a_statement || !(IsLogicalWorker() || am_walsender))' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_decided_before_decided_again_with_the_rest)
+    in_function decide_every_row_between 'WHERE CASE WHEN y.rb_seen THEN NOT %s ELSE false END' 'WHERE CASE WHEN y.rb_seen THEN true OR NOT %s ELSE false END' ;;
+  hidden_rows_decided_with_the_rest)
+    in_function decide_every_row_between 'WHERE CASE WHEN y.rb_seen THEN' 'WHERE CASE WHEN true THEN' ;;
+  tables_not_held_before_every_row_is_decided)
+    in_function decide_every_row_between "PERFORM rowbranch.hold_changed_tables(compared.name, false, keep = 'theirs');" '' ;;
+  deleted_rows_that_none_references_taken_for_ones_that_stay)
+    in_function children_that_go_along 'tables[decided] IN (c.conrelid, c.confrelid)' 'c.confrelid = tables[decided]' ;;
+  every_row_left_undecided_at_once)
+    in_function decide_every_row_between "keep NOT IN ('mine', 'theirs')" "keep NOT IN ('mine', 'theirs', 'undecided')" ;;
+  row_looked_for_among_the_hidden_ones)
+    in_function decide_between 'only_row => CASE WHEN NOT rowbranch.is_policed(tbl, caller) THEN pk END' 'only_row => pk' ;;
+  one_of_the_rows_with_the_same_key_as_json_met_by_chance)
+    in_function decide_between ' ORDER BY %5$s LIMIT 1' ' LIMIT 1' ;;
   value_the_branch_inherits_too_taken_by_resolve)
     in_function take_rows_of_the_other "IF taker <> 'main' THEN" 'IF false THEN' ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;

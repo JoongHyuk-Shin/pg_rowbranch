@@ -89,15 +89,7 @@ A write on `main` goes past it, unless it changes a row at the very moment that 
 
 ## Deciding conflicts
 
-`resolve` decides one row a call. The time grows with the number of conflicts and with the foreign keys around the table, and hardly with the size of the table. Measured under the conditions of [the queue above](#the-first-job-a-worker-takes-from-a-queue), all rows in one statement:
-
-| Conflicts | Decided | All of them | Each |
-|---|---|---|---|
-| 200 in one table of 5,000 rows | `'mine'` | 1.9 s | 9 ms |
-| the same | `'theirs'` | 4.5 s | 22 ms |
-| 1,000 in a parent of 10,000 rows and a child of 30,000 | `'theirs'` | 43.6 s | 44 ms |
-| 1,000 in a parent of 100,000 rows and a child of 300,000 | `'theirs'` | 51.4 s | 51 ms |
-| 110 in 13 enabled tables | `'mine'` | 10.3 s | 94 ms |
+`resolve(branch, keep)`, which decides every row that is left, takes a small fraction of the time of a call for each row, and the more so in a session on a branch.
 
 ## Making and validating constraints
 

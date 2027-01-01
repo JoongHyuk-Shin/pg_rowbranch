@@ -60,21 +60,23 @@ create extension pg_rowbranch;
 create table noted (id int generated always as identity primary key, what text);
 create function copied() returns int language plpgsql set rowbranch.branch = 'dev' as \$\$ begin insert into public.noted (what) values ('copied'); return 1; end \$\$;
 create table t (id int primary key, a text, by_default int default copied());
+create function tell(what text) returns void language plpgsql as \$\$ begin insert into public.noted (what) values (tell.what); end \$\$;
 create function note() returns trigger language plpgsql as \$\$
 declare
   rows_seen bigint;
 begin
   execute 'select count(*) from public.t' into rows_seen;
-  insert into public.noted (what) values (tg_op || ' beside ' || rows_seen);
+  perform public.tell(tg_op || ' beside ' || rows_seen);
   return null;
 end \$\$;
 create trigger note after update on t for each row execute function note();
-create function note_on_the_branch() returns trigger language plpgsql set rowbranch.branch = 'dev' as \$\$ begin insert into public.noted (what) values ('on the branch'); return null; end \$\$;
+create function note_on_the_branch() returns trigger language plpgsql set rowbranch.branch = 'dev' as \$\$ begin perform public.tell('on the branch'); return null; end \$\$;
 create trigger note_on_the_branch after update on t for each row execute function note_on_the_branch();
 alter table t enable always trigger note, enable always trigger note_on_the_branch;
 select rowbranch.enable('t'), rowbranch.enable('noted'), rowbranch.create_branch('dev');
 alter database $target set rowbranch.branch = 'dev';
 alter database $target set debug_parallel_query = on;
+alter database $target set plan_cache_mode = force_generic_plan;
 SQL
 q "$target" -c "create subscription $target connection '$connection' publication one_table with (create_slot = false, slot_name = '$target')" 2> /dev/null
 wait_for "$target" "select count(*) = 1 from pg_subscription_rel where srsubstate = 'r'"

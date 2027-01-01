@@ -283,6 +283,7 @@ All functions are in schema `rowbranch`.
 | `conflicts_from(branch text)` | `TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[])` | The rows in conflict between the session's branch and `branch` |
 | `resolve(branch text, tbl regclass, pk jsonb, keep text)` | `void` | Decides one of them: `'mine'`, `'theirs'` or `'undecided'`. See [Deciding conflicts](docs/merging.md#deciding-conflicts) |
 | `resolve(branch text, tbl regclass, pk jsonb, keep text, session_row jsonb, branch_row jsonb)` | `void` | The same, if the two rows are still those that `conflicts_from` listed |
+| `resolve(branch text, keep text)` | `bigint` | Decides every row that `conflicts_from` still lists. See [Deciding all of them at once](docs/merging.md#deciding-all-of-them-at-once) |
 | `set_merge_rule(tbl regclass, column_name name, rule text)` | `void` | `'mine'` takes a column out of conflicts; NULL takes that back. See [Columns that never clash](docs/merging.md#columns-that-never-clash) |
 | `merge_rules()` | `TABLE (tbl regclass, column_name name, rule text)` | The columns that have a rule |
 | `bind_role(role regrole, branch text)` | `void` | Lets a role write enabled tables on that branch only. See [A role that writes on one branch](docs/roles.md#a-role-that-writes-on-one-branch) |

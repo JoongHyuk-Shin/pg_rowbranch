@@ -372,6 +372,7 @@ SELECT listed.proname, listed.args, kind.kind
  relay_moved_key                     |                                                                                                                                                    | trigger
  relay_row                           |                                                                                                                                                    | trigger
  relay_to_transition_tables          |                                                                                                                                                    | trigger
+ resolve                             | branch text, keep text                                                                                                                             | documented call
  resolve                             | branch text, tbl regclass, pk jsonb, keep text                                                                                                     | documented call
  resolve                             | branch text, tbl regclass, pk jsonb, keep text, session_row jsonb, branch_row jsonb                                                                | documented call
  role_of                             | role rowbranch.bound_role                                                                                                                          | extension body only
@@ -397,7 +398,7 @@ SELECT listed.proname, listed.args, kind.kind
  wait_for_a_validation               | tbl oid                                                                                                                                            | extension body only
  was_a_child_of_the_row              | table_and_key record                                                                                                                               | open to every role
  was_a_child_of_the_row              | tbl oid, place tid, written_by xid                                                                                                                 | open to every role
-(127 rows)
+(128 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

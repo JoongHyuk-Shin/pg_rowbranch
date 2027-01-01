@@ -629,6 +629,12 @@ SELECT count(rowbranch.resolve('draft', 'line', pk, 'mine')) FROM rowbranch.conf
    200
 (1 row)
 
+SELECT pg_stat_force_next_flush();
+ pg_stat_force_next_flush 
+--------------------------
+ 
+(1 row)
+
 BEGIN;
 ALTER TABLE line ALTER COLUMN words TYPE text;
 SELECT pg_stat_get_xact_numscans(e.layer) < 50 AS few_looks FROM rowbranch.enabled e WHERE e.relid = 'line'::regclass;

@@ -262,6 +262,7 @@ SET rowbranch.branch = 'draft';
 UPDATE line SET said = 'draft';
 RESET rowbranch.branch;
 SELECT count(rowbranch.resolve('draft', 'line', pk, 'mine')) FROM rowbranch.conflicts_from('draft') WHERE tbl = 'line'::regclass;
+SELECT pg_stat_force_next_flush();
 BEGIN;
 ALTER TABLE line ALTER COLUMN words TYPE text;
 SELECT pg_stat_get_xact_numscans(e.layer) < 50 AS few_looks FROM rowbranch.enabled e WHERE e.relid = 'line'::regclass;

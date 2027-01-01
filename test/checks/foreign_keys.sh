@@ -191,6 +191,8 @@ SQL
 beside "select from rowbranch.resolve('dredged', 'rope', '{\"id\": 3}', 'theirs')" commit "select from rowbranch.resolve('dredged', 'quay', '{\"id\": 3}', 'theirs')" ""
 beside "insert into rope values (2, 1)" commit "begin isolation level repeatable read; select rowbranch.resolve('dredged', 'quay', '{\"id\": 1}', 'theirs')" "ERROR:  23503"
 q -c "delete from rope where id = 2"
+beside "alter table rope add column length int" commit "select from rowbranch.resolve('dredged', 'mine')" ""
+q -c "select rowbranch.resolve('dredged', 'quay', '{\"id\": 1}', 'undecided'), rowbranch.resolve('dredged', 'rope', '{\"id\": 1}', 'undecided')" > /dev/null
 beside "update rope set note = 'of the first session'" commit "select rowbranch.resolve('dredged', 'quay', '{\"id\": 1}', 'theirs')" "ERROR:  09000"
 q > /dev/null <<SQL
 create table code (id int primary key, code text unique);

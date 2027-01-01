@@ -1522,6 +1522,7 @@ NOTICE:  25006: cannot execute rowbranch.merge() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.merge_from() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.resolve() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.resolve() in a read-only transaction
+NOTICE:  25006: cannot execute rowbranch.resolve() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.set_merge_rule() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.unbind_role() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.unbind_role_by_name() in a read-only transaction

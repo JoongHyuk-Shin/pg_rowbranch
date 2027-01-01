@@ -158,7 +158,8 @@ A role that is no superuser needs `USAGE` on schema `rowbranch`, which lets it c
 GRANT USAGE ON SCHEMA rowbranch TO dev;
 GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_branch(text), rowbranch.branches(),
   rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.merge(text), rowbranch.conflicts_from(text), rowbranch.merge_from(text),
-  rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve(text, regclass, jsonb, text, jsonb, jsonb), rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(),
+  rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve(text, regclass, jsonb, text, jsonb, jsonb), rowbranch.resolve(text, text),
+  rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(),
   rowbranch.history(regclass, jsonb), rowbranch.merge_rules() TO dev;
 ```
 

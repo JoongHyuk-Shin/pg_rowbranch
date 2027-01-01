@@ -276,6 +276,7 @@ static TableReads table_reads_of_the_next_own_statement = READS_AS_THE_ROLE;
 static bool note_the_extension(char **new_value, void **extra, GucSource source);
 static void note_the_storage(Oid storage_namespace);
 static void branch_changed(const char *new_value, void *extra);
+static const char *branch_named(const char *setting);
 static void end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState *jstate);
 static PlannedStmt *route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params);
 static void add_arbiters(PlannedStmt *plan, Plan *node);
@@ -594,11 +595,22 @@ rowbranch_tie_the_branch_to_the_extension_there_is(void)
 static void
 branch_changed(const char *new_value, void *extra)
 {
-	storage_the_branch_is_of = &((BranchSetting *) extra)->storage;
-	branch_is_set_by_a_statement = ((BranchSetting *) extra)->is_set_by_a_statement;
-	altered_by_the_statement = ((BranchSetting *) extra)->altered_oid;
-	is_on_main_for_a_statement = ((BranchSetting *) extra)->is_main_for_a_statement;
-	ResetPlanCache();
+	BranchSetting *setting = extra;
+	bool		is_as_it_was = session_branch != NULL && strcmp(branch_named(session_branch), branch_named(new_value)) == 0 &&
+		(branch_is_set_by_a_statement == setting->is_set_by_a_statement || !(IsLogicalWorker() || am_walsender));
+
+	storage_the_branch_is_of = &setting->storage;
+	branch_is_set_by_a_statement = setting->is_set_by_a_statement;
+	altered_by_the_statement = setting->altered_oid;
+	is_on_main_for_a_statement = setting->is_main_for_a_statement;
+	if (!is_as_it_was)
+		ResetPlanCache();
+}
+
+static const char *
+branch_named(const char *setting)
+{
+	return setting[0] == '\0' ? "main" : setting;
 }
 
 void
