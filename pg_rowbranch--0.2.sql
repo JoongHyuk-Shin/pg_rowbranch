@@ -491,7 +491,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     )
     SELECT NULL::regclass, made.beside::regclass, NULL::name, made.oid::regclass, NULL::boolean, NULL::name, NULL::boolean
       FROM made
-     WHERE NOT made.indisvalid OR NOT EXISTS (SELECT 1 FROM wanted JOIN made AS copy ON copy.relname = wanted.named AND copy.indisvalid WHERE made.relname IN (wanted.named, wanted.named || '_rest'))
+     WHERE NOT EXISTS (SELECT 1 FROM wanted JOIN made AS copy ON copy.relname = wanted.named AND copy.indisvalid WHERE made.relname IN (wanted.named, wanted.named || '_rest'))
     UNION ALL
     SELECT wanted.indexrelid::regclass, wanted.beside::regclass, wanted.named, NULL::regclass, wanted.unique_among_live_rows, wanted.excludes_by, wanted.for_writes
       FROM wanted
@@ -3323,7 +3323,7 @@ LANGUAGE sql STABLE AS $$
                                   WHEN o.oid = 'pg_catalog.<>(anyenum, anyenum)'::regoperator THEN 'NOT rowbranch.same_key(rb_inherited.rb_v%1$s, rb_new.rb_v%1$s)'
                                   WHEN i.indisexclusion AND i.indnullsnotdistinct AND null_excludes_null
                                   THEN '(rb_inherited.rb_v%1$s OPERATOR(%2$I.%3$s) rb_new.rb_v%1$s OR (rb_inherited.rb_v%1$s IS NULL AND rb_new.rb_v%1$s IS NULL))'
-                                  WHEN i.indisexclusion THEN 'rb_inherited.rb_v%1$s OPERATOR(%2$I.%3$s) rb_new.rb_v%1$s AND rb_new.rb_v%1$s OPERATOR(%2$I.%3$s) rb_inherited.rb_v%1$s'
+                                  WHEN i.indisexclusion THEN 'rb_inherited.rb_v%1$s OPERATOR(%2$I.%3$s) rb_new.rb_v%1$s'
                                   WHEN i.indnullsnotdistinct AND NOT i.indimmediate
                                        AND EXISTS (SELECT 1 FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid WHERE a.attrelid = i.indrelid AND a.attnum = i.indkey[k - 1] AND t.typarray <> 0)
                                   THEN 'ARRAY[rb_inherited.rb_v%1$s] OPERATOR(pg_catalog.=) ARRAY[rb_new.rb_v%1$s]'

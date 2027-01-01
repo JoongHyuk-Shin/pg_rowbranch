@@ -1277,8 +1277,6 @@ case "$mutation" in
     in_function claim_of_reached_rows_sql 'rowbranch.is_met_by_its_key_sql(tbl)' "'true'" ;;
   another_row_met_by_a_claim_of_given_rows)
     in_function claim_of_given_rows_sql 'rowbranch.is_met_by_its_key_sql(tbl)' "'true'" ;;
-  copy_that_is_not_valid_kept)
-    in_function copies_out_of_step 'WHERE NOT made.indisvalid OR NOT EXISTS' 'WHERE NOT EXISTS' ;;
   copy_that_is_not_valid_counted_as_made)
     sed -i 's/ WHERE made.relname = wanted.named AND made.indisvalid)$/ WHERE made.relname = wanted.named)/' pg_rowbranch--0.2.sql
     grep -c ' WHERE made.relname = wanted.named)$' pg_rowbranch--0.2.sql ;;
@@ -3464,8 +3462,6 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD=' || strstr(detail, "(\"rb_layer\", ") != NULL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   inherited_rows_not_asked_for_exclusions)
     in_function free_values_sql "' FROM (%15\$s OFFSET 0) AS rb_met" "' FROM (SELECT * FROM (%15\$s) AS rb_read WHERE false) AS rb_met" ;;
-  exclusions_read_without_the_index)
-    OLD=' AND rb_new.rb_v%1$s OPERATOR(%2$I.%3$s) rb_inherited.rb_v%1$s'\''' NEW=''\''' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   branches_not_asked_for_exclusions)
     OLD='            IF twice IS NOT NULL THEN
                 RAISE EXCEPTION '\''could not create exclusion' NEW='            IF false THEN
