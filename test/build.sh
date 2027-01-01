@@ -7880,6 +7880,8 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='#define PAGES_OF_A_PROBE 2' NEW='#define PAGES_OF_A_PROBE 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   memory_of_several_processes_not_priced)
     OLD='is_told ? share_that_fits(price.keys[side], true) : 1;' NEW='price.share_held[side];' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  first_step_of_a_write_without_statistics)
+    OLD='	inherited->relid = RelationGetRelid(table);' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

@@ -451,6 +451,18 @@ SELECT memory, processes, way_of_reading('crates', 'SELECT sum(weight) FROM crat
        LATERAL (SELECT set_config('hash_mem_multiplier', memory::text, false), set_config('max_parallel_workers_per_gather', (processes - 1)::text, false)) AS set_now
  WHERE set_now IS NOT NULL;
 RESET ALL;
+SET rowbranch.branch = 'b';
+\echo a write on a branch expects as many rows as the keys it names
+CREATE TABLE picked_crates AS SELECT id FROM crates ORDER BY id LIMIT 100;
+ANALYZE picked_crates;
+CREATE FUNCTION most_rows_expected_of_a_join(statement text) RETURNS numeric LANGUAGE plpgsql AS $$
+DECLARE plan jsonb;
+BEGIN
+    EXECUTE 'EXPLAIN (FORMAT json) ' || statement INTO plan;
+    RETURN (SELECT max((step ->> 'Plan Rows')::numeric) FROM jsonb_path_query(plan, 'strict $.** ? (exists (@."Join Type"))') AS step);
+END $$;
+SELECT most_rows_expected_of_a_join('UPDATE crates SET weight = 2 FROM picked_crates AS picked WHERE picked.id = crates.id') AS rows_expected;
+RESET rowbranch.branch;
 
 \echo a role reads a branch also where new functions are not open to every role
 SET client_min_messages = warning;

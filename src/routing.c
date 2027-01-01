@@ -2174,6 +2174,9 @@ claim_of(Query *write, Relation table, bool reach_can_be_read, bool locks_own_ro
 	RangeTblEntry *inherited = linitial_node(RangeTblEntry, claimed_rows->rtable);
 	CommonTableExpr *with_query = makeNode(CommonTableExpr);
 
+	inherited->relid = RelationGetRelid(table);
+	inherited->relkind = RELKIND_RELATION;
+	inherited->rellockmode = AccessShareLock;
 	claim->canSetTag = false;
 	take_stored_columns_along(claim, table);
 	if (rowbranch_rows_are_truncated)
