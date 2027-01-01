@@ -1148,6 +1148,37 @@ COMMIT;
 \! sh -c "$ANSWERS" - resolve
 resolve:
 decided
+\echo and those that only the other side changed, where its changes are refused
+and those that only the other side changed, where its changes are refused
+SELECT rowbranch.drop_branch('afar');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+INSERT INTO quay VALUES (2);
+SELECT rowbranch.create_branch('afar');
+ create_branch 
+---------------
+ 
+(1 row)
+
+\! psql -X -q -c "SET rowbranch.branch = 'afar'" -c "INSERT INTO crate VALUES (2)"
+UPDATE quay SET note = 'here';
+BEGIN;
+LOCK TABLE quay;
+\! sh -c "$ASIDE" - refuse -c "SET rowbranch.branch = 'afar'" -c "SELECT 'refused ' || rowbranch.resolve('main', 'refused')" &
+SELECT waiters('relation', 1) AS refusals_waiting;
+ refusals_waiting 
+------------------
+                1
+(1 row)
+
+ALTER TABLE crate ADD COLUMN height integer;
+COMMIT;
+\! sh -c "$ANSWERS" - refuse
+refuse:
+refused 1
 SELECT rowbranch.drop_branch('afar');
  drop_branch 
 -------------

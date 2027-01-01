@@ -57,7 +57,7 @@ static bool is_told_of_changes = false;
 static RowbranchKeyStatement key_statement = NO_KEY_STATEMENT;
 
 static const char *const calls_kept_from_bound_roles[] = {"merge", "drop_branch", "create_branch", "create_tag", "drop_tag", "prune", "bind_role", "unbind_role", "unbind_role_by_name"};
-static const char *const calls_that_write_the_session_branch[] = {"merge_from", "resolve"};
+static const char *const calls_that_write_the_session_branch[] = {"merge_from", "resolve", "resolve_rows"};
 
 static bool ask_the_bindings(List *range_table, List *permissions, bool raises);
 static bool is_any_role_bound(void);

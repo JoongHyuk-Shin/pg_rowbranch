@@ -228,15 +228,15 @@ RESET rowbranch.branch;
 \echo == keys that are not the key
 == keys that are not the key
 SELECT * FROM rowbranch.history('item', '{"qty": 10}');
-ERROR:  the key given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
+ERROR:  the key {"qty": 10} given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
 SELECT * FROM rowbranch.history('item', '{"id": 1, "qty": 10}');
-ERROR:  the key given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
+ERROR:  the key {"id": 1, "qty": 10} given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
 SELECT * FROM rowbranch.history('item', '[1]');
-ERROR:  the key given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
+ERROR:  the key [1] given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
 SELECT * FROM rowbranch.history('item', NULL);
-ERROR:  the key given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
+ERROR:  the key <NULL> given to rowbranch.history() has to be a JSON object with the key columns of table public.item: id
 SELECT * FROM rowbranch.history('pair', '{"a": "x"}');
-ERROR:  the key given to rowbranch.history() has to be a JSON object with the key columns of table public.pair: a, b
+ERROR:  the key {"a": "x"} given to rowbranch.history() has to be a JSON object with the key columns of table public.pair: a, b
 SELECT * FROM rowbranch.history('item', '{"id": "one"}');
 ERROR:  invalid input syntax for type integer: "one"
 CREATE TABLE plain (id integer PRIMARY KEY, bal integer);
@@ -1523,6 +1523,7 @@ NOTICE:  25006: cannot execute rowbranch.merge_from() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.resolve() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.resolve() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.resolve() in a read-only transaction
+NOTICE:  25006: cannot execute rowbranch.resolve_rows() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.set_merge_rule() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.unbind_role() in a read-only transaction
 NOTICE:  25006: cannot execute rowbranch.unbind_role_by_name() in a read-only transaction

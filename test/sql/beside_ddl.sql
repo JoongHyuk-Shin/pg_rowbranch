@@ -535,6 +535,19 @@ SELECT waiters('relation', 1) AS resolves_waiting;
 ALTER TABLE quay ADD COLUMN depth integer;
 COMMIT;
 \! sh -c "$ANSWERS" - resolve
+\echo and those that only the other side changed, where its changes are refused
+SELECT rowbranch.drop_branch('afar');
+INSERT INTO quay VALUES (2);
+SELECT rowbranch.create_branch('afar');
+\! psql -X -q -c "SET rowbranch.branch = 'afar'" -c "INSERT INTO crate VALUES (2)"
+UPDATE quay SET note = 'here';
+BEGIN;
+LOCK TABLE quay;
+\! sh -c "$ASIDE" - refuse -c "SET rowbranch.branch = 'afar'" -c "SELECT 'refused ' || rowbranch.resolve('main', 'refused')" &
+SELECT waiters('relation', 1) AS refusals_waiting;
+ALTER TABLE crate ADD COLUMN height integer;
+COMMIT;
+\! sh -c "$ANSWERS" - refuse
 SELECT rowbranch.drop_branch('afar');
 DROP TABLE crate, quay;
 

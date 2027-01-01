@@ -469,15 +469,15 @@ UPDATE decided SET note = 'main' WHERE id = 1;
 SET rowbranch.branch = 'b';
 UPDATE decided SET note = 'changed on b' WHERE id = 1;
 SELECT rowbranch.resolve('main', 'decided', NULL, 'mine');
-ERROR:  the key given to rowbranch.resolve() has to be a JSON object with the key columns of table public.decided: id
+ERROR:  the key <NULL> given to rowbranch.resolve() has to be a JSON object with the key columns of table public.decided: id
 SELECT rowbranch.resolve('main', 'decided', '[{"id": 1}]', 'mine');
-ERROR:  the key given to rowbranch.resolve() has to be a JSON object with the key columns of table public.decided: id
+ERROR:  the key [{"id": 1}] given to rowbranch.resolve() has to be a JSON object with the key columns of table public.decided: id
 SELECT rowbranch.resolve('main', 'decided', '{"ID": 1}', 'mine');
-ERROR:  the key given to rowbranch.resolve() has to be a JSON object with the key columns of table public.decided: id
+ERROR:  the key {"ID": 1} given to rowbranch.resolve() has to be a JSON object with the key columns of table public.decided: id
 SELECT rowbranch.resolve('main', 'decided', '{"id": 1, "note": "main"}', 'undecided');
-ERROR:  the key given to rowbranch.resolve() has to be a JSON object with the key columns of table public.decided: id
+ERROR:  the key {"id": 1, "note": "main"} given to rowbranch.resolve() has to be a JSON object with the key columns of table public.decided: id
 SELECT rowbranch.resolve('main', 'decided_too', '{"z": "k"}', 'mine');
-ERROR:  the key given to rowbranch.resolve() has to be a JSON object with the key columns of table public.decided_too: a, z
+ERROR:  the key {"z": "k"} given to rowbranch.resolve() has to be a JSON object with the key columns of table public.decided_too: a, z
 SELECT rowbranch.resolve('main', 'decided', '{"id": "1"}', 'mine');
 ERROR:  the key {"id": "1"} given to rowbranch.resolve() for table public.decided has to be written as it is listed: {"id": 1}
 SELECT '/tmp/rowbranch_resolve_' || pg_backend_pid() AS scratch \gset

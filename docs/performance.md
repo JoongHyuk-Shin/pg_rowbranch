@@ -135,7 +135,7 @@ A write on `main` goes past it, unless it changes a row at the very moment that 
 
 ## Deciding conflicts
 
-`resolve(branch, keep)`, which decides every row that is left, takes a small fraction of the time of a call for each row, and the more so in a session on a branch.
+`resolve(branch, keep)`, which decides every row that is left, and `resolve_rows`, which decides those it is given, take a small fraction of the time of a call for each row, and the more so in a session on a branch.
 
 ## Making and validating constraints
 

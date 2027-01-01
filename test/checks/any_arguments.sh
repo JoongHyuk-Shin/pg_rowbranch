@@ -264,6 +264,7 @@ select current_user, type, is_likely, value from (
         ('xid8', true, '''3''::xid8'), ('xid8', false, '''18446744073709551615''::xid8'), ('xid8', false, 'null::xid8'),
         ('pg_snapshot', true, 'pg_current_snapshot()'), ('pg_snapshot', false, '''1:1:''::pg_snapshot'), ('pg_snapshot', false, 'null::pg_snapshot'),
         ('jsonb', true, '''{"id": 1, "v": "one"}''::jsonb'), ('jsonb', false, '''[]''::jsonb'), ('jsonb', false, '''1''::jsonb'), ('jsonb', false, '''{}''::jsonb'), ('jsonb', false, 'null::jsonb'),
+        ('jsonb[]', true, 'array[''{"id": 1}''::jsonb]'), ('jsonb[]', true, '''{}''::jsonb[]'), ('jsonb[]', false, 'array[''1''::jsonb, null]'), ('jsonb[]', false, 'null::jsonb[]'),
         ('text[]', true, '''{}''::text[]'), ('text[]', true, '''{v}''::text[]'), ('text[]', false, '''{NULL}''::text[]'), ('text[]', false, '''{{a,b},{c,d}}''::text[]'), ('text[]', false, 'null::text[]'),
         ('smallint[]', true, '''{1}''::smallint[]'), ('smallint[]', false, '''{NULL}''::smallint[]'), ('smallint[]', false, '''{}''::smallint[]'),
         ('integer[]', true, '''{1}''::integer[]'), ('integer[]', false, '''{}''::integer[]'), ('integer[]', false, '''{NULL}''::integer[]'), ('integer[]', false, 'null::integer[]'),

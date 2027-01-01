@@ -55,7 +55,7 @@ A bound role needs no function to read and write its branch. To see its changes,
 ```sql
 GRANT USAGE ON SCHEMA rowbranch TO agent;
 GRANT EXECUTE ON FUNCTION rowbranch.diff(text), rowbranch.merge_from(text), rowbranch.conflicts_from(text),
-  rowbranch.decided_from(text), rowbranch.resolve(text, regclass, jsonb, text) TO agent;
+  rowbranch.decided_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve_rows(text, regclass, jsonb[], text) TO agent;
 ```
 
 `merge_from` asks for the right to write every table that `main` changed. A role that may only read one of them, such as a log that a `SECURITY DEFINER` trigger fills, gets `42501`, and another role has to call `merge_from` on that branch.
@@ -68,7 +68,7 @@ These raise `42501` for a bound role and change nothing:
 - An `UPDATE`, a `DELETE`, a `MERGE` that does either or a row lock of a table that is not enabled and has an enabled table as an inheritance child, without `ONLY`: it reaches the rows of the child on `main`
 - A write to a table that the extension keeps in the schemas `rowbranch` and `rowbranch_storage`, `TRUNCATE` included, on every branch
 - A write to a table that is not enabled, on any branch, when it deletes a row, or changes its key, and the action of a foreign key (`CASCADE`, `SET NULL` or `SET DEFAULT`) then goes to an enabled table, directly or through rows of other tables, whether or not a row there references it: such an action writes on `main`
-- `merge`, `drop_branch`, `create_branch`, `create_tag`, `drop_tag`, `prune`, `bind_role`, `unbind_role` and `unbind_role_by_name`, also with `EXECUTE` on them, and `merge_from` and `resolve` in a session on another branch
+- `merge`, `drop_branch`, `create_branch`, `create_tag`, `drop_tag`, `prune`, `bind_role`, `unbind_role` and `unbind_role_by_name`, also with `EXECUTE` on them, and `merge_from`, `resolve` and `resolve_rows` in a session on another branch
 
 ### What a bound role can still do
 
@@ -159,6 +159,7 @@ GRANT USAGE ON SCHEMA rowbranch TO dev;
 GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_branch(text), rowbranch.branches(),
   rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.merge(text), rowbranch.conflicts_from(text), rowbranch.merge_from(text),
   rowbranch.decided_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve(text, regclass, jsonb, text, jsonb, jsonb), rowbranch.resolve(text, text),
+  rowbranch.resolve_rows(text, regclass, jsonb[], text),
   rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(),
   rowbranch.history(regclass, jsonb), rowbranch.merge_rules() TO dev;
 ```

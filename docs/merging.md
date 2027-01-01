@@ -103,13 +103,29 @@ A row that `b` alone changed is in no conflict. Only `'refused'` decides it, and
 
 The role needs the rights to write the row of `b` for `'mine'`, `'theirs'` and `'refused'`.
 
+### Deciding many rows of a table
+
+`resolve_rows('b', 'accounts', pks, 'mine')` decides the rows of a table whose keys are in the array `pks`, a `jsonb[]` of keys as `conflicts_from` and `diff` list them, and returns how many. Each of the four words does for a row what it does in a call for that row alone.
+
+```sql
+SELECT rowbranch.resolve_rows('b', 'accounts', ARRAY(SELECT pk FROM rowbranch.conflicts_from('b') WHERE tbl = 'accounts'::regclass AND 'email' = ANY (columns)), 'theirs');
+```
+
+It decides all of them or none. Where the call for one of the rows would raise an error, this one raises it. For a key that there is nothing to decide about, the `RB400` names that key, or one of them where there are several.
+
+A key that is given twice counts once. For NULL and for an array without a key it returns 0.
+
 ### Deciding all of them at once
 
-`resolve('b', 'mine')`, `resolve('b', 'theirs')` and `resolve('b', 'refused')` decide every row that `conflicts_from('b')` still lists, in all tables, and return how many. None of them decides a row in no conflict. Rows that reference each other are decided together, so the order does not matter, and a call for many rows takes far less time than one call for each.
+`resolve('b', 'mine')` and `resolve('b', 'theirs')` decide every row that `conflicts_from('b')` still lists, in all tables, and return how many.
+
+They decide no row that is in no conflict. So `resolve('b', 'mine')` does not refuse the work of `b`: where nothing is in conflict it returns 0, and the next merge takes every row that `b` changed. `resolve('b', 'refused')` [refuses them all](#refusing-many-changes), in conflict or not.
 
 Where one of the rows cannot be decided that way, the call raises the error that the call for that row would raise and decides none. Decide that row by itself first.
 
 A conflict that the policies hide from the role is neither decided nor counted, and the merge still raises `RB409` for it.
+
+In these calls and in `resolve_rows`, rows that reference each other are decided together, so the order does not matter. A call for many rows takes far less time than one call for each.
 
 ## Refusing a change
 
@@ -161,6 +177,35 @@ For a row in no conflict, `'undecided'` and `'theirs'` both take the refusal bac
 
 `diff('b')` goes on listing a refused row until the merge, and `decided_from('b')` lists it with the decision `refused`.
 
+### Refusing many changes
+
+`resolve('b', 'refused')` refuses every row that `b` changed, in all tables, and returns how many it refused. A row that was decided with `'mine'` before is refused too. Not counted are the rows that are refused already, those that both sides changed in the same way, and those that the policies hide from the role.
+
+What `b` changes later in another row is not refused.
+
+To take only some of the changes, refuse them all and take the refusal back for those, here on the branch of the example:
+
+```sql
+SET rowbranch.branch = 'sale';
+UPDATE books SET price = price - 1;
+INSERT INTO books VALUES (4, 'Ulysses', 6);
+RESET rowbranch.branch;
+SELECT rowbranch.resolve('sale', 'refused');
+SELECT rowbranch.resolve_rows('sale', 'books', ARRAY(SELECT pk FROM rowbranch.diff('sale') WHERE new_row ->> 'title' IN ('Moby-Dick', 'Ulysses')), 'undecided');
+SELECT rowbranch.merge_from('sale');
+SELECT * FROM books ORDER BY id;
+```
+
+```text
+4
+2
+2
+1|Moby-Dick|6
+2|Emma|12
+3|Dracula|5
+4|Ulysses|6
+```
+
 ### When a refused row changes again
 
 Once `b` changes the row again, whichever column it is, `conflicts_from` lists it and the merge raises `RB409`, although only one side changed it. `conflicts('b')` lists it too. Decide it again:
@@ -168,7 +213,7 @@ Once `b` changes the row again, whichever column it is, `conflicts_from` lists i
 - `'refused'` or `'mine'` refuses it as it is now
 - `'theirs'` or `'undecided'` ends the refusal. A row that only `b` changed is taken by the next merge, and for one that is in conflict `'undecided'` leaves the conflict to decide
 
-The calls for every row that is listed decide such rows with the others.
+The calls for many rows decide such rows with the others.
 
 `merge('b')` ends the refusal, as it ends every decision: `b` then has the row of the branch it was merged into.
 
@@ -424,6 +469,12 @@ A deleted row that the other side changed only in columns with the rule `'mine'`
 Each row is listed and decided by itself, with or without the two rows given, and `merge` and `merge_from` raise `RB409` until all are decided.
 
 Decide the row they reference first, and where the session's side has given its value to another row that is in conflict too, that row as well.
+
+Then list the conflicts again before you decide its children. [Taking a deleted row](#taking-a-deleted-row) deletes with it the children that only the other side changed, and they are in conflict no more. For such a child, `'mine'` and `'refused'` raise `RB412` with the two rows of the list from before, and `RB400` without them. `'theirs'` is no error.
+
+A child that the session's side changed stops the call that takes the deleted row, until `'theirs'` has decided the child.
+
+The calls that decide many rows at once need no order among their rows.
 
 ### Taking a child with 'theirs'
 

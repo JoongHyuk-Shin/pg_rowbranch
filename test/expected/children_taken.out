@@ -417,9 +417,9 @@ SQL statement "SELECT rowbranch.refuse_a_reference_with_a_period(tbl, met.insert
 PL/pgSQL function rowbranch.take_rows_of_the_other(rowbranch.branch_list,text,text,regclass[],text[],oid,text,text,text) line 43 at PERFORM
 SQL statement "SELECT rowbranch.take_rows_of_the_other(compared, taker, giver, tables, rows_of, caller, caller_path, mine, theirs)"
 PL/pgSQL function rowbranch.decide_rows(rowbranch.branch_list,text,text,regclass[],text[],text,oid,text,text,text,jsonb,jsonb[],boolean) line 55 at PERFORM
-SQL statement "SELECT rowbranch.decide_rows(compared, taker, giver, ARRAY[tbl], ARRAY[kept], keep, caller, caller_path, mine, theirs, pk, rows_shown)"
-PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 88 at PERFORM
-SQL statement "SELECT rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, pk, keep, caller, caller_path)"
+SQL statement "SELECT rowbranch.decide_rows(compared, taker, giver, ARRAY[tbl], ARRAY[kept], keep, caller, caller_path, mine, theirs, pks[1], rows_shown)"
+PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb[],text,oid,text,jsonb[],text) line 79 at PERFORM
+SQL statement "SELECT rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, ARRAY[pk], keep, caller, caller_path)"
 PL/pgSQL function rowbranch.resolve_body(text,regclass,jsonb,text,oid,text) line 3 at PERFORM
 \set VERBOSITY terse
 SELECT rowbranch.resolve('inn', 'guest', '{"id": 3}', 'theirs');

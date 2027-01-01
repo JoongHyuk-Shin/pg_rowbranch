@@ -1084,9 +1084,11 @@ SELECT pk FROM rowbranch.conflicts_from('graded');
 
 SELECT rowbranch.resolve('graded', 'report', '{"n": "top"}', 'mine');
 NOTICE:  json of a hidden row
+NOTICE:  json of a hidden row
 ERROR:  row {"n": "top"} of table public.report is not in conflict between "main" and "graded"
 HINT:  'mine' decides the columns that clash. Where "graded" changed a row that is in no conflict, 'refused' leaves that change out of a merge.
 SELECT rowbranch.resolve('graded', 'report', '{"n": "top"}', 'theirs');
+NOTICE:  json of a hidden row
 NOTICE:  json of a hidden row
 ERROR:  row {"n": "top"} of table public.report is not in conflict between "main" and "graded"
 SELECT rowbranch.resolve('graded', 'report', '{"n": "low"}', 'mine');

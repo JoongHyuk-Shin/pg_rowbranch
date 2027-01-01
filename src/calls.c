@@ -115,7 +115,7 @@ rowbranch_call_body(PG_FUNCTION_ARGS)
 	Datum		caller_path = CStringGetTextDatum(namespace_search_path);
 	Datum		returned = (Datum) 0;
 	uint64		kept_before = kept_rows_named;
-	bool		takes_changes = merges(body_name_of(fcinfo)) || strcmp(body_name_of(fcinfo), "resolve_body") == 0;
+	bool		takes_changes = merges(body_name_of(fcinfo)) || strcmp(body_name_of(fcinfo), "resolve_body") == 0 || strcmp(body_name_of(fcinfo), "resolve_rows_body") == 0;
 	bool		merge_in_the_caller = merge_is_under_way;
 	bool		reads_in_the_caller = reads_for_a_statement;
 	RowsGiven  *given_in_the_caller = rowbranch_rows_given;
