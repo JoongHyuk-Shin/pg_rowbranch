@@ -5376,6 +5376,9 @@ BEGIN
     OLD='	rowbranch_only_the_extension_body("has_run_an_action");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   tables_to_ask_about_told_without_the_body_check)
     OLD='	rowbranch_only_the_extension_body("is_to_be_asked_about");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  merge_refused_beside_the_drop_of_any_relation)
+    OLD='	rowbranch_only_the_extension_body("is_to_be_asked_about");' NEW='	rowbranch_only_the_extension_body("is_to_be_asked_about");
+	rowbranch_require_relation(PG_GETARG_OID(0));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   function_without_the_body_check_kept_from_public)
     OLD='rowbranch.image_of(record) FROM PUBLIC;' NEW='rowbranch.image_of(record), rowbranch.refuse_a_written_image(cstring) FROM PUBLIC;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   prune_deletes_versions_that_are_read)
@@ -5824,9 +5827,6 @@ BEGIN
   values_of_no_table_asked_about_later)
     OLD='	rowbranch_require_relation(PG_GETARG_OID(0));
 	if (!rowbranch_statement' NEW='	if (!rowbranch_statement' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
-  no_table_told_to_be_asked_about)
-    OLD='	rowbranch_require_relation(PG_GETARG_OID(0));
-	PG_RETURN_BOOL' NEW='	PG_RETURN_BOOL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   child_looked_for_in_no_table)
     OLD='	rowbranch_require_relation(PG_GETARG_OID(0));
 	if (children' NEW='	if (children' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;

@@ -383,7 +383,7 @@ insert into calls.refused values
     ('42P01', $$select rowbranch.has_column_made_from_tableoid(0)$$),
     ('42P01', $$select rowbranch.kept_key(0, 1, 2)$$),
     ('42P01', $$select rowbranch.values_are_asked_about_later(0)$$),
-    ('42P01', $$select rowbranch.is_to_be_asked_about(0)$$),
+    ('answered', $$select rowbranch.is_to_be_asked_about(4294967295)$$),
     ('42P01', $$select rowbranch.was_a_child_of_the_row(0, '(0,1)', '3')$$),
     ('42P01', $$select rowbranch.copy_rows(0, '{}', 2, 10, '')$$),
     ('42P01', $$select rowbranch.delete_rows_of(0, 1)$$),

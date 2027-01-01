@@ -273,7 +273,6 @@ Datum
 rowbranch_is_to_be_asked_about(PG_FUNCTION_ARGS)
 {
 	rowbranch_only_the_extension_body("is_to_be_asked_about");
-	rowbranch_require_relation(PG_GETARG_OID(0));
 	PG_RETURN_BOOL(rowbranch_rows_given != NULL && list_member_oid(rowbranch_rows_given->tables_to_ask_about, PG_GETARG_OID(0)));
 }
 
