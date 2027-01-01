@@ -2403,6 +2403,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function take_from_branch 'IF due >= due_before THEN' 'IF written = 0 AND due_before IS NOT NULL THEN' ;;
   clashing_rows_passed_over_when_the_source_takes)
     in_function answered_changes_sql 'cardinality(c.rb_clash) IS DISTINCT FROM 0' 'c.rb_clash IS NULL' ;;
+  every_change_compared_before_a_refusal)
+    perl -0pi -e 's/(    IF changed_differently > 0 THEN\n        RAISE EXCEPTION [^;]*take_from_source\.branch.*?)(    FOR storage IN SELECT e\.\* FROM rowbranch\.enabled e WHERE e\.relid = ANY \(changed_by_the_taker\).*?\n    END LOOP;\n)/$places++; $2 . $1/se; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   clashing_rows_passed_over_when_the_branch_takes)
     in_function take_from_source '            changed_differently := changed_differently + given.clashing;
 ' '' ;;

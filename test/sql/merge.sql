@@ -1053,6 +1053,36 @@ SELECT * FROM told($$SELECT rowbranch.merge('choosing')$$);
 SELECT * FROM told($$SELECT rowbranch.merge('replanning')$$);
 SELECT rowbranch.drop_branch('choosing'), rowbranch.drop_branch('replanning');
 DROP TABLE option_of, plan_user, plan, plan_log;
+\echo == a merge refused over one row does not read all the others that the branch changed
+CREATE TABLE pallet (id integer PRIMARY KEY, weight integer);
+CREATE TABLE crate (id integer PRIMARY KEY, weight integer);
+INSERT INTO pallet SELECT n, n FROM generate_series(1, 2000) n;
+INSERT INTO crate SELECT n, n FROM generate_series(1, 2000) n;
+SELECT rowbranch.enable('pallet'), rowbranch.enable('crate'), rowbranch.create_branch('weighed');
+SET rowbranch.branch = 'weighed';
+UPDATE pallet SET weight = weight + 1;
+UPDATE crate SET weight = weight + 1;
+RESET rowbranch.branch;
+UPDATE crate SET weight = 0 WHERE id = 1;
+VACUUM ANALYZE pallet, crate;
+SET rowbranch.branch = 'weighed';
+CREATE FUNCTION rows_read() RETURNS numeric LANGUAGE sql AS $$
+    SELECT sum(s.seq_tup_read + s.idx_tup_fetch) FROM pg_stat_xact_all_tables s JOIN rowbranch.enabled e ON s.relid IN (e.relid, e.layer) WHERE e.relid IN ('pallet'::regclass, 'crate'::regclass)
+$$;
+BEGIN;
+SELECT rows_read() AS read_before \gset
+SAVEPOINT before;
+\set VERBOSITY terse
+SELECT rowbranch.merge_from('main');
+\set VERBOSITY default
+ROLLBACK TO before;
+SELECT rows_read() - :read_before < 100 AS reads_few;
+ROLLBACK;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('weighed');
+DROP FUNCTION rows_read();
+DROP TABLE pallet, crate;
+
 DROP FUNCTION log_plan(), told(text);
 DROP FUNCTION rows_of_a_loop(text, text);
 DROP FUNCTION waiters(text);

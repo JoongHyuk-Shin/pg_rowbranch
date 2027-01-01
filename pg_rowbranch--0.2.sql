@@ -4490,8 +4490,8 @@ BEGIN
         IF holds_rows THEN
             PERFORM 1 FROM rowbranch.rows_as(caller, format('SELECT rowbranch.refuse_code_without_a_path_of(%s)', storage.relid::oid), caller_path, true) AS asked(is_computed boolean);
         END IF;
-        left_out := kept_along[array_position(tables_along, storage.relid)];
         IF source_changed THEN
+            left_out := kept_along[array_position(tables_along, storage.relid)];
             changed_keys := rowbranch.keys_changed_under_sql(storage, taker, new_pin, new_layers, new_pins_under);
             SELECT * INTO given FROM rowbranch.count_rows_to_take(storage.relid, changed_keys, taker, new_pin, new_layers, new_pins_under, left_out, caller, caller_path);
             taken := taken + given.taken;
@@ -4507,6 +4507,16 @@ BEGIN
         IF source_changed THEN
             holding := holding || storage.relid;
         END IF;
+    END LOOP;
+    IF changed_differently > 0 THEN
+        RAISE EXCEPTION 'branch "%" changed rows that its parent changed differently', take_from_source.branch
+            USING ERRCODE = 'RB409', HINT = rowbranch.where_conflicts_are_listed(taker.source, NULL, hides_some);
+    END IF;
+    IF keeps_rows_from_the_role IS NOT NULL THEN
+        PERFORM rowbranch.refuse_rows_kept_from_the_role(keeps_rows_from_the_role, format('merge_from(%L) would write or delete', taker.source));
+    END IF;
+    FOR storage IN SELECT e.* FROM rowbranch.enabled e WHERE e.relid = ANY (changed_by_the_taker) ORDER BY array_position(changed_by_the_taker, e.relid) LOOP
+        left_out := kept_along[array_position(tables_along, storage.relid)];
         kept := rowbranch.keep_rows(caller, format('SELECT x.* FROM (%s) x WHERE NOT x.rb_parent_is_branch' || rowbranch.rows_kept_from_the_source_sql(storage.relid, left_out),
                                                    rowbranch.changes_sql(storage.relid, taker, true,
                                                                          rowbranch.read_sql(storage.relid, new_pin, NULL, true, new_layers, new_pins_under))), caller_path, past_policies => true);
@@ -4519,13 +4529,6 @@ BEGIN
         combined_of := combined_of || beside.combined;
         combined_columns_of := combined_columns_of || beside.combined_columns::text;
     END LOOP;
-    IF changed_differently > 0 THEN
-        RAISE EXCEPTION 'branch "%" changed rows that its parent changed differently', take_from_source.branch
-            USING ERRCODE = 'RB409', HINT = rowbranch.where_conflicts_are_listed(taker.source, NULL, hides_some);
-    END IF;
-    IF keeps_rows_from_the_role IS NOT NULL THEN
-        PERFORM rowbranch.refuse_rows_kept_from_the_role(keeps_rows_from_the_role, format('merge_from(%L) would write or delete', taker.source));
-    END IF;
     with_keys := EXISTS (SELECT 1 FROM pg_constraint c WHERE c.contype = 'f' AND (c.conrelid = ANY (changed_by_the_taker || changed_by_the_source) OR c.confrelid = ANY (changed_by_the_taker || changed_by_the_source)));
     FOR held IN SELECT c.* FROM (SELECT WHERE with_keys) AS asked
                  CROSS JOIN LATERAL rowbranch.keys_a_parent_can_hand_over(changed_by_the_taker || changed_by_the_source, changed_by_the_taker || changed_by_the_source) AS c LOOP
