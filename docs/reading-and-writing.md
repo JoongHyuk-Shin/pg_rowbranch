@@ -279,6 +279,7 @@ Above `READ COMMITTED`, these writes on a branch raise `40001`. A plain table ta
 - an `UPDATE`, `DELETE`, `MERGE` or `ON CONFLICT DO UPDATE` of an inherited row that another transaction has locked since the snapshot, or skipped with `DO NOTHING`
 - a write where another session has made a `DEFERRABLE` unique or exclusion constraint of the table, or changed the type of a column under one, since the snapshot
 - a write where another session has made a unique index or an exclusion constraint on an expression or with a predicate since the snapshot
+- a write of a value that another row has, where another session has made the unique index or exclusion constraint on it since the snapshot
 
 Above `READ COMMITTED`, an `INSERT ... ON CONFLICT` on a branch raises `40001` where a row it meets was deleted or added by a transaction that committed after its snapshot.
 

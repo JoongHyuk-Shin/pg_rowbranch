@@ -2779,6 +2779,9 @@ BEGIN
       JOIN pg_class t ON t.oid = i.indrelid
       JOIN pg_namespace n ON n.oid = t.relnamespace
      WHERE i.indexrelid = held_by;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'could not serialize access due to an index made since this transaction began' USING ERRCODE = '40001';
+    END IF;
     IF held.is_empty THEN
         PERFORM rowbranch.refuse_empty_period(held_by);
     END IF;

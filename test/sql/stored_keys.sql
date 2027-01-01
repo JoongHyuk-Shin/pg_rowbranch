@@ -295,6 +295,13 @@ INSERT INTO late VALUES (3, 'a', 4);
 \echo :LAST_ERROR_SQLSTATE
 ROLLBACK;
 INSERT INTO late VALUES (3, 'a', 4);
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM late;
+\! psql -X -q -c "CREATE UNIQUE INDEX late_n ON kept.late (n)"
+INSERT INTO late VALUES (3, 'd', 1);
+\echo :LAST_ERROR_SQLSTATE
+ROLLBACK;
+INSERT INTO late VALUES (3, 'd', 1);
 BEGIN;
 UPDATE pg_index SET indisvalid = false FROM rowbranch.enabled e WHERE relid = 'late'::regclass AND indrelid = history AND indexprs IS NOT NULL;
 INSERT INTO late VALUES (3, 'a', 4);

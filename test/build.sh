@@ -7686,6 +7686,10 @@ BEGIN
     OLD='		entered.ri_IndexRelationInfo[nth]->ii_Predicate = NIL;' NEW='		(void) entered;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
   row_met_by_one_outside_the_predicate)
     in_function rows_met_sql "'rb_new.rb_in AND '" "''" ;;
+  index_made_since_the_snapshot_told_by_no_name)
+    in_function taken_value '    IF NOT FOUND THEN
+        RAISE EXCEPTION '\''could not serialize' '    IF false THEN
+        RAISE EXCEPTION '\''could not serialize' ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

@@ -176,10 +176,10 @@ SELECT rows_kept();
 
 INSERT INTO people VALUES (70, 'Hidden 1', 'regress_rb_writer', 70);
 ERROR:  duplicate key value violates unique constraint "people_lower_idx"
-CONTEXT:  PL/pgSQL function rowbranch.taken_value(regclass,text[],text[],text) line 40 at RAISE
+CONTEXT:  PL/pgSQL function rowbranch.taken_value(regclass,text[],text[],text) line 43 at RAISE
 INSERT INTO people VALUES (70, 'new', 'regress_rb_writer', 1);
 ERROR:  duplicate key value violates unique constraint "people_u_key"
-CONTEXT:  PL/pgSQL function rowbranch.taken_value(regclass,text[],text[],text) line 40 at RAISE
+CONTEXT:  PL/pgSQL function rowbranch.taken_value(regclass,text[],text[],text) line 43 at RAISE
 INSERT INTO people VALUES (70, 'new', 'regress_rb_writer', 70) RETURNING id;
  id 
 ----

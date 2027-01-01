@@ -575,6 +575,21 @@ ERROR:  could not serialize access to "late" due to an index made since this tra
 ROLLBACK;
 INSERT INTO late VALUES (3, 'a', 4);
 ERROR:  duplicate key value violates unique constraint "late_word"
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM late;
+ count 
+-------
+     2
+(1 row)
+
+\! psql -X -q -c "CREATE UNIQUE INDEX late_n ON kept.late (n)"
+INSERT INTO late VALUES (3, 'd', 1);
+ERROR:  could not serialize access due to an index made since this transaction began
+\echo :LAST_ERROR_SQLSTATE
+40001
+ROLLBACK;
+INSERT INTO late VALUES (3, 'd', 1);
+ERROR:  duplicate key value violates unique constraint "late_n"
 BEGIN;
 UPDATE pg_index SET indisvalid = false FROM rowbranch.enabled e WHERE relid = 'late'::regclass AND indrelid = history AND indexprs IS NOT NULL;
 INSERT INTO late VALUES (3, 'a', 4);
