@@ -169,6 +169,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('next_layer',                  'extension body only'),
   ('note_a_partition_taken_off',  'trigger'),
   ('note_changed_columns',        'open to every role'),
+  ('note_rows_not_written',       'open to every role'),
   ('note_rows_without_history',   'extension body only'),
   ('passes_the_policies',         'open to every role'),
   ('pin_reserve',                 'extension body only'),

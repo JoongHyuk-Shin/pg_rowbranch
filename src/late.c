@@ -2,11 +2,12 @@
 
 #include "access/amapi.h"
 #include "access/genam.h"
-#include "access/itup.h"
+#include "access/htup_details.h"
 #include "access/table.h"
 #include "access/tableam.h"
 #include "catalog/index.h"
 #include "executor/executor.h"
+#include "nodes/nodeFuncs.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/relcache.h"
@@ -30,6 +31,10 @@ typedef struct LateIndex
 	struct IndexAmRoutine *methods_of_the_index;
 	Relation	index;
 	Relation	table;
+	TupleDesc	columns_given;
+	EState	   *estate;
+	ResultRelInfo *asked;
+	TupleTableSlot *row;
 	List	   *entries_that_met_another;
 	UniqueIndexesAskedLate *late;
 } LateIndex;
@@ -41,8 +46,12 @@ static void add_indexes_of(Relation table);
 static void forget_what_was_left(void *unused);
 static bool put_without_the_answer(Relation index, Datum *values, bool *isnull, ItemPointer row, Relation table,
 								   IndexUniqueCheck check, bool index_unchanged, struct IndexInfo *index_info);
+static bool meets_another(LateIndex *late, ItemPointer place);
+static void prepare_to_ask(LateIndex *late);
+static void keep_the_entry(LateIndex *late, Datum *values, bool *isnull, ItemPointer row, IndexInfo *index_info);
+static TupleDesc columns_given_to(IndexInfo *index_info, Relation table);
 static void ask_again(LateIndex *late);
-static bool is_row_still_there(Relation table, ItemPointerData place, TupleTableSlot *row);
+static bool is_row_still_there(Relation table, ItemPointer place, TupleTableSlot *row);
 
 UniqueIndexesAskedLate *
 rowbranch_ask_unique_indexes_late(EState *estate, bool goes_on)
@@ -85,7 +94,7 @@ add_indexes_of(Relation table)
 		Relation	index = index_open(lfirst_oid(cell), RowExclusiveLock);
 		LateIndex  *late;
 
-		if (!index->rd_index->indisunique || index->rd_index->indisexclusion ||
+		if (!(index->rd_index->indisexclusion ? index->rd_index->indimmediate : index->rd_index->indisunique) ||
 			index->rd_indam->aminsert == put_without_the_answer)
 		{
 			index_close(index, NoLock);
@@ -168,18 +177,87 @@ put_without_the_answer(Relation index, Datum *values, bool *isnull, ItemPointer 
 	bool		is_alone = late->methods_of_the_index->aminsert(index, values, isnull, row, table, is_asked_late ? UNIQUE_CHECK_PARTIAL : check,
 																index_unchanged, index_info);
 
-	if (is_asked_late && !is_alone)
+	if (index->rd_index->indisexclusion && rowbranch_statement.is_part_of_a_merge)
 	{
-		MemoryContext caller_context = MemoryContextSwitchTo(late->late->estate->es_query_cxt);
-		IndexTuple	entry = index_form_tuple(RelationGetDescr(index), values, isnull);
-
-		entry->t_tid = *row;
-		late->entries_that_met_another = lappend(late->entries_that_met_another, entry);
-		MemoryContextSwitchTo(caller_context);
-		late->late->has_entries_to_ask_about = true;
+		index_info->ii_ExclusionOps = NULL;
+		if (meets_another(late, row))
+			keep_the_entry(late, values, isnull, row, index_info);
+	}
+	else if (is_asked_late && !is_alone)
+	{
+		keep_the_entry(late, values, isnull, row, index_info);
 		rowbranch_note_that_values_met();
 	}
 	return is_asked_late || is_alone;
+}
+
+static bool
+meets_another(LateIndex *late, ItemPointer place)
+{
+	ItemPointerData other;
+	bool		is_met;
+
+	if (late->asked == NULL)
+		prepare_to_ask(late);
+	if (!table_tuple_fetch_row_version(late->table, place, SnapshotAny, late->row))
+		elog(ERROR, "could not read the row that a merge wrote to \"%s\"", RelationGetRelationName(late->table));
+	is_met = !ExecCheckIndexConstraints(late->asked, late->row, late->estate, &other, place, NIL);
+	ExecClearTuple(late->row);
+	ResetPerTupleExprContext(late->estate);
+	return is_met;
+}
+
+static void
+prepare_to_ask(LateIndex *late)
+{
+	MemoryContext caller_context = MemoryContextSwitchTo(late->late->estate->es_query_cxt);
+	IndexInfo **index_info = palloc(sizeof(IndexInfo *));
+
+	*index_info = BuildIndexInfo(late->index);
+	late->estate = CreateExecutorState();
+	late->row = MakeSingleTupleTableSlot(CreateTupleDescCopy(RelationGetDescr(late->table)), table_slot_callbacks(late->table));
+	late->asked = makeNode(ResultRelInfo);
+	late->asked->ri_RelationDesc = late->table;
+	late->asked->ri_NumIndices = 1;
+	late->asked->ri_IndexRelationDescs = &late->index;
+	late->asked->ri_IndexRelationInfo = index_info;
+	MemoryContextSwitchTo(caller_context);
+}
+
+static void
+keep_the_entry(LateIndex *late, Datum *values, bool *isnull, ItemPointer row, IndexInfo *index_info)
+{
+	MemoryContext caller_context = MemoryContextSwitchTo(late->late->estate->es_query_cxt);
+	HeapTuple	entry;
+
+	if (late->columns_given == NULL)
+		late->columns_given = columns_given_to(index_info, late->table);
+	entry = heap_form_tuple(late->columns_given, values, isnull);
+	entry->t_self = *row;
+	late->entries_that_met_another = lappend(late->entries_that_met_another, entry);
+	late->late->has_entries_to_ask_about = true;
+	MemoryContextSwitchTo(caller_context);
+}
+
+static TupleDesc
+columns_given_to(IndexInfo *index_info, Relation table)
+{
+	TupleDesc	columns = CreateTemplateTupleDesc(index_info->ii_NumIndexAttrs);
+	ListCell   *expression = list_head(index_info->ii_Expressions);
+
+	for (int nth = 0; nth < index_info->ii_NumIndexAttrs; nth++)
+	{
+		AttrNumber	attno = index_info->ii_IndexAttrNumbers[nth];
+
+		if (attno != 0)
+			TupleDescInitEntry(columns, nth + 1, NULL, TupleDescAttr(RelationGetDescr(table), attno - 1)->atttypid, -1, 0);
+		else
+		{
+			TupleDescInitEntry(columns, nth + 1, NULL, exprType(lfirst(expression)), -1, 0);
+			expression = lnext(index_info->ii_Expressions, expression);
+		}
+	}
+	return columns;
 }
 
 static void
@@ -191,24 +269,28 @@ ask_again(LateIndex *late)
 
 	foreach(cell, late->entries_that_met_another)
 	{
-		IndexTuple	entry = lfirst(cell);
+		HeapTuple	entry = lfirst(cell);
+		ItemPointerData place_now = entry->t_self;
 		Datum		values[INDEX_MAX_KEYS];
 		bool		isnull[INDEX_MAX_KEYS];
 
-		if (!is_row_still_there(late->table, entry->t_tid, row))
+		if (!is_row_still_there(late->table, &place_now, row))
 			continue;
-		index_deform_tuple(entry, RelationGetDescr(late->index), values, isnull);
-		index_insert(late->index, values, isnull, &entry->t_tid, late->table, UNIQUE_CHECK_EXISTING, false, index_info);
+		heap_deform_tuple(entry, late->columns_given, values, isnull);
+		if (index_info->ii_ExclusionOps != NULL)
+			check_exclusion_constraint(late->table, late->index, index_info, &place_now, values, isnull, late->late->estate, false);
+		else
+			index_insert(late->index, values, isnull, &entry->t_self, late->table, UNIQUE_CHECK_EXISTING, false, index_info);
 	}
 	ExecDropSingleTupleTableSlot(row);
 }
 
 static bool
-is_row_still_there(Relation table, ItemPointerData place, TupleTableSlot *row)
+is_row_still_there(Relation table, ItemPointer place, TupleTableSlot *row)
 {
 	IndexFetchTableData *fetch = table_index_fetch_begin(table);
 	bool		call_again = false;
-	bool		is_there = table_index_fetch_tuple(fetch, &place, SnapshotSelf, row, &call_again, NULL);
+	bool		is_there = table_index_fetch_tuple(fetch, place, SnapshotSelf, row, &call_again, NULL);
 
 	ExecClearTuple(row);
 	table_index_fetch_end(fetch);

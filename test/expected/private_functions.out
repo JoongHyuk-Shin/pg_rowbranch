@@ -224,6 +224,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('next_layer',                  'extension body only'),
   ('note_a_partition_taken_off',  'trigger'),
   ('note_changed_columns',        'open to every role'),
+  ('note_rows_not_written',       'open to every role'),
   ('note_rows_without_history',   'extension body only'),
   ('passes_the_policies',         'open to every role'),
   ('pin_reserve',                 'extension body only'),
@@ -351,6 +352,7 @@ SELECT listed.proname, listed.args, kind.kind
  next_layer                          |                                                                                                                                                    | extension body only
  note_a_partition_taken_off          |                                                                                                                                                    | trigger
  note_changed_columns                | internal, record, record                                                                                                                           | open to every role
+ note_rows_not_written               | due bigint, written bigint                                                                                                                         | open to every role
  note_rows_without_history           |                                                                                                                                                    | extension body only
  passes_the_policies                 | layer regclass, place tid, nth_check integer                                                                                                       | open to every role
  pin_reserve                         |                                                                                                                                                    | extension body only
@@ -395,7 +397,7 @@ SELECT listed.proname, listed.args, kind.kind
  wait_for_a_validation               | tbl oid                                                                                                                                            | extension body only
  was_a_child_of_the_row              | table_and_key record                                                                                                                               | open to every role
  was_a_child_of_the_row              | tbl oid, place tid, written_by xid                                                                                                                 | open to every role
-(126 rows)
+(127 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

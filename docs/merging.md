@@ -271,9 +271,9 @@ A child that the session's branch keeps with `'mine'` and had not written itself
 
 ## Unique values in a merge
 
-A value that a row of the branch and a row it takes would share under a unique index raises `23505`.
+A value that a row of the branch and a row it takes would share under a unique index raises `23505`, and values that an exclusion constraint or a key `WITHOUT OVERLAPS` does not let two rows have raise `23P01`.
 
-Values under a unique index that a branch exchanged between rows, or gave from one row to another, go through in `merge` and `merge_from`. The call asks the index about the rows as they are at its end, so any order of the branch's writes goes through, and `23505` is raised, with nothing written, where two rows then hold one value. The exceptions are below.
+Values under such an index that a branch exchanged between rows, gave from one row to another or moved one after another, go through in `merge` and `merge_from`. The call asks the index about the rows as they are at its end, so any order of the branch's writes goes through, and the error is raised, with nothing written, where two rows then hold values that clash. The exceptions are below.
 
 In a merge into the branch that the other was made from, a row that only that branch has, and that references an exchanged value with `ON UPDATE CASCADE`, goes on referencing the row it referenced. Where a branch takes the changes of the branch it was made from, such a row does not follow, and the call raises `23503`.
 
@@ -281,11 +281,9 @@ In a merge into the branch that the other was made from, a row that only that br
 
 `merge` and `merge_from` of values exchanged under a unique index can raise `23505`, with nothing written, in three cases where no two rows would hold one value:
 
-- Where the call waited for another session that changed one of the rows. Called again, it goes through
+- Where the call waited for another session that changed one of the rows, under an exclusion constraint too (`23P01`). The error says so in its hint, and called again it goes through
 - On a branch, where a row that only the branch has references an exchanged value with a column of its own primary key and `ON UPDATE CASCADE`
 - Where the referencing table is partitioned by the referencing column and has a unique index on it
-
-`merge` and `merge_from` of rows that exchanged their values under an exclusion constraint or a key `WITHOUT OVERLAPS`, or of one that gave its value to another, can raise `23P01`, as one `UPDATE` that does so can on a plain table. Under a constraint that is `DEFERRABLE` they go through.
 
 A merge of exchanged values raises `0A000` where a trigger that it fires moves a referencing row to another partition, and where its own foreign key action does so to a row that others reference by more than one column.
 

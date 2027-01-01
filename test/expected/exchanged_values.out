@@ -210,8 +210,8 @@ SELECT id, place FROM seat ORDER BY id;
   6 |    40
 (5 rows)
 
-CREATE TABLE stay (id integer PRIMARY KEY, nights int4range, EXCLUDE USING gist (nights WITH &&));
-INSERT INTO stay VALUES (1, '[1,5)'), (2, '[5,9)');
+CREATE TABLE stay (id integer PRIMARY KEY, nights int4range, guest text, EXCLUDE USING gist (nights WITH &&), EXCLUDE USING hash (upper(guest) WITH =));
+INSERT INTO stay VALUES (1, '[1,5)', 'ann'), (2, '[5,9)', 'bea');
 CREATE TABLE rent (room int4range, nights int4range, note text UNIQUE, PRIMARY KEY (room, nights WITHOUT OVERLAPS));
 INSERT INTO rent VALUES ('[1,2)', '[1,5)', 'of main');
 SELECT rowbranch.enable('stay'), rowbranch.enable('rent');
@@ -240,20 +240,140 @@ SELECT * FROM rent WHERE nights && '[2,3)';
 RESET enable_seqscan;
 RESET enable_bitmapscan;
 SET rowbranch.branch = 'moving';
-UPDATE stay SET nights = '[90,91)' WHERE id = 1;
-UPDATE stay SET nights = '[1,5)' WHERE id = 2;
-UPDATE stay SET nights = '[5,9)' WHERE id = 1;
+UPDATE stay SET nights = '[90,91)', guest = NULL WHERE id = 1;
+UPDATE stay SET nights = '[2,6)', guest = 'Ann' WHERE id = 2;
+UPDATE stay SET nights = '[6,9)', guest = 'Bea' WHERE id = 1;
 RESET rowbranch.branch;
+SELECT rowbranch.merge('moving');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT * FROM stay ORDER BY id;
+ id | nights | guest 
+----+--------+-------
+  1 | [6,9)  | Bea
+  2 | [2,6)  | Ann
+(2 rows)
+
+SET rowbranch.branch = 'moving';
+INSERT INTO stay VALUES (3, '[12,15)');
+RESET rowbranch.branch;
+INSERT INTO stay VALUES (4, '[14,16)');
 SELECT rowbranch.merge('moving');
 ERROR:  conflicting key value violates exclusion constraint "stay_nights_excl"
 DO $$ BEGIN PERFORM rowbranch.merge('moving'); EXCEPTION WHEN exclusion_violation THEN INSERT INTO stay VALUES (2, '[30,31)'); END $$;
 ERROR:  duplicate key value violates unique constraint "stay_pkey"
+SET rowbranch.branch = 'moving';
+UPDATE rent SET note = 'kept out';
+RESET rowbranch.branch;
+CREATE RULE keeps_out AS ON UPDATE TO rent DO INSTEAD UPDATE stay SET id = id WHERE false RETURNING nights, nights, guest;
+DO $$
+DECLARE
+    hint text;
+BEGIN
+    PERFORM rowbranch.merge('moving');
+EXCEPTION WHEN exclusion_violation THEN
+    GET STACKED DIAGNOSTICS hint = PG_EXCEPTION_HINT;
+    RAISE NOTICE '%', hint;
+END
+$$;
+NOTICE:  The merge did not write every row: another transaction changed some while it waited, or a rule of the table kept them out. After a wait, call it again.
 SELECT rowbranch.drop_branch('moving');
  drop_branch 
 -------------
  
 (1 row)
 
+CREATE TABLE room (id integer PRIMARY KEY, code text UNIQUE);
+CREATE TABLE booking (id integer PRIMARY KEY, room text REFERENCES room (code) ON UPDATE CASCADE, nights int4range, note text, EXCLUDE USING gist (nights WITH &&));
+INSERT INTO room VALUES (1, 'one'), (2, 'two');
+INSERT INTO booking VALUES (1, 'one', '[1,5)'), (2, 'one', '[5,9)');
+SELECT rowbranch.enable('room'), rowbranch.enable('booking'), rowbranch.create_branch('moving');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
+(1 row)
+
+SET rowbranch.branch = 'moving';
+UPDATE booking SET nights = '[90,91)' WHERE id = 1;
+UPDATE booking SET nights = '[1,5)' WHERE id = 2;
+UPDATE booking SET nights = '[5,9)' WHERE id = 1;
+UPDATE room SET code = 'second' WHERE id = 2;
+RESET rowbranch.branch;
+UPDATE booking SET room = 'two';
+SELECT rowbranch.merge('moving');
+ merge 
+-------
+     3
+(1 row)
+
+SELECT * FROM booking ORDER BY id;
+ id |  room  | nights | note 
+----+--------+--------+------
+  1 | second | [5,9)  | 
+  2 | second | [1,5)  | 
+(2 rows)
+
+SELECT rowbranch.create_branch('noted'), rowbranch.create_branch('nothing_changed'), rowbranch.create_branch('moved_there', 'nothing_changed');
+ create_branch | create_branch | create_branch 
+---------------+---------------+---------------
+               |               | 
+(1 row)
+
+SET rowbranch.branch = 'noted';
+UPDATE booking SET note = 'of the branch' WHERE id = 1;
+SET rowbranch.branch = 'moved_there';
+UPDATE booking SET nights = '[90,91)' WHERE id = 2;
+UPDATE booking SET nights = '[1,5)' WHERE id = 1;
+UPDATE booking SET nights = '[5,9)' WHERE id = 2;
+RESET rowbranch.branch;
+UPDATE booking SET nights = '[90,91)' WHERE id = 2;
+UPDATE booking SET nights = '[1,5)' WHERE id = 1;
+UPDATE booking SET nights = '[5,9)' WHERE id = 2;
+SET rowbranch.branch = 'noted';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          2
+(1 row)
+
+SELECT * FROM booking ORDER BY id;
+ id |  room  | nights |     note      
+----+--------+--------+---------------
+  1 | second | [1,5)  | of the branch
+  2 | second | [5,9)  | 
+(2 rows)
+
+SET rowbranch.branch = 'nothing_changed';
+SELECT rowbranch.merge('moved_there');
+ merge 
+-------
+     2
+(1 row)
+
+SELECT * FROM booking ORDER BY id;
+ id |  room  | nights | note 
+----+--------+--------+------
+  1 | second | [1,5)  | 
+  2 | second | [5,9)  | 
+(2 rows)
+
+INSERT INTO booking VALUES (3, NULL, '[30,35)');
+SET rowbranch.branch = 'moved_there';
+INSERT INTO booking VALUES (4, NULL, '[34,36)');
+SET rowbranch.branch = 'nothing_changed';
+SELECT rowbranch.merge('moved_there');
+ERROR:  conflicting key value violates exclusion constraint "booking_nights_excl"
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('moving'), rowbranch.drop_branch('noted'), rowbranch.drop_branch('moved_there'), rowbranch.drop_branch('nothing_changed');
+ drop_branch | drop_branch | drop_branch | drop_branch 
+-------------+-------------+-------------+-------------
+             |             |             | 
+(1 row)
+
+DROP TABLE booking, room;
 CREATE TABLE code (id integer PRIMARY KEY, code text UNIQUE, note text);
 INSERT INTO code VALUES (1, 'a'), (2, 'b'), (3, 'c');
 CREATE TABLE coded_twice (id integer PRIMARY KEY, code text REFERENCES code (code) ON UPDATE CASCADE, of_two text REFERENCES code (code) ON UPDATE CASCADE);

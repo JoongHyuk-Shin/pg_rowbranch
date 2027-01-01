@@ -123,6 +123,22 @@ beside "select from hook where id = 3 for update" "select from hook where id = 4
 q -c "set rowbranch.branch = cloakroom" -c "update hook set place = 96 where id = 6" -c "update hook set place = 40 where id = 7"
 beside "insert into coat values (4, 40)" commit "select from rowbranch.merge('cloakroom')" "ERROR:  23503"
 q > /dev/null <<SQL
+create function waits_for_the_second(weight int) returns int immutable language plpgsql as \$\$
+begin
+  while weight = 777 and current_setting('application_name') = 'first' and pg_stat_clear_snapshot() is not null
+    and not exists (select from pg_stat_activity where application_name = 'second' and wait_event_type = 'Lock') loop
+    perform pg_sleep(0.05);
+  end loop;
+  return weight;
+end \$\$;
+create table shelf (id int primary key, place int4range, weight int, exclude using gist (place with &&));
+create index on shelf (waits_for_the_second(weight));
+select rowbranch.enable('shelf'), rowbranch.create_branch('filled');
+set rowbranch.branch = 'filled';
+insert into shelf values (1, '[1,5)', 1), (2, '[5,9)', 777);
+SQL
+beside "select from rowbranch.merge('filled')" commit "insert into shelf values (3, '[2,3)', 1)" "ERROR:  23P01"
+q > /dev/null <<SQL
 create table pier (id int primary key, number int unique, note text);
 create table boat (id int primary key, pier int references pier (number) on delete cascade, note text);
 insert into pier values (1, 10), (2, 20);

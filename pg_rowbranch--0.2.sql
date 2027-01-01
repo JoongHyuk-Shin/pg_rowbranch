@@ -2774,8 +2774,8 @@ LANGUAGE c VOLATILE AS 'MODULE_PATHNAME', 'rowbranch_has_left_its_source';
 CREATE FUNCTION rowbranch.free_values_sql(tbl regclass, inherited_read text, read_for_deferrable_ones text DEFAULT NULL, layer_written integer DEFAULT NULL) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT coalesce(string_agg(format(CASE WHEN i.indisexclusion
-                                           THEN ', CASE WHEN (SELECT rowbranch.taken_value(%4$L::regclass, rb_met.given, rb_met.existing, rowbranch.key_names(%4$L::regclass, %7$s))'
-                                                ' FROM (%15$s OFFSET 0) AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left LIMIT 1) THEN false%14$s ELSE true END AS %6$I'
+                                           THEN ', CASE WHEN (SELECT rowbranch.values_are_asked_about_later(%13$L::regclass) OR rowbranch.taken_value(%4$L::regclass, rb_met.given, rb_met.existing, rowbranch.key_names(%4$L::regclass, %7$s))'
+                                                ' FROM (%15$s OFFSET 0) AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left LIMIT 1) THEN true%14$s ELSE true END AS %6$I'
                                            ELSE ', CASE WHEN EXISTS (SELECT 1 FROM %11$s(SELECT rb_all.*, %1$s FROM (%2$s) AS rb_all) AS rb_inherited,'
                                       ' (SELECT %1$s FROM (SELECT rb_row.*) AS rb_one) AS rb_new'
                                       ' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3$s%12$s)'
@@ -3438,6 +3438,9 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION rowbranch.note_rows_not_written(due bigint, written bigint) RETURNS bigint
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_note_rows_not_written';
+
 CREATE FUNCTION rowbranch.way_on_where_values_meet(changed_on text, source text) RETURNS text
 LANGUAGE sql IMMUTABLE AS $$
     SELECT format('A row that "%s" inserted or changed and a row of "%s" would both hold that value. Delete or change one of the two in a session on the branch it is on, and merge again.', changed_on, source)
@@ -3485,7 +3488,7 @@ BEGIN
     SELECT 'WITH ' || string_agg(format('c_%s AS MATERIALIZED (%s)', e.relid::oid, answered.changes), ', ' ORDER BY e.relid)
            || format(', asked AS MATERIALIZED (SELECT count(*) AS clashing FROM (%s) c)', string_agg(format('SELECT 1 FROM c_%s WHERE rb_answer = ''clashing''', e.relid::oid), ' UNION ALL '))
            || string_agg(', ' || rowbranch.merge_sql(e.relid, e.relid::oid, needed.deletes, needed.inserts, needed.updated), '' ORDER BY e.relid)
-           || format(' SELECT %s, %s, %s, %s, (SELECT clashing FROM asked)',
+           || format(' SELECT c.listed, c.due, rowbranch.note_rows_not_written(c.due, c.written), c.unwritable, c.clashing FROM (SELECT %s AS listed, %s AS due, %s AS written, %s AS unwritable, (SELECT clashing FROM asked) AS clashing OFFSET 0) c',
                      string_agg(format('(SELECT count(*) FROM c_%s c WHERE c.rb_answer <> ''hidden'')', e.relid::oid), ' + '),
                      string_agg(format('(SELECT count(*) FROM c_%s c WHERE c.rb_answer = ''written'')', e.relid::oid), ' + '),
                      string_agg(format('(SELECT count(*) FROM d_%1$s) + (SELECT count(*) FROM u_%1$s) + (SELECT count(*) FROM v_%1$s) + (SELECT count(*) FROM i_%1$s)', e.relid::oid), ' + '),

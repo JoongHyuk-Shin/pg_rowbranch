@@ -6403,9 +6403,17 @@ BEGIN
   trigger_under_a_merge_asks_late)
     OLD='check == UNIQUE_CHECK_YES && rowbranch_statement.is_part_of_a_merge;' NEW='check == UNIQUE_CHECK_YES;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
   merge_puts_two_entries_without_overlaps)
-    OLD=' || index->rd_index->indisexclusion' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+    OLD='if (index_info->ii_ExclusionOps != NULL)' NEW='if (index_info->ii_ExclusionOps != NULL && !index_info->ii_WithoutOverlaps)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
   merge_asks_about_rows_it_replaced)
-    OLD='if (!is_row_still_there(late->table, entry->t_tid, row))' NEW='if (is_row_still_there(late->table, entry->t_tid, row) && false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+    OLD='if (!is_row_still_there(late->table, &place_now, row))' NEW='if (is_row_still_there(late->table, &place_now, row) && false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  merge_asks_about_every_row_it_put_under_an_exclusion)
+    OLD='if (meets_another(late, row))' NEW='if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  merge_asks_about_no_row_it_put_under_an_exclusion)
+    OLD='if (meets_another(late, row))' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  merge_asks_about_the_place_before_its_actions)
+    OLD='check_exclusion_constraint(late->table, late->index, index_info, &place_now,' NEW='check_exclusion_constraint(late->table, late->index, index_info, &entry->t_self,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  exclusions_of_the_layer_asked_at_once)
+    in_function free_values_sql '(SELECT rowbranch.values_are_asked_about_later(%13$L::regclass) OR rowbranch.taken_value(%4$L' '(SELECT rowbranch.taken_value(%4$L' ;;
   key_of_a_child_read_as_its_place)
     OLD='	place = bytes_of(PG_GETARG_HEAPTUPLEHEADER(0));
 	PG_RETURN_BOOL' NEW='	{
@@ -7314,6 +7322,12 @@ BEGIN
   calls_that_write_begun_in_a_read_only_transaction)
     OLD='	PreventCommandIfReadOnly(psprintf("rowbranch.%s()", branch_given.call));
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  merge_asks_exclusion_constraints_at_once)
+    OLD='index->rd_index->indisexclusion ? index->rd_index->indimmediate :' NEW='!index->rd_index->indisexclusion &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  merge_asks_deferrable_exclusion_constraints_itself)
+    OLD='index->rd_index->indisexclusion ? index->rd_index->indimmediate :' NEW='index->rd_index->indisexclusion ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/late.c ;;
+  rows_a_merge_did_not_write_unsaid)
+    OLD='if (way_on != NULL && rows_were_not_written)' NEW='if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

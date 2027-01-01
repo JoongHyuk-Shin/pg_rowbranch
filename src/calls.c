@@ -44,6 +44,7 @@ PG_FUNCTION_INFO_V1(rowbranch_has_rows_died_after);
 PG_FUNCTION_INFO_V1(rowbranch_rows_as);
 PG_FUNCTION_INFO_V1(rowbranch_keep_rows);
 PG_FUNCTION_INFO_V1(rowbranch_is_policed);
+PG_FUNCTION_INFO_V1(rowbranch_note_rows_not_written);
 
 typedef struct KeptRows
 {
@@ -76,6 +77,7 @@ static bool merge_is_under_way = false;
 static BranchGiven *branches_given = NULL;
 static bool snapshot_is_outdated = false;
 static bool reads_for_a_statement = false;
+static bool rows_were_not_written = false;
 DestReceiver *rowbranch_destination_of_a_merge = NULL;
 
 static char *body_name_of(FunctionCallInfo fcinfo);
@@ -659,7 +661,9 @@ static void
 run_and_tell_the_way_on(const char *statement, SPIExecuteOptions *options, const char *way_on)
 {
 	MemoryContext caller_context = CurrentMemoryContext;
+	bool		not_written_in_the_caller = rows_were_not_written;
 
+	rows_were_not_written = false;
 	PG_TRY();
 	{
 		SPI_connect();
@@ -669,11 +673,15 @@ run_and_tell_the_way_on(const char *statement, SPIExecuteOptions *options, const
 					(errcode(ERRCODE_SYNTAX_ERROR),
 					 errmsg("\"%s\" is not a SELECT statement", statement)));
 		SPI_finish();
+		rows_were_not_written = not_written_in_the_caller;
 	}
 	PG_CATCH();
 	{
 		ErrorData  *raised;
 
+		if (way_on != NULL && rows_were_not_written)
+			way_on = "The merge did not write every row: another transaction changed some while it waited, or a rule of the table kept them out. After a wait, call it again.";
+		rows_were_not_written = not_written_in_the_caller;
 		if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION)
 			PG_RE_THROW();
 		MemoryContextSwitchTo(caller_context);
@@ -683,6 +691,13 @@ run_and_tell_the_way_on(const char *statement, SPIExecuteOptions *options, const
 		ReThrowError(raised);
 	}
 	PG_END_TRY();
+}
+
+Datum
+rowbranch_note_rows_not_written(PG_FUNCTION_ARGS)
+{
+	rows_were_not_written = PG_GETARG_INT64(1) != PG_GETARG_INT64(0);
+	PG_RETURN_INT64(PG_GETARG_INT64(1));
 }
 
 static void
