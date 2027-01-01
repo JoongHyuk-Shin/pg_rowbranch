@@ -4424,7 +4424,7 @@ BEGIN
                     storage.layer, rowbranch.read_sql(held.confrelid, pin, NULL, true, layers_under, pins_under), rowbranch.key_list(held.confrelid, 'rowbranch.same_key(l.%1$I, rb_read.%1$I)', ' AND '),
                     layer_id, referenced_rows,
                     (SELECT string_agg(format('rowbranch.same_key(pk.%1$I, gone.%1$I)', a.attname), ' AND ') FROM pg_attribute a WHERE a.attrelid = held.confrelid AND a.attnum = ANY (held.confkey))) END,
-                way_on => (SELECT format('Branch "%1$s" deleted that row of "%2$s", changed its key or decided to keep it out. Insert a row with that key there, take that decision back with rowbranch.resolve() and ''undecided'', or, in a session on "%3$s", delete the rows of "%4$s" that reference it or let them reference another row, and merge again.',
+                way_on => (SELECT format('Branch "%1$s" deleted that row of "%2$s", changed its key or decided to keep it out. Insert a row with that key there, take that decision back with rowbranch.resolve() and ''undecided'', keep the rows of "%4$s" that reference it out with ''refused'', after which a merge of "%1$s" undoes them on "%3$s", or, in a session on "%3$s", delete them or let them reference another row, and merge again.',
                                          taker.name, referenced.relname, taker.source, referencing.relname)
                              FROM pg_class referenced, pg_class referencing WHERE referenced.oid = held.confrelid AND referencing.oid = held.conrelid));
         END IF;

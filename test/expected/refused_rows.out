@@ -561,7 +561,7 @@ beds 2 20 there, 3 3 made, 4 40 made; labels 2 20 made, 3 3 made
 -- from main
 refused1
 23503 insert or update on table "label" violates foreign key constraint "label_number_fkey" / On "b", 1 row(s) of "label" would reference a row of "bed" that is not there:
-{"id": 7}: (number)=(7) / Branch "b" deleted that row of "bed", changed its key or decided to keep it out. Insert a row with that key there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "main", delete the rows of "label" that reference it or let them reference another row, and merge again.
+{"id": 7}: (number)=(7) / Branch "b" deleted that row of "bed", changed its key or decided to keep it out. Insert a row with that key there, take that decision back with rowbranch.resolve() and 'undecided', keep the rows of "label" that reference it out with 'refused', after which a merge of "b" undoes them on "main", or, in a session on "main", delete them or let them reference another row, and merge again.
 refused1
 6
 beds 2 20 there, 3 3 made, 4 40 made; labels 2 20 made, 3 3 made
