@@ -279,7 +279,7 @@ Above `READ COMMITTED`, these writes on a branch raise `40001`. A plain table ta
 
 - a write of a key that another transaction on the branch has given up or taken since the snapshot, also where the row is still at the key and was changed, or was locked and is one the branch inherits
 - an `INSERT ... ON CONFLICT` of a unique value that an inherited row has given up since
-- an `UPDATE`, `DELETE`, `MERGE` or `ON CONFLICT DO UPDATE` of an inherited row that another transaction has locked since the snapshot, or skipped with `DO NOTHING`
+- an `UPDATE`, `DELETE`, `MERGE` or `INSERT ... ON CONFLICT`, also with `DO NOTHING`, that meets an inherited row which another transaction has locked since the snapshot, skipped with `DO NOTHING`, or [copied](#rows-that-a-statement-copies-to-the-branch) without changing it, as a `MERGE` copies each row that its source joins and a `FOR UPDATE` the rows past its `LIMIT`
 - a write where another session has made a `DEFERRABLE` unique or exclusion constraint of the table, or changed the type of a column under one, since the snapshot
 - a write where another session has made a unique index or an exclusion constraint on an expression or with a predicate since the snapshot
 - a write of a value that another row has, where another session has made the unique index or exclusion constraint on it since the snapshot
