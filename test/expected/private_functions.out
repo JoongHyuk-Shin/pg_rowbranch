@@ -441,6 +441,25 @@ SELECT rowbranch.drop_branch('asked');
 (1 row)
 
 DROP TABLE asked_by_a_check;
+\echo a function that 0.1 declared says how to go on, and so do the calls that are left in a database of 0.1
+a function that 0.1 declared says how to go on, and so do the calls that are left in a database of 0.1
+\set VERBOSITY default
+CREATE FUNCTION same_in_0_1(anycompatible, anycompatible) RETURNS boolean LANGUAGE c IMMUTABLE AS 'pg_rowbranch', 'rowbranch_same';
+CREATE FUNCTION same_support_in_0_1(internal) RETURNS internal LANGUAGE c AS 'pg_rowbranch', 'rowbranch_same_support';
+SELECT same_in_0_1(1, 1);
+ERROR:  this database uses pg_rowbranch 0.1 and the server has the library of 0.2, which cannot read its branches
+HINT:  Install 0.1.2 again and restart the server. Then merge or drop every branch, call rowbranch.disable() for every enabled table and run DROP EXTENSION, before 0.2 is installed. With CASCADE it drops the enabled tables.
+ALTER FUNCTION same_in_0_1(anycompatible, anycompatible) SUPPORT same_support_in_0_1;
+SELECT same_in_0_1(n, 1) FROM guard_probe;
+ERROR:  this database uses pg_rowbranch 0.1 and the server has the library of 0.2, which cannot read its branches
+HINT:  Install 0.1.2 again and restart the server. Then merge or drop every branch, call rowbranch.disable() for every enabled table and run DROP EXTENSION, before 0.2 is installed. With CASCADE it drops the enabled tables.
+\set VERBOSITY terse
+BEGIN;
+ALTER FUNCTION rowbranch.disable_and_follow(regclass, text) RENAME TO not_in_0_1;
+SELECT rowbranch.disable('guard_probe');
+ERROR:  this database uses pg_rowbranch 0.1 and the server has the library of 0.2, which cannot read its branches
+ROLLBACK;
+DROP FUNCTION same_in_0_1(anycompatible, anycompatible), same_support_in_0_1(internal);
 DROP TABLE guard_probe;
 DROP VIEW not_refused, private_functions;
 DROP OWNED BY regress_rb_guard;

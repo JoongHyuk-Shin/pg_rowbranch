@@ -92,7 +92,7 @@ Then, in each database that should have branches:
 CREATE EXTENSION pg_rowbranch;
 ```
 
-0.2 is a rewrite with a new storage structure: a trigger records the history of each enabled table, a branch is a point in that history plus a layer of the rows it changed, and the planner hook routes a session's statements to its branch. A database that uses 0.1 cannot be upgraded to this branch.
+0.2 is a rewrite with a new storage structure: a trigger records the history of each enabled table, a branch is a point in that history plus a layer of the rows it changed, and the planner hook routes a session's statements to its branch. A database that uses 0.1 cannot be upgraded to this branch. [CHANGELOG.md](CHANGELOG.md) names the steps to take before installing it.
 
 ## Walkthrough
 

@@ -234,6 +234,20 @@ ALTER TABLE asked_by_a_check ADD CHECK (rowbranch.ask_if_inherited(NULL, 'pg_cla
 SELECT rowbranch.drop_branch('asked');
 DROP TABLE asked_by_a_check;
 
+\echo a function that 0.1 declared says how to go on, and so do the calls that are left in a database of 0.1
+\set VERBOSITY default
+CREATE FUNCTION same_in_0_1(anycompatible, anycompatible) RETURNS boolean LANGUAGE c IMMUTABLE AS 'pg_rowbranch', 'rowbranch_same';
+CREATE FUNCTION same_support_in_0_1(internal) RETURNS internal LANGUAGE c AS 'pg_rowbranch', 'rowbranch_same_support';
+SELECT same_in_0_1(1, 1);
+ALTER FUNCTION same_in_0_1(anycompatible, anycompatible) SUPPORT same_support_in_0_1;
+SELECT same_in_0_1(n, 1) FROM guard_probe;
+\set VERBOSITY terse
+BEGIN;
+ALTER FUNCTION rowbranch.disable_and_follow(regclass, text) RENAME TO not_in_0_1;
+SELECT rowbranch.disable('guard_probe');
+ROLLBACK;
+DROP FUNCTION same_in_0_1(anycompatible, anycompatible), same_support_in_0_1(internal);
+
 DROP TABLE guard_probe;
 DROP VIEW not_refused, private_functions;
 DROP OWNED BY regress_rb_guard;

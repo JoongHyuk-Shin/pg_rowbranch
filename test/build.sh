@@ -1474,6 +1474,12 @@ case "$mutation" in
   rewrite_beside_tags_alone_refused_in_the_words_of_a_branch)
     sed -i "s/THEN 'branch' ELSE 'tag' END);\$/THEN 'branch' ELSE 'branch' END);/" pg_rowbranch--0.2.sql
     grep -c "THEN 'branch' ELSE 'branch' END);\$" pg_rowbranch--0.2.sql ;;
+  function_of_the_first_release_not_found)
+    OLD='ANSWERED_FOR_0_1(rowbranch_same_support)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/first_release.c ;;
+  call_in_a_database_of_the_first_release_not_told_apart)
+    OLD='		if (!OidIsValid(body))
+			rowbranch_refuse_a_database_of_0_1();
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   disable_beside_tags_alone_refused_in_the_words_of_a_branch)
     sed -i "s/THEN 'branch' ELSE 'tag' END USING ERRCODE = 'RB400';\$/THEN 'branch' ELSE 'branch' END USING ERRCODE = 'RB400';/" pg_rowbranch--0.2.sql
     grep -c "THEN 'branch' ELSE 'branch' END USING ERRCODE = 'RB400';\$" pg_rowbranch--0.2.sql ;;

@@ -745,8 +745,10 @@ call_body_for_the_owner_of(Oid table_oid, char *body_name)
 	rowbranch_follows_what_is_there_now = true;
 	PG_TRY();
 	{
-		Oid			body = LookupFuncName(list_make2(makeString("rowbranch"), makeString(body_name)), 2, argument_types, false);
+		Oid			body = LookupFuncName(list_make2(makeString("rowbranch"), makeString(body_name)), 2, argument_types, true);
 
+		if (!OidIsValid(body))
+			rowbranch_refuse_a_database_of_0_1();
 		(void) OidFunctionCall2(body, ObjectIdGetDatum(table_oid), name_the_caller_sees);
 	}
 	PG_FINALLY();

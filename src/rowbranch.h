@@ -420,6 +420,7 @@ extern void rowbranch_mark_as_replaced(Oid table_oid, const char *statement);
 extern void rowbranch_refuse_snapshot_older_than_the_mark(Snapshot snapshot, Oid table_oid);
 extern void rowbranch_refuse_snapshot_older_than_any_mark(Snapshot snapshot);
 extern Oid	rowbranch_owner_of_the_extension_schema(void);
+pg_noreturn extern void rowbranch_refuse_a_database_of_0_1(void);
 extern void rowbranch_only_the_extension_body(const char *function_name);
 extern void rowbranch_mark_next_statement_own(bool marked, const char *path_to_run_under, Oid role_to_run_as, TableReads table_reads);
 extern void rowbranch_ask_the_policies_about(Oid role);
