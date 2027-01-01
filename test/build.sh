@@ -1287,6 +1287,17 @@ case "$mutation" in
            AND EXISTS' 'EXISTS' ;;
   index_held_before_it_is_ready)
     in_function is_held_though_not_valid 'not_valid.indisready' 'not_valid.indislive' ;;
+  left_over_copy_taken_as_asked_about)
+    in_function bring_in_step 'AND (i.indisunique OR i.indisexclusion)' 'AND false' ;;
+  index_made_valid_by_a_reindex_not_asked_about)
+    sed -i 's/^\t\tstatement.makes_anew = .*;$/\t\tstatement.makes_anew = false;/' src/copy.c
+    grep -c 'statement.makes_anew = false;$' src/copy.c ;;
+  index_made_in_an_earlier_transaction_not_asked_about)
+    sed -i 's/^\t\tstatement.since = ReadNextTransactionId();$/\t\tstatement.since = InvalidTransactionId;/' src/copy.c
+    grep -c 'statement.since = InvalidTransactionId;$' src/copy.c ;;
+  index_marked_told_as_made)
+    sed -i 's/(rowbranch_index_statement.makes_anew || is_written_by_the_statement(first_column))/true/' src/storage.c
+    grep -c '^[[:space:]]*true;$' src/storage.c ;;
   another_row_met_by_a_claim_of_reached_rows)
     in_function claim_of_reached_rows_sql 'rowbranch.is_met_by_its_key_sql(tbl)' "'true'" ;;
   another_row_met_by_a_claim_of_given_rows)
@@ -1317,7 +1328,7 @@ case "$mutation" in
     sed -i '/^rowbranch_drop_copy(/,/^}$/s/^\trowbranch_require_own_storage_table(beside_oid, table_oid, NO_FIXED_COLUMN);$/\t(void) rowbranch_require_own_storage_table;/' src/storage.c
     grep -c '(void) rowbranch_require_own_storage_table;' src/storage.c ;;
   copies_left_as_they_are_behind_a_concurrent_build)
-    sed -i 's/^\tif (IsA(utility, IndexStmt) \&\& ((IndexStmt \*) utility)->concurrent)$/\tif (IsA(utility, IndexStmt) \&\& false)/' src/copy.c
+    sed -i '/^table_named_by_a_concurrent_index_statement(/,/^}$/s/^\tif (IsA(utility, IndexStmt) \&\& ((IndexStmt \*) utility)->concurrent)$/\tif (IsA(utility, IndexStmt) \&\& false)/' src/copy.c
     grep -c '^	if (IsA(utility, IndexStmt) && false)$' src/copy.c ;;
   copies_left_as_they_are_behind_a_concurrent_drop)
     sed -i 's/^\tif (IsA(utility, DropStmt) \&\& ((DropStmt \*) utility)->concurrent)$/\tif (IsA(utility, DropStmt) \&\& false)/' src/copy.c
@@ -1335,10 +1346,10 @@ case "$mutation" in
     sed -i 's/^\tif (OidIsValid(table_of_a_concurrent_index_statement) \&\&$/\tif (true \&\&/' src/copy.c
     grep -c '^	if (true &&$' src/copy.c ;;
   copies_left_as_they_are_behind_a_concurrent_reindex)
-    sed -i 's/^\t\t\t\tconcurrently = defGetBoolean(option);$/\t\t\t\tconcurrently = false \&\& defGetBoolean(option);/' src/copy.c
+    sed -i 's/^\t\t\tconcurrently = defGetBoolean(option);$/\t\t\tconcurrently = false \&\& defGetBoolean(option);/' src/copy.c
     grep -c 'concurrently = false && defGetBoolean(option);$' src/copy.c ;;
   reindex_that_is_not_concurrent_taken_for_one_that_is)
-    sed -i 's/^\t\t\t\tconcurrently = defGetBoolean(option);$/\t\t\t\tconcurrently = true || defGetBoolean(option);/' src/copy.c
+    sed -i 's/^\t\t\tconcurrently = defGetBoolean(option);$/\t\t\tconcurrently = true || defGetBoolean(option);/' src/copy.c
     grep -c 'concurrently = true || defGetBoolean(option);$' src/copy.c ;;
   copies_out_of_step_listed_as_the_caller)
     sed -i '/^copies_out_of_step(Oid table_oid, MemoryContext kept_in)$/,/^}$/s/^\tSetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), caller_security_context | SECURITY_LOCAL_USERID_CHANGE);$/\t(void) rowbranch_owner_of_the_extension_schema;/' src/storage.c

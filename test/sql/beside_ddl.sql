@@ -487,6 +487,26 @@ COMMIT;
 DROP INDEX mooring_ring;
 SELECT indexrelid::regclass, indisvalid, indisready, indislive FROM pg_index WHERE indrelid = 'mooring'::regclass AND NOT indisprimary;
 \! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'moored'" -c "UPDATE mooring SET ring = 30 WHERE id < 3 RETURNING id, ring" 2>&1
+
+\! psql -X -q -c "SET rowbranch.branch = 'moored'" -c "UPDATE mooring SET ring = id * 10"
+DROP INDEX mooring_ring_ccnew;
+CREATE UNIQUE INDEX mooring_ring ON mooring (ring);
+BEGIN;
+LOCK TABLE :moored_rows IN SHARE UPDATE EXCLUSIVE MODE;
+\! psql -X -q -v VERBOSITY=terse -c "SET lock_timeout = '200ms'" -c "DROP INDEX CONCURRENTLY mooring_ring" 2>&1
+COMMIT;
+\! psql -X -q -At -c "SET rowbranch.branch = 'moored_below'" -c "UPDATE mooring SET ring = 20 WHERE id = 1 RETURNING id, ring"
+CREATE UNIQUE INDEX mooring_ring ON mooring (ring);
+ALTER TABLE mooring ADD CONSTRAINT mooring_once UNIQUE (ring);
+CREATE UNIQUE INDEX CONCURRENTLY mooring_berth ON mooring (ring);
+REINDEX INDEX mooring_berth;
+REINDEX INDEX CONCURRENTLY mooring_berth;
+\! psql -X -q -At -c "SET rowbranch.branch = 'moored_below'" -c "UPDATE mooring SET ring = 10 WHERE id = 1 RETURNING id, ring"
+REINDEX INDEX CONCURRENTLY mooring_berth;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE mooring CLUSTER ON mooring_berth;
+COMMIT;
+SELECT indexrelid::regclass, indisvalid, indisclustered FROM pg_index WHERE indrelid = 'mooring'::regclass AND NOT indisprimary;
 SELECT rowbranch.drop_branch('moored_below'), rowbranch.drop_branch('moored');
 DROP TABLE mooring;
 DROP FUNCTION writes_of_the_second_row();

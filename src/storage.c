@@ -93,6 +93,7 @@ PG_FUNCTION_INFO_V1(rowbranch_drop_copy);
 PG_FUNCTION_INFO_V1(rowbranch_hold_to_follow);
 PG_FUNCTION_INFO_V1(rowbranch_hold_if_free);
 PG_FUNCTION_INFO_V1(rowbranch_table_is_held);
+PG_FUNCTION_INFO_V1(rowbranch_is_an_index_made_now);
 PG_FUNCTION_INFO_V1(rowbranch_wait_for_a_validation);
 PG_FUNCTION_INFO_V1(rowbranch_has_column_made_from_tableoid);
 
@@ -156,6 +157,7 @@ static bool reads_system_column(char *stored_expression);
 static void keep_trigger_firing(Oid trigger_oid);
 static List *copies_out_of_step(Oid table_oid, MemoryContext kept_in);
 static void start_the_next_transaction(MemoryContext of_the_portal);
+static bool is_written_by_the_statement(HeapTuple row);
 static void drop_concurrently(Oid copy_oid);
 static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool for_writes, bool concurrently);
 static bool has_a_later_column_of_the_key(Relation table, Relation index);
@@ -1155,6 +1157,34 @@ rowbranch_table_is_held(PG_FUNCTION_ARGS)
 {
 	rowbranch_only_the_extension_body("table_is_held");
 	PG_RETURN_BOOL(CheckRelationOidLockedByMe(PG_GETARG_OID(0), ShareLock, true));
+}
+
+Datum
+rowbranch_is_an_index_made_now(PG_FUNCTION_ARGS)
+{
+	HeapTuple	index;
+	HeapTuple	first_column;
+	bool		is_made_now;
+
+	rowbranch_only_the_extension_body("is_an_index_made_now");
+	index = SearchSysCache1(INDEXRELID, PG_GETARG_DATUM(0));
+	first_column = SearchSysCache2(ATTNUM, PG_GETARG_DATUM(0), Int16GetDatum(1));
+	is_made_now = HeapTupleIsValid(index) && HeapTupleIsValid(first_column) && is_written_by_the_statement(index) &&
+		(rowbranch_index_statement.makes_anew || is_written_by_the_statement(first_column));
+	if (HeapTupleIsValid(index))
+		ReleaseSysCache(index);
+	if (HeapTupleIsValid(first_column))
+		ReleaseSysCache(first_column);
+	PG_RETURN_BOOL(is_made_now);
+}
+
+static bool
+is_written_by_the_statement(HeapTuple row)
+{
+	TransactionId writer = HeapTupleHeaderGetXmin(row->t_data);
+
+	return TransactionIdIsCurrentTransactionId(writer) ||
+		(TransactionIdIsValid(rowbranch_index_statement.since) && TransactionIdIsNormal(writer) && TransactionIdFollowsOrEquals(writer, rowbranch_index_statement.since));
 }
 
 Datum

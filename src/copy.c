@@ -65,6 +65,8 @@ typedef struct BranchLeft
 } BranchLeft;
 
 static ProcessUtility_hook_type previous_process_utility_hook = NULL;
+RowbranchIndexStatement rowbranch_index_statement = {InvalidTransactionId, false};
+
 static bool truncate_restarts_identity = false;
 bool		rowbranch_rows_are_truncated = false;
 static BranchLeft left_ahead_of_the_library = {NULL};
@@ -76,6 +78,8 @@ static BranchLeft leave_the_branch(AlterTableStmt *alter);
 static void return_to_the_branch(BranchLeft left);
 static bool resets_the_branch(Node *statement);
 static Oid	table_named_by_a_concurrent_index_statement(Node *utility);
+static RowbranchIndexStatement index_statement_of(Node *utility);
+static bool is_concurrent(ReindexStmt *reindex);
 static void refuse_while_checks_wait(Node *utility);
 static void refuse_to_drop_while_checks_wait(Oid table_oid, const char *constraint_name);
 static bool route_truncate(TruncateStmt *truncate, const char *branch);
@@ -120,6 +124,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	RowbranchPartitionGainingKeys partition = {InvalidOid};
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
 	RowbranchRewrite rewrite_in_the_caller = rowbranch_rewrite;
+	RowbranchIndexStatement index_statement_in_the_caller = rowbranch_index_statement;
 	bool		followed_in_the_caller = rowbranch_follows_what_is_there_now;
 	Oid			taken_off_in_the_caller = rowbranch_partition_taken_off;
 	RowbranchRecordings recordings = {.lasting = CurrentMemoryContext,.outer = rowbranch_recordings};
@@ -181,6 +186,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	rowbranch_follows_what_is_there_now = false;
 	rowbranch_partition_taken_off = InvalidOid;
 	rowbranch_recordings = &recordings;
+	rowbranch_index_statement = index_statement_of(statement->utilityStmt);
 	settings_level = rowbranch_keep_event_triggers_from_the_storage(statement->utilityStmt);
 	if (context != PROCESS_UTILITY_SUBCOMMAND)
 		rowbranch_begin_standing_in(&stand_in, statement->utilityStmt);
@@ -212,6 +218,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		rowbranch_recordings = recordings.outer;
 		truncate_restarts_identity = restarts_identity_in_the_caller;
 		rowbranch_rewrite = rewrite_in_the_caller;
+		rowbranch_index_statement = index_statement_in_the_caller;
 		rowbranch_standing_in = standing_in_in_the_caller;
 		rowbranch_follows_what_is_there_now = followed_in_the_caller;
 		rowbranch_partition_taken_off = taken_off_in_the_caller;
@@ -671,17 +678,42 @@ table_named_by_a_concurrent_index_statement(Node *utility)
 	{
 		ReindexStmt *reindex = (ReindexStmt *) utility;
 		Oid			named = relation_named(reindex->relation);
-		bool		concurrently = false;
 
-		foreach_node(DefElem, option, reindex->params)
-		{
-			if (strcmp(option->defname, "concurrently") == 0)
-				concurrently = defGetBoolean(option);
-		}
-		if (concurrently)
+		if (is_concurrent(reindex))
 			return reindex->kind == REINDEX_OBJECT_INDEX ? IndexGetRelation(named, true) : named;
 	}
 	return InvalidOid;
+}
+
+static RowbranchIndexStatement
+index_statement_of(Node *utility)
+{
+	RowbranchIndexStatement statement = {InvalidTransactionId, false};
+
+	if (IsA(utility, IndexStmt) && ((IndexStmt *) utility)->concurrent)
+		statement.since = ReadNextTransactionId();
+	else if (IsA(utility, ReindexStmt))
+	{
+		ReindexStmt *reindex = (ReindexStmt *) utility;
+
+		statement.makes_anew = !is_concurrent(reindex) || (reindex->kind == REINDEX_OBJECT_INDEX && !get_index_isvalid(relation_named(reindex->relation)));
+		if (statement.makes_anew)
+			statement.since = ReadNextTransactionId();
+	}
+	return statement;
+}
+
+static bool
+is_concurrent(ReindexStmt *reindex)
+{
+	bool		concurrently = false;
+
+	foreach_node(DefElem, option, reindex->params)
+	{
+		if (strcmp(option->defname, "concurrently") == 0)
+			concurrently = defGetBoolean(option);
+	}
+	return concurrently;
 }
 
 static Oid

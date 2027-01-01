@@ -236,6 +236,14 @@ extern RowsGiven *rowbranch_rows_given;
 
 extern void rowbranch_install_shared_memory_hooks(void);
 extern void rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid);
+
+typedef struct RowbranchIndexStatement
+{
+	TransactionId since;
+	bool		makes_anew;
+} RowbranchIndexStatement;
+
+extern RowbranchIndexStatement rowbranch_index_statement;
 extern void rowbranch_change_behind_the_gate(void (*change) (Oid table_oid), Oid table_oid);
 extern uint64 rowbranch_rows_kept_so_far(void);
 extern void rowbranch_refuse_write_of_a_branch_given(const char *branch);

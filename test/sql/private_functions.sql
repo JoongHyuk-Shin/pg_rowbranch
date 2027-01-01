@@ -142,6 +142,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('hold_if_free',                'extension body only'),
   ('hold_to_follow',              'extension body only'),
   ('image_of',                    'extension body only'),
+  ('is_an_index_made_now',        'extension body only'),
   ('is_cast_on_assignment',       'extension body only'),
   ('is_compared_by_names',        'extension body only'),
   ('is_fired',                    'open to every role'),

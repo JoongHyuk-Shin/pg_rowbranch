@@ -309,6 +309,8 @@ When `CREATE UNIQUE INDEX CONCURRENTLY` is refused for the rows of a branch, the
 - drop the index
 - delete one of the two rows on that branch, then run `REINDEX INDEX CONCURRENTLY` of the index. The deleted row can be inserted again with another value
 
+After a `DROP INDEX CONCURRENTLY` that was cancelled while it dropped the copy of the same index, the index stays not valid instead, and the branches are held to it. The same two ways end that.
+
 ### Exclusion constraints and keys WITHOUT OVERLAPS
 
 Adding one is refused (`23P01`) while a branch reads two rows that conflict, and such a key also (`23514`) while one reads an empty period.
