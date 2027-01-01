@@ -5434,6 +5434,9 @@ BEGIN
     OLD='foreach_ptr(ResultRelInfo, partition, estate->es_tuple_routing_result_relations)' NEW='foreach_ptr(ResultRelInfo, partition, list_truncate(list_copy(estate->es_tuple_routing_result_relations), 1))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   row_given_to_the_last_partition_alone_refused)
     OLD='foreach_ptr(ResultRelInfo, partition, estate->es_tuple_routing_result_relations)' NEW='foreach_ptr(ResultRelInfo, partition, list_copy_tail(estate->es_tuple_routing_result_relations, list_length(estate->es_tuple_routing_result_relations) - 1))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  restart_for_the_missing_preload_not_told)
+    OLD=',
+				 errhint("Add pg_rowbranch to the setting shared_preload_libraries and restart the server.")' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/pins.c ;;
   row_refused_ahead_of_the_missing_preload)
     OLD='rowbranch_require_the_preload();
 		' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;

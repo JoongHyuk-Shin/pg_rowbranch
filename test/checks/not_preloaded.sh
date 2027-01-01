@@ -58,11 +58,12 @@ SQL
   exit 0
 fi
 
-wanted='ERROR:  pg_rowbranch must be loaded through shared_preload_libraries'
+wanted='ERROR:  pg_rowbranch must be loaded through shared_preload_libraries
+HINT:  Add pg_rowbranch to the setting shared_preload_libraries and restart the server.'
 dropdb --if-exists "$db" 2>/dev/null
 createdb "$db"
-said=$(psql -X -q -d "$db" -c 'CREATE EXTENSION pg_rowbranch' 2>&1 || true)
-echo "not_preloaded: said=$(head -n 1 <<< "$said")"
+said=$(psql -X -q -v SHOW_CONTEXT=never -d "$db" -c 'CREATE EXTENSION pg_rowbranch' 2>&1 || true)
+echo "not_preloaded: said=$said"
 joined=
 for statement in 'alter table p attach partition t default' 'create table kid () inherits (t)' 'alter table apart inherit t' \
   'create schema s create table kid () inherits (public.t)' "do \$\$ begin execute 'create table kid () inherits (t)'; exception when division_by_zero then null; end \$\$" \
@@ -118,7 +119,7 @@ SQL
 )
 loaded=${loaded//$'\n'/ }
 echo "not_preloaded: the first function of a session that sets a path loads the library: said='$loaded'"
-if [ "$(head -n 1 <<< "$said")" != "$wanted" ] || [ "${joined//ERROR:  /}" != '42809 42809 42809 42809 42809 42809 done done done ' ] || [ "$links" != 8 ] || [ "$written" != 'ERROR:  55000' ] || \
+if [ "$said" != "$wanted" ] || [ "${joined//ERROR:  /}" != '42809 42809 42809 42809 42809 42809 done done done ' ] || [ "$links" != 8 ] || [ "$written" != 'ERROR:  55000' ] || \
   [ "$taken_off" != 'ERROR:  23503 ERROR:  23503 ERROR:  23503 done done ERROR:  39P03 ' ] || \
   [ "$on_the_branch" != 'ERROR:  23503 ERROR:  23503 1 1 1 ' ] || [ "$asked" != 0 ] || [ "$bound" != 0 ] || \
   [ "$computed" != 'ERROR:  55000 ERROR:  55000' ] || [ "$loaded" != 'loaded alive' ]; then

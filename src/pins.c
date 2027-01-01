@@ -135,7 +135,8 @@ rowbranch_require_the_preload(void)
 	if (shared_state == NULL)
 		ereport(ERROR,
 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-				 errmsg("pg_rowbranch must be loaded through shared_preload_libraries")));
+				 errmsg("pg_rowbranch must be loaded through shared_preload_libraries"),
+				 errhint("Add pg_rowbranch to the setting shared_preload_libraries and restart the server.")));
 }
 
 static DatabasePins *
