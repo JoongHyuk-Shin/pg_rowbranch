@@ -7590,7 +7590,7 @@ BEGIN
   rows_holding_a_value_sought_under_a_later_snapshot)
     OLD='LANGUAGE c STABLE ROWS 1 COST 100' NEW='LANGUAGE c VOLATILE ROWS 1 COST 100' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   copies_made_in_any_order)
-    in_function copies_out_of_step 'ORDER BY 4 NULLS LAST, 1' 'ORDER BY 4 NULLS LAST' ;;
+    in_function copies_out_of_step 'ORDER BY 4 NULLS LAST, 5 DESC, 1' 'ORDER BY 4 NULLS LAST, 5 DESC' ;;
   copies_for_writes_read_by_the_planner)
     OLD='	rowbranch_leave_copies_for_writes_out(rel, relation_oid);' NEW='	(void) rowbranch_leave_copies_for_writes_out;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   absences_given_a_key)
@@ -7625,6 +7625,12 @@ BEGIN
     OLD='	if (stored_in->rd_index->indisvalid)' NEW='	if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stored.c ;;
   copy_not_made_to_the_end_asked)
     in_function has_every_key_stored 'AND missing.to_copy = held_by' 'AND false' ;;
+  copy_on_the_rows_of_the_branches_not_made_passed_over)
+    in_function read_for_an_index_sql 'copy_on_the_layers IS NOT NULL' 'false' ;;
+  copy_on_the_rows_of_the_branches_half_made_taken_for_a_whole_one)
+    in_function read_for_an_index_sql ' AND made.indisvalid' '' ;;
+  copy_on_the_rows_of_the_branches_not_made_first)
+    in_function copies_out_of_step 'ORDER BY 4 NULLS LAST, 5 DESC, 1' 'ORDER BY 4 NULLS LAST, 1' ;;
   copy_made_of_versions_without_a_key)
     OLD='has_every_key = !for_writes || every_version_has_a_key(beside_oid, index_oid);' NEW='has_every_key = true || every_version_has_a_key(beside_oid, index_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   copy_of_versions_without_a_key_made_beside_writes)

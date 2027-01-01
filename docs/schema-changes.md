@@ -304,7 +304,10 @@ A unique index is refused, with the branch named, while a branch reads two rows 
 
 It cannot be made on a table with `FORCE ROW LEVEL SECURITY` while row security applies to its owner. Neither can an exclusion constraint.
 
-When `CREATE UNIQUE INDEX CONCURRENTLY` is refused for the rows of a branch, the index stays on the table, valid. A branch is then held to the values of the rows it inherits and not to those of its own rows, and each statement that changes the table's columns or indexes raises the same error until the index is dropped or the branch no longer reads the value twice.
+When `CREATE UNIQUE INDEX CONCURRENTLY` is refused for the rows of a branch, the index stays on the table, valid. An `INSERT` on a branch, and an `UPDATE` there of a column the index uses, then raises `0A000`, on the other branches too, and each statement that changes the table's columns or indexes raises the same `23505`. Either of these ends that:
+
+- drop the index
+- delete one of the two rows on that branch, then run `REINDEX INDEX CONCURRENTLY` of the index. The deleted row can be inserted again with another value
 
 ### Exclusion constraints and keys WITHOUT OVERLAPS
 

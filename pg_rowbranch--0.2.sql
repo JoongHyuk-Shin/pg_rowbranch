@@ -482,7 +482,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     SELECT wanted.indexrelid::regclass, wanted.beside::regclass, wanted.named, NULL::regclass, wanted.unique_among_live_rows, wanted.excludes_by, wanted.for_writes
       FROM wanted
      WHERE NOT EXISTS (SELECT 1 FROM made WHERE made.relname = wanted.named AND made.indisvalid)
-     ORDER BY 4 NULLS LAST, 1
+     ORDER BY 4 NULLS LAST, 5 DESC, 1
 $$;
 
 CREATE FUNCTION rowbranch.alter_as_the_owner(beside regclass, change text) RETURNS void
@@ -2847,9 +2847,30 @@ $$;
 CREATE FUNCTION rowbranch.reads_every_row(tbl regclass) RETURNS boolean
 LANGUAGE c STABLE STRICT AS 'MODULE_PATHNAME', 'rowbranch_require_a_reader_of_every_row';
 
-CREATE FUNCTION rowbranch.read_for_an_index_sql(held_by regclass, read text) RETURNS text
+CREATE FUNCTION rowbranch.is_held_among_rows_of_a_branch(held_by regclass) RETURNS boolean
+LANGUAGE plpgsql STABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    RAISE EXCEPTION 'index "%" is not held on a branch until its copy on the rows of the branches is made', (SELECT relname FROM pg_class WHERE oid = held_by)
+        USING ERRCODE = '0A000', HINT = format('If no statement is making the index any more, run REINDEX INDEX CONCURRENTLY %1$s. Where that names a value that a branch reads twice, delete one of the two rows on that branch first, or drop the index.', held_by);
+END
+$$;
+
+CREATE FUNCTION rowbranch.copy_on_the_layers_of(held_by regclass) RETURNS name
 LANGUAGE sql STABLE AS $$
-    SELECT CASE WHEN (i.indexprs IS NOT NULL OR i.indpred IS NOT NULL) AND NOT rowbranch.is_found_by_what_is_stored(held_by)
+    SELECT w.named
+      FROM pg_index i
+      JOIN rowbranch.enabled e ON e.relid = i.indrelid
+     CROSS JOIN LATERAL rowbranch.copies_wanted(e.relid, e.history, e.layer, e.layer_history) w
+     WHERE i.indexrelid = held_by AND w.indexrelid = held_by AND w.unique_among_live_rows
+$$;
+
+CREATE FUNCTION rowbranch.read_for_an_index_sql(held_by regclass, read text, copy_on_the_layers name) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN copy_on_the_layers IS NOT NULL
+                     AND NOT EXISTS (SELECT 1 FROM pg_class copy JOIN pg_index made ON made.indexrelid = copy.oid
+                                      WHERE copy.relname = copy_on_the_layers AND copy.relnamespace = 'rowbranch_storage'::regnamespace AND made.indisvalid)
+                THEN format('SELECT rb_open.* FROM (%s) AS rb_open WHERE rowbranch.is_held_among_rows_of_a_branch(%L::regclass)', read, held_by)
+                WHEN (i.indexprs IS NOT NULL OR i.indpred IS NOT NULL) AND NOT rowbranch.is_found_by_what_is_stored(held_by)
                 THEN format('SELECT rb_open.* FROM (%s) AS rb_open WHERE rowbranch.reads_every_row(%L::regclass)', read, i.indrelid::regclass)
                 ELSE read END
       FROM pg_index i WHERE i.indexrelid = held_by
@@ -2906,7 +2927,7 @@ LANGUAGE sql STABLE AS $$
                        THEN rowbranch.rows_met_by_a_value_sql(held_by, held.told, read_as, layers, NULL)
                        ELSE format('SELECT %1$s FROM (SELECT rb_all.*, %2$s FROM %3$s AS rb_all) AS rb_inherited WHERE rb_inherited.rb_in AND %4$s',
                                    held.told, rowbranch.held_values_sql(held_by, false),
-                                   CASE WHEN layers IS NULL THEN read_as ELSE format('(%s)', rowbranch.read_for_an_index_sql(held_by, 'SELECT * FROM ' || read_as)) END, rowbranch.same_values_sql(held_by)) END)
+                                   CASE WHEN layers IS NULL THEN read_as ELSE format('(%s)', rowbranch.read_for_an_index_sql(held_by, 'SELECT * FROM ' || read_as, rowbranch.copy_on_the_layers_of(held_by))) END, rowbranch.same_values_sql(held_by)) END)
       FROM pg_index i
      CROSS JOIN LATERAL (SELECT string_agg(format('CASE WHEN num_nulls(rb_new.rb_v%1$s) = 0 THEN concat(rb_new.rb_v%1$s) END', k), ', ' ORDER BY k),
                                 CASE WHEN i.indisexclusion THEN format('ARRAY[%s]', string_agg(format('concat(rb_inherited.rb_v%s)', k), ', ' ORDER BY k)) ELSE 'NULL::text[]' END
@@ -2996,7 +3017,7 @@ LANGUAGE sql STABLE SET enable_indexscan = on AS $$
                                 string_agg(format('CASE WHEN num_nulls(rb_inherited.rb_v%1$s) = 0 THEN concat(rb_inherited.rb_v%1$s) END', k), ', ' ORDER BY k),
                                 string_agg(format('CASE WHEN num_nulls(rb_new.rb_v%1$s) = 0 THEN concat(rb_new.rb_v%1$s) END', k), ', ' ORDER BY k)
                            FROM generate_series(1, i.indnkeyatts) AS k) AS held(shown, inherited, given)
-     CROSS JOIN LATERAL (SELECT rowbranch.read_for_an_index_sql(w.indexrelid, CASE WHEN i.indimmediate THEN inherited_read ELSE read_for_deferrable_ones END),
+     CROSS JOIN LATERAL (SELECT rowbranch.read_for_an_index_sql(w.indexrelid, CASE WHEN i.indimmediate THEN inherited_read ELSE read_for_deferrable_ones END, w.named),
                                 CASE WHEN i.indimmediate THEN '' ELSE format(' AND NOT (%s)', rowbranch.key_list(tbl, 'rowbranch.same_key(rb_inherited.%1$I, rb_row.%1$I)', ' AND ')) END,
                                 CASE WHEN i.indimmediate THEN layers_under ELSE layers_for_deferrable_ones END, rowbranch.is_found_by_what_is_stored(w.indexrelid)) AS asked_of(read, another_row, layers, is_stored)
      CROSS JOIN LATERAL (SELECT CASE WHEN layer_written IS NOT NULL
@@ -3136,7 +3157,7 @@ LANGUAGE sql STABLE AS $$
                                            THEN rowbranch.rows_met_by_a_value_sql(w.indexrelid, concat(rowbranch.key_list(tbl, 'rb_inherited.%I', ', '), CASE WHEN tells_the_index THEN format(', %L::oid', copy.oid) END),
                                                                                   format('(%s)', inherited_read), layers, '')
                                            ELSE rowbranch.rows_of_same_values_sql(w.indexrelid, format('SELECT %1$s%4$s FROM (SELECT rb_all.*, %2$s FROM (%3$s) AS rb_all) AS rb_inherited, (SELECT %2$s) AS rb_new',
-                                                                                             key_columns, rowbranch.held_values_sql(w.indexrelid, false), rowbranch.read_for_an_index_sql(w.indexrelid, inherited_read),
+                                                                                             key_columns, rowbranch.held_values_sql(w.indexrelid, false), rowbranch.read_for_an_index_sql(w.indexrelid, inherited_read, w.named),
                                                                                              CASE WHEN tells_the_index THEN format(', %L::oid', copy.oid) END)) END),
                                '' ORDER BY w.indexrelid), '')
       FROM rowbranch.enabled e

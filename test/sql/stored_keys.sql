@@ -317,6 +317,13 @@ $$;
 INSERT INTO late VALUES (3, 'a', 4);
 \echo :LAST_ERROR_SQLSTATE
 ROLLBACK;
+BEGIN;
+UPDATE pg_index SET indisvalid = false FROM rowbranch.enabled e WHERE relid = 'late'::regclass AND indrelid = layer AND NOT indisprimary AND indexprs IS NULL;
+INSERT INTO late VALUES (3, 'd', 4);
+\echo :LAST_ERROR_SQLSTATE
+ROLLBACK;
+SELECT min(i.indrelid::oid) = min(e.layer::oid) AS is_made_first_on_the_branches FROM rowbranch.enabled e JOIN pg_index i ON i.indexrelid = (SELECT min(made.indexrelid::oid) FROM pg_index made WHERE made.indrelid IN (e.history, e.layer, e.layer_history) AND made.indexprs IS NOT NULL) WHERE e.relid = 'late'::regclass \gset
+\echo :is_made_first_on_the_branches
 INSERT INTO late VALUES (3, 'd', 4) RETURNING id;
 RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('later');

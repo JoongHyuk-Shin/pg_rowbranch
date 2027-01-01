@@ -2216,6 +2216,11 @@ DROP FUNCTION folded_beside_ddl(text), run_once(text);
 CREATE UNIQUE INDEX CONCURRENTLY singled_upper ON singled (upper(note));
 ERROR:  could not create unique index "singled_upper"
 DETAIL:  Key (upper(note))=(Y) is duplicated in the rows that branch "twice" reads or changed.
+SET rowbranch.branch = 'twice';
+INSERT INTO singled (id, note) VALUES (70, 'not held yet');
+ERROR:  index "singled_upper" is not held on a branch until its copy on the rows of the branches is made
+HINT:  If no statement is making the index any more, run REINDEX INDEX CONCURRENTLY public.singled_upper. Where that names a value that a branch reads twice, delete one of the two rows on that branch first, or drop the index.
+RESET rowbranch.branch;
 \set VERBOSITY terse
 SELECT (SELECT indisvalid FROM pg_index WHERE indexrelid = 'singled_upper'::regclass) AS the_index_of_the_table_is_valid,
        count(*) AS copies_of_it_on_the_layer FROM copies WHERE of_table = 'singled'::regclass AND made_as LIKE '%layer\_N\_copy%upper(note)%';

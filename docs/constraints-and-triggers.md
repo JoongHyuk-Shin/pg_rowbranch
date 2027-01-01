@@ -47,7 +47,7 @@ A unique index that branches hold is refused when it is made, with the branch na
 
 While `CREATE UNIQUE INDEX CONCURRENTLY` makes one on an expression or with a predicate, each row written on a branch reads the history from end to end, and a role that may not read every row gets `0A000`.
 
-Where a `CREATE UNIQUE INDEX CONCURRENTLY` is cancelled near its end, that stays so. `REINDEX INDEX CONCURRENTLY` of the index ends it.
+Where a `CREATE UNIQUE INDEX CONCURRENTLY` is cancelled near its end, that stays so, or, for an index on columns alone too, a write on a branch raises `0A000` with the index named. `REINDEX INDEX CONCURRENTLY` of the index ends either.
 
 [Constraints that a branch does not hold](#constraints-that-a-branch-does-not-hold) lists the exceptions.
 

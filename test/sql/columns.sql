@@ -1035,6 +1035,9 @@ DROP TABLE folding, exchanging, has_run;
 DROP FUNCTION folded_beside_ddl(text), run_once(text);
 \set VERBOSITY default
 CREATE UNIQUE INDEX CONCURRENTLY singled_upper ON singled (upper(note));
+SET rowbranch.branch = 'twice';
+INSERT INTO singled (id, note) VALUES (70, 'not held yet');
+RESET rowbranch.branch;
 \set VERBOSITY terse
 SELECT (SELECT indisvalid FROM pg_index WHERE indexrelid = 'singled_upper'::regclass) AS the_index_of_the_table_is_valid,
        count(*) AS copies_of_it_on_the_layer FROM copies WHERE of_table = 'singled'::regclass AND made_as LIKE '%layer\_N\_copy%upper(note)%';
