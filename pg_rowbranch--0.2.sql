@@ -2187,7 +2187,7 @@ CREATE FUNCTION rowbranch.is_decided_sql(taker text, giver text, tbl regclass, r
 LANGUAGE sql STABLE AS $$
     SELECT format('EXISTS (SELECT 1 FROM rowbranch.decisions rb_d WHERE NOT rb_d.is_written_back AND rb_d.taker = %L AND rb_d.giver = %L AND rb_d.tbl = %s'
                   ' AND rb_d.pk = %s AND rb_d.not_seen <@ %8$L::smallint[] AND CASE WHEN rb_d.is_refused THEN %10$s ELSE (rb_d.seen_image IS NULL'
-                  ' OR rowbranch.is_row_of_image(rb_d.seen_image, %5$s.%6$s, %7$L))%9$s END)',
+                  ' OR rowbranch.is_row_of_image(rb_d.seen_image, %5$s.%6$s, %7$L))%9$s END OFFSET 0)',
                   taker, giver, tbl::oid, rowbranch.recorded_key_sql(tbl, read_as), read_as, row_of_the_giver, left_out.names,
                   ARRAY(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum > 0 AND (a.attisdropped OR a.attname = ANY (left_out.names))),
                   CASE WHEN clashing IS NOT NULL THEN format(' AND CASE WHEN %1$s.%2$s IS NULL THEN rb_d.was_gone_here = (%1$s.%3$s IS NOT DISTINCT FROM NULL)'

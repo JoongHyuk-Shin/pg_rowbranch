@@ -188,6 +188,24 @@ SELECT rowbranch.merge('c');
 5
 SELECT rowbranch.drop_branch('c');
 
+\echo == a merge looks each row up among the decisions and does not compare it with all
+== a merge looks each row up among the decisions and does not compare it with all
+CREATE FUNCTION most_rows_of_a_step(statement text) RETURNS bigint LANGUAGE c AS 'rowbranch_test', 'most_rows_of_a_step';
+INSERT INTO tree SELECT n, n, 'made' FROM generate_series(101, 500) AS n;
+INSERT INTO branch SELECT n, n, 'made' FROM generate_series(101, 500) AS n;
+SELECT rowbranch.create_branch('d');
+
+SET rowbranch.branch = 'd';
+DELETE FROM tree WHERE id > 100;
+RESET rowbranch.branch;
+UPDATE tree SET note = 'here' WHERE id > 100;
+UPDATE branch SET note = 'here' WHERE id > 100;
+SELECT rowbranch.resolve('d', 'mine');
+800
+SELECT most_rows_of_a_step('SELECT rowbranch.merge_from(''d'')') <= 20000 AS no_step_compares_each_with_all;
+t
+SELECT rowbranch.drop_branch('d');
+
 SET client_min_messages = warning;
 DROP SCHEMA orchard CASCADE;
 DROP OWNED BY regress_rb_picker;

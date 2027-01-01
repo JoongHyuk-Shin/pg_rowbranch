@@ -7494,6 +7494,8 @@ BEGIN
     in_function decide_every_row_between "PERFORM rowbranch.hold_changed_tables(compared.name, false, keep = 'theirs');" '' ;;
   deleted_rows_that_none_references_taken_for_ones_that_stay)
     in_function children_that_go_along 'tables[decided] IN (c.conrelid, c.confrelid)' 'c.confrelid = tables[decided]' ;;
+  rows_compared_with_every_decision)
+    in_function is_decided_sql ' END OFFSET 0)' ' END)' ;;
   every_row_left_undecided_at_once)
     in_function decide_every_row_between "keep NOT IN ('mine', 'theirs')" "keep NOT IN ('mine', 'theirs', 'undecided')" ;;
   row_looked_for_among_the_hidden_ones)
