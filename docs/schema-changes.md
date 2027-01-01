@@ -21,11 +21,13 @@ What `ALTER TABLE` and other DDL do while branches and tags exist, how to write 
 
 ## Migrations
 
-An `ALTER TABLE` reaches every branch and tag. An `UPDATE`, an `INSERT` or a `DELETE` of an enabled table writes on the branch the session is on, in a migration too. So a migration that adds a column, fills it from another and drops that one leaves the new column empty on every branch, and the values that branches had in the old one are gone.
+An `ALTER TABLE` reaches every branch and tag. An `UPDATE`, an `INSERT` or a `DELETE` of an enabled table writes on the branch the session is on, in a migration too. So a migration that adds a column, fills it from another with `UPDATE` and drops that one leaves the new column empty on every branch, and the values that branches had in the old one are gone.
 
-Run the statements that write rows for each branch that `branches()` lists, in the same transaction, a branch before those made from it.
+Where the new value can be computed from the row, let `ALTER TABLE` compute it.
 
 The blocks go on from the [walkthrough](../README.md#walkthrough), in the same way.
+
+### A column computed from others
 
 ```sql
 CREATE TABLE people (id int PRIMARY KEY, full_name text);
@@ -39,12 +41,10 @@ INSERT INTO people VALUES (3, 'Cy Young');
 
 ```sql
 BEGIN;
-SET LOCAL rowbranch.branch = 'main';
-ALTER TABLE people ADD COLUMN first_name text, ADD COLUMN last_name text;
-UPDATE people SET first_name = split_part(full_name, ' ', 1), last_name = split_part(full_name, ' ', 2);
-SET LOCAL rowbranch.branch = 'names';
-SELECT rowbranch.merge_from('main');
-UPDATE people SET first_name = split_part(full_name, ' ', 1), last_name = split_part(full_name, ' ', 2);
+ALTER TABLE people
+  ADD COLUMN first_name text GENERATED ALWAYS AS (split_part(full_name, ' ', 1)) STORED,
+  ADD COLUMN last_name text GENERATED ALWAYS AS (split_part(full_name, ' ', 2)) STORED;
+ALTER TABLE people ALTER COLUMN first_name DROP EXPRESSION, ALTER COLUMN last_name DROP EXPRESSION;
 ALTER TABLE people DROP COLUMN full_name, ALTER COLUMN first_name SET NOT NULL;
 COMMIT;
 SELECT pk, op, new_row FROM rowbranch.diff('names') ORDER BY pk;
@@ -53,7 +53,6 @@ SELECT * FROM people ORDER BY id;
 ```
 
 ```text
-2
 {"id": 2}|update|{"id": 2, "last_name": "Chow", "first_name": "Ben"}
 {"id": 3}|insert|{"id": 3, "last_name": "Young", "first_name": "Cy"}
 1|Ana|Silva
@@ -61,7 +60,45 @@ SELECT * FROM people ORDER BY id;
 3|Cy|Young
 ```
 
-### Why the example calls merge_from
+A stored generated column gets its value in every row of every branch and tag, and `DROP EXPRESSION` makes it an ordinary column that keeps them. The branch needs no `merge_from` and can have rows in conflict.
+
+It does not fit where
+
+- the expression calls a function that is not `IMMUTABLE`, reads another table or another generated column: PostgreSQL refuses it. Write the values as in the next section
+- the expression is NULL for a row that a branch or a tag reads: `SET NOT NULL` raises `23502` and names the branch or tag. Give the expression a value for it, as with `coalesce`
+- the table cannot be locked for as long as it takes: each `ALTER TABLE` that adds such a column writes the whole table again, with [every version kept for a branch or a tag](#alter-table-statements-that-rewrite-the-table)
+
+### A column filled with UPDATE
+
+Otherwise run the statements that write rows for each branch that `branches()` lists, in the same transaction, a branch before those made from it:
+
+```sql
+CREATE TABLE homes (person int PRIMARY KEY, city text);
+INSERT INTO homes VALUES (1, 'Porto'), (2, 'Seoul'), (3, 'Leeds');
+```
+
+```sql
+BEGIN;
+SET LOCAL rowbranch.branch = 'main';
+ALTER TABLE people ADD COLUMN city text;
+UPDATE people SET city = homes.city FROM homes WHERE homes.person = people.id;
+SET LOCAL rowbranch.branch = 'names';
+SELECT rowbranch.merge_from('main');
+UPDATE people SET city = homes.city FROM homes WHERE homes.person = people.id;
+ALTER TABLE people ALTER COLUMN city SET NOT NULL;
+COMMIT;
+SET rowbranch.branch = 'names';
+SELECT * FROM people ORDER BY id;
+```
+
+```text
+2
+1|Ana|Silva|Porto
+2|Ben|Chow|Seoul
+3|Cy|Young|Leeds
+```
+
+### Why this example calls merge_from
 
 `merge_from` also takes whatever else changed on the parent, and raises `RB409` where that has to be decided first.
 

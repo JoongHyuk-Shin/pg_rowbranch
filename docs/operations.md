@@ -73,4 +73,4 @@ Until then these do not ask the branches there either, so a branch can then read
 
 Nor is an `ALTER TABLE` refused there that gives a column under a unique or an exclusion constraint a type that is not PostgreSQL's own and does not rewrite the table, although no branch holds the constraint from then on.
 
-What a role that `bind_role` holds can do on such a server is under [What a binding does not hold](roles.md#what-a-binding-does-not-hold).
+What a role that `bind_role` holds can do on such a server is under [Ways to live data that stay open](roles.md#ways-to-live-data-that-stay-open).

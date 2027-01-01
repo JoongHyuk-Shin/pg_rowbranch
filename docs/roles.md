@@ -74,8 +74,8 @@ These raise `42501` for a bound role and change nothing:
 
 - It reads every branch and tag as before
 - `LOCK TABLE` goes through as it is granted
-- Writes to tables that are not enabled, other than those above, go through as before, on every branch
 - The functions that only read work as they are granted
+- It writes live data in the ways [listed below](#ways-to-live-data-that-stay-open)
 - A bound role that owns an enabled table can alter or drop it and set its merge rules, for all branches. With `USAGE` on schema `rowbranch_storage` it can change what the extension keeps for the table. Bind a role that owns none
 
 ### Which role a write counts for
@@ -100,11 +100,31 @@ Triggers that are deferred are told apart by the owner of the table only. Once s
 
 About the action of a foreign key the statement is asked as a whole. A delete through a view of another role, which goes through alone, is refused when the same statement also writes a table with the rights of the bound role. So is a delete by any role, when a rule on a table of the bound role that it reaches writes a table that a foreign key references, and a later action or trigger of the same statement writes on `main`.
 
-### What a binding does not hold
+### Ways to live data that stay open
 
+In these ways a bound role can still change what sessions on `main` read:
+
+- A write to a table that is not enabled goes through on every branch, but for [those that reach an enabled one](#what-a-bound-role-cannot-do), also by a trigger or a rule of an enabled table, as one that keeps a log. A table that a migration made is such a table until `enable` is called for it
+- `setval` and `nextval` change a sequence for every branch
+- A large object that the role may write changes for every branch
+- `REFRESH MATERIALIZED VIEW` in a session on the branch stores the rows of the branch in the view, for every session. It takes `MAINTAIN` on the view
+- After `SET ROLE` to a role that the bound one is a member of, the binding of that role counts. `GRANT app TO agent WITH SET FALSE` keeps the bound role from it
+- In a session on `main`, a view, a rule or a `SECURITY DEFINER` function of another role writes there with the rights of that role
+- In a restored database each table is an ordinary one [until `enable` is called for it again](#when-the-branch-is-dropped-or-the-database-restored): call it before the role connects
 - `TRIGGER` on a table lets a role run its code in the statements of other roles, and no binding holds it there: do not grant it to a bound role
 - What a subscription applies is not asked: one with `run_as_owner = true` that a bound role owns writes to `main`
+- A role that owns an enabled table can alter or drop it
 - On a server that does not preload the library a bound role can still lock rows on `main` with `SELECT ... FOR UPDATE`, and a role that was granted `DELETE` or `TRUNCATE` on `rowbranch.role_bindings` can empty it
+
+This lists the tables that are not enabled and that `agent` has a privilege to write. One that it writes through a view or a function of another role is not in the list:
+
+```sql
+SELECT c.oid::regclass
+  FROM pg_class c
+ WHERE c.relkind IN ('r', 'p', 'f') AND c.oid NOT IN (SELECT relid FROM rowbranch.enabled)
+   AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace, 'rowbranch'::regnamespace, 'rowbranch_storage'::regnamespace)
+   AND (has_any_column_privilege('agent', c.oid, 'INSERT, UPDATE') OR has_table_privilege('agent', c.oid, 'DELETE, TRUNCATE'));
+```
 
 ### Binding and unbinding
 
@@ -185,7 +205,7 @@ The rest of this section is about calls of a role that row-level security applie
 
 A policy that reads another enabled table reads it on the session's branch in `diff`, `conflicts`, `conflicts_from`, `history` and `resolve`, on the branch that is written, as it was before the call, in `merge` and `merge_from`, and on the dropped branch in `drop_branch`. So a permission that was withdrawn on `main` goes on counting for `diff` and `history` in a session on an older branch, also for rows written after that.
 
-Neither call says that it left rows out: that would tell the role about rows its policies hide. With `SET row_security = off` they raise `42501` instead, for a role that any policy applies to, so a call that answers has left out nothing.
+`diff`, `conflicts`, `conflicts_from` and `history` do not say that they left rows out: that would tell the role about rows its policies hide. With `SET row_security = off` they raise `42501` instead, where a policy applies to the role on a table they would show rows of, so a call that answers has left out nothing.
 
 A role that can write over a row its `SELECT` policies hide, by its `UPDATE` policies or by those for `DELETE` and `INSERT`, can still learn whether the row already held the values it wrote: a row written on a branch with the values it had is no change, and the answer of `merge`, `merge_from` or `drop_branch` shows that.
 
@@ -212,7 +232,9 @@ CREATE POLICY reviewed ON lines TO reviewer USING (true);
 
 ### When merge, merge_from and resolve go through
 
-`merge`, `merge_from` and `resolve` raise `42501` and change nothing unless the role's own `INSERT`, `UPDATE` and `DELETE` could make the changes row by row. `merge` and `merge_from` ask the policies about every row before they write the first, and act on that one answer.
+`merge`, `merge_from` and `resolve` raise `42501` and change nothing where the role's policies would refuse its own `INSERT`, `UPDATE` or `DELETE` of one of the rows. `merge` and `merge_from` ask the policies about every row before they write the first, and act on that one answer.
+
+So a policy that looks for the parent of a row refuses one whose parent comes with the same call: the role can insert an order and then its line, and cannot merge a branch that did. [A policy for the role that reviews](#a-policy-for-the-role-that-reviews) lets it.
 
 A branch on which the role deleted a row that hidden rows reference cannot be merged by it, although its own `DELETE` does the same on `main`: the call raises `42501` for the rows that `ON DELETE` changed on the branch, and `23503` for ones inserted on `main` since.
 

@@ -3,6 +3,7 @@
 What a table needs before it can have branches, what `enable` waits for, how to go back to a plain table, and what a server can hold.
 
 - [Who can enable a table](#who-can-enable-a-table)
+- [Which tables are enabled](#which-tables-are-enabled)
 - [Tables that enable refuses](#tables-that-enable-refuses)
 - [Changes that an enabled table refuses](#changes-that-an-enabled-table-refuses)
 - [Reserved names](#reserved-names)
@@ -15,6 +16,18 @@ What a table needs before it can have branches, what `enable` waits for, how to 
 ## Who can enable a table
 
 `enable` and `disable` are for a superuser or the table's owner. [Privileges](roles.md#privileges) lists what a role that is no superuser has to be granted.
+
+## Which tables are enabled
+
+The column `relid` of the view `rowbranch.enabled` lists them:
+
+```sql
+SELECT relid FROM rowbranch.enabled ORDER BY relid::text;
+```
+
+The other columns name what the extension keeps beside a table and can change with a release.
+
+A superuser can read the view. Another role needs `USAGE` on schema `rowbranch` and `GRANT SELECT (relid) ON rowbranch.enabled`, and then sees every enabled table, also those it has no right on.
 
 ## Tables that enable refuses
 

@@ -8,6 +8,7 @@ What an enabled table costs: writes on `main`, writes and reads on a branch, dro
 - [Reads on a branch or a tag](#reads-on-a-branch-or-a-tag)
 - [Planning on a branch](#planning-on-a-branch)
 - [Drops and merges](#drops-and-merges)
+- [Deciding conflicts](#deciding-conflicts)
 - [Making and validating constraints](#making-and-validating-constraints)
 
 ## Writes on main
@@ -35,6 +36,14 @@ In statements of 10,000 short rows, with everything in memory, on a server with 
 | `UPDATE` | about two and a half to four times as long |
 
 Under a key `WITHOUT OVERLAPS` that is `NULLS NOT DISTINCT`, each row written on a branch with a NULL in the key reads the index of the key from end to end.
+
+### The first job a worker takes from a queue
+
+`SELECT ... FOR UPDATE SKIP LOCKED LIMIT 1` over a table of waiting jobs copies [every waiting job](reading-and-writing.md#inherited-rows-are-copied-to-be-locked) to the branch the first time. Other workers on the branch wait for that, also with `SKIP LOCKED`, until its transaction ends.
+
+With 100,000 waiting jobs the first statement on a branch took 1.2 seconds and 24 MB for that branch, and the later ones 1 to 32 ms. On a plain table one took 3 ms. This was a build of PostgreSQL 18.7 with assertions, which is slower than an ordinary one, on a laptop with 16 CPUs under other load and `shared_buffers = 256MB`.
+
+Take one job and commit before the workers of a branch start. A condition that reaches fewer rows copies fewer.
 
 ## Unique indexes and exclusion constraints on expressions
 
@@ -77,6 +86,18 @@ The first of these calls after rows were loaded into `main`, or passed through i
 A call that deletes versions of a table counts as a write to that table: until its transaction ends, an `ALTER TABLE` or `CREATE INDEX` of it in another session waits.
 
 A write on `main` goes past it, unless it changes a row at the very moment that such a call, or `prune()`, deletes the version kept of that row. Then it waits for the transaction of the call, and where that one goes on to write the same row, one of the two fails with a deadlock (`40P01`).
+
+## Deciding conflicts
+
+`resolve` decides one row a call. The time grows with the number of conflicts and with the foreign keys around the table, and hardly with the size of the table. Measured under the conditions of [the queue above](#the-first-job-a-worker-takes-from-a-queue), all rows in one statement:
+
+| Conflicts | Decided | All of them | Each |
+|---|---|---|---|
+| 200 in one table of 5,000 rows | `'mine'` | 1.9 s | 9 ms |
+| the same | `'theirs'` | 4.5 s | 22 ms |
+| 1,000 in a parent of 10,000 rows and a child of 30,000 | `'theirs'` | 43.6 s | 44 ms |
+| 1,000 in a parent of 100,000 rows and a child of 300,000 | `'theirs'` | 51.4 s | 51 ms |
+| 110 in 13 enabled tables | `'mine'` | 10.3 s | 94 ms |
 
 ## Making and validating constraints
 
