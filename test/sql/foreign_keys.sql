@@ -1766,7 +1766,8 @@ INSERT INTO sold VALUES (2);
 SELECT rowbranch.enable('sent');
 ROLLBACK;
 BEGIN;
-SELECT count(rowbranch.drop_branch(name)) > 0 AS left_alone FROM (SELECT name FROM rowbranch.branches() WITH ORDINALITY WHERE name NOT IN ('main', 'unsold') ORDER BY ordinality DESC) AS others;
+WITH RECURSIVE below(name, depth) AS (SELECT 'main', 0 UNION ALL SELECT b.name, depth + 1 FROM rowbranch.branches() b JOIN below ON b.parent = below.name)
+SELECT count(rowbranch.drop_branch(name)) > 0 AS left_alone FROM (SELECT name FROM below WHERE name NOT IN ('main', 'unsold') ORDER BY depth DESC) AS others;
 SELECT rowbranch.create_branch('beneath_unsold', 'unsold');
 INSERT INTO sold VALUES (3);
 UPDATE sent SET sold_id = 3 WHERE id = 2;
