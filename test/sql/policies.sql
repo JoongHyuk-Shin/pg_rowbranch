@@ -833,6 +833,35 @@ SELECT reference, answers.*
  ORDER BY nth;
 RESET client_min_messages;
 
+\echo == the call that refuses every change looks at the key before it reads a row, and its policies read the branch of the session
+CREATE TABLE kept_from_ann (id code PRIMARY KEY, v text);
+INSERT INTO kept_from_ann VALUES (ROW('a'), 'of main');
+CREATE TABLE let_in (id integer PRIMARY KEY);
+CREATE TABLE seen_by_those_let_in (id integer PRIMARY KEY, v text);
+INSERT INTO seen_by_those_let_in VALUES (1, 'of main');
+ALTER TABLE kept_from_ann ENABLE ROW LEVEL SECURITY;
+ALTER TABLE seen_by_those_let_in ENABLE ROW LEVEL SECURITY;
+CREATE POLICY of_those_let_in ON seen_by_those_let_in USING (EXISTS (SELECT FROM let_in));
+GRANT SELECT, INSERT, UPDATE, DELETE ON kept_from_ann, let_in, seen_by_those_let_in TO regress_rb_ann;
+GRANT EXECUTE ON FUNCTION rowbranch.resolve(text, text) TO regress_rb_ann;
+SELECT rowbranch.enable('kept_from_ann'), rowbranch.enable('let_in'), rowbranch.enable('seen_by_those_let_in');
+SELECT rowbranch.create_branch('t');
+UPDATE seen_by_those_let_in SET v = 'of main again';
+SET rowbranch.branch = 't';
+INSERT INTO let_in VALUES (1);
+SET ROLE regress_rb_ann;
+SELECT rowbranch.resolve('main', 'refused') AS refused;
+RESET ROLE;
+RESET rowbranch.branch;
+UPDATE kept_from_ann SET v = 'of main again';
+SET rowbranch.branch = 't';
+SET ROLE regress_rb_ann;
+SELECT rowbranch.resolve('main', 'refused') AS refused;
+RESET ROLE;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('t');
+DROP TABLE kept_from_ann, let_in, seen_by_those_let_in;
+
 DROP TABLE coded_open, coded_under_a_policy, calls_on_codes, tables_in_a_chain;
 SET client_min_messages = warning;
 DROP TYPE number_none, number_eq, number_lt, number_gt, number_cmp, number_hash, number_rehash, number_cast, code CASCADE;

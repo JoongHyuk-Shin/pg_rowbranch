@@ -1817,6 +1817,58 @@ SELECT reference, answers.*
 (9 rows)
 
 RESET client_min_messages;
+\echo == the call that refuses every change looks at the key before it reads a row, and its policies read the branch of the session
+== the call that refuses every change looks at the key before it reads a row, and its policies read the branch of the session
+CREATE TABLE kept_from_ann (id code PRIMARY KEY, v text);
+INSERT INTO kept_from_ann VALUES (ROW('a'), 'of main');
+CREATE TABLE let_in (id integer PRIMARY KEY);
+CREATE TABLE seen_by_those_let_in (id integer PRIMARY KEY, v text);
+INSERT INTO seen_by_those_let_in VALUES (1, 'of main');
+ALTER TABLE kept_from_ann ENABLE ROW LEVEL SECURITY;
+ALTER TABLE seen_by_those_let_in ENABLE ROW LEVEL SECURITY;
+CREATE POLICY of_those_let_in ON seen_by_those_let_in USING (EXISTS (SELECT FROM let_in));
+GRANT SELECT, INSERT, UPDATE, DELETE ON kept_from_ann, let_in, seen_by_those_let_in TO regress_rb_ann;
+GRANT EXECUTE ON FUNCTION rowbranch.resolve(text, text) TO regress_rb_ann;
+SELECT rowbranch.enable('kept_from_ann'), rowbranch.enable('let_in'), rowbranch.enable('seen_by_those_let_in');
+ enable | enable | enable 
+--------+--------+--------
+        |        | 
+(1 row)
+
+SELECT rowbranch.create_branch('t');
+ create_branch 
+---------------
+ 
+(1 row)
+
+UPDATE seen_by_those_let_in SET v = 'of main again';
+SET rowbranch.branch = 't';
+INSERT INTO let_in VALUES (1);
+SET ROLE regress_rb_ann;
+SELECT rowbranch.resolve('main', 'refused') AS refused;
+ refused 
+---------
+       1
+(1 row)
+
+RESET ROLE;
+RESET rowbranch.branch;
+UPDATE kept_from_ann SET v = 'of main again';
+SET rowbranch.branch = 't';
+SET ROLE regress_rb_ann;
+SELECT rowbranch.resolve('main', 'refused') AS refused;
+ERROR:  the key of table "kept_from_ann" cannot be compared for this role
+DETAIL:  Row-level security applies to the role, or it lacks SELECT, INSERT, UPDATE or DELETE on the table, and the function that compares a type in the key is written neither in C nor internal: it could call one that the role made.
+HINT:  A superuser can make this call, or a role with SELECT, INSERT, UPDATE and DELETE on the table to which no policy applies.
+RESET ROLE;
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('t');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE kept_from_ann, let_in, seen_by_those_let_in;
 DROP TABLE coded_open, coded_under_a_policy, calls_on_codes, tables_in_a_chain;
 SET client_min_messages = warning;
 DROP TYPE number_none, number_eq, number_lt, number_gt, number_cmp, number_hash, number_rehash, number_cast, code CASCADE;

@@ -4806,6 +4806,10 @@ BEGIN
   keys_beside_a_resolved_row_not_asked_about)
     in_function take_rows_of_the_other '        PERFORM rowbranch.refuse_keys_compared_by_names_beside(tbl, caller, taker, met.deletes, met.inserts, met.updated);
 ' '' ;;
+  key_compared_by_names_where_every_change_is_refused)
+    in_function refuse_every_change 'PERFORM rowbranch.refuse_a_key_compared_by_names(storage.relid, caller);' '' ;;
+  policies_of_main_asked_where_every_row_is_decided)
+    in_function decide_every_row_between "PERFORM set_config('rowbranch.branch', taker, true);" '' ;;
   key_compared_by_names_where_a_child_goes_along)
     in_function children_that_go_along '            PERFORM rowbranch.refuse_a_key_compared_by_names(held.conrelid, caller);
 ' '' ;;
