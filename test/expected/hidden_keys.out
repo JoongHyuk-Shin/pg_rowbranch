@@ -937,6 +937,41 @@ SELECT * FROM shares ORDER BY id;
 (2 rows)
 
 RESET rowbranch.branch;
+\echo a table is read in the order of its key where the hidden keys do not fit in the memory of the plan
+a table is read in the order of its key where the hidden keys do not fit in the memory of the plan
+CREATE FUNCTION way_of_reading(relation text, statement text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE plan jsonb;
+BEGIN
+    EXECUTE 'EXPLAIN (COSTS OFF, FORMAT json) ' || statement INTO plan;
+    RETURN (SELECT string_agg(concat(CASE WHEN (step ->> 'Parallel Aware')::boolean THEN 'Parallel ' END, step ->> 'Node Type', ' ' || (step ->> 'Index Name')), ', ')
+              FROM jsonb_path_query(plan, 'strict $.** ? (@."Relation Name" == $relation)', jsonb_build_object('relation', relation)) AS step);
+END $$;
+CREATE TABLE crates (id uuid PRIMARY KEY, weight int NOT NULL, label text NOT NULL);
+INSERT INTO crates SELECT md5(g::text)::uuid, 0, repeat('x', 100) FROM generate_series(1, 60000) g;
+SELECT rowbranch.enable('crates');
+ enable 
+--------
+ 
+(1 row)
+
+SET rowbranch.branch = 'b';
+UPDATE crates SET weight = 1;
+VACUUM ANALYZE;
+SET work_mem = '64kB';
+SELECT memory, processes, way_of_reading('crates', 'SELECT sum(weight) FROM crates') AS way
+  FROM (VALUES (1, 1), (1, 3), (2, 1), (2, 3), (8, 1)) AS setting(memory, processes),
+       LATERAL (SELECT set_config('hash_mem_multiplier', memory::text, false), set_config('max_parallel_workers_per_gather', (processes - 1)::text, false)) AS set_now
+ WHERE set_now IS NOT NULL;
+ memory | processes |               way               
+--------+-----------+---------------------------------
+      1 |         1 | Index Scan crates_pkey
+      1 |         3 | Parallel Index Scan crates_pkey
+      2 |         1 | Index Scan crates_pkey
+      2 |         3 | Parallel Seq Scan
+      8 |         1 | Seq Scan
+(5 rows)
+
+RESET ALL;
 \echo a role reads a branch also where new functions are not open to every role
 a role reads a branch also where new functions are not open to every role
 SET client_min_messages = warning;

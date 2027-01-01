@@ -75,6 +75,7 @@ PG_FUNCTION_INFO_V1(rowbranch_hidden_keys_read);
 #define SHARE_OF_A_PASS_LOOKED_FOR_FIRST 0.125
 #define COST_OF_A_PROBE 25.0
 #define COMPARISONS_OF_A_PROBE 10
+#define PAGES_OF_A_PROBE 2
 #define COST_BESIDE_OTHER_PROCESSES 1.25
 #define COST_OF_A_ROW_FETCHED 5.0
 #define COST_OF_A_ROW_SCANNED 2.0
@@ -2152,7 +2153,7 @@ rowbranch_is_inherited_support(PG_FUNCTION_ARGS)
 RowbranchPrice
 rowbranch_price_of_the_keys(FuncExpr *call)
 {
-	RowbranchPrice price = {0};
+	RowbranchPrice price = {.is_held_whole = true};
 	MemoryContext caller = CurrentMemoryContext;
 	Inherited	state = {.context = AllocSetContextCreate(caller, "price of the keys hidden from a branch", ALLOCSET_SMALL_SIZES)};
 	FmgrInfo	called = {.fn_expr = (Node *) call};
@@ -2192,13 +2193,14 @@ rowbranch_price_of_the_keys(FuncExpr *call)
 		price.keys[side] = keys_wanted(&state, side, entries, &is_told);
 		price.share_held[side] = is_told ? share_that_fits(price.keys[side], false) : 1;
 		price.share_held_by_several[side] = is_told ? share_that_fits(price.keys[side], true) : 1;
+		price.is_held_whole &= price.share_held[side] == 1;
 		price.of_a_key_found[side] = state.form == KEY_IS_ONE_NUMBER ? 0 : ROWBRANCH_COST_OF_A_PAGE_SEEN_BEFORE;
 		(void) cheapest_pass(&state, side, entries, &of_the_pass);
 		price.of_gathering[side] = (of_the_pass + of_keeping * price.keys[side]) * OPERATORS_FOR_A_COST_OF_ONE * cpu_operator_cost;
 	}
 	if (IsA(list_nth(call->args, FIRST_KEY_ARGUMENT), Var))
 		price.first_key_column = list_nth_node(Var, call->args, FIRST_KEY_ARGUMENT)->varattno;
-	price.of_a_look = state.cost_of_a_probe * OPERATORS_FOR_A_COST_OF_ONE * cpu_operator_cost;
+	price.of_a_look = state.cost_of_a_probe * OPERATORS_FOR_A_COST_OF_ONE * cpu_operator_cost + PAGES_OF_A_PROBE * ROWBRANCH_COST_OF_A_PAGE_SEEN_BEFORE;
 	price.can_be_held = state.can_hold_keys;
 	price.can_be_read_in_order = state.can_read_keys;
 	price.of_asking_what_is_held = OPERATORS_FOR_A_ROW * cpu_operator_cost / Max(1, sides);

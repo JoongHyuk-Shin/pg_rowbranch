@@ -254,6 +254,7 @@ typedef struct RowbranchPrice
 	double		keys[2];
 	double		share_held[2];
 	double		share_held_by_several[2];
+	bool		is_held_whole;
 	Cost		of_a_look;
 	Cost		of_gathering[2];
 	Cost		of_a_key_found[2];

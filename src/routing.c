@@ -256,6 +256,7 @@ static RangeTblEntry *read_of_the_arm(PlannerInfo *root, RangeTblEntry *entry);
 static void use_every_index_of_an_arm(PlannerInfo *root, RelOptInfo *rel, Index index, RangeTblEntry *entry);
 static Index level_after_the_questions(PlannerInfo *root, RelOptInfo *rel);
 static void charge_for_the_question(PlannerInfo *root, RelOptInfo *rel);
+static void read_main_in_the_order_of_its_key(PlannerInfo *root, RelOptInfo *rel, const RowbranchPrice *price);
 static void charge_for_going_back_to_pages(PlannerInfo *root, RelOptInfo *rel);
 static void keep_the_cheapest_paths(RelOptInfo *rel);
 static List *questions_of_the_read(RelOptInfo *rel, List **asked_first);
@@ -1025,6 +1026,7 @@ charge_for_the_question(PlannerInfo *root, RelOptInfo *rel)
 		return;
 	foreach_node(FuncExpr, question, questions)
 		prices[foreach_current_index(question)] = rowbranch_price_of_the_keys(question);
+	read_main_in_the_order_of_its_key(root, rel, &prices[0]);
 	rows_of_the_table = rel->tuples * clauselist_selectivity(root, asked_first, rel->relid, JOIN_INNER, NULL);
 	foreach_ptr(Path, path, list_concat_copy(rel->pathlist, rel->partial_pathlist))
 	{
@@ -1040,6 +1042,26 @@ charge_for_the_question(PlannerInfo *root, RelOptInfo *rel)
 
 			path->total_cost += (once + of_the_rows / processes_sharing(path)) / times;
 		}
+	}
+}
+
+static void
+read_main_in_the_order_of_its_key(PlannerInfo *root, RelOptInfo *rel, const RowbranchPrice *price)
+{
+	if (!price->can_be_read_in_order || (price->can_be_held && price->is_held_whole))
+		return;
+	foreach_node(IndexOptInfo, index, rel->indexlist)
+	{
+		Path	   *in_parallel;
+
+		if (index->indexkeys[0] != price->first_key_column || !index->unique || index->sortopfamily == NULL || index->indpred != NIL)
+			continue;
+		rel->pathlist = lappend(rel->pathlist, create_index_path(root, index, NIL, NIL, NIL, NIL, ForwardScanDirection, false, NULL, 1, false));
+		if (!index->amcanparallel || !rel->consider_parallel)
+			continue;
+		in_parallel = (Path *) create_index_path(root, index, NIL, NIL, NIL, NIL, ForwardScanDirection, false, NULL, 1, true);
+		if (in_parallel->parallel_workers > 0)
+			rel->partial_pathlist = lappend(rel->partial_pathlist, in_parallel);
 	}
 }
 

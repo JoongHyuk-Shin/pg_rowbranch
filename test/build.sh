@@ -7872,6 +7872,14 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='= level_after_the_questions(root, rel);' NEW='= Min(1, level_after_the_questions(root, rel));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   conditions_looked_for_ahead_of_a_policy)
     OLD='			level = Min(level, clause->security_level);' NEW='			level = Max(level, clause->security_level);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  table_not_read_in_the_order_of_its_key_by_one_process)
+    OLD='		rel->pathlist = lappend(rel->pathlist, create_index_path(root, index, NIL, NIL, NIL, NIL, ForwardScanDirection, false, NULL, 1, false));' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  table_not_read_in_the_order_of_its_key_by_several_processes)
+    OLD='		if (in_parallel->parallel_workers > 0)' NEW='		if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  pages_of_a_look_for_a_key_not_priced)
+    OLD='#define PAGES_OF_A_PROBE 2' NEW='#define PAGES_OF_A_PROBE 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  memory_of_several_processes_not_priced)
+    OLD='is_told ? share_that_fits(price.keys[side], true) : 1;' NEW='price.share_held[side];' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
