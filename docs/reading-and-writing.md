@@ -127,7 +127,6 @@ These raise an error on a branch:
 
 - `MERGE` with an `UPDATE` action that changes a key
 - `MERGE` with both `UPDATE` and `DELETE` actions by a role whose row-level security policies differ between the two commands. A policy `FOR ALL` is the same for both
-- `MERGE` with both a `WHEN NOT MATCHED` and a `WHEN NOT MATCHED BY SOURCE` action that joins `ON true`, or on a type PostgreSQL cannot hash, such as `money`, `bit` or `tsvector`
 
 The condition of a `WHEN NOT MATCHED BY SOURCE` that updates or deletes is computed on a branch for rows that have a match too. `6 / n > 2` fails there for a matched row whose `n` is 0, where a plain table does not compute it. `CASE WHEN n = 0 THEN false ELSE 6 / n > 2 END` works on both.
 
@@ -279,6 +278,7 @@ Above `READ COMMITTED`, these writes on a branch raise `40001`. A plain table ta
 
 - a write of a key that another transaction on the branch has given up or taken since the snapshot, also where the row is still at the key and was changed, or was locked and is one the branch inherits
 - an `INSERT ... ON CONFLICT` of a unique value that an inherited row has given up since
+- a `SELECT ... LIMIT ... FOR UPDATE` or another row lock with a `LIMIT`, where another transaction on the branch has changed a row past the `LIMIT` since
 - an `UPDATE`, `DELETE`, `MERGE` or `INSERT ... ON CONFLICT`, also with `DO NOTHING`, that meets an inherited row which another transaction has locked since the snapshot, skipped with `DO NOTHING`, or [copied](#rows-that-a-statement-copies-to-the-branch) without changing it, as a `MERGE` copies each row that its source joins and a `FOR UPDATE` the rows past its `LIMIT`
 - a write where another session has made a `DEFERRABLE` unique or exclusion constraint of the table, or changed the type of a column under one, since the snapshot
 - a write where another session has made a unique index or an exclusion constraint on an expression or with a predicate since the snapshot

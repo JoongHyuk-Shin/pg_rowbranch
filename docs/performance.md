@@ -41,7 +41,7 @@ Under a key `WITHOUT OVERLAPS` that is `NULLS NOT DISTINCT`, each row written on
 
 `SELECT ... FOR UPDATE SKIP LOCKED LIMIT 1` over a table of waiting jobs copies [every waiting job](reading-and-writing.md#inherited-rows-are-copied-to-be-locked) to the branch the first time. Other workers on the branch wait for that, also with `SKIP LOCKED`, until its transaction ends.
 
-With 100,000 waiting jobs the first statement on a branch took 1.2 seconds and 24 MB for that branch, and the later ones 1 to 32 ms. On a plain table one took 3 ms. This was a build of PostgreSQL 18.7 with assertions, which is slower than an ordinary one, on a laptop with 16 CPUs under other load and `shared_buffers = 256MB`.
+With 100,000 waiting jobs of about 100 bytes each the first statement on a branch took half a second and made the database 39 MB larger, and the later ones took 25 to 28 ms. On a plain table one took 0.6 to 0.7 ms. This was on a server with 12 CPUs, PostgreSQL 18.7 and `shared_buffers = 1GB`.
 
 Take one job and commit before the workers of a branch start. A condition that reaches fewer rows copies fewer.
 
@@ -115,7 +115,7 @@ A session plans its first statement of each kind on a branch in some millisecond
 
 A statement that is sent as text is planned each time, as on a plain table. On a branch the planning takes most of the time of a read of one row by its key, and a prepared statement or one in a PL/pgSQL function, whose plan the session keeps, takes a fraction of it.
 
-It keeps about 25 kB for each branch and table it has read together, until a branch is made or dropped or the session ends.
+It keeps 18 to 21 kB for each branch and table it has read together, and about 75 kB more once it has written there, until a branch is made or dropped or the session ends.
 
 ## Drops and merges
 
@@ -123,7 +123,7 @@ It keeps about 25 kB for each branch and table it has read together, until a bra
 
 How many branches and tags there are adds little to that, except where many were made while an older transaction that writes was open: each version that a statement of its own made or ended meanwhile is then compared with each of them.
 
-On a server with 12 CPUs, PostgreSQL 18.7 and `shared_buffers = 1GB`, a history of 1,000,000 versions that a branch or a tag still reads adds about 30 ms to each call, and a call that deletes 1,000,000 versions takes 210 to 730 ms.
+On a server with 12 CPUs, PostgreSQL 18.7 and `shared_buffers = 1GB`, a history of 1,000,000 versions that a branch or a tag still reads adds about 30 ms to a drop and to a `merge_from` that `main` takes, and 64 to 88 ms to one that a branch takes from `main`. A call that deletes 1,000,000 versions takes 0.2 to 1.1 seconds.
 
 The first of these calls after rows were loaded into `main`, or passed through it, with no branch and no tag deletes a version for each row of it, and writes WAL for each. `prune()` right after the load takes that on instead.
 
