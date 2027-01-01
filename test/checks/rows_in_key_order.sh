@@ -28,11 +28,13 @@ insert into parent select g, 'p' || g from generate_series(1, 9) g;
 create table child (id int primary key, parent int references parent, code text references parent (code),
   label text unique, note text, note_key text generated always as (lower(note)) stored unique);
 insert into child select g from generate_series(11, 19) g;
+create table made (id int, n int, key int generated always as (id + 100) stored primary key);
+insert into made values (1, 1);
 create trigger set_code before update on parent for each row when (new.children < 0) execute function set_code();
 SQL
 done
 q > /dev/null <<SQL
-select rowbranch.enable('held.t'), rowbranch.enable('held.parent'), rowbranch.enable('held.child');
+select rowbranch.enable('held.t'), rowbranch.enable('held.parent'), rowbranch.enable('held.child'), rowbranch.enable('held.made');
 select rowbranch.create_branch('b');
 set rowbranch.branch = 'b';
 update held.t set n = 0 where id % 10 = 4;
@@ -40,6 +42,7 @@ update held.t set n = 0 where id % 10 in (1, 3);
 delete from held.t where id = 71;
 update held.parent set children = 0;
 update held.child set parent = null;
+update held.made set n = 0;
 SQL
 q -c "delete from plain.t where id = 71"
 
@@ -118,6 +121,9 @@ merge_beside_a_shared_key 13 14 label
 merge_beside_a_shared_key 15 16 note
 beside "select id from child where id = 17 for key share" "update child set parent = 7 where id = 18" \
   "merge into child using (values (17), (18), (19)) v (id) on child.id = v.id when matched and v.id = 19 then do nothing when matched then delete returning child.id"
+beside "insert into parent values (7, 'p7') on conflict do nothing" "select 1" "insert into child values (7, 7)"
+beside "insert into made (id) values (1) on conflict do nothing" "select 1" "select id from made where id = 1 for key share"
+beside "insert into child values (8, 8)" "select 1" "insert into parent values (8, 'taken')"
 export PGOPTIONS="-c rowbranch.branch=b"
 apart=0
 for table in t parent child; do

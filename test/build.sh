@@ -3266,9 +3266,11 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 		prepare_to_write(lfirst(cell), estate, is_path_of_another);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   upserts_taken_as_updates_of_every_column)
-    OLD='		if (write->commandType == CMD_INSERT && (write->onConflict == NULL || write->onConflict->action != ONCONFLICT_UPDATE))
-' NEW='		if (write->commandType == CMD_INSERT)
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	write->rteperminfos = lappend(write->rteperminfos, layer_permission);
+	target = rt_fetch(target_index, write->rtable);' NEW='	if (write->commandType == CMD_INSERT && write->onConflict != NULL && write->onConflict->action == ONCONFLICT_UPDATE)
+		layer_permission->updatedCols = bms_copy(layer_permission->insertedCols);
+	write->rteperminfos = lappend(write->rteperminfos, layer_permission);
+	target = rt_fetch(target_index, write->rtable);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   columns_of_an_upsert_not_told_to_the_statement_triggers)
     OLD='	if (rowbranch_commands_stated(writer) & 1 << CMD_UPDATE)
 ' NEW='	if (rowbranch_commands_stated(writer) == 1 << CMD_UPDATE)
@@ -5012,6 +5014,20 @@ BEGIN
 	if (writer->operation == CMD_MERGE)
 	{
 		is_for_every_row' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_of_rows_an_insert_meets_taken)
+    OLD='	write->rteperminfos = lappend(write->rteperminfos, layer_permission);
+	target = rt_fetch(target_index, write->rtable);' NEW='	if (write->commandType == CMD_INSERT && (write->onConflict == NULL || write->onConflict->action != ONCONFLICT_UPDATE))
+		layer_permission->updatedCols = bms_copy(layer_permission->insertedCols);
+	write->rteperminfos = lappend(write->rteperminfos, layer_permission);
+	target = rt_fetch(target_index, write->rtable);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  generated_keys_of_rows_an_insert_meets_taken)
+    OLD='	written->ri_extraUpdatedCols_valid = true;' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  generated_columns_of_a_row_an_insert_puts_back_left)
+    OLD='	write->rteperminfos = lappend(write->rteperminfos, layer_permission);
+	target = rt_fetch(target_index, write->rtable);' NEW='	if (write->commandType == CMD_INSERT && (write->onConflict == NULL || write->onConflict->action != ONCONFLICT_UPDATE))
+		layer_permission->updatedCols = bms_make_singleton(LAYER_DEAD_ATTNO - FirstLowInvalidHeapAttributeNumber);
+	write->rteperminfos = lappend(write->rteperminfos, layer_permission);
+	target = rt_fetch(target_index, write->rtable);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   own_rows_of_a_cursor_locked_as_they_are_fetched)
     perl -0pi -e 's/(\n\} RouteContext;.*?RouteContext context = \{)NIL(\};.*?bool\t\tlocks_every_row = )/$places++; "\n\tbool\t\tis_of_a_cursor;$1.is_of_a_cursor = (cursor_options & CURSOR_OPT_FAST_PLAN) != 0$2!context->is_of_a_cursor && "/gse; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   source_read_again_for_every_row_that_waited)

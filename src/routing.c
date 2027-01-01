@@ -512,6 +512,7 @@ static void prepare_to_write(PlanState *node, EState *estate, bool is_path_of_an
 static void meet_the_copies_first(ModifyTableState *writer, EState *estate);
 static void compute_every_generated_column(ResultRelInfo *written, EState *estate);
 static void compute_no_generated_column_of_a_deleted_row(ResultRelInfo *written, EState *estate);
+static void share_the_key_of_a_row_met(ResultRelInfo *written);
 static void tell_triggers_the_columns_changed(ResultRelInfo *written, EState *estate);
 static void ask_no_exclusion_again(ResultRelInfo *written, Bitmapset *changed);
 static void take_keys_from_those_who_share_them(ModifyTableState *writer, EState *estate);
@@ -3391,9 +3392,6 @@ move_target_to_layer(Query *write, Relation table, Query *layer_write, RouteCont
 		layer_permission->requiredPerms |= ACL_INSERT;
 		layer_permission->insertedCols = bms_add_range(NULL, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber,
 													   table_columns + LAYER_FIXED_COLUMNS - FirstLowInvalidHeapAttributeNumber);
-		if (write->commandType == CMD_INSERT && (write->onConflict == NULL || write->onConflict->action != ONCONFLICT_UPDATE))
-			layer_permission->updatedCols = bms_add_range(NULL, LAYER_DEAD_ATTNO - FirstLowInvalidHeapAttributeNumber,
-														  table_columns + LAYER_FIXED_COLUMNS - FirstLowInvalidHeapAttributeNumber);
 	}
 	write->rteperminfos = lappend(write->rteperminfos, layer_permission);
 	target = rt_fetch(target_index, write->rtable);
@@ -5263,6 +5261,8 @@ prepare_to_write(PlanState *node, EState *estate, bool is_path_of_another)
 	meet_the_copies_first(writer, estate);
 	if (rowbranch_commands_stated(writer) == 1 << CMD_DELETE)
 		compute_no_generated_column_of_a_deleted_row(writer->resultRelInfo, estate);
+	if (rowbranch_commands_stated(writer) == 1 << CMD_INSERT)
+		share_the_key_of_a_row_met(writer->resultRelInfo);
 	if (rowbranch_commands_stated(writer) & 1 << CMD_UPDATE)
 		tell_triggers_the_columns_changed(writer->resultRelInfo, estate);
 	if (rowbranch_commands_stated(writer) & 1 << CMD_UPDATE && !(rowbranch_commands_stated(writer) & 1 << CMD_INSERT) &&
@@ -5608,6 +5608,12 @@ compute_no_generated_column_of_a_deleted_row(ResultRelInfo *written, EState *est
 {
 	(void) ExecGetAllUpdatedCols(written, estate);
 	written->ri_NumGeneratedNeededU = 0;
+}
+
+static void
+share_the_key_of_a_row_met(ResultRelInfo *written)
+{
+	written->ri_extraUpdatedCols_valid = true;
 }
 
 static void

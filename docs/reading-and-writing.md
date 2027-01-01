@@ -117,7 +117,7 @@ A deferrable constraint as the target is refused with `55000`, as on a plain tab
 
 An `INSERT ... ON CONFLICT` on a branch computes every row it is given before it writes the first. So a volatile function that reads the table does not see the rows of its own statement, and rows it would then give another key can be skipped by `DO NOTHING`.
 
-An `INSERT ... ON CONFLICT DO NOTHING` on a branch locks the row it skips until its transaction ends. A plain table does not.
+An `INSERT ... ON CONFLICT DO NOTHING` on a branch locks the row it skips until its transaction ends, as a `FOR NO KEY UPDATE` does. A plain table does not. An `INSERT` of another session that references the row goes on. One that updates, deletes or skips the row waits, and can deadlock (`40P01`) where it does not on a plain table: where two transactions write or skip the same rows in opposite orders, or where one skips a row and then deletes it while the other inserts a reference to it and then updates it. Where the branch only inherits the row, the statement [copies it](#inherited-rows-are-copied-to-be-locked), and an `INSERT` that references it waits too.
 
 What a `BEFORE INSERT` trigger changes is under [Triggers that change or clear the way for a row](constraints-and-triggers.md#triggers-that-change-or-clear-the-way-for-a-row), and what row-level security changes under [Writes of a role under row-level security](roles.md#writes-of-a-role-under-row-level-security).
 
