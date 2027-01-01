@@ -2709,7 +2709,6 @@ RETURNS TABLE (tag text, taken_at timestamptz, taken_by name, row_seen jsonb)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     storage rowbranch.enabled;
-    key_names text[];
     key_definitions text;
     superseded_after_the_pin text;
     row_in_the_history text;
@@ -2725,18 +2724,14 @@ BEGIN
         RAISE EXCEPTION 'table % is not enabled for branching', tbl USING ERRCODE = '55000';
     END IF;
     PERFORM rowbranch.refuse_a_key_compared_by_names(tbl, caller);
-    SELECT array_agg(a.attname::text ORDER BY a.attname::text COLLATE "C"),
-           string_agg(format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod))
+    PERFORM rowbranch.refuse_a_key_of_other_columns(tbl, pk, 'history');
+    SELECT string_agg(format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod))
                       || CASE WHEN a.attcollation <> 0 THEN ' COLLATE ' || a.attcollation::regcollation ELSE '' END, ', ' ORDER BY k.position)
-      INTO key_names, key_definitions
+      INTO key_definitions
       FROM pg_index i
      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
      WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
-    IF pk IS NULL OR jsonb_typeof(pk) <> 'object' OR ARRAY(SELECT given.name FROM jsonb_object_keys(pk) AS given(name) ORDER BY given.name COLLATE "C") <> key_names THEN
-        RAISE EXCEPTION 'the key given to rowbranch.history() has to be a JSON object with the key columns of table %: %',
-            tbl, array_to_string(key_names, ', ') USING ERRCODE = 'RB400';
-    END IF;
     superseded_after_the_pin := format(
         'EXISTS (SELECT 1 FROM %s h WHERE %s AND (h.rb_died_seq > p.seq OR (h.rb_died_xid <> p.xid AND NOT pg_visible_in_snapshot(h.rb_died_xid, p.snapshot))))',
         storage.history, rowbranch.key_list(tbl, 'rowbranch.same_key(h.%1$I, rb_key.%1$I)', ' AND '));
@@ -2759,6 +2754,17 @@ BEGIN
         superseded_after_the_pin, row_in_the_history, tbl, rowbranch.key_list(tbl, 'rowbranch.same_key(rb_main.%1$I, rb_key.%1$I)', ' AND '), pk, key_definitions, tbl::oid,
         rowbranch.passes_sql(tbl, caller, 'seen', 'rb_main.%I'), rowbranch.column_list(tbl, 'rb_main.%I', 'carried')),
         caller_path, true, past_policies => true) AS listed(c1 text, c2 timestamptz, c3 name, c4 jsonb);
+END
+$$;
+
+CREATE FUNCTION rowbranch.refuse_a_key_of_other_columns(tbl regclass, pk jsonb, call text) RETURNS void
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    key_names text[] := ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (rowbranch.columns_of_the_key(tbl)) ORDER BY a.attname::text COLLATE "C");
+BEGIN
+    IF pk IS NULL OR jsonb_typeof(pk) <> 'object' OR ARRAY(SELECT given.name FROM jsonb_object_keys(pk) AS given(name) ORDER BY given.name COLLATE "C") <> key_names THEN
+        RAISE EXCEPTION 'the key given to rowbranch.%() has to be a JSON object with the key columns of table %: %', call, tbl, array_to_string(key_names, ', ') USING ERRCODE = 'RB400';
+    END IF;
 END
 $$;
 
@@ -4931,6 +4937,7 @@ BEGIN
     IF NOT has_any_column_privilege(caller, tbl, 'INSERT, UPDATE') AND NOT has_table_privilege(caller, tbl, 'DELETE') THEN
         RAISE EXCEPTION 'permission denied for table %', (SELECT c.relname FROM pg_class c WHERE c.oid = tbl) USING ERRCODE = '42501';
     END IF;
+    PERFORM rowbranch.refuse_a_key_of_other_columns(tbl, pk, 'resolve');
     PERFORM rowbranch.refuse_a_sum_that_cannot_be_made(tbl);
     IF keep = 'undecided' THEN
         IF NOT rowbranch.is_policed(tbl, caller) AND rows_shown IS NULL THEN
@@ -4971,6 +4978,7 @@ BEGIN
                 RETURN;
             END IF;
         END IF;
+        PERFORM rowbranch.refuse_a_key_written_otherwise(tbl, pk, caller, caller_path);
         SELECT t.recorded_key, t.is_kept_from_the_role INTO taken FROM rowbranch.row_taken(tbl, compared, taker, giver, pk, caller, caller_path, rows_shown) t WHERE keep = 'theirs';
         IF taken.is_kept_from_the_role THEN
             PERFORM rowbranch.refuse_rows_kept_from_the_role(tbl, format('resolve(%L) decides about', giver));
@@ -4992,6 +5000,21 @@ $$;
 CREATE FUNCTION rowbranch.way_on_from_mine(giver text) RETURNS text
 LANGUAGE sql IMMUTABLE AS $$
     SELECT format('''mine'' decides the columns that clash. Where "%s" changed a row that is in no conflict, ''refused'' leaves that change out of a merge.', giver)
+$$;
+
+CREATE FUNCTION rowbranch.refuse_a_key_written_otherwise(tbl regclass, pk jsonb, caller oid, caller_path text) RETURNS void
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    listed jsonb;
+BEGIN
+    SELECT found.as_listed INTO listed
+      FROM rowbranch.rows_as(caller, format('SELECT jsonb_build_object(%s) FROM jsonb_to_record(%L::jsonb) AS rb_given(%s)', rowbranch.key_list(tbl, '%1$L, rb_given.%1$I', ', '), pk,
+                                            (SELECT string_agg(format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod)), ', ')
+                                               FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (rowbranch.columns_of_the_key(tbl)))), caller_path, true) AS found(as_listed jsonb);
+    IF listed <> pk THEN
+        RAISE EXCEPTION 'the key % given to rowbranch.resolve() for table % has to be written as it is listed: %', pk, tbl, listed USING ERRCODE = 'RB400';
+    END IF;
+END
 $$;
 
 CREATE FUNCTION rowbranch.branch_held_to_decide(branch text, keep text) RETURNS rowbranch.branch_list

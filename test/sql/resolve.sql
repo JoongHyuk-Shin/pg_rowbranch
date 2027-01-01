@@ -135,7 +135,6 @@ ALTER TABLE decided DISABLE ROW LEVEL SECURITY;
 SELECT rowbranch.merge_from('main') AS rows_b_took;
 
 SELECT rowbranch.resolve('main', 'decided', '{"id": 1}', 'mine');
-SELECT rowbranch.resolve('main', 'decided', NULL, 'mine');
 SELECT rowbranch.resolve('main', 'decided', '{"id": 1}', 'both');
 SELECT rowbranch.resolve('main', 'decided', '{"id": 1}', NULL);
 SELECT rowbranch.resolve('main', 'pg_class', '{"id": 1}', 'mine');
@@ -146,6 +145,12 @@ RESET rowbranch.branch;
 UPDATE decided SET note = 'main' WHERE id = 1;
 SET rowbranch.branch = 'b';
 UPDATE decided SET note = 'changed on b' WHERE id = 1;
+SELECT rowbranch.resolve('main', 'decided', NULL, 'mine');
+SELECT rowbranch.resolve('main', 'decided', '[{"id": 1}]', 'mine');
+SELECT rowbranch.resolve('main', 'decided', '{"ID": 1}', 'mine');
+SELECT rowbranch.resolve('main', 'decided', '{"id": 1, "note": "main"}', 'undecided');
+SELECT rowbranch.resolve('main', 'decided_too', '{"z": "k"}', 'mine');
+SELECT rowbranch.resolve('main', 'decided', '{"id": "1"}', 'mine');
 SELECT '/tmp/rowbranch_resolve_' || pg_backend_pid() AS scratch \gset
 \setenv ROWBRANCH_SCRATCH :scratch
 CREATE FUNCTION waits_for_a_transaction() RETURNS boolean LANGUAGE plpgsql AS $$

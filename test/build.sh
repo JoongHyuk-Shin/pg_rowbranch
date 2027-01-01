@@ -1458,6 +1458,10 @@ case "$mutation" in
   history_takes_any_key)
     sed -i "s/^    IF pk IS NULL OR jsonb_typeof(pk) <> 'object' OR ARRAY(.*) <> key_names THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
+  resolve_takes_any_key)
+    in_function decide_between "PERFORM rowbranch.refuse_a_key_of_other_columns(tbl, pk, 'resolve');" '' ;;
+  key_written_otherwise_told_as_a_row_in_no_conflict)
+    in_function decide_between 'PERFORM rowbranch.refuse_a_key_written_otherwise(tbl, pk, caller, caller_path);' '' ;;
   history_read_on_the_branch_of_the_session)
     in_function history_body '(SELECT * FROM %3$s rb_main) rb_main' '(SELECT * FROM %3$s) rb_main' | sed 's/^2$/1/' ;;
   history_shows_a_virtual_column_without_the_right_to_read_it)
