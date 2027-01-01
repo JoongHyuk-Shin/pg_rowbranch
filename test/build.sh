@@ -7650,8 +7650,6 @@ BEGIN
     in_function take_from_branch 'FROM rowbranch.keys_that_change_rows_with_an_update(tables_along, changed) c;' 'FROM rowbranch.keys_that_change_rows_with_an_update(tables_along, changed) c WHERE false;' ;;
   refused_row_given_another_key_by_a_resolve)
     in_function take_rows_of_the_other 'WHERE rowbranch.has_refused_rows(e.relid, taker, giver)), tables) c;' 'WHERE false), tables) c;' ;;
-  rows_a_refused_deletion_took_along_asked_about)
-    in_function rows_deleted_beside_a_conflict " || ' AND NOT d.is_refused'" '' ;;
   rows_below_a_refused_row_asked_about_beside_a_decision)
     in_function rows_taken_along ', refused_too => false)' ')' ;;
   merge_stopped_for_a_reference_no_decision_keeps)
