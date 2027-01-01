@@ -209,4 +209,4 @@ The triggers of the rows that an `ON UPDATE` action changes because of `resolve`
 
 Where such an action changes a key of a table with a trigger on `UPDATE`, a `merge` into a branch and a `resolve` there raise `0A000`.
 
-`merge` and `merge_from` raise an error for a branch that changed a table with an `INSERT`, `UPDATE` or `DELETE` rule on the commands the merge needs. `enable` takes the table, and the merge goes through while the rule is disabled.
+`merge` and `merge_from` raise an error for a branch that changed a table with an `INSERT`, `UPDATE` or `DELETE` rule on the commands the merge needs. `enable` takes the table, and the merge goes through while the rule is disabled. Where the branch inserted a row, an `UPDATE` rule stops the merge even while it is disabled (`0A000`), as PostgreSQL takes no `INSERT ... ON CONFLICT` on such a table: drop the rule for the merge.
