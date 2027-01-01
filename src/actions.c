@@ -496,7 +496,7 @@ run_action(ActingKey *key, TriggerData *fired)
 		if (!tells_children_apart(key) || hash_get_num_entries(rowbranch_rows_given->children->places) > 0)
 		{
 			if (SPI_execute_snapshot(plan_of_the_action(key, tells_children_apart(key) ? CHILDREN_OF_THE_ROW : CHILDREN_THAT_HOLD_THE_VALUE),
-									 values, nulls, InvalidSnapshot, InvalidSnapshot, false, false, 0) != expected)
+									 values, nulls, only_asks(key) && IsolationUsesXactSnapshot() ? GetLatestSnapshot() : InvalidSnapshot, InvalidSnapshot, false, false, 0) != expected)
 				ereport(ERROR,
 						(errcode(ERRCODE_INTERNAL_ERROR),
 						 errmsg("referential integrity query on \"%s\" from constraint \"%s\" on \"%s\" gave unexpected result",

@@ -236,7 +236,7 @@ So is `merge` where the merged branch would read rows that break a `DEFERRABLE` 
 
 ### resolve with 'theirs' and foreign keys
 
-`resolve` with `'theirs'` for a row that the other side deleted is a `DELETE` on the session's branch that fires no trigger of its table. It runs the key's action there, also for a row the other side never read, with the triggers of the rows the action reaches.
+For a row that the other side deleted, see [Taking a deleted row](#taking-a-deleted-row).
 
 `resolve` with `'theirs'` raises `23503` where the row references one the branch has not taken yet: write that row on the branch first.
 
@@ -284,7 +284,23 @@ Where the other side alone handed the value over, the child is written and belon
 
 Where `'mine'` leaves the referenced row deleted, `conflicts_from` lists the children no more, but for those that the other side decided to keep with `'mine'`, and the merge deletes or changes them with it.
 
-Where `'theirs'` deletes it, the children that reference it by then are deleted or changed at once, and a child whose value another row has taken over stays in conflict until it is decided.
+Where `'theirs'` deletes it, [its children go along](#taking-a-deleted-row), and one whose value another row has taken over stays in conflict until it is decided.
+
+### Taking a deleted row
+
+`'theirs'` for a row that the other side deleted deletes it on the session's branch, and does to the rows that reference it there what a merge would do. It never deletes or changes a row that the other side has not deleted or changed itself, whatever action the key has.
+
+- A child that the other side deleted, and the session's side did not change, is deleted too, and so are its own children
+- A child that the other side gave to another row, or to none, gets that reference and keeps what the session's side changed in its other columns
+- Any other child stops the call: one that the session's side inserted or gave to the row, one that both sides changed, and one that a `'mine'` keeps
+
+The call then raises `23503`, changes nothing, and names the first ten such children in the detail. Where the policies hide some from the role, or it may not read the key of their table, the detail says that there are such rows, without their keys or how many. Delete them or let them reference another row, decide those that are in conflict, or keep the row with `'mine'`.
+
+It raises `23503` too where a child would go to a row that the session's branch does not have: insert that row there first.
+
+No trigger fires for the rows that go along, and the role needs the rights to delete or update them.
+
+This leaves out a session with `session_replication_role = replica`, which asks no key, and a key with `NO ACTION` that is `DEFERRABLE`, which PostgreSQL asks at the commit. Where another row has the value on the other side, the call raises `23503` for such a key as well.
 
 ### Children of a row that is kept or written back
 

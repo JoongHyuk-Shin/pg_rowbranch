@@ -841,7 +841,7 @@ case "$mutation" in
   dropped_column_counts_as_not_seen)
     in_function is_decided_sql 'a.attisdropped OR ' '' ;;
   value_seen_when_decided_again_still_not_seen)
-    in_function decide_between ', not_seen = EXCLUDED.not_seen' '' ;;
+    in_function decide_rows ', not_seen = EXCLUDED.not_seen' '' ;;
   value_not_seen_moved_by_using)
     OLD='	if (!bms_is_subset(columns_read,' NEW='	if (false && !bms_is_subset(columns_read,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   using_of_the_own_column_taken_for_another)
@@ -2297,21 +2297,17 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   row_of_the_source_taken_for_the_one_that_is_gone_here)
     in_function is_decided_sql "CASE row_of_the_giver WHEN 'rb_now' THEN 'rb_parent' ELSE 'rb_now' END" "'rb_parent'" ;;
   columns_of_the_first_decision_kept_by_the_next)
-    in_function decide_between ', columns_decided = EXCLUDED.columns_decided' '' ;;
+    in_function decide_rows ', columns_decided = EXCLUDED.columns_decided' '' ;;
   row_gone_after_the_first_decision_not_noted_by_the_next)
-    in_function decide_between ', was_gone_here = EXCLUDED.was_gone_here' '' ;;
+    in_function decide_rows ', was_gone_here = EXCLUDED.was_gone_here' '' ;;
   decision_ended_by_values_that_a_rewrite_gave)
     in_function renew_the_decisions 'CASE WHEN f.clashed <@ d.columns_decided THEN f.clashing END' "'{}'" ;;
   decision_that_no_longer_counts_revived_by_a_rewrite)
     in_function renew_the_decisions 'CASE WHEN f.clashed <@ d.columns_decided THEN f.clashing END' 'f.clashing' ;;
   row_of_the_other_recorded_and_not_written)
-    in_function decide_between 'IF keep = '"'"'mine'"'"' THEN' 'IF keep <> '"'"'undecided'"'"' THEN' ;;
+    in_function decide_rows 'IF keep = '"'"'mine'"'"' THEN' 'IF keep <> '"'"'undecided'"'"' THEN' ;;
   row_of_the_other_written_when_mine_is_kept)
-    in_function decide_between '        RETURN;
-    END IF;
-    DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = met.recorded_key AND NOT d.is_written_back;
-    IF keep = '"'"'theirs'"'"' THEN' '    END IF;
-    IF keep <> '"'"'undecided'"'"' THEN' ;;
+    in_function decide_rows 'IF keep = '"'"'theirs'"'"' THEN' 'IF keep <> '"'"'undecided'"'"' THEN' ;;
   decision_left_when_made_undecided)
     in_function decide_between '    IF keep = '"'"'undecided'"'"' THEN' '    IF false THEN' ;;
   decision_taken_back_only_while_in_conflict)
@@ -2319,21 +2315,21 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   decision_taken_back_without_the_rights)
     in_function decide_between 'NOT has_any_column_privilege(caller, tbl, '"'"'INSERT, UPDATE'"'"')' false ;;
   decision_of_two_sessions_not_joined)
-    in_function decide_between ' ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET seen = EXCLUDED.seen, seen_image = EXCLUDED.seen_image, not_seen = EXCLUDED.not_seen, columns_decided = EXCLUDED.columns_decided, was_gone_here = EXCLUDED.was_gone_here' '' ;;
+    in_function decide_rows ' ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET seen = EXCLUDED.seen, seen_image = EXCLUDED.seen_image, not_seen = EXCLUDED.not_seen, columns_decided = EXCLUDED.columns_decided, was_gone_here = EXCLUDED.was_gone_here' '' ;;
   row_of_the_taker_kept_as_seen)
-    in_function decide_between 'FROM %I rb_one'"'"', theirs, kept)' 'FROM %I rb_one'"'"', mine, kept)' ;;
+    in_function decide_rows 'FROM %I rb_one'"'"', theirs, kept)' 'FROM %I rb_one'"'"', mine, kept)' ;;
   row_with_an_empty_column_taken_as_no_row)
-    in_function decide_between 'WHERE y.%1$s IS DISTINCT FROM NULL AND y.%2$s IS DISTINCT FROM NULL' 'WHERE y.%1$s IS NOT NULL AND y.%2$s IS NOT NULL' ;;
+    in_function rows_to_decide_sql 'WHEN x.rb_now IS DISTINCT FROM NULL AND x.rb_parent IS DISTINCT FROM NULL' 'WHEN x.rb_now IS NOT NULL AND x.rb_parent IS NOT NULL' ;;
   decision_made_without_the_rights_to_write)
-    in_function decide_between 'PERFORM rowbranch.require_the_rights_to_write(tbl, caller, met.deletes, met.inserts, met.updated);' 'PERFORM 1;' ;;
+    in_function decide_rows 'PERFORM rowbranch.require_the_rights_to_write(decided, caller, met.deletes, met.inserts, met.updated);' 'PERFORM 1;' ;;
   decision_made_over_the_policies_of_the_role)
-    in_function decide_between 'IF met.is_kept_from_the_role THEN' 'IF false THEN' ;;
+    in_function decide_rows 'IF met.is_kept_from_the_role THEN' 'IF false THEN' ;;
   decision_made_beside_a_drop_of_the_branch)
     in_function decide_between ' FOR KEY SHARE' '' ;;
   row_changed_beside_the_decision_written_over)
-    in_function write_the_row_of_the_other 'AND ROW(%s)::record OPERATOR(pg_catalog.*=) ROW(%s)::record' 'AND (true OR ROW(%s)::record OPERATOR(pg_catalog.*=) ROW(%s)::record)' ;;
+    in_function take_rows_of_the_other 'IF written <> due THEN' 'IF false THEN' ;;
   identity_left_apart_by_the_row_of_the_other)
-    in_function write_the_row_of_the_other 'a.attidentity = '"'"'a'"'"'' false ;;
+    in_function take_rows_of_the_other 'a.attidentity = '"'"'a'"'"'' false ;;
   decisions_of_the_other_side_kept_after_a_merge)
     in_function merge_body ', (merged.name, merged.source))' ')' ;;
   decisions_kept_after_a_merge)
@@ -2386,7 +2382,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_the_source_has_whole_taken_without_the_rights)
     in_function count_rows_to_take '(x.rb_parent_is_base OR cardinality(x.rb_clash) = 0 AND NOT x.rb_only_parent)' 'x.rb_parent_is_base' ;;
   whole_row_written_when_columns_clash)
-    in_function decide_between 'coalesce(rb_one.rb_clash, rowbranch.changed_columns' 'coalesce(NULL::text[], rowbranch.changed_columns' ;;
+    in_function rows_to_decide_sql 'coalesce(x.rb_clash, (' 'coalesce(NULL::text[], (' ;;
   one_value_of_both_sides_a_clash_for_its_bytes)
     in_function clash_sql 'rowbranch.same_values(ROW(%1$s), ROW(%3$s))' 'record_image_eq(ROW(%1$s), ROW(%3$s))' ;;
   value_of_the_giver_a_clash_for_its_bytes)
@@ -2447,9 +2443,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   decision_ended_by_a_dropped_column)
     OLD='attribute->attisdropped || attribute->attgenerated' NEW='attribute->attgenerated' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
   row_of_the_session_given_not_looked_at)
-    in_function decide_between 'rowbranch.is_side_shown_sql(tbl, '"'"'rb_one.'"'"' || mine, rows_shown[1])' ''"'"'true'"'"'' ;;
+    in_function decide_rows 'rowbranch.is_side_shown_sql(decided, '"'"'rb_one.'"'"' || mine, rows_shown[1])' ''"'"'true'"'"'' ;;
   row_of_the_branch_given_not_looked_at)
-    in_function decide_between 'rowbranch.is_side_shown_sql(tbl, '"'"'rb_one.'"'"' || theirs, rows_shown[2])' ''"'"'true'"'"'' ;;
+    in_function decide_rows 'rowbranch.is_side_shown_sql(decided, '"'"'rb_one.'"'"' || theirs, rows_shown[2])' ''"'"'true'"'"'' ;;
   decision_taken_back_without_a_look_at_the_rows_given)
     in_function decide_between 'IF NOT rowbranch.is_policed(tbl, caller) AND rows_shown IS NULL THEN' 'IF NOT rowbranch.is_policed(tbl, caller) THEN' ;;
   row_given_that_left_the_conflicts_refused_as_a_wrong_key)
@@ -4013,7 +4009,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   children_added_beside_set_to_the_default)
     OLD=' || function_oid == F_RI_FKEY_SETDEFAULT_DEL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   children_left_behind_not_told)
-    OLD='    PERFORM rowbranch.refuse_keys_broken_by_the_writes(merged, caller);
+    OLD='    PERFORM rowbranch.refuse_keys_broken_by_the_writes(merged.source, merged.name, caller, '"'merge again'"');
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   children_left_behind_told_ahead_of_conflicts)
     OLD='	rowbranch_keep_child(key->children, child);
@@ -4366,9 +4362,9 @@ BEGIN
   hidden_conflict_told_to_the_role_that_resolves)
     in_function decide_between 'rowbranch.are_seen_sql(tbl, caller, ARRAY['"'"'x.rb_was'"'"', '"'"'x.rb_now'"'"', '"'"'x.rb_parent'"'"'])' ''"'"'true'"'"'' ;;
   decision_on_a_deleted_row_of_the_other_asked_as_updated)
-    in_function decide_between ''"'"'deleted'"'"'' ''"'"'updated'"'"'' ;;
+    in_function decide_rows ''"'"'deleted'"'"'' ''"'"'updated'"'"'' ;;
   decision_on_a_row_inserted_not_asked_of_the_policies)
-    in_function decide_between 'rowbranch.passes_sql(tbl, caller, '"'"'inserted'"'"', '"'"'(rb_one.'"'"' || theirs || '"'"').%I'"'"')' ''"'"'true'"'"'' ;;
+    in_function decide_rows 'rowbranch.passes_sql(decided, caller, '"'"'inserted'"'"', '"'"'(rb_one.'"'"' || theirs || '"'"').%I'"'"')' ''"'"'true'"'"'' ;;
   decision_of_a_hidden_row_taken_back)
     in_function decide_between 'IF NOT rowbranch.is_policed(tbl, caller) AND rows_shown IS NULL THEN' 'IF rows_shown IS NULL THEN' ;;
   rows_dropped_past_the_policies)
@@ -4613,23 +4609,20 @@ BEGIN
     in_function decide_between '    PERFORM rowbranch.refuse_a_key_compared_by_names(tbl, caller);
 ' '' ;;
   keys_beside_a_merge_not_asked_about)
-    in_function take_from_branch '     CROSS JOIN LATERAL rowbranch.refuse_keys_compared_by_names_beside(e.relid, caller, merged.source, call, needed.deletes, needed.inserts, needed.updated)
+    in_function take_from_branch '     CROSS JOIN LATERAL rowbranch.refuse_keys_compared_by_names_beside(e.relid, caller, merged.source, needed.deletes, needed.inserts, needed.updated)
 ' '' ;;
   keys_beside_a_resolved_row_not_asked_about)
-    in_function decide_between '        PERFORM rowbranch.refuse_keys_compared_by_names_beside(tbl, caller, taker, '"'"'resolve'"'"', met.deletes, met.inserts, met.updated);
+    in_function take_rows_of_the_other '        PERFORM rowbranch.refuse_keys_compared_by_names_beside(tbl, caller, taker, met.deletes, met.inserts, met.updated);
+' '' ;;
+  key_compared_by_names_where_a_child_goes_along)
+    in_function children_that_go_along '            PERFORM rowbranch.refuse_a_key_compared_by_names(held.conrelid, caller);
 ' '' ;;
   only_a_cascade_of_a_deletion_looks_at_the_key)
     in_function refuse_keys_compared_by_names_beside 'w.change = '"'"'deleted'"'"' AND c.confdeltype <> '"'"'a'"'"'' 'w.change = '"'"'deleted'"'"' AND c.confdeltype = '"'"'c'"'"'' ;;
   only_a_cascade_of_an_update_looks_at_the_key)
     in_function refuse_keys_compared_by_names_beside 'w.change = '"'"'updated'"'"' AND c.confupdtype <> '"'"'a'"'"'' 'w.change = '"'"'updated'"'"' AND c.confupdtype = '"'"'c'"'"'' ;;
-  only_a_cascade_of_a_deletion_goes_on)
-    in_function refuse_keys_compared_by_names_beside 'c.confdeltype NOT IN ('"'"'a'"'"', '"'"'r'"'"')' 'c.confdeltype = '"'"'c'"'"'' ;;
   only_a_cascade_of_an_update_goes_on)
     in_function refuse_keys_compared_by_names_beside 'c.confupdtype NOT IN ('"'"'a'"'"', '"'"'r'"'"')' 'c.confupdtype = '"'"'c'"'"'' ;;
-  children_deleted_with_their_parent_taken_for_updated)
-    in_function refuse_keys_compared_by_names_beside 'CASE WHEN w.change = '"'"'deleted'"'"' AND c.confdeltype = '"'"'c'"'"' THEN '"'"'deleted'"'"' ELSE '"'"'updated'"'"' END' ''"'"'updated'"'"'' ;;
-  deletions_go_on_in_a_merge)
-    in_function refuse_keys_compared_by_names_beside 'w.change = '"'"'deleted'"'"' AND call = '"'"'resolve'"'"' AND' 'w.change = '"'"'deleted'"'"' AND' ;;
   every_column_taken_for_changed_of_a_referenced_table)
     in_function refuse_keys_compared_by_names_beside 'rowbranch.may_set_one_of(w.relid, w.columns, c.confkey, w.fires_triggers)
              UNION ALL' 'true
@@ -6059,17 +6052,15 @@ BEGIN
   children_kept_by_a_decision_counted_as_taken)
     in_function changes_of_the_source_sql 'WHEN left_out IS NULL THEN' 'WHEN true THEN' ;;
   children_of_a_row_written_back_not_asked_about)
-    in_function decide_between 'IF NOT EXISTS (SELECT 1 FROM rowbranch.keys_that_take_rows_along() c WHERE c.confrelid = tbl) THEN' 'IF true THEN' ;;
+    in_function remember_rows_taken 'takes_rows_along boolean := EXISTS (' 'takes_rows_along boolean := false AND EXISTS (' ;;
   row_written_back_known_in_one_direction_alone)
     in_function rows_deleted_in_a_conflict 'IN ((compared.name, compared.source), (compared.source, compared.name))' '= (rows_deleted_in_a_conflict.taker, rows_deleted_in_a_conflict.giver)' ;;
   row_written_back_and_left_deleted_later_still_asks)
-    in_function decide_between 'IF met.inserts THEN
-            DELETE' 'IF false THEN
-            DELETE' ;;
+    in_function decide_rows 'IF met.inserts THEN' 'IF false THEN' ;;
   row_deleted_by_a_decision_not_remembered)
-    in_function decide_between ' OR met.deletes THEN' ' THEN' ;;
+    in_function remember_rows_taken ' OR given.is_deleted AND takes_rows_along' '' ;;
   row_deleted_by_a_decision_forgotten_once_decided_again)
-    in_function decide_between ' AND d.is_written_back AND d.was_changed_by_the_giver IS NOT NULL;' ' AND d.is_written_back;' ;;
+    in_function decide_rows ' AND d.is_written_back AND d.was_changed_by_the_giver IS NOT NULL;' ' AND d.is_written_back;' ;;
   row_deleted_by_a_decision_looked_for_on_the_wrong_side)
     in_function rows_deleted_beside_a_conflict "WHEN compared.name THEN 'rb_mine' ELSE 'rb_source' END" "WHEN compared.name THEN 'rb_mine' ELSE 'rb_mine' END" ;;
   row_written_back_taken_for_one_deleted_by_a_decision)
@@ -6169,7 +6160,7 @@ BEGIN
   children_of_a_row_that_met_under_a_rule_listed)
     in_function rows_in_conflict 'AND cardinality(x.rb_clash) IS DISTINCT FROM 0' 'AND (cardinality(x.rb_clash) IS DISTINCT FROM 0 OR x.rb_now IS NOT DISTINCT FROM NULL OR x.rb_parent IS NOT DISTINCT FROM NULL)' ;;
   rows_given_for_a_child_not_compared)
-    in_function decide_between 'IF rows_shown IS NOT NULL AND met.is_as_shown' 'IF rows_shown IS NOT NULL AND NOT is_taken_along AND met.is_as_shown' ;;
+    in_function decide_rows 'IF rows_shown IS NOT NULL AND met.is_as_shown' 'IF rows_shown IS NOT NULL AND NOT EXISTS (SELECT 1 FROM rowbranch.keys_that_take_rows_along() c WHERE c.conrelid = decided) AND met.is_as_shown' ;;
   row_written_back_forgotten_when_the_giver_changes_it)
     in_function rows_deleted_in_a_conflict "AND d.was_changed_by_the_giver IS NOT NULL'," "AND d.was_changed_by_the_giver IS NOT NULL AND EXISTS (SELECT 1 FROM (' || replace(rowbranch.changes_sql(d.tbl, compared, true), '%', '%%') || ') x WHERE x.rb_parent_is_branch AND ' || rowbranch.key_list(d.tbl, 'rowbranch.same_key(x.%1\$I, k.%1\$I)', ' AND ') || ')'," ;;
   children_asked_about_after_the_decision_is_over)
@@ -6211,7 +6202,7 @@ BEGIN
   source_read_as_of_now_by_merge_from)
     in_function rows_of_the_source_sql 'CASE WHEN source_pin IS NOT NULL THEN' 'CASE WHEN false THEN' ;;
   child_written_back_for_another_row)
-    in_function decide_between 'PERFORM rowbranch.refuse_the_row_for_another_parent(' 'PERFORM (' ;;
+    in_function take_rows_of_the_other 'PERFORM rowbranch.refuse_the_row_for_another_parent(' 'PERFORM (' ;;
   child_not_written_back_while_any_other_row_has_the_value)
     in_function refuse_the_row_for_another_parent 'WHERE NOT EXISTS (' 'WHERE true OR NOT EXISTS (' ;;
   child_written_back_where_both_sides_handed_the_value_over)
@@ -6223,9 +6214,9 @@ BEGIN
   child_not_written_back_where_both_sides_have_the_parent)
     in_function refuse_children_of_another_parent "rowbranch.key_list(held.confrelid, 'rowbranch.same_key(pk.%1\$I, (x.rb_parent).%1\$I)', ' AND '));" "CASE WHEN way_on IS NULL THEN rowbranch.key_list(held.confrelid, 'rowbranch.same_key(pk.%1\$I, (x.rb_parent).%1\$I)', ' AND ') ELSE 'false' END);" ;;
   reference_written_alone_not_asked_about)
-    in_function refuse_the_row_for_another_parent 'inserts OR rowbranch.is_made_of_one_of(tbl, c.conkey, updated)' 'inserts' ;;
+    in_function refuse_the_row_for_another_parent '(x.rb_takes IS NULL OR x.rb_takes && %3$L)' 'x.rb_takes IS NULL' ;;
   reference_left_alone_asked_about_by_resolve)
-    in_function refuse_the_row_for_another_parent 'WHERE inserts OR' 'WHERE true OR' ;;
+    in_function refuse_the_row_for_another_parent ' OR x.rb_takes && %3$L)' ' OR true)' ;;
   child_written_back_asked_about_without_the_keys)
     in_function refuse_the_row_for_another_parent "= 'replica'" "= 'none'" ;;
   common_point_read_whole_for_a_child_written_back)
@@ -6239,13 +6230,13 @@ BEGIN
   child_taken_not_asked_about_after_the_merge_from_the_source)
     in_function take_from_source 'IF rowbranch.has_references_taken(' 'IF false AND rowbranch.has_references_taken(' ;;
   child_taken_remembered_only_where_it_was_missing)
-    in_function decide_between '(met.inserts OR a.attname = ANY (met.updated))' '(met.inserts)' ;;
+    in_function remember_rows_taken '(given.takes IS NULL OR a.attname = ANY (given.takes))' 'given.takes IS NULL' ;;
   child_taken_remembered_where_its_reference_was_not)
-    in_function decide_between '(met.inserts OR a.attname = ANY (met.updated))' '(true)' ;;
+    in_function remember_rows_taken '(given.takes IS NULL OR a.attname = ANY (given.takes))' 'true' ;;
   child_asked_about_by_every_key_when_one_reference_was_taken)
     in_function rows_whose_reference_was_taken_sql ' AND d.columns_taken && %L' ' AND %L IS NOT NULL' ;;
   child_taken_twice_remembered_for_the_last_reference)
-    in_function decide_between 'nullif(decisions.columns_taken || EXCLUDED.columns_taken' 'nullif(EXCLUDED.columns_taken' ;;
+    in_function remember_rows_taken 'nullif(decisions.columns_taken || EXCLUDED.columns_taken' 'nullif(EXCLUDED.columns_taken' ;;
   reference_taken_forgotten_with_the_old_type_of_the_key)
     in_function renew_the_rows_written_back 'o.was_changed_by_the_giver, o.columns_taken FROM' 'o.was_changed_by_the_giver, NULL::smallint[] FROM' ;;
   generated_reference_taken_not_remembered)
@@ -6259,7 +6250,7 @@ BEGIN
   child_taken_counted_as_a_decision_by_merge)
     in_function take_from_branch ' AND NOT (d.is_written_back AND d.was_changed_by_the_giver IS NULL)' '' ;;
   row_written_back_forgotten_when_its_reference_is_taken)
-    in_function decide_between 'coalesce(EXCLUDED.was_changed_by_the_giver, decisions.was_changed_by_the_giver)' 'EXCLUDED.was_changed_by_the_giver' ;;
+    in_function remember_rows_taken 'coalesce(EXCLUDED.was_changed_by_the_giver, decisions.was_changed_by_the_giver)' 'EXCLUDED.was_changed_by_the_giver' ;;
   way_on_from_a_child_taken_not_told)
     in_function take_from_branch ', way_on => rowbranch.way_on_from_a_child_taken(c.conrelid, merged.source)' '' ;;
   way_on_from_a_child_taken_not_told_by_merge_from_the_source)
@@ -6278,21 +6269,23 @@ BEGIN
     in_function parents_before_resolving 'children_of := children_of || rowbranch.keep_parents(' 'children_of := children_of || NULL::text; PERFORM (' ;;
   row_that_keeps_its_value_asked_about_its_children)
     in_function parents_before_resolving 'deletes OR rowbranch.is_made_of_one_of(tbl, c.confkey, updated)' 'true' ;;
+  row_that_is_deleted_not_asked_about_its_children)
+    in_function parents_before_resolving 'deletes OR rowbranch.is_made_of_one_of(tbl, c.confkey, updated)' 'rowbranch.is_made_of_one_of(tbl, c.confkey, updated)' ;;
   row_that_is_updated_not_asked_about_its_children)
     in_function parents_before_resolving 'deletes OR rowbranch.is_made_of_one_of(tbl, c.confkey, updated)' 'deletes' ;;
   children_the_other_side_has_too_asked_about)
-    in_function parents_before_resolving ', row_given_up, rowbranch.rows_of_sql(held.conrelid, giver))' ', row_given_up)' ;;
+    in_function parents_before_resolving ', mine, kept), rowbranch.rows_of_sql(held.conrelid, giver))' ', mine, kept))' ;;
   children_of_a_row_decided_asked_about_without_the_keys)
     in_function parents_before_resolving "= 'replica'" "= 'none'" ;;
   children_of_a_row_decided_not_held)
     in_function parents_before_resolving 'PERFORM rowbranch.hold(held.conrelid, false);' '' ;;
   children_of_a_row_decided_read_as_the_branch)
-    in_function decide_between "        PERFORM set_config('rowbranch.branch', 'main', true);
-        PERFORM rowbranch.refuse_children_of_another_parent(" '        PERFORM rowbranch.refuse_children_of_another_parent(' ;;
+    in_function take_rows_of_the_other "    PERFORM set_config('rowbranch.branch', 'main', true);
+    PERFORM rowbranch.refuse_children_of_another_parent(" '    PERFORM rowbranch.refuse_children_of_another_parent(' ;;
   children_before_a_row_is_decided_read_as_the_branch)
     in_function parents_before_resolving "PERFORM set_config('rowbranch.branch', 'main', true);" '' ;;
   row_decided_with_the_hint_of_a_merge)
-    in_function decide_between "way_on => format(" "way_on => nullif('', '') || format(" ;;
+    in_function take_rows_of_the_other "way_on => format(" "way_on => nullif('', '') || format(" ;;
   holder_that_the_branch_alone_made_left_to_the_merge)
     in_function refuse_the_row_for_another_parent 'WHERE NOT x.rb_parent_is_base AND NOT' 'WHERE NOT' ;;
   holder_in_conflict_decided_later_only_for_a_key_that_starts_deferred)
@@ -6321,7 +6314,7 @@ BEGIN
   reference_with_a_period_that_is_not_enforced_refused)
     in_function refuse_a_reference_with_a_period ' AND c.conenforced' '' ;;
   child_of_a_key_with_a_period_taken)
-    in_function decide_between 'PERFORM rowbranch.refuse_a_reference_with_a_period(tbl, met.inserts, met.updated);' '' ;;
+    in_function take_rows_of_the_other 'PERFORM rowbranch.refuse_a_reference_with_a_period(tbl, met.inserts, met.updated);' '' ;;
   reference_with_a_period_written_alone_taken)
     in_function refuse_a_reference_with_a_period '(inserts OR rowbranch.is_made_of_one_of(tbl, c.conkey, updated))' 'inserts' ;;
   reference_with_a_period_left_alone_refused)
@@ -6345,7 +6338,7 @@ BEGIN
   parent_of_a_child_written_back_read_where_the_branch_was_made)
     in_function refuse_the_row_for_another_parent 'rowbranch.common_point_sql(held.confrelid, compared)' 'rowbranch.read_sql(held.confrelid, compared.pin, NULL, true, compared.layers_under, compared.pins_under)' ;;
   generated_reference_written_back_not_asked_about)
-    in_function refuse_the_row_for_another_parent 'rowbranch.is_made_of_one_of(tbl, c.conkey, updated)' 'EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = tbl AND a.attname = ANY (updated) AND a.attnum = ANY (c.conkey))' ;;
+    in_function refuse_the_row_for_another_parent 'rowbranch.columns_of_the_reference(held)' 'held.conkey' ;;
   foreign_keys_looked_for_where_there_are_none)
     in_function take_from_branch 'with_keys := EXISTS (' 'with_keys := true OR EXISTS (' ;;
   keys_that_reference_a_merged_table_not_looked_for)
@@ -6383,7 +6376,7 @@ BEGIN
   rows_written_back_renewed_as_the_owner)
     in_function renew_the_rows_written_back 'rowbranch.rows_as(caller,' 'rowbranch.rows_as(current_user::regrole,' ;;
   key_written_back_read_as_the_owner)
-    in_function decide_between "rowbranch.rows_as(caller, format('SELECT %s, %s FROM %I rb_one'" "rowbranch.rows_as(current_user::regrole, format('SELECT %s, %s FROM %I rb_one'" ;;
+    in_function remember_rows_taken 'rowbranch.rows_as(caller,' 'rowbranch.rows_as(current_user::regrole,' ;;
   children_of_a_row_the_other_side_set_back_asked_about)
     in_function rows_deleted_in_a_conflict 'k.rb_changed THEN %s OR %s ELSE' 'k.rb_changed THEN %4$s ELSE' ;;
   children_of_a_row_set_back_where_it_was_written_back_asked_about)
@@ -6393,7 +6386,7 @@ BEGIN
   child_written_back_as_it_was_taken_for_set_back)
     in_function rows_deleted_in_a_conflict 'ELSE %6$s.rb_there IS NULL AND %5$s END' 'ELSE %5$s END' ;;
   row_written_back_again_known_as_before)
-    in_function decide_between 'was_changed_by_the_giver = coalesce(EXCLUDED.was_changed_by_the_giver, decisions.was_changed_by_the_giver)' 'was_changed_by_the_giver = decisions.was_changed_by_the_giver' ;;
+    in_function remember_rows_taken 'was_changed_by_the_giver = coalesce(EXCLUDED.was_changed_by_the_giver, decisions.was_changed_by_the_giver)' 'was_changed_by_the_giver = decisions.was_changed_by_the_giver' ;;
   row_written_back_remembered_after_merge)
     in_function merge_body '(merged.name, merged.source));' '(merged.name, merged.source)) AND NOT d.is_written_back;' ;;
   row_written_back_remembered_after_merge_from_the_source)
@@ -6409,9 +6402,9 @@ BEGIN
   key_not_validated_left_to_the_commit_by_merge)
     in_function refuse_keys_broken_by_merging 'keys_left_to_the_commit() c WHERE c.conrelid = ANY (changed) OR c.confrelid = ANY (changed)' 'keys_left_to_the_commit() c WHERE c.convalidated AND (c.conrelid = ANY (changed) OR c.confrelid = ANY (changed))' ;;
   row_written_back_recorded_under_the_key_given)
-    in_function decide_between 'coalesce(key_written_back, met.recorded_key), true' 'pk, true' ;;
+    in_function remember_rows_taken "rowbranch.recorded_key_sql(remember_rows_taken.tbl, 'x')" "format('jsonb_build_object(%s)', rowbranch.key_list(remember_rows_taken.tbl, '%1\$L, x.%1\$I', ', '))" ;;
   row_written_back_recorded_with_the_path_of_the_caller)
-    in_function decide_between "'pg_catalog, pg_temp', true) AS found(c1 jsonb, c2 boolean)" 'caller_path, true) AS found(c1 jsonb, c2 boolean)' ;;
+    in_function decide_rows "'pg_catalog, pg_temp', true) AS given(recorded_key jsonb)" 'caller_path, true) AS given(recorded_key jsonb)' ;;
   tables_beside_a_child_asked_for_by_resolve)
     in_function rows_in_conflict 'caller, call, asked) LOOP' 'caller, call) LOOP' ;;
   merge_asks_unique_indexes_at_once)
@@ -7081,7 +7074,7 @@ BEGIN
             PERFORM 1 FROM rowbranch.rows_as' 'IF true THEN
             PERFORM 1 FROM rowbranch.rows_as' ;;
   code_without_a_path_computed_by_a_resolve)
-    in_function decide_between '%L AND rowbranch.refuse_code_without_a_path_of(%s)' '%L IS NULL AND %s IS NULL' ;;
+    in_function take_rows_of_the_other '%L AND rowbranch.refuse_code_without_a_path_of(%s)' '%L IS NULL AND %s IS NULL' ;;
   temporary_objects_first_in_the_path_of_a_function_in_a_resolve)
     OLD='	merge_is_under_way = takes_changes;' NEW='	merge_is_under_way = merges(body_name_of(fcinfo));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
   cast_a_function_of_the_server_looks_up_missed)
@@ -7367,6 +7360,57 @@ BEGIN
   children_shown_by_the_policies_of_main_in_merge_from)
     in_function take_from_source "PERFORM set_config('rowbranch.branch', taker.name, true);
     FOR along" "FOR along" ;;
+  rows_the_other_side_did_not_delete_left_to_the_key)
+    in_function refuse_children_of_rows_gone "IF refused.why = 'left' THEN" 'IF false THEN' ;;
+  child_changed_here_goes_with_its_parent)
+    in_function children_of_rows_gone_sql "AND %3\$s AND NOT %4\$s THEN ''gone''" "AND NOT %4\$s THEN ''gone''" ;;
+  child_kept_by_a_decision_goes_with_its_parent)
+    in_function children_of_rows_gone_sql "AND %3\$s AND NOT %4\$s THEN ''gone''" "AND %3\$s THEN ''gone''" ;;
+  child_kept_by_a_decision_given_to_another_row)
+    in_function children_of_rows_gone_sql '> 0 AND NOT %4$s AND NOT (%5$s)' '> 0 AND NOT (%5$s)' ;;
+  child_given_to_a_row_that_neither_side_chose)
+    in_function children_of_rows_gone_sql '> 0 AND NOT %4$s AND NOT (%5$s)' '> 0 AND NOT %4$s' ;;
+  child_given_to_a_row_that_is_not_here)
+    in_function children_of_rows_gone_sql "WHEN %8\$s THEN ''given''" "WHEN true OR %8\$s THEN ''given''" ;;
+  child_that_the_other_side_let_go_taken_for_one_without_a_parent)
+    in_function children_of_rows_gone_sql "format('fk.%I IS NOT DISTINCT FROM NULL', a.attname)" "format('fk.%I IS DISTINCT FROM fk.%I', a.attname, a.attname)" ;;
+  rows_under_a_child_that_goes_along_not_looked_at)
+    in_function children_that_go_along 'IF rowbranch.has_kept_rows(caller, found) THEN
+                gone_from := gone_from || relid;' 'IF false THEN
+                gone_from := gone_from || relid;' ;;
+  children_that_stay_written_where_no_key_is_asked)
+    in_function children_that_go_along "WHERE x.rb_answer <> ''left''" 'WHERE true' ;;
+  children_of_rows_gone_asked_about_without_the_keys)
+    in_function refuse_children_of_rows_gone "= 'replica'" "= 'none'" ;;
+  deletion_under_a_deferrable_key_refused_at_once)
+    in_function refuse_children_of_rows_gone 'held.condeferrable AND' 'false AND' ;;
+  deletion_under_a_deferrable_key_with_an_action_left_to_the_key)
+    in_function refuse_children_of_rows_gone "held.condeferrable AND held.confdeltype = 'a'" 'held.condeferrable' ;;
+  children_of_rows_gone_told_past_the_policies)
+    in_function refuse_children_of_rows_gone 's.is_shown AND row_number()' 'row_number()' ;;
+  children_left_told_past_the_rights)
+    in_function refuse_children_of_rows_gone "has_column_privilege(caller, held.conrelid, k.attnum, 'SELECT')" 'true' ;;
+  children_left_not_told_to_be_hidden)
+    in_function refuse_children_of_rows_gone 'CASE WHEN found.are_all_shown THEN' 'CASE WHEN true THEN' ;;
+  keys_broken_by_resolve_unsaid)
+    OLD='    PERFORM rowbranch.refuse_keys_broken_by_the_writes(taker, giver, caller, '"'decide the row again'"');
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  children_left_that_are_hidden_told_as_more)
+    in_function refuse_children_of_rows_gone ' FILTER (WHERE x.is_shown)' '' ;;
+  children_that_go_along_found_without_the_path_of_the_session)
+    in_function path_where_keys_are_compared 'ELSE caller_path END' "ELSE 'pg_catalog, pg_temp' END" ;;
+  children_that_go_along_found_under_a_path_of_the_role)
+    in_function path_where_keys_are_compared "THEN 'pg_catalog, pg_temp' ELSE" 'THEN caller_path ELSE' ;;
+  children_left_told_without_the_path_of_the_session)
+    in_function refuse_children_of_rows_gone 'caller_path, true) AS' "'pg_catalog, pg_temp', true) AS" ;;
+  children_that_go_along_deleted_past_the_policies)
+    in_function take_rows_of_the_other "AS found(is_kept boolean) WHERE found.is_kept;" "AS found(is_kept boolean) WHERE found.is_kept AND false;" ;;
+  hidden_children_go_along)
+    in_function take_rows_of_the_other "rowbranch.are_seen_sql(along.relid, caller, ARRAY['x.rb_was', 'x.rb_now', 'x.rb_parent'])" "'true'" ;;
+  children_of_a_deletion_asked_about_by_the_snapshot)
+    OLD='only_asks(key) && IsolationUsesXactSnapshot() ? GetLatestSnapshot() : InvalidSnapshot' NEW='InvalidSnapshot' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  value_the_branch_inherits_too_taken_by_resolve)
+    in_function take_rows_of_the_other "IF taker <> 'main' THEN" 'IF false THEN' ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

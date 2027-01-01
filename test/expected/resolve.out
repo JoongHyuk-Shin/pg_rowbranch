@@ -494,7 +494,7 @@ SELECT waits_for_a_transaction();
 
 COMMIT;
 \! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.decided && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.decided; rm -f $ROWBRANCH_SCRATCH.*
-ERROR:  rowbranch.resolve() could not write the row of table public.decided: another transaction changed it, or a rule or a policy of the table kept it out
+ERROR:  rowbranch.resolve() could not write 1 of 1 rows of public.decided: another transaction changed them, or a rule or a policy of the table kept them out
 SELECT id, note FROM decided WHERE id = 1;
  id |       note        
 ----+-------------------

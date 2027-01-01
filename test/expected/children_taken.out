@@ -349,11 +349,11 @@ UPDATE sailor SET berth = 90 WHERE id = 1 -> 1 of zoe, 2 of bob
 resolve('port', 'berth', '{"id": 1}', 'theirs') -> 1 of zoe, 2 of bob
 merge('port') -> 1 of zoe, 2 of bob
 SELECT * FROM tried(:'adds_a_sailor', 'UPDATE sailor SET berth = 90; DELETE FROM berth WHERE id = 1', 'main', :'take_ann', 'merge(''port'')');
-resolve('port', 'berth', '{"id": 1}', 'theirs') -> 1 of zoe, 2 of zoe, 5 free
-merge('port') -> 1 of zoe, 2 of zoe, 5 free
+resolve('port', 'berth', '{"id": 1}', 'theirs') -> 23503 update or delete on table "berth" violates foreign key constraint "sailor_berth_fkey" on table "sailor"
+merge('port') -> RB409 branch "port" changed rows that its parent changed differently
 SELECT * FROM tried('UPDATE berth SET boat = ''ann of here'' WHERE id = 1; UPDATE sailor SET berth = 30 WHERE id = 2', :'gives_it_to_cy' || 'UPDATE sailor SET berth = 90 WHERE id = 2', 'main', 'resolve(''port'', ''sailor'', ''{"id": 2}'', ''theirs'')', :'take_ann');
 resolve('port', 'sailor', '{"id": 2}', 'theirs') -> 1 of ann of here, 2 of zoe
-resolve('port', 'berth', '{"id": 1}', 'theirs') -> 1 free, 2 of zoe
+resolve('port', 'berth', '{"id": 1}', 'theirs') -> 23503 update or delete on table "berth" violates foreign key constraint "sailor_berth_fkey" on table "sailor"
 ALTER TABLE sailor DROP CONSTRAINT sailor_berth_fkey, ADD CONSTRAINT sailor_berth_fkey FOREIGN KEY (berth) REFERENCES berth (number) ON DELETE SET DEFAULT;
 SELECT * FROM tried(:'gives_it_to_cy', :'keeps_ann', 'port', :'sailor_of_main', 'resolve(''main'', ''berth'', ''{"id": 1}'', ''theirs'')', 'merge_from(''main'')');
 resolve('main', 'sailor', '{"id": 1}', 'theirs') -> 1 of ann of here, 2 of bob
@@ -414,7 +414,11 @@ ERROR:  rowbranch.resolve() does not take a row of table "guest" from the other 
 HINT:  Decide it with 'mine', and write the row by hand afterwards.
 CONTEXT:  PL/pgSQL function rowbranch.refuse_a_reference_with_a_period(regclass,boolean,text[]) line 7 at RAISE
 SQL statement "SELECT rowbranch.refuse_a_reference_with_a_period(tbl, met.inserts, met.updated)"
-PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 118 at PERFORM
+PL/pgSQL function rowbranch.take_rows_of_the_other(rowbranch.branch_list,text,text,regclass[],text[],oid,text,text,text) line 43 at PERFORM
+SQL statement "SELECT rowbranch.take_rows_of_the_other(compared, taker, giver, tables, rows_of, caller, caller_path, mine, theirs)"
+PL/pgSQL function rowbranch.decide_rows(rowbranch.branch_list,text,text,regclass[],text[],text,oid,text,text,text,jsonb,jsonb[]) line 51 at PERFORM
+SQL statement "SELECT rowbranch.decide_rows(compared, taker, giver, ARRAY[tbl], ARRAY[kept], keep, caller, caller_path, mine, theirs, pk, rows_shown)"
+PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 73 at PERFORM
 SQL statement "SELECT rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, pk, keep, caller, caller_path)"
 PL/pgSQL function rowbranch.resolve_body(text,regclass,jsonb,text,oid,text) line 3 at PERFORM
 \set VERBOSITY terse

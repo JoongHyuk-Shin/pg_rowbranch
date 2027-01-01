@@ -205,7 +205,7 @@ These raise `0A000` on a branch:
 
 A row that the merged branch did not hold and that an `ON UPDATE` action of a foreign key changes during the merge is changed there for the first time. Its triggers fire as on a plain table, also those of the statement, whose transition tables hold such rows alone. A deferred trigger of such a row of `main` fires at the commit, on the branch the session is on by then.
 
-The triggers of the rows that a foreign key's action deletes or changes because of `resolve` with `'theirs'` fire in the same way, and one that raises an error refuses the call. They fire also for a row that the other side had deleted or changed with its own `DELETE`, where they have fired once before. Decide those rows, which `conflicts_from` lists, with `'theirs'` before the row they reference, and no trigger fires for them.
+The triggers of the rows that an `ON UPDATE` action changes because of `resolve` with `'theirs'` fire in the same way, and one that raises an error refuses the call. None fires for the rows that [go along with a deleted row](merging.md#taking-a-deleted-row).
 
 Where such an action changes a key of a table with a trigger on `UPDATE`, a `merge` into a branch and a `resolve` there raise `0A000`.
 

@@ -2415,7 +2415,7 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.refuse_keys_compared_by_names_beside(tbl regclass, caller oid, taker text, call text, deletes boolean, inserts boolean, updated text[]) RETURNS void
+CREATE FUNCTION rowbranch.refuse_keys_compared_by_names_beside(tbl regclass, caller oid, taker text, deletes boolean, inserts boolean, updated text[]) RETURNS void
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     reached record;
@@ -2428,10 +2428,9 @@ BEGIN
              UNION ALL
             SELECT tbl::oid, 'updated', ARRAY(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = tbl AND a.attname = ANY (updated)), false WHERE cardinality(updated) > 0
              UNION
-            SELECT c.conrelid, CASE WHEN w.change = 'deleted' AND c.confdeltype = 'c' THEN 'deleted' ELSE 'updated' END, CASE WHEN w.change = 'deleted' AND c.confdeltype = 'c' THEN '{}' ELSE c.conkey END, true
+            SELECT c.conrelid, 'updated', c.conkey, true
               FROM written w JOIN pg_constraint c ON c.contype = 'f' AND c.confrelid = w.relid
-             WHERE w.change = 'deleted' AND call = 'resolve' AND c.confdeltype NOT IN ('a', 'r')
-                   OR w.change = 'updated' AND c.confupdtype NOT IN ('a', 'r') AND rowbranch.may_set_one_of(w.relid, w.columns, c.confkey, w.fires_triggers)
+             WHERE w.change = 'updated' AND c.confupdtype NOT IN ('a', 'r') AND rowbranch.may_set_one_of(w.relid, w.columns, c.confkey, w.fires_triggers)
         ), asked(relid, columns, operators, acts) AS (
             SELECT c.conrelid, c.conkey, c.conpfeqop, w.change = 'deleted' AND c.confdeltype <> 'a' OR w.change = 'updated' AND c.confupdtype <> 'a'
               FROM written w JOIN pg_constraint c ON c.contype = 'f' AND c.confrelid = w.relid
@@ -2468,6 +2467,11 @@ CREATE FUNCTION rowbranch.is_read_past(tbl regclass, caller oid) RETURNS boolean
 LANGUAGE sql STABLE AS $$
     SELECT rowbranch.is_policed(tbl, caller) OR NOT has_table_privilege(caller, tbl, 'SELECT') OR NOT has_table_privilege(caller, tbl, 'INSERT')
            OR NOT has_table_privilege(caller, tbl, 'UPDATE') OR NOT has_table_privilege(caller, tbl, 'DELETE')
+$$;
+
+CREATE FUNCTION rowbranch.path_where_keys_are_compared(tables regclass[], caller oid, caller_path text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM unnest(tables) AS compared(tbl) WHERE rowbranch.is_read_past(compared.tbl, caller)) THEN 'pg_catalog, pg_temp' ELSE caller_path END
 $$;
 
 CREATE FUNCTION rowbranch.columns_of_the_key(tbl regclass) RETURNS smallint[]
@@ -3582,7 +3586,7 @@ BEGIN
      CROSS JOIN LATERAL rowbranch.keep_rows(caller, compared.changes, caller_path, past_policies => true) kept(changes)
      CROSS JOIN LATERAL rowbranch.needed_writes(kept.changes, CASE WHEN asks_policies THEN 'x.rb_seen OR x.rb_answer = ''written''' ELSE 'true' END, caller, caller_path) needed
      CROSS JOIN LATERAL rowbranch.require_the_rights_to_write(e.relid, caller, needed.deletes, needed.inserts, needed.updated)
-     CROSS JOIN LATERAL rowbranch.refuse_keys_compared_by_names_beside(e.relid, caller, merged.source, call, needed.deletes, needed.inserts, needed.updated)
+     CROSS JOIN LATERAL rowbranch.refuse_keys_compared_by_names_beside(e.relid, caller, merged.source, needed.deletes, needed.inserts, needed.updated)
      CROSS JOIN LATERAL rowbranch.rows_as(caller, format('SELECT %L AND rowbranch.refuse_code_without_a_path_of(%s)', needed.inserts OR cardinality(needed.updated) > 0, e.relid::oid), caller_path, true) AS asked(is_computed boolean)
      CROSS JOIN LATERAL (SELECT CASE WHEN asks_policies THEN format('TABLE %I', kept.changes)
                                      ELSE rowbranch.answered_changes_sql(e.relid, rowbranch.kept_changes_sql(e.relid, kept.changes, merged.source = 'main'), merged.source, merged.name, caller, false)
@@ -3635,7 +3639,7 @@ BEGIN
            FROM rowbranch.enabled e WHERE rowbranch.is_to_be_asked_about(e.relid);
         PERFORM set_config('rowbranch.branch', merged.source, true);
     END IF;
-    PERFORM rowbranch.refuse_keys_broken_by_the_writes(merged, caller);
+    PERFORM rowbranch.refuse_keys_broken_by_the_writes(merged.source, merged.name, caller, 'merge again');
     IF with_keys THEN
         PERFORM rowbranch.refuse_children_of_another_parent(c, parents_of.children_of[nth], rowbranch.rows_of_sql(c.conrelid, merged.source), rowbranch.rows_of_sql(c.confrelid, merged.source), merged.name, caller, waits_for_others => true),
                 rowbranch.refuse_children_of_another_parent(c, parents_of.giving_way_of[nth], rowbranch.rows_of_sql(c.conrelid, merged.source), rowbranch.rows_of_sql(c.confrelid, merged.source), merged.source, caller, waits_for_others => true),
@@ -3648,7 +3652,7 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.refuse_keys_broken_by_the_writes(merged rowbranch.branch_list, caller oid) RETURNS void
+CREATE FUNCTION rowbranch.refuse_keys_broken_by_the_writes(taker text, giver text, caller oid, at_last text) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
     broken record;
@@ -3672,14 +3676,14 @@ BEGIN
         SELECT referencing.relname, referenced.relname INTO child, parent FROM pg_class referencing, pg_class referenced WHERE referencing.oid = held.conrelid AND referenced.oid = held.confrelid;
         broken_keys := broken_keys || CASE WHEN broken.lacks_its_parent
             THEN ROW(held.oid, '23503', format('insert or update on table "%s" violates foreign key constraint "%s"', child, held.conname),
-                     rowbranch.rows_told(held, broken.children, caller, merged.source, rowbranch.reference_no_row(held)),
-                     format('On "%1$s" that row of "%2$s" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "%3$s", delete the rows of "%4$s" that reference it or let them reference another row, and merge again.',
-                            merged.source, parent, merged.name, child))::rowbranch.broken_key
+                     rowbranch.rows_told(held, broken.children, caller, taker, rowbranch.reference_no_row(held)),
+                     format('On "%1$s" that row of "%2$s" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "%3$s", delete the rows of "%4$s" that reference it or let them reference another row, and %5$s.',
+                            taker, parent, giver, child, at_last))::rowbranch.broken_key
             ELSE ROW(held.oid, CASE WHEN broken.is_restricted THEN '23001' ELSE '23503' END,
                      format('update or delete on table "%s" violates %sforeign key constraint "%s" on table "%s"', parent, CASE WHEN broken.is_restricted THEN 'RESTRICT setting of ' ELSE '' END, held.conname, child),
-                     rowbranch.rows_told(held, broken.children, caller, merged.source, rowbranch.reference_a_row_gone(held, merged.name)),
-                     format('Branch "%s" deleted that row of "%s" or changed its key. In a session on "%s", delete the rows of "%s" that reference it, or let them reference another row, and merge again.'
-                            ' Where such a row was decided ''mine'', rowbranch.resolve() with ''undecided'' takes that back.', merged.name, parent, merged.source, child))::rowbranch.broken_key END;
+                     rowbranch.rows_told(held, broken.children, caller, taker, rowbranch.reference_a_row_gone(held, giver)),
+                     format('Branch "%s" deleted that row of "%s" or changed its key. In a session on "%s", delete the rows of "%s" that reference it, or let them reference another row, and %s.'
+                            ' Where such a row was decided ''mine'', rowbranch.resolve() with ''undecided'' takes that back.', giver, parent, taker, child, at_last))::rowbranch.broken_key END;
     END LOOP;
     PERFORM rowbranch.refuse_broken_keys(VARIADIC broken_keys);
 END
@@ -4537,14 +4541,9 @@ DECLARE
     left_deleted_too boolean;
     conflicting text;
     kept text;
-    met record;
+    is_met boolean;
     taken record;
     key_given jsonb;
-    key_written_back jsonb;
-    was_changed_by_the_giver boolean;
-    columns_taken smallint[];
-    seen_image rowbranch.row_image;
-    parents_of record;
 BEGIN
     IF keep IS NULL OR keep NOT IN ('mine', 'theirs', 'undecided') THEN
         RAISE EXCEPTION 'a row in conflict is kept as ''mine'' or ''theirs'', or left ''undecided''' USING ERRCODE = 'RB400';
@@ -4587,23 +4586,14 @@ BEGIN
             conflicting := (SELECT format('TABLE %I', c.kept) FROM rowbranch.rows_in_conflict(compared, taker, giver, caller, caller_path, 'resolve', only_of => tbl, only_row => pk,
                                                                                               left_deleted_too => left_deleted_too) c);
         END IF;
-        kept := rowbranch.keep_rows(caller, format('SELECT x.* FROM (%s) x WHERE CASE WHEN %s THEN jsonb_build_object(%s) = %L::jsonb ELSE false END',
+        kept := rowbranch.keep_rows(caller, rowbranch.rows_to_decide_sql(tbl, format('SELECT x.* FROM (%s) x WHERE CASE WHEN %s THEN jsonb_build_object(%s) = %L::jsonb ELSE false END LIMIT 1',
                                                    coalesce(conflicting, format('SELECT y.* FROM (%s) y WHERE NOT y.rb_parent_is_base AND NOT y.rb_parent_is_branch AND cardinality(y.rb_clash) IS DISTINCT FROM 0',
                                                                                 rowbranch.changes_sql(tbl, compared, true))), rowbranch.are_seen_sql(tbl, caller, ARRAY['x.rb_was', 'x.rb_now', 'x.rb_parent']),
-                                                   rowbranch.key_list(tbl, '%1$L, x.%1$I', ', '), pk), caller_path, past_policies => true);
-        EXIT WHEN rowbranch.has_kept_rows(caller, kept);
+                                                   rowbranch.key_list(tbl, '%1$L, x.%1$I', ', '), pk)), caller_path, past_policies => true);
+        is_met := rowbranch.has_kept_rows(caller, kept);
+        EXIT WHEN is_met;
     END LOOP;
-    SELECT found.c1 AS deletes, found.c2 AS inserts, found.c3 AS updated, found.c4 AS seen, found.c5 AS is_kept_from_the_role, found.c6 AS recorded_key, found.c7 AS is_as_shown, found.c8 AS clashing INTO met
-      FROM rowbranch.rows_as(caller, format(
-               'SELECT rb_one.%1$s IS NULL, rb_one.%2$s IS NULL'
-               ', (SELECT coalesce(rb_one.rb_clash, rowbranch.changed_columns(y.%1$s, y.%2$s) FILTER (WHERE y.%1$s IS DISTINCT FROM NULL AND y.%2$s IS DISTINCT FROM NULL), ''{}'') FROM %3$I y)'
-               ', to_jsonb(rb_one.%1$s), NOT CASE WHEN rb_one.%1$s IS NULL THEN %4$s WHEN rb_one.%2$s IS NULL THEN %5$s ELSE %6$s END, %7$s, %8$s, rb_one.rb_clash FROM %3$I rb_one', theirs, mine, kept,
-               rowbranch.passes_sql(tbl, caller, 'deleted', '(rb_one.' || mine || ').%I'), rowbranch.passes_sql(tbl, caller, 'inserted', '(rb_one.' || theirs || ').%I'),
-               rowbranch.passes_sql(tbl, caller, 'updated', '(rb_one.' || mine || ').%I'), rowbranch.recorded_key_sql(tbl, 'rb_one'),
-               CASE WHEN rows_shown IS NULL THEN 'true'
-                    ELSE rowbranch.is_side_shown_sql(tbl, 'rb_one.' || mine, rows_shown[1]) || ' AND ' || rowbranch.is_side_shown_sql(tbl, 'rb_one.' || theirs, rows_shown[2]) END),
-               caller_path, true) AS found(c1 boolean, c2 boolean, c3 text[], c4 jsonb, c5 boolean, c6 jsonb, c7 boolean, c8 text[]);
-    IF NOT FOUND THEN
+    IF NOT is_met THEN
         SELECT t.recorded_key, t.is_kept_from_the_role INTO taken FROM rowbranch.row_taken(tbl, compared, taker, giver, pk, caller, caller_path, rows_shown) t WHERE keep = 'theirs';
         IF taken.is_kept_from_the_role THEN
             PERFORM rowbranch.refuse_rows_kept_from_the_role(tbl, format('resolve(%L) decides about', giver));
@@ -4614,61 +4604,304 @@ BEGIN
             RAISE EXCEPTION 'row % of table % is not in conflict between "%" and "%"', pk, tbl, taker, giver USING ERRCODE = 'RB400';
         END IF;
     END IF;
-    PERFORM rowbranch.require_the_rights_to_write(tbl, caller, met.deletes, met.inserts, met.updated);
-    IF met.is_kept_from_the_role THEN
-        PERFORM rowbranch.refuse_rows_kept_from_the_role(tbl, format('resolve(%L) decides about', giver));
-    END IF;
-    IF rows_shown IS NOT NULL AND met.is_as_shown IS NOT TRUE THEN
-        RAISE EXCEPTION 'row % of table % is not in conflict between "%" and "%" with the rows given', pk, tbl, taker, giver
-            USING ERRCODE = 'RB412', HINT = format('rowbranch.conflicts_from(%L) lists the rows in conflict as they are now.', giver);
-    END IF;
-    IF keep <> 'undecided' AND NOT met.deletes AND NOT met.inserts THEN
-        PERFORM rowbranch.refuse_rows_that_followed_the_row(tbl, compared, kept, CASE keep WHEN 'mine' THEN giver ELSE taker END, keep, met.updated, caller);
-    END IF;
-    IF met.inserts THEN
-        SELECT found.c1, NOT found.c2 INTO key_written_back, was_changed_by_the_giver
-          FROM rowbranch.rows_as(caller, format('SELECT %s, %s FROM %I rb_one', rowbranch.recorded_key_sql(tbl, 'rb_one'), rowbranch.is_set_back_sql(tbl, '(rb_one.' || theirs || ').%I', '(rb_one.rb_was).%I'), kept),
-                                 'pg_catalog, pg_temp', true) AS found(c1 jsonb, c2 boolean);
-    END IF;
-    IF keep = 'mine' THEN
-        SELECT found.c1 INTO seen_image
-          FROM rowbranch.rows_as(current_user::regrole, format('SELECT rowbranch.image_of(rb_one.%I) FROM %I rb_one', theirs, kept), caller_path, true) AS found(c1 rowbranch.row_image);
-        INSERT INTO rowbranch.decisions (taker, giver, tbl, pk, seen, seen_image, columns_decided, was_gone_here)
-        VALUES (taker, giver, tbl::oid, met.recorded_key, met.seen, seen_image, (SELECT array_agg(a.attnum) FROM pg_attribute a WHERE a.attrelid = tbl AND a.attname = ANY (met.clashing)), met.inserts)
-            ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET seen = EXCLUDED.seen, seen_image = EXCLUDED.seen_image, not_seen = EXCLUDED.not_seen, columns_decided = EXCLUDED.columns_decided, was_gone_here = EXCLUDED.was_gone_here;
-        IF met.inserts THEN
-            DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = key_written_back AND d.is_written_back AND d.was_changed_by_the_giver IS NOT NULL;
+    PERFORM rowbranch.decide_rows(compared, taker, giver, ARRAY[tbl], ARRAY[kept], keep, caller, caller_path, mine, theirs, pk, rows_shown);
+END
+$$;
+
+CREATE FUNCTION rowbranch.rows_to_decide_sql(tbl regclass, rows_in_conflict text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT format('SELECT %s, x.rb_was, x.rb_now, x.rb_parent, x.rb_clash, CASE WHEN x.rb_now IS DISTINCT FROM NULL AND x.rb_parent IS DISTINCT FROM NULL'
+                  ' THEN coalesce(x.rb_clash, (SELECT rowbranch.changed_columns(y.one, y.other) FROM (VALUES (x.rb_now, x.rb_parent)) AS y(one, other))) END AS rb_takes, row_number() OVER () AS rb_nth FROM (%s) x',
+                  rowbranch.key_list(tbl, 'x.%I', ', '), rows_in_conflict)
+$$;
+
+CREATE FUNCTION rowbranch.decide_rows(compared rowbranch.branch_list, taker text, giver text, tables regclass[], rows_of text[], keep text, caller oid, caller_path text, mine text, theirs text,
+                                      pk jsonb DEFAULT NULL, rows_shown jsonb[] DEFAULT NULL) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    decided regclass;
+    kept text;
+    met record;
+    keys_given jsonb[];
+BEGIN
+    FOR nth IN 1 .. cardinality(tables) LOOP
+        decided := tables[nth];
+        kept := rows_of[nth];
+        SELECT found.c1 AS deletes, found.c2 AS inserts, found.c3 AS updated, found.c4 AS is_kept_from_the_role, found.c5 AS is_as_shown INTO met
+          FROM rowbranch.rows_as(caller, format(
+                   'SELECT coalesce(bool_or(rb_one.%1$s IS NULL), false), coalesce(bool_or(rb_one.%2$s IS NULL), false), ARRAY(SELECT DISTINCT u.name FROM %3$I y CROSS JOIN LATERAL unnest(y.rb_takes) AS u(name))'
+                   ', bool_or(NOT CASE WHEN rb_one.%1$s IS NULL THEN %4$s WHEN rb_one.%2$s IS NULL THEN %5$s ELSE %6$s END), bool_and(%7$s) FROM %3$I rb_one', theirs, mine, kept,
+                   rowbranch.passes_sql(decided, caller, 'deleted', '(rb_one.' || mine || ').%I'), rowbranch.passes_sql(decided, caller, 'inserted', '(rb_one.' || theirs || ').%I'),
+                   rowbranch.passes_sql(decided, caller, 'updated', '(rb_one.' || mine || ').%I'),
+                   CASE WHEN rows_shown IS NULL THEN 'true'
+                        ELSE rowbranch.is_side_shown_sql(decided, 'rb_one.' || mine, rows_shown[1]) || ' AND ' || rowbranch.is_side_shown_sql(decided, 'rb_one.' || theirs, rows_shown[2]) END),
+                   caller_path, true) AS found(c1 boolean, c2 boolean, c3 text[], c4 boolean, c5 boolean);
+        PERFORM rowbranch.require_the_rights_to_write(decided, caller, met.deletes, met.inserts, met.updated);
+        IF met.is_kept_from_the_role THEN
+            PERFORM rowbranch.refuse_rows_kept_from_the_role(decided, format('resolve(%L) decides about', giver));
         END IF;
-        RETURN;
-    END IF;
-    DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = met.recorded_key AND NOT d.is_written_back;
+        IF rows_shown IS NOT NULL AND met.is_as_shown IS NOT TRUE THEN
+            RAISE EXCEPTION 'row % of table % is not in conflict between "%" and "%" with the rows given', pk, decided, taker, giver
+                USING ERRCODE = 'RB412', HINT = format('rowbranch.conflicts_from(%L) lists the rows in conflict as they are now.', giver);
+        END IF;
+        IF keep <> 'undecided' AND cardinality(met.updated) > 0 THEN
+            PERFORM rowbranch.refuse_rows_that_followed_the_row(decided, compared, kept, CASE keep WHEN 'mine' THEN giver ELSE taker END, keep, met.updated, caller);
+        END IF;
+        IF keep = 'mine' THEN
+            INSERT INTO rowbranch.decisions (taker, giver, tbl, pk, seen, seen_image, columns_decided, was_gone_here)
+            SELECT decide_rows.taker, decide_rows.giver, decided::oid, given.recorded_key, given.seen, shown.image,
+                   (SELECT array_agg(a.attnum) FROM pg_attribute a WHERE a.attrelid = decided AND a.attname = ANY (given.clashing)), given.is_gone_here
+              FROM rowbranch.rows_as(caller, format('SELECT rb_one.rb_nth, %s, to_jsonb(rb_one.%I), rb_one.rb_clash, rb_one.%I IS NULL FROM %I rb_one', rowbranch.recorded_key_sql(decided, 'rb_one'), theirs, mine, kept),
+                                     caller_path, true) AS given(nth bigint, recorded_key jsonb, seen jsonb, clashing text[], is_gone_here boolean)
+              JOIN rowbranch.rows_as(current_user::regrole, format('SELECT rb_one.rb_nth, rowbranch.image_of(rb_one.%I) FROM %I rb_one', theirs, kept), caller_path, true) AS shown(nth bigint, image rowbranch.row_image)
+             USING (nth)
+                ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET seen = EXCLUDED.seen, seen_image = EXCLUDED.seen_image, not_seen = EXCLUDED.not_seen, columns_decided = EXCLUDED.columns_decided, was_gone_here = EXCLUDED.was_gone_here;
+            IF met.inserts THEN
+                keys_given := ARRAY(SELECT given.recorded_key FROM rowbranch.rows_as(caller, format('SELECT %s FROM %I rb_one WHERE rb_one.%I IS NULL', rowbranch.recorded_key_sql(decided, 'rb_one'), kept, mine),
+                                                                                     'pg_catalog, pg_temp', true) AS given(recorded_key jsonb));
+                DELETE FROM rowbranch.decisions d WHERE d.taker = decide_rows.taker AND d.giver = decide_rows.giver AND d.tbl = decided::oid AND d.pk = ANY (keys_given) AND d.is_written_back AND d.was_changed_by_the_giver IS NOT NULL;
+            END IF;
+        ELSE
+            keys_given := ARRAY(SELECT given.recorded_key FROM rowbranch.rows_as(caller, format('SELECT %s FROM %I rb_one', rowbranch.recorded_key_sql(decided, 'rb_one'), kept), caller_path, true) AS given(recorded_key jsonb));
+            DELETE FROM rowbranch.decisions d WHERE d.taker = decide_rows.taker AND d.giver = decide_rows.giver AND d.tbl = decided::oid AND d.pk = ANY (keys_given) AND NOT d.is_written_back;
+        END IF;
+    END LOOP;
     IF keep = 'theirs' THEN
-        PERFORM rowbranch.refuse_keys_compared_by_names_beside(tbl, caller, taker, 'resolve', met.deletes, met.inserts, met.updated);
+        PERFORM rowbranch.take_rows_of_the_other(compared, taker, giver, tables, rows_of, caller, caller_path, mine, theirs);
+    END IF;
+END
+$$;
+
+CREATE FUNCTION rowbranch.take_rows_of_the_other(compared rowbranch.branch_list, taker text, giver text, tables regclass[], rows_of text[], caller oid, caller_path text, mine text, theirs text) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    along record;
+    place integer;
+    tbl regclass;
+    kept text;
+    met record;
+    counted text[] := '{}';
+    writes text := '';
+    due bigint := 0;
+    written bigint;
+    parent rowbranch.branch_list;
+    parents_of record;
+    keys oid[] := '{}';
+    children_of text[] := '{}';
+    taken_of text[] := '{}';
+BEGIN
+    FOR along IN SELECT * FROM rowbranch.children_that_go_along(compared, taker, giver, tables, rows_of, caller, caller_path, mine, theirs) LOOP
+        PERFORM rowbranch.refuse_rows_kept_from_the_role(along.relid, format('resolve(%L) would write or delete', giver))
+           FROM rowbranch.rows_as(caller, format('SELECT EXISTS (SELECT 1 FROM %I x WHERE NOT (%s AND CASE WHEN x.rb_takes IS NULL THEN %s ELSE %s END))', along.kept,
+                                                 rowbranch.are_seen_sql(along.relid, caller, ARRAY['x.rb_was', 'x.rb_now', 'x.rb_parent']), rowbranch.passes_sql(along.relid, caller, 'deleted', '(x.' || mine || ').%I'),
+                                                 rowbranch.passes_sql(along.relid, caller, 'updated', '(x.' || mine || ').%I')), caller_path, true) AS found(is_kept boolean) WHERE found.is_kept;
+        place := array_position(tables, along.relid);
+        IF place IS NULL THEN
+            tables := tables || along.relid;
+            rows_of := rows_of || along.kept;
+        ELSE
+            rows_of[place] := rowbranch.keep_rows(caller, format(
+                'SELECT %1$s, (array_agg(x.rb_was))[1] AS rb_was, (array_agg(x.rb_now))[1] AS rb_now, (array_agg(x.rb_parent))[1] AS rb_parent, NULL::text[] AS rb_clash'
+                ', CASE WHEN bool_and(x.rb_takes IS NOT NULL) THEN array_agg(DISTINCT u.name) END AS rb_takes, 0::bigint AS rb_nth FROM (TABLE %2$I UNION ALL TABLE %3$I) x LEFT JOIN LATERAL unnest(x.rb_takes) AS u(name) ON true GROUP BY %1$s',
+                rowbranch.key_list(along.relid, 'x.%I', ', '), rows_of[place], along.kept), caller_path, past_rights => true);
+        END IF;
+    END LOOP;
+    FOR nth IN 1 .. cardinality(tables) LOOP
+        tbl := tables[nth];
+        kept := rows_of[nth];
+        SELECT found.c1 AS deletes, found.c2 AS inserts, found.c3 AS updated, found.c4 AS due INTO met
+          FROM rowbranch.rows_as(caller, format('SELECT coalesce(bool_or(x.%1$s IS NULL), false), coalesce(bool_or(x.%2$s IS NULL), false), ARRAY(SELECT DISTINCT u.name FROM %3$I y CROSS JOIN LATERAL unnest(y.rb_takes) AS u(name)), count(*) FROM %3$I x',
+                                                theirs, mine, kept), caller_path, true) AS found(c1 boolean, c2 boolean, c3 text[], c4 bigint);
+        PERFORM rowbranch.hold(tbl, true);
+        PERFORM rowbranch.refuse_keys_compared_by_names_beside(tbl, caller, taker, met.deletes, met.inserts, met.updated);
         PERFORM 1 FROM rowbranch.rows_as(caller, format('SELECT %L AND rowbranch.refuse_code_without_a_path_of(%s)', met.inserts OR cardinality(met.updated) > 0, tbl::oid), caller_path, true) AS asked(is_computed boolean);
         PERFORM rowbranch.refuse_a_reference_with_a_period(tbl, met.inserts, met.updated);
-        parents_of := rowbranch.parents_before_resolving(tbl, format('SELECT (x.%I).* FROM %I x', mine, kept), taker, giver, met.deletes, met.updated);
-        PERFORM rowbranch.write_the_row_of_the_other(tbl, kept, mine, theirs, met.deletes, met.inserts, met.updated, caller, caller_path);
-        PERFORM set_config('rowbranch.branch', 'main', true);
-        PERFORM rowbranch.refuse_children_of_another_parent(
-                    c, parents_of.children_of[nth], rowbranch.rows_of_sql(c.conrelid, taker), rowbranch.rows_of_sql(c.confrelid, giver), taker, caller,
-                    way_on => format('Where a row of "%s" that references it is in conflict, decide that row first. Otherwise delete it, or let it reference another row, in a session on "%s", and decide this row again.',
-                                     (SELECT t.relname FROM pg_class t WHERE t.oid = c.conrelid), taker)),
-                rowbranch.refuse_children_that_lost_their_reference(c, parents_of.taken_of[nth], rowbranch.rows_of_sql(c.conrelid, taker), taker, giver, caller)
-           FROM generate_subscripts(parents_of.keys, 1) AS nth JOIN pg_constraint c ON c.oid = parents_of.keys[nth];
-        PERFORM rowbranch.refuse_the_row_for_another_parent(tbl, compared, format('SELECT (x.%I).* FROM %I x', theirs, kept), taker, giver, met.inserts, met.updated, caller);
-        columns_taken := ARRAY(SELECT a.attnum FROM pg_attribute a
-                                WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped AND (met.inserts OR a.attname = ANY (met.updated))
-                                  AND EXISTS (SELECT 1 FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid = tbl AND a.attnum = ANY (rowbranch.columns_of_the_reference(c))));
-        IF NOT EXISTS (SELECT 1 FROM rowbranch.keys_that_take_rows_along() c WHERE c.confrelid = tbl) THEN
-            was_changed_by_the_giver := NULL;
-            met.deletes := false;
+        IF EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = tbl AND a.attidentity = 'a' AND a.attname = ANY (met.updated)) THEN
+            RAISE EXCEPTION 'the two rows of table % differ in a GENERATED ALWAYS identity column, which rowbranch.resolve() does not write yet', tbl USING ERRCODE = '0A000';
         END IF;
-        IF was_changed_by_the_giver IS NOT NULL OR cardinality(columns_taken) > 0 OR met.deletes THEN
-            INSERT INTO rowbranch.decisions (taker, giver, tbl, pk, is_written_back, was_changed_by_the_giver, columns_taken)
-            VALUES (taker, giver, tbl::oid, coalesce(key_written_back, met.recorded_key), true, was_changed_by_the_giver, nullif(columns_taken, '{}'))
-                ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET was_changed_by_the_giver = coalesce(EXCLUDED.was_changed_by_the_giver, decisions.was_changed_by_the_giver),
-                                                                       columns_taken = nullif(decisions.columns_taken || EXCLUDED.columns_taken, '{}');
+        parents_of := rowbranch.parents_before_resolving(tbl, kept, mine, taker, giver, met.deletes, met.updated);
+        keys := keys || parents_of.keys;
+        children_of := children_of || parents_of.children_of;
+        taken_of := taken_of || parents_of.taken_of;
+        due := due + met.due;
+        writes := writes || format(', c_%s AS MATERIALIZED (%s), ', tbl::oid, rowbranch.changes_of_a_decision_sql(tbl, kept, mine, theirs)) || rowbranch.merge_sql(tbl, tbl::oid, met.deletes, met.inserts, met.updated);
+        counted := counted || format('(SELECT count(*) FROM d_%1$s) + (SELECT count(*) FROM u_%1$s) + (SELECT count(*) FROM v_%1$s) + (SELECT count(*) FROM i_%1$s)', tbl::oid);
+    END LOOP;
+    PERFORM rowbranch.give_from(giver, false);
+    SELECT wrote.number INTO written FROM rowbranch.rows_as(caller, format('WITH asked AS (SELECT 0 AS clashing)%s SELECT %s', writes, array_to_string(counted, ' + ')), caller_path, false) AS wrote(number bigint);
+    IF written <> due THEN
+        RAISE EXCEPTION 'rowbranch.resolve() could not write % of % rows of %: another transaction changed them, or a rule or a policy of the table kept them out', due - written, due,
+            (SELECT string_agg(decided::text, ', ' ORDER BY nth) FROM unnest(tables) WITH ORDINALITY AS u(decided, nth)) USING ERRCODE = '09000';
+    END IF;
+    PERFORM set_config('rowbranch.branch', 'main', true);
+    IF taker <> 'main' THEN
+        SELECT * INTO parent FROM rowbranch.branch_list b WHERE b.name = taker;
+        PERFORM rowbranch.refuse_values_inherited_too(e, parent.pin, parent.layer, parent.layers_under, parent.pins_under, caller, caller_path, NULL)
+           FROM rowbranch.enabled e WHERE rowbranch.is_to_be_asked_about(e.relid);
+    END IF;
+    PERFORM set_config('rowbranch.branch', taker, true);
+    PERFORM rowbranch.refuse_keys_broken_by_the_writes(taker, giver, caller, 'decide the row again');
+    PERFORM set_config('rowbranch.branch', 'main', true);
+    PERFORM rowbranch.refuse_children_of_another_parent(
+                c, children_of[nth], rowbranch.rows_of_sql(c.conrelid, taker), rowbranch.rows_of_sql(c.confrelid, giver), taker, caller,
+                way_on => format('Where a row of "%s" that references it is in conflict, decide that row first. Otherwise delete it, or let it reference another row, in a session on "%s", and decide this row again.',
+                                 (SELECT t.relname FROM pg_class t WHERE t.oid = c.conrelid), taker)),
+            rowbranch.refuse_children_that_lost_their_reference(c, taken_of[nth], rowbranch.rows_of_sql(c.conrelid, taker), taker, giver, caller)
+       FROM generate_subscripts(keys, 1) AS nth JOIN pg_constraint c ON c.oid = keys[nth];
+    FOR nth IN 1 .. cardinality(tables) LOOP
+        PERFORM rowbranch.refuse_the_row_for_another_parent(tables[nth], compared, rows_of[nth], theirs, taker, giver, caller);
+        PERFORM rowbranch.remember_rows_taken(tables[nth], rows_of[nth], mine, theirs, taker, giver, caller);
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.changes_of_a_decision_sql(tbl regclass, kept text, mine text, theirs text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT format('SELECT %1$s, x.%2$I IS NOT DISTINCT FROM NULL AS rb_gone, x.%3$I IS NOT DISTINCT FROM NULL AS rb_new, CASE WHEN x.%2$I IS DISTINCT FROM NULL THEN ROW(%4$s)::%5$s END AS rb_now'
+                  ', x.%3$I AS rb_was, x.%3$I AS rb_parent, true AS rb_parent_is_base, false AS rb_only_branch, ''written'' AS rb_answer FROM %6$I x', rowbranch.key_list(tbl, 'x.%I', ', '), theirs, mine,
+                  rowbranch.column_list(tbl, format('CASE WHEN x.rb_takes IS NULL OR %%1$L = ANY (x.rb_takes) THEN (x.%I).%%1$I ELSE (x.%I).%%1$I END', theirs, mine), 'carried'), tbl, kept)
+$$;
+
+CREATE FUNCTION rowbranch.remember_rows_taken(tbl regclass, kept text, mine text, theirs text, taker text, giver text, caller oid) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    takes_rows_along boolean := EXISTS (SELECT 1 FROM rowbranch.keys_that_take_rows_along() c WHERE c.confrelid = tbl);
+    references_of smallint[] := ARRAY(SELECT a.attnum FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum > 0 AND NOT a.attisdropped
+                                                                           AND EXISTS (SELECT 1 FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid = tbl AND a.attnum = ANY (rowbranch.columns_of_the_reference(c))));
+BEGIN
+    IF NOT takes_rows_along AND references_of = '{}' THEN
+        RETURN;
+    END IF;
+    INSERT INTO rowbranch.decisions (taker, giver, tbl, pk, is_written_back, was_changed_by_the_giver, columns_taken)
+    SELECT remember_rows_taken.taker, remember_rows_taken.giver, remember_rows_taken.tbl::oid, written.recorded_key, true, written.was_changed_by_the_giver, nullif(written.columns_taken, '{}')
+      FROM rowbranch.rows_as(caller, format('SELECT %s, CASE WHEN x.%I IS NULL THEN NOT %s END, x.rb_takes, x.%I IS NULL FROM %I x', rowbranch.recorded_key_sql(remember_rows_taken.tbl, 'x'), mine,
+                                            rowbranch.is_set_back_sql(remember_rows_taken.tbl, '(x.' || theirs || ').%I', '(x.rb_was).%I'), theirs, kept), 'pg_catalog, pg_temp', true)
+           AS given(recorded_key jsonb, was_changed_by_the_giver boolean, takes text[], is_deleted boolean)
+     CROSS JOIN LATERAL (SELECT given.recorded_key, CASE WHEN takes_rows_along THEN given.was_changed_by_the_giver END,
+                                ARRAY(SELECT a.attnum FROM pg_attribute a
+                                       WHERE a.attrelid = remember_rows_taken.tbl AND a.attnum = ANY (references_of) AND NOT given.is_deleted AND (given.takes IS NULL OR a.attname = ANY (given.takes))))
+           AS written(recorded_key, was_changed_by_the_giver, columns_taken)
+     WHERE written.was_changed_by_the_giver IS NOT NULL OR cardinality(written.columns_taken) > 0 OR given.is_deleted AND takes_rows_along
+        ON CONFLICT ON CONSTRAINT decisions_pkey DO UPDATE SET was_changed_by_the_giver = coalesce(EXCLUDED.was_changed_by_the_giver, decisions.was_changed_by_the_giver),
+                                                               columns_taken = nullif(decisions.columns_taken || EXCLUDED.columns_taken, '{}');
+END
+$$;
+
+CREATE FUNCTION rowbranch.children_that_go_along(compared rowbranch.branch_list, taker text, giver text, tables regclass[], rows_of text[], caller oid, caller_path text, mine text, theirs text) RETURNS TABLE (relid regclass, kept text)
+LANGUAGE plpgsql AS $$
+DECLARE
+    gone_from regclass[] := '{}';
+    rows_gone text[] := '{}';
+    held pg_constraint;
+    children text;
+    found text;
+    nth integer := 1;
+BEGIN
+    PERFORM set_config('rowbranch.branch', 'main', true);
+    FOR decided IN 1 .. cardinality(tables) LOOP
+        CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.contype = 'f' AND c.confrelid = tables[decided]);
+        found := rowbranch.keep_rows(caller, format('SELECT x.* FROM %I x WHERE x.%I IS NOT DISTINCT FROM NULL', rows_of[decided], theirs), 'pg_catalog, pg_temp', past_rights => true);
+        IF rowbranch.has_kept_rows(caller, found) THEN
+            gone_from := gone_from || tables[decided];
+            rows_gone := rows_gone || found;
         END IF;
+    END LOOP;
+    WHILE nth <= cardinality(rows_gone) LOOP
+        FOR held IN SELECT c.* FROM pg_constraint c JOIN rowbranch.enabled e ON e.relid = c.conrelid WHERE c.contype = 'f' AND c.conenforced AND c.confrelid = gone_from[nth] ORDER BY c.oid LOOP
+            PERFORM rowbranch.hold(held.conrelid, true);
+            PERFORM rowbranch.refuse_a_key_compared_by_names(held.conrelid, caller);
+            children := rowbranch.keep_rows(caller, rowbranch.children_of_rows_gone_sql(held, compared, taker, giver, mine, theirs, rows_gone[nth],
+                                                        ARRAY(SELECT g.found FROM unnest(gone_from, rows_gone) AS g(tbl, found) WHERE g.tbl = held.conrelid),
+                                                        rows_of[array_position(tables, held.conrelid::regclass)], rows_of[array_position(tables, held.confrelid::regclass)]),
+                                            rowbranch.path_where_keys_are_compared(ARRAY[held.conrelid, held.confrelid], caller, caller_path), past_rights => true);
+            CONTINUE WHEN NOT rowbranch.has_kept_rows(caller, children);
+            PERFORM rowbranch.refuse_children_of_rows_gone(held, children, mine, taker, giver, caller, caller_path);
+            relid := held.conrelid;
+            kept := rowbranch.keep_rows(caller, format('SELECT %s, x.rb_was, x.rb_now, x.rb_parent, NULL::text[] AS rb_clash, x.rb_takes, 0::bigint AS rb_nth FROM %I x WHERE x.rb_answer <> ''left''',
+                                                       rowbranch.key_list(relid, 'x.%I', ', '), children), 'pg_catalog, pg_temp', past_rights => true);
+            RETURN NEXT;
+            found := rowbranch.keep_rows(caller, format('SELECT x.* FROM %I x WHERE x.rb_takes IS NULL', kept), 'pg_catalog, pg_temp', past_rights => true);
+            IF rowbranch.has_kept_rows(caller, found) THEN
+                gone_from := gone_from || relid;
+                rows_gone := rows_gone || found;
+            END IF;
+        END LOOP;
+        nth := nth + 1;
+    END LOOP;
+    PERFORM set_config('rowbranch.branch', taker, true);
+END
+$$;
+
+CREATE FUNCTION rowbranch.children_of_rows_gone_sql(held pg_constraint, compared rowbranch.branch_list, taker text, giver text, mine text, theirs text, rows_gone text, gone_before text[],
+                                                    children_decided text, parents_decided text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT format('SELECT y.*, CASE WHEN y.%2$I IS NOT DISTINCT FROM NULL THEN CASE WHEN y.rb_was IS DISTINCT FROM NULL AND %3$s AND NOT %4$s THEN ''gone'' ELSE ''left'' END'
+                  ' WHEN cardinality(y.rb_takes) > 0 AND NOT %4$s AND NOT (%5$s) THEN CASE WHEN %8$s THEN ''given'' ELSE ''without a parent'' END ELSE ''left'' END AS rb_answer'
+                  ' FROM (SELECT x.*, CASE WHEN x.%2$I IS DISTINCT FROM NULL THEN array_remove(ARRAY[%6$s], NULL) END AS rb_takes FROM (%7$s OFFSET 0) x OFFSET 0) y',
+                  mine, theirs, rowbranch.is_set_back_sql(held.conrelid, '(y.' || mine || ').%I', '(y.rb_was).%I'),
+                  rowbranch.is_decided_sql(taker, giver, held.conrelid, 'y', theirs, clashing => NULL),
+                  rowbranch.each_column_sql(held.conrelid, 'NOT rowbranch.same_values(ROW(%1$s), ROW(%2$s)) AND NOT rowbranch.same_values(ROW(%1$s), ROW(%3$s)) AND NOT %4$s = ANY (y.rb_decided)', ' OR ',
+                                            '(y.' || mine || ').%I', '(y.rb_was).%I', '(y.' || theirs || ').%I', of_the_reference.names),
+                  rowbranch.each_column_sql(held.conrelid, 'CASE WHEN (x.rb_was IS DISTINCT FROM NULL AND rowbranch.same_values(ROW(%1$s), ROW(%2$s)) OR %4$s = ANY (x.rb_decided)) AND NOT rowbranch.same_values(ROW(%1$s), ROW(%3$s)) THEN %4$s::text END', ', ',
+                                            '(x.' || mine || ').%I', '(x.rb_was).%I', '(x.' || theirs || ').%I', of_the_reference.names),
+                  children.with_their_sides,
+                  format('EXISTS (SELECT 1 FROM (SELECT (y.%I).*) fk WHERE %s OR EXISTS (SELECT 1 FROM (%s) pk WHERE %s)%s)', theirs,
+                         (SELECT string_agg(format('fk.%I IS NOT DISTINCT FROM NULL', a.attname), ' OR ') FROM pg_attribute a WHERE a.attrelid = held.conrelid AND a.attnum = ANY (held.conkey)),
+                         rowbranch.rows_of_sql(held.confrelid, taker), rowbranch.same_key_values_sql(held, 'fk', 'pk'),
+                         CASE WHEN parents_decided IS NOT NULL
+                              THEN format(' OR EXISTS (SELECT 1 FROM (SELECT (n.%1$I).* FROM %2$I n WHERE n.%1$I IS DISTINCT FROM NULL) pk WHERE %3$s)', theirs, parents_decided, rowbranch.same_key_values_sql(held, 'fk', 'pk')) END))
+      FROM (SELECT ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = held.conrelid AND a.attnum = ANY (rowbranch.columns_of_the_reference(held)) AND a.attgenerated = '')) AS of_the_reference(names)
+     CROSS JOIN LATERAL (SELECT format(
+               'SELECT %1$s, CASE WHEN was.rb_there THEN ROW(%2$s)::%5$s END AS rb_was, ROW(%3$s)::%5$s AS %6$I, CASE WHEN other.rb_there THEN ROW(%4$s)::%5$s END AS %7$I, %8$s AS rb_decided FROM (%9$s) fk'
+               ' LEFT JOIN LATERAL (SELECT r.*, true AS rb_there FROM (%10$s) r WHERE %12$s OFFSET 0) was ON true LEFT JOIN LATERAL (SELECT r.*, true AS rb_there FROM (%11$s) r WHERE %12$s OFFSET 0) other ON true'
+               ' WHERE EXISTS (SELECT 1 FROM (SELECT (n.%6$I).* FROM %13$I n) pk WHERE %14$s)%15$s%16$s',
+               rowbranch.key_list(held.conrelid, 'fk.%I', ', '), rowbranch.column_list(held.conrelid, 'was.%I', 'carried'), rowbranch.column_list(held.conrelid, 'fk.%I', 'carried'), rowbranch.column_list(held.conrelid, 'other.%I', 'carried'),
+               held.conrelid::regclass, mine, theirs,
+               CASE WHEN children_decided IS NULL THEN '''{}''::text[]'
+                    ELSE format('coalesce((SELECT o.rb_takes FROM %I o WHERE %s LIMIT 1), ''{}'')', children_decided, rowbranch.key_list(held.conrelid, 'rowbranch.same_key(o.%1$I, fk.%1$I)', ' AND ')) END,
+               rowbranch.rows_of_sql(held.conrelid, taker), rowbranch.common_point_sql(held.conrelid, compared), rowbranch.rows_of_sql(held.conrelid, giver), rowbranch.key_list(held.conrelid, 'rowbranch.same_key(r.%1$I, fk.%1$I)', ' AND '),
+               rows_gone, rowbranch.same_key_values_sql(held, 'fk', 'pk'),
+               (SELECT string_agg(format(' AND NOT EXISTS (SELECT 1 FROM %I g WHERE %s)', before, rowbranch.key_list(held.conrelid, 'rowbranch.same_key(g.%1$I, fk.%1$I)', ' AND ')), '') FROM unnest(gone_before) AS before),
+               CASE WHEN parents_decided IS NOT NULL
+                    THEN format(' AND NOT (EXISTS (SELECT 1 FROM (SELECT (n.%1$I).* FROM %2$I n WHERE n.%1$I IS DISTINCT FROM NULL AND (n.rb_takes IS NULL OR n.rb_takes && %3$L)) pk WHERE %4$s) AND %5$s)', theirs, parents_decided,
+                                ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = held.confrelid AND a.attnum = ANY (held.confkey)), rowbranch.same_key_values_sql(held, 'fk', 'pk'),
+                                'other.rb_there AND NOT ' || rowbranch.differs_in_columns_sql(held.conrelid, held.conkey, 'other.%I', 'fk.%I')) END)) AS children(with_their_sides)
+$$;
+
+CREATE FUNCTION rowbranch.refuse_children_of_rows_gone(held pg_constraint, children text, mine text, taker text, giver text, caller oid, caller_path text) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    child name := (SELECT c.relname FROM pg_class c WHERE c.oid = held.conrelid);
+    parent name := (SELECT c.relname FROM pg_class c WHERE c.oid = held.confrelid);
+    child_schema name := (SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = held.conrelid);
+    refused record;
+BEGIN
+    IF current_setting('session_replication_role') = 'replica' OR held.condeferrable AND held.confdeltype = 'a' THEN
+        RETURN;
+    END IF;
+    SELECT found.why, coalesce(': ' || found.keys || CASE WHEN found.are_all_told THEN '' ELSE ', and more' END, '') AS told,
+           CASE WHEN found.are_all_shown THEN '' ELSE format(' There are rows of "%s" among them that the role may not read.', child) END AS not_shown INTO refused
+      FROM rowbranch.rows_as(caller, format(
+               'SELECT x.rb_answer, string_agg(CASE WHEN x.is_told THEN jsonb_build_object(%s)::text END, '', '' ORDER BY x.place), bool_and(x.is_told) FILTER (WHERE x.is_shown), bool_and(x.is_shown)'
+               ' FROM (SELECT s.*, s.is_shown AND row_number() OVER (PARTITION BY s.rb_answer, s.is_shown ORDER BY s.place) <= 10 AS is_told'
+               ' FROM (SELECT y.*, %s AS is_shown, row_number() OVER (ORDER BY %s) AS place'
+               ' FROM %I y WHERE y.rb_answer IN (''left'', ''without a parent'')) s) x GROUP BY x.rb_answer ORDER BY x.rb_answer LIMIT 1',
+               rowbranch.key_list(held.conrelid, '%1$L, x.%1$I', ', '),
+               CASE WHEN (SELECT bool_and(has_column_privilege(caller, held.conrelid, k.attnum, 'SELECT')) FROM unnest(rowbranch.columns_of_the_key(held.conrelid)) AS k(attnum))
+                    THEN rowbranch.are_seen_sql(held.conrelid, caller, ARRAY['y.' || mine]) ELSE 'false' END,
+               rowbranch.key_list(held.conrelid, 'y.%I', ', '), children),
+               caller_path, true) AS found(why text, keys text, are_all_told boolean, are_all_shown boolean);
+    IF refused.why = 'left' THEN
+        RAISE EXCEPTION 'update or delete on table "%" violates foreign key constraint "%" on table "%"', parent, held.conname, child
+            USING ERRCODE = '23503', SCHEMA = child_schema, TABLE = child, CONSTRAINT = held.conname,
+                  DETAIL = format('"%s" deleted a row of "%s" that rows of "%s" on "%s" reference%s.%s', giver, parent, child, taker, refused.told, refused.not_shown),
+                  HINT = format('In a session on "%s", delete them or let them reference another row, and decide this row again. One that is in conflict itself can be decided first, and ''undecided'' takes a ''mine'' about one back. With ''mine'' the row of "%s" stays.',
+                                taker, parent);
+    ELSIF refused.why = 'without a parent' THEN
+        RAISE EXCEPTION 'insert or update on table "%" violates foreign key constraint "%"', child, held.conname
+            USING ERRCODE = '23503', SCHEMA = child_schema, TABLE = child, CONSTRAINT = held.conname,
+                  DETAIL = format('Rows of "%s" reference rows of "%s" on "%s" that "%s" does not have%s.%s', child, parent, giver, taker, refused.told, refused.not_shown),
+                  HINT = format('In a session on "%s", insert those rows of "%s" as "%s" has them, or let the rows of "%s" reference another row, and decide this row again. With ''mine'' the row of "%2$s" that was deleted stays.', taker, parent, giver, child);
     END IF;
 END
 $$;
@@ -4698,18 +4931,19 @@ LANGUAGE sql STABLE AS $$
                   rowbranch.each_column_sql(tbl, 'CASE WHEN rowbranch.same_values(ROW(%1$s), ROW(%3$s)) THEN %4$s END', ', ', '(' || mine || ').%I', '(y.rb_was).%I', '(' || theirs || ').%I'))
 $$;
 
-CREATE FUNCTION rowbranch.refuse_the_row_for_another_parent(tbl regclass, compared rowbranch.branch_list, row_of_the_giver text, taker text, giver text, inserts boolean, updated text[],
-                                                           caller oid) RETURNS void
+CREATE FUNCTION rowbranch.refuse_the_row_for_another_parent(tbl regclass, compared rowbranch.branch_list, kept text, theirs text, taker text, giver text, caller oid) RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
     held pg_constraint;
+    row_of_the_giver text;
     parent_beside_a_new_holder text;
 BEGIN
     IF current_setting('session_replication_role') = 'replica' THEN
         RETURN;
     END IF;
-    FOR held IN SELECT c.* FROM rowbranch.keys_a_parent_can_hand_over(ARRAY[tbl], ARRAY(SELECT e.relid FROM rowbranch.enabled e)) c
-                 WHERE inserts OR rowbranch.is_made_of_one_of(tbl, c.conkey, updated) LOOP
+    FOR held IN SELECT c.* FROM rowbranch.keys_a_parent_can_hand_over(ARRAY[tbl], ARRAY(SELECT e.relid FROM rowbranch.enabled e)) c LOOP
+        row_of_the_giver := format('SELECT (x.%1$I).* FROM %2$I x WHERE x.%1$I IS DISTINCT FROM NULL AND (x.rb_takes IS NULL OR x.rb_takes && %3$L)', theirs, kept,
+                                   ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (rowbranch.columns_of_the_reference(held))));
         PERFORM rowbranch.hold(held.confrelid, false);
         parent_beside_a_new_holder := format(
             'SELECT p.* FROM (%s) fk CROSS JOIN LATERAL (SELECT * FROM (%s) pk WHERE %s) p'
@@ -4744,7 +4978,7 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.parents_before_resolving(tbl regclass, row_given_up text, taker text, giver text, deletes boolean, updated text[], OUT keys oid[], OUT children_of text[], OUT taken_of text[]) RETURNS record
+CREATE FUNCTION rowbranch.parents_before_resolving(tbl regclass, kept text, mine text, taker text, giver text, deletes boolean, updated text[], OUT keys oid[], OUT children_of text[], OUT taken_of text[]) RETURNS record
 LANGUAGE plpgsql AS $$
 DECLARE
     held pg_constraint;
@@ -4758,7 +4992,7 @@ BEGIN
         PERFORM rowbranch.hold(held.conrelid, false);
         keys := keys || held.oid;
         children_of := children_of || rowbranch.keep_parents(held, rowbranch.children_and_parents_sql(
-            held, rowbranch.rows_of_sql(held.conrelid, taker), row_given_up, rowbranch.rows_of_sql(held.conrelid, giver)));
+            held, rowbranch.rows_of_sql(held.conrelid, taker), format('SELECT (x.%I).* FROM %I x', mine, kept), rowbranch.rows_of_sql(held.conrelid, giver)));
         taken_of := taken_of || CASE WHEN rowbranch.has_references_taken(held.conrelid, taker, giver) THEN
             rowbranch.keep_parents(held, rowbranch.children_and_parents_sql(
                 held, format('SELECT g.* FROM (%s) g WHERE EXISTS (SELECT 1 FROM (%s) r WHERE %s AND NOT %s OFFSET 0)',
@@ -4803,7 +5037,7 @@ BEGIN
                  WHERE c.contype = 'f' AND c.conenforced AND c.confrelid = tbl AND c.confupdtype IN ('c', 'n', 'd') AND rowbranch.is_made_of_one_of(tbl, c.confkey, given_back) ORDER BY c.oid LOOP
         PERFORM 1 FROM rowbranch.rows_as(caller, format(
             'SELECT EXISTS (SELECT 1 FROM (%1$s) x CROSS JOIN LATERAL (SELECT (x.rb_was).*) fk WHERE x.%2$s IS DISTINCT FROM NULL AND x.%3$s IS DISTINCT FROM NULL AND %4$s AND NOT %5$s'
-            ' AND EXISTS (SELECT 1 FROM (SELECT (n.rb_was).* FROM %6$I n WHERE %7$s AND NOT %8$s) pk WHERE %9$s))',
+            ' AND EXISTS (SELECT 1 FROM (SELECT (n.rb_was).* FROM %6$I n WHERE n.rb_takes IS NOT NULL AND %7$s AND NOT %8$s) pk WHERE %9$s))',
             rowbranch.changes_of_a_side_sql(held.conrelid, compared, changed_by, NULL, NULL), here, there,
             rowbranch.differs_in_columns_sql(held.conrelid, held.conkey, '(x.' || here || ').%I', '(x.rb_was).%I'),
             rowbranch.differs_in_columns_sql(held.conrelid, held.conkey, '(x.' || there || ').%I', '(x.rb_was).%I'), kept,
@@ -4826,34 +5060,6 @@ LANGUAGE sql STABLE AS $$
                       AND (a.attnum = ANY (key)
                            OR EXISTS (SELECT 1 FROM pg_attrdef d JOIN pg_depend read ON read.classid = 'pg_attrdef'::regclass AND read.objid = d.oid
                                        WHERE d.adrelid = tbl AND d.adnum = ANY (key) AND read.refclassid = 'pg_class'::regclass AND read.refobjid = tbl AND read.refobjsubid = a.attnum)))
-$$;
-
-CREATE FUNCTION rowbranch.write_the_row_of_the_other(tbl regclass, kept text, mine text, theirs text, deletes boolean, inserts boolean, updated text[],
-                                                     caller oid, caller_path text) RETURNS void
-LANGUAGE plpgsql AS $$
-DECLARE
-    is_the_row_shown text := format('%s AND ROW(%s)::record OPERATOR(pg_catalog.*=) ROW(%s)::record', rowbranch.key_list(tbl, 'rowbranch.same_key(m.%1$I, x.%1$I)', ' AND '),
-                                    rowbranch.column_list(tbl, 'm.%I', 'compared'), rowbranch.column_list(tbl, '(x.' || mine || ').%I', 'compared'));
-    write text;
-    written bigint;
-BEGIN
-    IF deletes THEN
-        write := format('DELETE FROM %s m USING %I x WHERE %s', tbl, kept, is_the_row_shown);
-    ELSIF inserts THEN
-        write := format('INSERT INTO %s (%s) OVERRIDING SYSTEM VALUE SELECT %s FROM %I x', tbl, rowbranch.column_list(tbl, '%I', 'written'),
-                        rowbranch.column_list(tbl, '(x.' || theirs || ').%I', 'written'), kept);
-    ELSIF EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = tbl AND a.attidentity = 'a' AND a.attname = ANY (updated)) THEN
-        RAISE EXCEPTION 'the two rows of table % differ in a GENERATED ALWAYS identity column, which rowbranch.resolve() does not write yet', tbl USING ERRCODE = '0A000';
-    ELSE
-        write := format('UPDATE %s m SET %s FROM %I x WHERE %s', tbl, rowbranch.column_list(tbl, '%1$I = (x.' || theirs || ').%1$I', 'updated', updated), kept, is_the_row_shown);
-    END IF;
-    SELECT counted.c1 INTO written
-      FROM rowbranch.rows_as(caller, format('WITH w AS (%s RETURNING 1) SELECT count(*) FROM w', write), caller_path, false) AS counted(c1 bigint);
-    IF written <> 1 THEN
-        RAISE EXCEPTION 'rowbranch.resolve() could not write the row of table %: another transaction changed it, or a rule or a policy of the table kept it out', tbl
-            USING ERRCODE = '09000';
-    END IF;
-END
 $$;
 
 CREATE FUNCTION rowbranch.branch_under_a_parent(branch text) RETURNS rowbranch.branch_list
@@ -5144,14 +5350,14 @@ REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_b
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_role(regrole, text), rowbranch.unbind_role(regrole), rowbranch.unbind_role_by_name(name), rowbranch.bound_roles(), rowbranch.forget_bindings(), rowbranch.as_bound_role(oid), rowbranch.role_of(rowbranch.bound_role), rowbranch.goes_by_name(rowbranch.bound_role), rowbranch.create_branch_body(text, text, oid, text), rowbranch.create_tag_body(text, oid, text), rowbranch.drop_tag_body(text, oid, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean, boolean, text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_a_key_compared_by_names(regclass, oid), rowbranch.refuse_keys_compared_by_names_beside(regclass, oid, text, text, boolean, boolean, text[]), rowbranch.refuse_the_key(regclass), rowbranch.is_read_past(regclass, oid), rowbranch.columns_of_the_key(regclass), rowbranch.may_set_one_of(regclass, smallint[], smallint[], boolean), rowbranch.is_compared_by_names(oid), rowbranch.is_given_to_names_by(oid, oid), rowbranch.keys_broken(), rowbranch.refuse_keys_broken_by_the_writes(rowbranch.branch_list, oid), rowbranch.parent_of_a_child_sql(pg_constraint, text), rowbranch.has_references_taken(regclass, text, text), rowbranch.columns_of_the_reference(pg_constraint), rowbranch.leave_the_decisions_behind(text, text), rowbranch.rows_whose_reference_was_taken_sql(pg_constraint, text, text, text), rowbranch.way_on_from_a_child_taken(regclass, text), rowbranch.refuse_a_reference_with_a_period(regclass, boolean, text[]), rowbranch.parents_before_resolving(regclass, text, text, text, boolean, text[]), rowbranch.refuse_children_that_lost_their_reference(pg_constraint, text, text, text, text, oid), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.write_the_row_of_the_other(regclass, text, text, text, boolean, boolean, text[], oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, jsonb, jsonb, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text, jsonb[]) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_a_key_compared_by_names(regclass, oid), rowbranch.refuse_keys_compared_by_names_beside(regclass, oid, text, boolean, boolean, text[]), rowbranch.refuse_the_key(regclass), rowbranch.is_read_past(regclass, oid), rowbranch.path_where_keys_are_compared(regclass[], oid, text), rowbranch.columns_of_the_key(regclass), rowbranch.may_set_one_of(regclass, smallint[], smallint[], boolean), rowbranch.is_compared_by_names(oid), rowbranch.is_given_to_names_by(oid, oid), rowbranch.keys_broken(), rowbranch.refuse_keys_broken_by_the_writes(text, text, oid, text), rowbranch.parent_of_a_child_sql(pg_constraint, text), rowbranch.has_references_taken(regclass, text, text), rowbranch.columns_of_the_reference(pg_constraint), rowbranch.leave_the_decisions_behind(text, text), rowbranch.rows_whose_reference_was_taken_sql(pg_constraint, text, text, text), rowbranch.way_on_from_a_child_taken(regclass, text), rowbranch.refuse_a_reference_with_a_period(regclass, boolean, text[]), rowbranch.parents_before_resolving(regclass, text, text, text, text, boolean, text[]), rowbranch.refuse_children_that_lost_their_reference(pg_constraint, text, text, text, text, oid), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.decide_rows(rowbranch.branch_list, text, text, regclass[], text[], text, oid, text, text, text, jsonb, jsonb[]), rowbranch.take_rows_of_the_other(rowbranch.branch_list, text, text, regclass[], text[], oid, text, text, text), rowbranch.remember_rows_taken(regclass, text, text, text, text, text, oid), rowbranch.children_that_go_along(rowbranch.branch_list, text, text, regclass[], text[], oid, text, text, text), rowbranch.refuse_children_of_rows_gone(pg_constraint, text, text, text, text, oid, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[]), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, jsonb, jsonb, oid, text), rowbranch.decide_between(text, text, regclass, jsonb, text, oid, text, jsonb[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_rows_newer_than_the_snapshot(text, integer), rowbranch.hold(regclass, boolean), rowbranch.snapshot_is_outdated(), rowbranch.hold_changed_tables(text, boolean, boolean), rowbranch.has_rows_of(regclass, integer), rowbranch.has_rows_died_after(regclass, integer, bigint, xid8, pg_snapshot), rowbranch.is_changed_under(rowbranch.enabled, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.is_to_be_asked_about(regclass), rowbranch.refuse_values_inherited_too(rowbranch.enabled, bigint, integer, integer[], bigint[], oid, text, text, boolean), rowbranch.way_on_where_values_meet(text, text), rowbranch.where_conflicts_are_listed(text, text, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_in_conflict(rowbranch.branch_list, text, text, oid, text, text, regclass, jsonb, boolean), rowbranch.rows_taken_along(rowbranch.branch_list, text, text, oid, regclass[], text[], bigint, regclass[], regclass, jsonb, boolean), rowbranch.decided_rows_taken_along(rowbranch.branch_list, text, text, oid, text, bigint), rowbranch.has_kept_rows(oid, text), rowbranch.refuse_rows_that_followed_the_row(regclass, rowbranch.branch_list, text, text, text, text[], oid), rowbranch.count_changes_left_out(regclass, text, oid) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.answered_changes_sql(regclass, text, text, text, oid, boolean), rowbranch.computes_from_rows(regclass), rowbranch.copy_rows(regclass, tid[], integer, oid, text), rowbranch.changes_of_the_source_sql(regclass, text, rowbranch.branch_list, bigint, integer[], bigint[], text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text), rowbranch.keys_over_periods_not_held(regclass[]), rowbranch.image_of(record) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.parents_before_merging(rowbranch.branch_list, regclass[], text[]), rowbranch.keep_parents(pg_constraint, text), rowbranch.refuse_children_of_another_parent(pg_constraint, text, text, text, text, oid, boolean, text), rowbranch.refuse_the_row_for_another_parent(regclass, rowbranch.branch_list, text, text, text, boolean, text[], oid), rowbranch.wait_for_rows_of_the_values_gone(pg_constraint, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.parents_before_merging(rowbranch.branch_list, regclass[], text[]), rowbranch.keep_parents(pg_constraint, text), rowbranch.refuse_children_of_another_parent(pg_constraint, text, text, text, text, oid, boolean, text), rowbranch.refuse_the_row_for_another_parent(regclass, rowbranch.branch_list, text, text, text, text, oid), rowbranch.wait_for_rows_of_the_values_gone(pg_constraint, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_rows_of(regclass, integer, boolean), rowbranch.alter_as_the_owner(regclass, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.copy_that_holds(regclass), rowbranch.what_copies_are_lost_to(oid[]), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text), rowbranch.refuse_columns_that_cannot_be_kept(regclass, text), rowbranch.is_given_values_by_the_statement(name) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, text, text, regclass[]), rowbranch.record_history(), rowbranch.record_truncate(), rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.take_pin_of_a_tag(), rowbranch.oids_of_enabled_tables(), rowbranch.next_layer(), rowbranch.delete_versions_not_read(), rowbranch.forget_plans(regclass) FROM PUBLIC;

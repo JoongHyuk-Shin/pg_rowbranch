@@ -523,33 +523,6 @@ SELECT h.id, h.seats, (SELECT count(*) FROM ticket t WHERE t.hall_id = h.id) AS 
 SELECT line FROM log ORDER BY seq;
 RESET rowbranch.branch;
 
-CREATE TABLE account (id integer PRIMARY KEY, note text);
-CREATE TABLE invoice (id integer PRIMARY KEY, account_id integer REFERENCES account ON DELETE CASCADE, paid boolean NOT NULL);
-CREATE FUNCTION keep_paid() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.paid THEN RAISE EXCEPTION 'invoice % is paid', OLD.id; END IF; RETURN OLD; END $$;
-CREATE TRIGGER keep_paid BEFORE DELETE ON invoice FOR EACH ROW EXECUTE FUNCTION keep_paid();
-CREATE TRIGGER said AFTER DELETE ON invoice FOR EACH ROW EXECUTE FUNCTION say();
-INSERT INTO account SELECT n, 'made' FROM generate_series(1, 4) AS n;
-SELECT rowbranch.enable('account'), rowbranch.enable('invoice');
-SELECT rowbranch.create_branch('closes');
-SET rowbranch.branch = 'closes';
-DELETE FROM account WHERE id <= 2;
-UPDATE account SET note = 'closes' WHERE id > 2;
-INSERT INTO invoice VALUES (30, 3, true), (40, 4, false);
-RESET rowbranch.branch;
-DELETE FROM account WHERE id > 2;
-UPDATE account SET note = 'main';
-INSERT INTO invoice VALUES (10, 1, true), (20, 2, false);
-DELETE FROM log;
-SELECT rowbranch.resolve('closes', 'account', '{"id": 1}', 'theirs');
-SELECT rowbranch.resolve('closes', 'account', '{"id": 2}', 'theirs');
-SELECT * FROM account JOIN invoice ON account_id = account.id;
-SET rowbranch.branch = 'closes';
-SELECT rowbranch.resolve('main', 'account', '{"id": 3}', 'theirs');
-SELECT rowbranch.resolve('main', 'account', '{"id": 4}', 'theirs');
-SELECT * FROM account JOIN invoice ON account_id = account.id;
-RESET rowbranch.branch;
-SELECT line FROM log ORDER BY seq;
-
 SELECT count(rowbranch.drop_branch(name)) FROM (SELECT name FROM rowbranch.branches() WHERE name <> 'main' ORDER BY parent = 'main') AS made;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'held'::regnamespace);
 RESET search_path;
@@ -617,12 +590,12 @@ $$;
 SELECT nth, answer(session_on, call, acts_from, acts_on, act)
   FROM (VALUES (1, 'main', 'merge(''sells'')', 'trigger', 'sells', 'UPDATE stock SET n = 7'),
                (2, 'main', 'merge_from(''sells'')', 'trigger', 'sells', 'INSERT INTO stock VALUES (7, 7)'),
-               (3, 'main', 'resolve(''drops'', ''cart'', ''{"id": 2}'', ''theirs'')', 'trigger', 'drops', 'DELETE FROM stock'),
-               (4, 'drops', 'resolve(''main'', ''cart'', ''{"id": 3}'', ''theirs'')', 'trigger', 'main', 'UPDATE stock SET n = 7'),
+               (3, 'main', 'resolve(''drops'', ''cart'', ''{"id": 3}'', ''theirs'')', 'check', 'drops', 'DELETE FROM stock'),
+               (4, 'drops', 'resolve(''main'', ''cart'', ''{"id": 2}'', ''theirs'')', 'check', 'main', 'UPDATE stock SET n = 7'),
                (5, 'sells', 'merge_from(''main'')', 'check', 'main', 'UPDATE stock SET n = 7'),
                (6, 'main', 'merge(''sells'')', 'trigger', 'sells', 'TRUNCATE stock'),
-               (7, 'drops', 'resolve(''main'', ''cart'', ''{"id": 3}'', ''theirs'')', 'trigger', 'main', 'TRUNCATE stock'),
-               (8, 'drops', 'resolve(''main'', ''cart'', ''{"id": 3}'', ''theirs'')', 'trigger', 'main', 'COPY stock FROM ''/dev/null'''),
+               (7, 'drops', 'resolve(''main'', ''cart'', ''{"id": 2}'', ''theirs'')', 'check', 'main', 'TRUNCATE stock'),
+               (8, 'drops', 'resolve(''main'', ''cart'', ''{"id": 2}'', ''theirs'')', 'check', 'main', 'COPY stock FROM ''/dev/null'''),
                (9, 'main', 'merge(''sells'')', 'trigger', 'sells', 'SELECT rowbranch.merge_from(''main'')'),
                (10, 'main', 'merge(''sells'')', 'trigger', 'sells', 'SELECT rowbranch.merge(''under_sells'')'),
                (11, 'main', 'merge(''sells'')', 'trigger', 'main', 'SELECT rowbranch.merge_from(''idle''); SET LOCAL rowbranch.branch = ''sells''; UPDATE stock SET n = 7'),
