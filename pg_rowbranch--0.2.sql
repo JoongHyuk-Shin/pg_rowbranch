@@ -2197,7 +2197,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
      ORDER BY 1, 2, 3
 $$;
 
-CREATE FUNCTION rowbranch.is_decided_sql(taker text, giver text, tbl regclass, read_as text, row_of_the_giver text, goes_by_the_rules boolean DEFAULT true, clashing text DEFAULT 'rb_clash') RETURNS text
+CREATE FUNCTION rowbranch.is_decided_sql(taker text, giver text, tbl regclass, read_as text, row_of_the_giver text, goes_by_the_rules boolean DEFAULT true, clashing text DEFAULT 'rb_clash', refused_too boolean DEFAULT true) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT format('EXISTS (SELECT 1 FROM rowbranch.decisions rb_d WHERE NOT rb_d.is_written_back AND rb_d.taker = %L AND rb_d.giver = %L AND rb_d.tbl = %s'
                   ' AND rb_d.pk = %s AND rb_d.not_seen <@ %8$L::smallint[] AND CASE WHEN rb_d.is_refused THEN %10$s ELSE (rb_d.seen_image IS NULL'
@@ -2207,7 +2207,7 @@ LANGUAGE sql STABLE AS $$
                   CASE WHEN clashing IS NOT NULL THEN format(' AND CASE WHEN %1$s.%2$s IS NULL THEN rb_d.was_gone_here = (%1$s.%3$s IS NOT DISTINCT FROM NULL)'
                          ' ELSE %4$s <@ rb_d.columns_decided END',
                          read_as, clashing, CASE row_of_the_giver WHEN 'rb_now' THEN 'rb_parent' ELSE 'rb_now' END, rowbranch.numbers_of_columns_sql(tbl, read_as || '.' || clashing)) END,
-                  rowbranch.is_still_the_row_refused_sql(read_as || '.' || row_of_the_giver))
+                  CASE WHEN refused_too THEN rowbranch.is_still_the_row_refused_sql(read_as || '.' || row_of_the_giver) ELSE 'false' END)
       FROM (SELECT CASE WHEN goes_by_the_rules THEN rowbranch.columns_by_rule(tbl, true) ELSE '{}' END) AS left_out(names)
 $$;
 
@@ -3536,7 +3536,7 @@ BEGIN
             found := rowbranch.keep_rows(caller, format('SELECT x.* FROM (%s) x%s', rowbranch.children_taken_along_sql(held, changes_of ->> place, rows_gone[nth], CASE gone_on[nth] WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END,
                                                                                     CASE gone_on[nth] WHEN compared.name THEN 'rb_parent' ELSE 'rb_now' END,
                                                                                     CASE WHEN kept_by[nth] IS NULL THEN ARRAY(SELECT jsonb_array_elements_text(parts_of -> held.conrelid::oid::text)) END),
-                                                 CASE WHEN kept_by[nth] IS NOT NULL THEN ' WHERE ' || rowbranch.is_decided_sql(kept_by[nth], gone_on[nth], held.conrelid, 'x', CASE gone_on[nth] WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END, clashing => 'rb_columns') END),
+                                                 CASE WHEN kept_by[nth] IS NOT NULL THEN ' WHERE ' || rowbranch.is_decided_sql(kept_by[nth], gone_on[nth], held.conrelid, 'x', CASE gone_on[nth] WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END, clashing => 'rb_columns', refused_too => false) END),
                                          'pg_catalog, pg_temp', past_rights => true, read_only => NOT of_decisions);
             CONTINUE WHEN NOT rowbranch.has_kept_rows(caller, found);
             parts_of := parts_of || jsonb_build_object(held.conrelid::oid::text, coalesce(parts_of -> held.conrelid::oid::text, '[]') || to_jsonb(found));

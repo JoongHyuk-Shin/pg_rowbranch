@@ -268,6 +268,19 @@ BEGIN
 END
 $$;
 SELECT in_both_ways('resolved(THERE, ''label'', ''mine'', 3)', 'shown(THERE)', 'rowbranch.merge_from(THERE)', 'count(*) FROM sprout');
+CREATE TABLE twig (id integer PRIMARY KEY, label integer REFERENCES label ON DELETE CASCADE, note text);
+CREATE TABLE leaf (id integer PRIMARY KEY, twig integer REFERENCES twig ON DELETE CASCADE);
+INSERT INTO twig VALUES (1, 3), (2, 3);
+INSERT INTO leaf VALUES (1, 1);
+SELECT rowbranch.enable('twig'), rowbranch.enable('leaf');
+CREATE OR REPLACE PROCEDURE plant_changes(giver text, taker text) LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', giver, true);
+    DELETE FROM twig;
+    PERFORM set_config('rowbranch.branch', taker, true);
+END
+$$;
+SELECT in_both_ways('resolved(THERE, ''twig'', ''mine'', 1)', 'changed(''UPDATE twig SET note = ''''here'''' WHERE id = 2'')', 'resolved(THERE, ''twig'', ''mine'', 2)', 'shown(THERE)', 'rowbranch.merge_from(THERE)', 'count(*) FROM leaf');
 ROLLBACK;
 
 \echo == a role that sees some of the rows and writes some of the tables

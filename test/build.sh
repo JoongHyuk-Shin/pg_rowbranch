@@ -6225,7 +6225,7 @@ BEGIN
   children_undecided_asked_about_beside_one_that_is_kept)
     in_function rows_taken_along 'WHEN kept_by[nth] IS NOT NULL THEN' 'WHEN false THEN' ;;
   child_decided_in_another_column_asked_about_its_reference)
-    in_function rows_taken_along "ELSE 'rb_parent' END, clashing => 'rb_columns') END)," "ELSE 'rb_parent' END, clashing => NULL) END)," ;;
+    in_function rows_taken_along "ELSE 'rb_parent' END, clashing => 'rb_columns', refused_too => false) END)," "ELSE 'rb_parent' END, clashing => NULL, refused_too => false) END)," ;;
   hidden_key_cast_to_json_for_a_row_taken_already)
     in_function row_taken 'rowbranch.changes_sql(tbl, compared, true)' 'rowbranch.changes_sql(tbl, compared, true, only_row => pk)' ;;
   row_gone_with_another_refused)
@@ -7652,6 +7652,8 @@ BEGIN
     in_function take_rows_of_the_other 'WHERE rowbranch.has_refused_rows(e.relid, taker, giver)), tables) c;' 'WHERE false), tables) c;' ;;
   rows_a_refused_deletion_took_along_asked_about)
     in_function rows_deleted_beside_a_conflict " || ' AND NOT d.is_refused'" '' ;;
+  rows_below_a_refused_row_asked_about_beside_a_decision)
+    in_function rows_taken_along ', refused_too => false)' ')' ;;
   merge_stopped_for_a_reference_no_decision_keeps)
     in_function take_from_branch 'WHERE a.rb_clash @> %L::text[]' 'WHERE a.rb_clash @> %L::text[] OR true' ;;
   rows_holding_a_value_sought_under_a_later_snapshot)
