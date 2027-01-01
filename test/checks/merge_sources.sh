@@ -132,7 +132,7 @@ done
 joined "update t set n = 3 where id = 2" "$by_hash delete from t using e where e.id = t.n $found"
 every_row_changed "update never_enabled set n = n + 10 where id in (2, 4)" \
   "$by_hash alter sequence asked restart; delete from never_enabled t using e where e.id = t.id and is_asked(e.n) and e.n <= (select max(n) from e) $found + 0 * least_now(); select 'ASKED', last_value from asked" \
-  "ASKED|7 UPDATE|1|1 UPDATE|2|12 UPDATE|3|3 UPDATE|4|14 UPDATE|5|5"
+  "ASKED|6 UPDATE|1|1 UPDATE|2|12 UPDATE|3|3 UPDATE|4|14 UPDATE|5|5"
 every_row_changed "$changed" "$nested set local enable_material = off; update never_enabled t set n = coalesce(s.n, 0) from (select id from o union all select id + 10 from o) u left join e s on s.n = u.id * 100 where u.id + 0 = t.id + 0 $found" "$to_the_source"
 beside "$changed" "$by_hash select 'UPDATE', t.id, s.n from never_enabled t left join (select id, coalesce(n, 0) as n from e) s on s.id = t.id for update of t"
 asked_again() {
@@ -147,6 +147,12 @@ for condition in "e.n > least_now()" "is_over(e.n)" "is_over_the_least(e.n)" "e.
 done
 asked_again "delete from never_enabled t using (select id from e where n > least_now()) s where s.id = t.id $found"
 asked_again "select 'UPDATE', o.id, (select t.n from never_enabled t join e on e.id = t.id and e.n > least_now() where t.id = o.id for update of t) from o"
+for merged in "(values (1, 5)) s (id, n) on t.id = s.id when matched then update set n = s.n when not matched by source then delete" \
+  "(values (1, 5)) s (id, n) on t.id = s.id when matched then update set n = s.n when not matched by source and t.n > 0 then update set n = t.n + 7" \
+  "(values (1, 5), (4, 6)) s (id, n) $actions when not matched by source then update set n = t.n + 7"; do
+  q -c "delete from plain.t" -c "insert into plain.t select g, g from generate_series(1, 5) g" -c "set rowbranch.branch = 'b'" -c "delete from branched.t" -c "insert into branched.t select g, g from generate_series(1, 5) g"
+  beside "delete from t where id = 4" "merge into t using $merged $answers"
+done
 dropdb "$db"
 echo "merge_sources: a statement that waits for another session of its branch answers as on a plain table: wrong=$wrong"
 if [ "$wrong" = 0 ]; then echo "merge_sources: PASS"; else echo "merge_sources: FAIL"; exit 1; fi

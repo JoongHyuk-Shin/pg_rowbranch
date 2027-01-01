@@ -48,19 +48,18 @@ case "$mutation" in
     grep -c '(void) write;' src/routing.c ;;
   included_columns_in_the_key_of_enable)
     sed -i '/^CREATE FUNCTION rowbranch.enable/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    echo $((5 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   included_columns_in_the_key_of_the_read)
-    sed -i '/^CREATE FUNCTION rowbranch.read_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    in_function key_list ' AND k.position <= i.indnkeyatts' '' ;;
   included_columns_in_the_key_of_the_claim)
     sed -i '/^CREATE FUNCTION rowbranch.claim_of_reached_rows_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    echo $((5 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   included_columns_in_the_key_of_the_write)
     sed -i '/^CREATE FUNCTION rowbranch.layer_write_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    echo $((5 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   included_columns_in_the_key_of_the_claim_of_given_keys)
     sed -i '/^CREATE FUNCTION rowbranch.claim_of_given_rows_sql/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    echo $((5 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   stored_columns_plain_beside)
     sed -i "s/WHEN 's' THEN format(' GENERATED ALWAYS AS (NULL::%s) STORED', format_type(a.atttypid, a.atttypmod))\$/WHEN 's' THEN ''/" pg_rowbranch--0.2.sql
     grep -c "WHEN 's' THEN ''\$" pg_rowbranch--0.2.sql ;;
@@ -102,9 +101,6 @@ case "$mutation" in
     grep -c '^        NULL;$' pg_rowbranch--0.2.sql ;;
   dropped_places_left_out_of_the_read)
     sed -i '/^      INTO table_columns, history_columns, layer_columns, under_columns, under_history_columns$/,/^     WHERE attrelid = tbl AND attnum > 0;$/s/^     WHERE attrelid = tbl AND attnum > 0;$/     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped;/' pg_rowbranch--0.2.sql
-    grep -c '^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped;$' pg_rowbranch--0.2.sql ;;
-  dropped_places_left_out_of_the_read_from_below)
-    sed -i '/^      INTO read_under_columns$/,/^     WHERE attrelid = tbl AND attnum > 0;$/s/^     WHERE attrelid = tbl AND attnum > 0;$/     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped;/' pg_rowbranch--0.2.sql
     grep -c '^     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped;$' pg_rowbranch--0.2.sql ;;
   leave_relations_of_a_dropped_table)
     OLD='	recordDependencyOn(&beside, &table, getExtensionOfObject(RelationRelationId, table.objectId) == get_extension_oid("pg_rowbranch", false) ?
@@ -367,10 +363,13 @@ case "$mutation" in
     sed -i 's/^\t\treference->securityQuals = NIL;$/\t\t(void) reference;/' src/routing.c
     grep -c '(void) reference;' src/routing.c ;;
   leaky_conditions_below_the_policies_of_a_read)
-    sed -i 's/^\t\tkeep_leaky_conditions_above(reference);$/\t\t(void) reference;/' src/routing.c
+    sed -i 's/^\tput_conditions_of_the_branch_first(reference);$/\t(void) reference;/' src/routing.c
     grep -c '(void) reference;' src/routing.c ;;
   leaky_conditions_below_the_policies_of_a_claim)
-    sed -i 's/^\t\tkeep_leaky_conditions_above(inherited);$/\t\t(void) inherited;/' src/routing.c
+    sed -i '/^claim_what_the_statement_reaches(/,/^}/s/^\tput_conditions_of_the_branch_first(inherited);$/\t(void) inherited;/' src/routing.c
+    grep -c '(void) inherited;' src/routing.c ;;
+  conditions_of_the_policies_left_to_a_statement_asked_first)
+    sed -i '/^claim_what_the_policies_leave_to_the_statement(/,/^}/s/^\tput_conditions_of_the_branch_first(inherited);$/\t(void) inherited;/' src/routing.c
     grep -c '(void) inherited;' src/routing.c ;;
   claim_without_touch)
     sed -i 's/DO UPDATE SET rb_dead = rb_claim.rb_dead WHERE %[0-9]*$s%[0-9]*$s/DO NOTHING/' pg_rowbranch--0.2.sql
@@ -385,7 +384,7 @@ case "$mutation" in
     sed -i '/^move_rows_to_new_keys(/,/^}/s/makeBoolConst(true, false), LAYER_DEAD_ATTNO/makeBoolConst(false, false), LAYER_DEAD_ATTNO/' src/routing.c
     grep -c 'list_make1(makeTargetEntry((Expr \*) makeBoolConst(false, false), LAYER_DEAD_ATTNO' src/routing.c ;;
   rows_of_other_layers_and_dead_rows_moved)
-    sed -i '/^move_rows_to_new_keys(/,/^}/s/^\twrite->jointree->quals = make_and_qual(write->jointree->quals, own_rows);$/\t(void) own_rows;/' src/routing.c
+    sed -i '/^move_rows_to_new_keys(/,/^}/s/^\tput_own_rows_first(target, own_rows);$/\t(void) own_rows;/' src/routing.c
     grep -c '^	(void) own_rows;$' src/routing.c ;;
   rows_put_before_the_move_ends)
     sed -i 's/^\t(void) move_walker(outerPlanState(put), NULL);$/\t(void) move_walker;/' src/routing.c
@@ -1100,15 +1099,6 @@ case "$mutation" in
   table_without_a_key_in_step)
     sed -i '/^CREATE FUNCTION rowbranch.keys_out_of_step(/,/^\$\$;/s/^           =$/           IS NOT DISTINCT FROM/' pg_rowbranch--0.2.sql
     grep -c '^           IS NOT DISTINCT FROM$' pg_rowbranch--0.2.sql ;;
-  history_key_compared_by_a_bare_operator)
-    sed -i "s/format('rowbranch.same_key(h.%1.I, rb_main.%1.I)', a.attname)/format('h.%1\$I = rb_main.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
-    grep -c "format('h.%1.I = rb_main.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
-  layer_key_compared_with_the_table_by_a_bare_operator)
-    sed -i "s/format('rowbranch.same_key(l.%1.I, rb_main.%1.I)', a.attname)/format('l.%1\$I = rb_main.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
-    grep -c "format('l.%1.I = rb_main.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
-  layer_key_compared_with_the_history_by_a_bare_operator)
-    sed -i "s/format('rowbranch.same_key(l.%1.I, h.%1.I)', a.attname)/format('l.%1\$I = h.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
-    grep -c "format('l.%1.I = h.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
   given_keys_compared_by_a_bare_operator)
     sed -i "s/format('rowbranch.same_key(rb_read.%1.I, rb_key.%1.I)', a.attname)/format('rb_read.%1\$I = rb_key.%1\$I', a.attname)/" pg_rowbranch--0.2.sql
     grep -c "format('rb_read.%1.I = rb_key.%1.I', a.attname)" pg_rowbranch--0.2.sql ;;
@@ -1130,21 +1120,6 @@ case "$mutation" in
   rows_of_a_parent_branch_compared_by_a_bare_operator)
     sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(rb_of_parent.%1.I, ' || changed_alias || '.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'rb_of_parent.%1\$I = ' || changed_alias || '.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
     grep -c "rowbranch.key_list(tbl, 'rb_of_parent.%1.I = ' || changed_alias || '.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
-  row_of_a_layer_below_and_its_records_compared_by_a_bare_operator)
-    sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(uh.%1.I, u.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'uh.%1\$I = u.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
-    grep -c "rowbranch.key_list(tbl, 'uh.%1.I = u.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
-  rows_below_and_the_layer_of_the_branch_compared_by_a_bare_operator)
-    sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(l.%1.I, rb_under.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'l.%1\$I = rb_under.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
-    grep -c "rowbranch.key_list(tbl, 'l.%1.I = rb_under.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
-  rows_below_and_a_layer_under_the_branch_compared_by_a_bare_operator)
-    sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(x.%1.I, ' || row_alias || '.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'x.%1\$I = ' || row_alias || '.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
-    grep -c "rowbranch.key_list(tbl, 'x.%1.I = ' || row_alias || '.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
-  row_of_a_layer_under_the_branch_and_its_records_compared_by_a_bare_operator)
-    sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(xh.%1.I, x.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'xh.%1\$I = x.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
-    grep -c "rowbranch.key_list(tbl, 'xh.%1.I = x.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
-  rows_below_and_the_records_of_a_layer_under_the_branch_compared_by_a_bare_operator)
-    sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(xh.%1.I, ' || row_alias || '.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'xh.%1\$I = ' || row_alias || '.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
-    grep -c "rowbranch.key_list(tbl, 'xh.%1.I = ' || row_alias || '.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
   new_columns_wait_for_a_column_that_is_there)
     sed -i '/^                       WHERE o.beside_name IS NULL$/d' pg_rowbranch--0.2.sql
     echo $((1 - $(grep -c '^                       WHERE o.beside_name IS NULL$' pg_rowbranch--0.2.sql))) ;;
@@ -1429,7 +1404,7 @@ case "$mutation" in
     grep -c '^    PERFORM 1;$' pg_rowbranch--0.2.sql ;;
   included_columns_in_the_key_of_the_history)
     sed -i '/^CREATE FUNCTION rowbranch.history_body/,/^\$\$;/s/ AND k.position <= i.indnkeyatts;/;/' pg_rowbranch--0.2.sql
-    echo $((6 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
+    echo $((5 - $(grep -c 'AND k.position <= i.indnkeyatts;' pg_rowbranch--0.2.sql))) ;;
   history_read_from_the_table_alone)
     sed -i 's/CASE WHEN %1\$s THEN (%2\$s) ELSE /CASE WHEN false THEN (%2$s) ELSE /' pg_rowbranch--0.2.sql
     grep -c 'CASE WHEN false THEN (%2\$s) ELSE ' pg_rowbranch--0.2.sql ;;
@@ -1491,47 +1466,49 @@ case "$mutation" in
     sed -i "s/rowbranch.key_list(tbl, 'rowbranch.same_key(rb_main.%1.I, rb_key.%1.I)', ' AND ')/rowbranch.key_list(tbl, 'rb_main.%1\$I = rb_key.%1\$I', ' AND ')/" pg_rowbranch--0.2.sql
     grep -c "rowbranch.key_list(tbl, 'rb_main.%1.I = rb_key.%1.I', ' AND ')" pg_rowbranch--0.2.sql ;;
   row_deleted_on_the_parent_read_by_its_branch)
-    sed -i "s/ u WHERE u.rb_layer = %3.s AND NOT u.rb_dead'\$/ u WHERE u.rb_layer = %3\$s'/" pg_rowbranch--0.2.sql
-    grep -c " u WHERE u.rb_layer = %3.s'\$" pg_rowbranch--0.2.sql ;;
+    in_function read_sql ' u WHERE u.rb_layer = %s AND NOT u.rb_dead AND' ' u WHERE u.rb_layer = %s AND' ;;
   row_the_parent_wrote_later_read_by_its_branch)
-    sed -i "s/uh WHERE uh.rb_layer = %3.s AND %5.s AND %6.s)'\$/uh WHERE false AND uh.rb_layer = %3\$s AND %5\$s AND %6\$s)'/" pg_rowbranch--0.2.sql
-    grep -c "uh WHERE false AND uh.rb_layer = %3.s AND %5.s AND %6.s)'\$" pg_rowbranch--0.2.sql ;;
+    in_function read_sql 'rowbranch.is_inherited_sql(storage.layer_history, layers_under[level], NULL, NULL, pins[level], false, under_key)' "'true'" ;;
   row_of_the_parent_at_the_fork_not_read_once_written_again)
-    sed -i "s/^            ' UNION ALL SELECT %7.s FROM %4.s uh WHERE uh.rb_layer = %3.s AND/            ' UNION ALL SELECT %7\$s FROM %4\$s uh WHERE false AND uh.rb_layer = %3\$s AND/" pg_rowbranch--0.2.sql
-    grep -c "^            ' UNION ALL SELECT %7.s FROM %4.s uh WHERE false AND" pg_rowbranch--0.2.sql ;;
+    in_function read_sql ' uh WHERE uh.rb_layer' ' uh WHERE false AND uh.rb_layer' ;;
   version_the_parent_wrote_after_the_fork_read_by_its_branch)
-    sed -i "s/uh WHERE uh.rb_layer = %3.s AND %6.s AND NOT %8.s AND NOT uh.rb_absent AND NOT uh.rb_dead'\$/uh WHERE uh.rb_layer = %3\$s AND %6\$s AND NOT uh.rb_absent AND NOT uh.rb_dead'/" pg_rowbranch--0.2.sql
-    grep -c "uh WHERE uh.rb_layer = %3.s AND %6.s AND NOT uh.rb_absent AND NOT uh.rb_dead'\$" pg_rowbranch--0.2.sql ;;
+    in_function read_sql "rowbranch.after_pin_sql('uh', 'born', pins[level])" "'false'" ;;
   key_the_parent_did_not_hold_at_the_fork_read_as_a_row)
-    sed -i "s/uh WHERE uh.rb_layer = %3.s AND %6.s AND NOT %8.s AND NOT uh.rb_absent AND NOT uh.rb_dead'\$/uh WHERE uh.rb_layer = %3\$s AND %6\$s AND NOT %8\$s AND NOT uh.rb_dead'/" pg_rowbranch--0.2.sql
-    grep -c "uh WHERE uh.rb_layer = %3.s AND %6.s AND NOT %8.s AND NOT uh.rb_dead'\$" pg_rowbranch--0.2.sql ;;
+    in_function read_sql ' AND NOT uh.rb_absent' '' ;;
   row_the_parent_had_deleted_at_the_fork_read_by_its_branch)
-    sed -i "s/uh WHERE uh.rb_layer = %3.s AND %6.s AND NOT %8.s AND NOT uh.rb_absent AND NOT uh.rb_dead'\$/uh WHERE uh.rb_layer = %3\$s AND %6\$s AND NOT %8\$s AND NOT uh.rb_absent'/" pg_rowbranch--0.2.sql
-    grep -c "uh WHERE uh.rb_layer = %3.s AND %6.s AND NOT %8.s AND NOT uh.rb_absent'\$" pg_rowbranch--0.2.sql ;;
+    in_function read_sql ' AND NOT uh.rb_dead' '' ;;
   key_the_parent_wrote_after_the_fork_hides_the_row_below)
-    sed -i "s/^        ' AND NOT EXISTS (SELECT 1 FROM %4.s xh WHERE xh.rb_layer = %2.s AND %5.s AND %6.s))'\$/        ' AND true)'/" pg_rowbranch--0.2.sql
-    grep -c "^        ' AND true)'\$" pg_rowbranch--0.2.sql ;;
-  key_the_parent_held_at_the_fork_read_from_below_too)
-    sed -i "s/^        'NOT EXISTS (SELECT 1 FROM %1.s x WHERE x.rb_layer = %2.s AND %3.s'\$/        'NOT EXISTS (SELECT 1 FROM %1\$s x WHERE false AND x.rb_layer = %2\$s AND %3\$s'/" pg_rowbranch--0.2.sql
-    grep -c "^        'NOT EXISTS (SELECT 1 FROM %1.s x WHERE false AND x.rb_layer = %2.s AND %3.s'\$" pg_rowbranch--0.2.sql ;;
+    OLD='? HIDDEN : SHOWN;' NEW='? HIDDEN : NOT_THERE;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   key_the_parent_held_at_the_fork_and_wrote_again_read_from_below_too)
-    sed -i "s/xh WHERE xh.rb_layer = %2.s AND %7.s AND %6.s AND NOT %8.s AND NOT xh.rb_absent)',\$/xh WHERE false AND xh.rb_layer = %2\$s AND %7\$s AND %6\$s AND NOT %8\$s AND NOT xh.rb_absent)',/" pg_rowbranch--0.2.sql
-    grep -c "xh WHERE false AND xh.rb_layer = %2.s AND %7.s" pg_rowbranch--0.2.sql ;;
+    OLD='? HIDDEN : SHOWN;' NEW='? SHOWN : SHOWN;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   version_the_parent_wrote_after_the_fork_hides_the_row_below)
-    sed -i "s/xh WHERE xh.rb_layer = %2.s AND %7.s AND %6.s AND NOT %8.s AND NOT xh.rb_absent)',\$/xh WHERE xh.rb_layer = %2\$s AND %7\$s AND %6\$s AND NOT xh.rb_absent)',/" pg_rowbranch--0.2.sql
-    grep -c "xh WHERE xh.rb_layer = %2.s AND %7.s AND %6.s AND NOT xh.rb_absent)',\$" pg_rowbranch--0.2.sql ;;
+    OLD='	return !is_after_pin(state, record, RECORD_BORN_XID, RECORD_BORN_SEQ) && ' NEW='	return ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   key_the_parent_first_wrote_after_the_fork_hides_the_row_below)
-    sed -i "s/xh WHERE xh.rb_layer = %2.s AND %7.s AND %6.s AND NOT %8.s AND NOT xh.rb_absent)',\$/xh WHERE xh.rb_layer = %2\$s AND %7\$s AND %6\$s AND NOT %8\$s)',/" pg_rowbranch--0.2.sql
-    grep -c "xh WHERE xh.rb_layer = %2.s AND %7.s AND %6.s AND NOT %8.s)',\$" pg_rowbranch--0.2.sql ;;
+    OLD=' && !DatumGetBool(slot_getattr(record, RECORD_ABSENT, &is_null)) ? HIDDEN' NEW=' && !DatumGetBool(slot_getattr(record, RECORD_ABSENT, &is_null) * 0) ? HIDDEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  row_of_main_that_the_parent_wrote_read_too)
+    in_function read_sql "above_main := above_main || ' AND '" "PERFORM above_main || ' AND '" ;;
+  row_from_the_history_that_the_parent_wrote_read_too)
+    in_function read_sql "above_history := above_history || ' AND '" "PERFORM above_history || ' AND '" ;;
+  row_of_a_grandparent_that_the_parent_wrote_read_too)
+    in_function read_sql "above_under := above_under || ' AND '" "PERFORM above_under || ' AND '" ;;
+  earlier_row_of_a_grandparent_that_the_parent_wrote_read_too)
+    in_function read_sql "above_under_history := above_under_history || ' AND '" "PERFORM above_under_history || ' AND '" ;;
+  row_of_main_that_a_branch_wrote_read_too)
+    in_function read_sql 'CASE WHEN levels = 0 AND layer_id IS NOT NULL THEN storage.layer END, layer_id' 'NULL, NULL' ;;
+  row_of_main_that_a_branch_of_a_branch_wrote_read_too)
+    in_function read_sql "above_main := ' AND ' || rowbranch.is_inherited_sql(NULL, NULL, storage.layer, layer_id, NULL, false, main_key);" "above_main := '';" ;;
+  row_from_the_history_that_a_branch_wrote_read_too)
+    in_function read_sql "above_history := ' AND ' || rowbranch.is_inherited_sql(NULL, NULL, storage.layer, layer_id, NULL, false, history_key);" "above_history := '';" ;;
+  row_of_the_parent_that_a_branch_wrote_read_too)
+    in_function read_sql "above_under := ' AND ' || rowbranch.is_inherited_sql(NULL, NULL, storage.layer, layer_id, NULL, false, under_key);" "above_under := '';" ;;
+  earlier_row_of_the_parent_that_a_branch_wrote_read_too)
+    in_function read_sql "above_under_history := ' AND ' || rowbranch.is_inherited_sql(NULL, NULL, storage.layer, layer_id, NULL, false, under_history_key);" "above_under_history := '';" ;;
   table_under_a_branch_of_a_branch_read_past_the_pin_of_its_parent)
-    sed -i "s/^    died_after_pin := rowbranch.after_pin_sql('h', 'died', pins\[levels_under + 1\]);\$/    died_after_pin := rowbranch.after_pin_sql('h', 'died', pins[1]);/" pg_rowbranch--0.2.sql
-    grep -c "^    died_after_pin := rowbranch.after_pin_sql('h', 'died', pins\[1\]);\$" pg_rowbranch--0.2.sql ;;
+    in_function read_sql 'pins[levels + 1], false, main_key)' 'pins[1], false, main_key)' ;;
   history_under_a_branch_of_a_branch_read_past_the_pin_of_its_parent)
-    sed -i "s/^    born_after_pin := rowbranch.after_pin_sql('h', 'born', pins\[levels_under + 1\]);\$/    born_after_pin := rowbranch.after_pin_sql('h', 'born', pins[1]);/" pg_rowbranch--0.2.sql
-    grep -c "^    born_after_pin := rowbranch.after_pin_sql('h', 'born', pins\[1\]);\$" pg_rowbranch--0.2.sql ;;
+    in_function read_sql "rowbranch.after_pin_sql('h', 'born', pins[levels + 1])" "rowbranch.after_pin_sql('h', 'born', pins[1])" ;;
   layers_under_a_branch_read_in_the_opposite_order)
-    sed -i 's/^    FOR level IN REVERSE levels_under .. 1 LOOP$/    FOR level IN 1 .. levels_under LOOP/' pg_rowbranch--0.2.sql
-    grep -c '^    FOR level IN 1 .. levels_under LOOP$' pg_rowbranch--0.2.sql ;;
+    in_function read_sql 'FOR level IN 1 .. levels LOOP' 'FOR level IN REVERSE levels .. 1 LOOP' ;;
   branch_of_a_branch_made_without_the_layers_under_its_parent)
     sed -i 's/^        layers_of_the_source := parent.layer || parent.layers_under;$/        layers_of_the_source := ARRAY[parent.layer];/' pg_rowbranch--0.2.sql
     grep -c '^        layers_of_the_source := ARRAY\[parent.layer\];$' pg_rowbranch--0.2.sql ;;
@@ -1580,7 +1557,7 @@ case "$mutation" in
     sed -i "s/^    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, written.layers_under, written.pins_under);\$/    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, '{}', '{}');/" pg_rowbranch--0.2.sql
     grep -c "^    inherited_read := rowbranch.read_sql(tbl, written.pin, written.layer, false, '{}', '{}');\$" pg_rowbranch--0.2.sql ;;
   base_of_a_branch_of_a_branch_read_from_the_table_alone)
-    in_function common_point_sql 'THEN rowbranch.read_sql(tbl, of_branch.pin, NULL, true, of_branch.layers_under, of_branch.pins_under)' 'THEN rowbranch.as_of_sql(tbl, of_branch.pin)' ;;
+    in_function common_point_sql 'THEN rowbranch.read_sql(tbl, of_branch.pin, NULL, true, of_branch.layers_under, of_branch.pins_under)' 'THEN rowbranch.read_sql(tbl, of_branch.pin, NULL)' ;;
   branch_of_a_branch_read_without_the_layers_under_it)
     sed -i "s/^                              read_branch.layers_under, read_branch.pins_under);\$/                              '{}', '{}');/" pg_rowbranch--0.2.sql
     grep -c "^                              '{}', '{}');\$" pg_rowbranch--0.2.sql ;;
@@ -3311,7 +3288,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   claims_meet_by_the_key_alone)
     OLD='		writer->arbiterIndexes = every_index_that_holds(target->relid);' NEW='		(void) every_index_that_holds;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merges_match_rows_the_branch_does_not_have)
-    OLD='	merge->mergeJoinCondition = make_and_qual(merge->mergeJoinCondition, copyObject(own_rows));
+    OLD='	put_own_rows_first(rt_fetch(target_index, merge->rtable), own_rows);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merges_take_every_layer_as_without_source)
     OLD='			action->qual = make_and_qual(copyObject(own_rows), action->qual);
@@ -3372,8 +3349,6 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='		subquery = query_tree_mutator((Query *) node, merge_action_mutator, context, 0);
 ' NEW='		subquery = (Query *) node;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  merges_ask_conditions_of_the_rows_of_other_branches)
-    OLD='make_and_qual(copyObject(own_rows), action->qual)' NEW='make_and_qual(action->qual, copyObject(own_rows))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   merges_name_the_action_ahead_of_hiding)
     OLD='	return_null_for(merge, VAR_RETURNING_OLD, true);
 	return_null_for(merge, VAR_RETURNING_NEW, true);
@@ -3563,7 +3538,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   write_in_a_part_planned_before_the_permission_is_asked)
     OLD='		return query_tree_walker(query, refuse_unpermitted_write_walker, context, 0);' NEW='		return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   statistics_of_a_closed_table_read)
-    OLD='reference->securityQuals != NIL || is_closed' NEW='reference->securityQuals != NIL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD=' && pg_class_aclcheck(read->relid, GetUserId(), ACL_SELECT) == ACLCHECK_OK;' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   other_tables_not_asked_after_an_enable)
     OLD='		change(table_oid);
 		bring_in_step(false, true);' NEW='		change(table_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
@@ -4228,12 +4203,6 @@ BEGIN
     OLD='	row->tts_tableOid = RelationGetRelid(table);
 ' NEW='	(void) table;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
-  rows_a_branch_wrote_taken_out_of_the_estimate)
-    OLD='lfirst_node(RestrictInfo, cell)->outer_selec = 0;' NEW='(void) cell;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  rows_of_any_table_planned_as_inherited)
-    OLD='		get_rel_namespace(reference->relid) != get_namespace_oid("rowbranch_storage", true))' NEW='		false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  rows_of_main_planned_as_inherited)
-    OLD='		get_rel_namespace(reference->relid) != get_namespace_oid("rowbranch_storage", true))' NEW='		(get_rel_namespace(reference->relid) != get_namespace_oid("rowbranch_storage", true) && !rowbranch_is_enabled_table(reference->relid)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   columns_not_seen_by_the_look)
     in_function tables_to_look_at 'WHERE columns.differ' 'WHERE false' ;;
   name_of_a_column_not_seen_by_the_look)
@@ -4782,11 +4751,7 @@ BEGIN
   dropped_attribute_taken_for_a_part_of_the_key)
     OLD='!TupleDescAttr(attributes, nth)->attisdropped && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/keys.c ;;
   rows_a_branch_wrote_read_as_those_of_main)
-    in_function read_sql "IF with_own_rows AND kept <> 'in_main' THEN" 'IF with_own_rows THEN' ;;
-  rows_of_the_history_read_as_those_of_main)
-    in_function read_sql "    IF kept <> 'in_main' THEN" '    IF true THEN' ;;
-  rows_of_a_parent_read_as_those_of_main)
-    in_function read_sql "CASE WHEN kept = 'in_main' THEN '' ELSE" "CASE WHEN false THEN '' ELSE" ;;
+    in_function read_sql "RETURN main_rows;" "RETURN array_to_string(arms || main_rows, ' UNION ALL ');" ;;
   rows_of_main_asked_for_a_null_for_each_branch)
     in_function refuse_null_at_a_pin "branch.pins_under, 'apart')" 'branch.pins_under)' ;;
   rows_of_main_asked_of_a_check_for_each_branch)
@@ -7412,12 +7377,6 @@ BEGIN
     OLD=' && !(rowbranch_commands_stated(writer) & 1 << CMD_INSERT) &&' NEW=' &&' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_that_a_trigger_gives_not_asked_about)
     OLD='		!rowbranch_trigger_may_assign(rowbranch_table_of_the_layer(writer->resultRelInfo->ri_RelationDesc)))' NEW='		true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
-  absences_left_out_of_a_copy_that_looks_for_them)
-    OLD='(for_writes || !has_a_later_column_of_the_key(table, index_of_the_table))' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
-  included_columns_of_an_index_taken_for_those_it_searches)
-    OLD='for (int place = 0; place < IndexRelationGetNumberOfKeyAttributes(index); place++)' NEW='for (int place = 0; place < IndexRelationGetNumberOfAttributes(index); place++)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
-  included_columns_of_the_key_taken_for_the_key)
-    OLD='of_the_key < IndexRelationGetNumberOfKeyAttributes(key)' NEW='of_the_key < IndexRelationGetNumberOfAttributes(key)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   absences_of_main_counted_by_an_analyze)
     in_function enable_body 'ALTER COLUMN rb_absent SET STATISTICS 0'\'', history_name)' 'ALTER COLUMN rb_absent SET STATISTICS -1'\'', history_name)' ;;
   absences_of_a_branch_counted_by_an_analyze)
@@ -7620,7 +7579,7 @@ BEGIN
   copies_for_writes_read_by_the_planner)
     OLD='	rowbranch_leave_copies_for_writes_out(rel, relation_oid);' NEW='	(void) rowbranch_leave_copies_for_writes_out;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   absences_given_a_key)
-    OLD='{leaves_absences_out ? "rb_absent" : NULL, ' NEW='{leaves_absences_out && !for_writes ? "rb_absent" : NULL, ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+    OLD='{"rb_absent", ' NEW='{for_writes ? NULL : "rb_absent", ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   deleted_rows_given_a_key)
     OLD='for_writes ? "rb_dead" : NULL}' NEW='NULL}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   values_not_sought_in_the_table)
@@ -7769,6 +7728,150 @@ BEGIN
     OLD='layer_written integer DEFAULT NULL) RETURNS text
 LANGUAGE sql STABLE SET enable_indexscan = on' NEW='layer_written integer DEFAULT NULL) RETURNS text
 LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  page_of_the_index_left_before_a_key_of_the_layer_is_judged)
+    OLD='state->keys, side == LAYER || (state->sides[side].died_seq_in_index > 0 && !state->at_pin));' NEW='state->keys, state->sides[side].died_seq_in_index > 0 && !state->at_pin);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  page_once_seen_visible_believed)
+    OLD='		if (side == LAYER ? !VM_ALL_VISIBLE(' NEW='		static Reader *believed_by;
+		static BlockNumber believed;
+
+		if (side == LAYER && believed_by == reader && believed == ItemPointerGetBlockNumber(place))
+			;
+		else if (side == LAYER && VM_ALL_VISIBLE(reader->relation, ItemPointerGetBlockNumber(place), &reader->visible_map))
+		{
+			believed_by = reader;
+			believed = ItemPointerGetBlockNumber(place);
+		}
+		else if (side == LAYER ? !VM_ALL_VISIBLE(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  conditions_on_a_union_moved_into_its_arms)
+    OLD='	if (entry->rtekind != RTE_RELATION)
+		return;
+	entry->securityQuals' NEW='	if (entry->rtekind == RTE_SUBQUERY && entry->subquery->setOperations != NULL)
+	{
+		foreach_node(RangeTblEntry, under, entry->subquery->rtable)
+		{
+			Query	   *read = under->subquery;
+			bool		has_sublinks = false;
+
+			read->jointree->quals = make_and_qual(read->jointree->quals, ReplaceVarsFromTargetList(copyObject(arm->jointree->quals), 1, 0, entry,
+				read->targetList, 0, REPLACEVARS_REPORT_ERROR, 0, &has_sublinks));
+			read->hasSubLinks = read->hasSubLinks || checkExprHasSubLink(read->jointree->quals);
+		}
+		arm->jointree->quals = NULL;
+	}
+	if (entry->rtekind != RTE_RELATION)
+		return;
+	entry->securityQuals' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  sampled_keys_compared_as_they_are_stored)
+    OLD='get_opcode(equality), (Datum) 0);' NEW='get_opcode(lookup_type_cache(TupleDescAttr(RelationGetDescr(index), i)->atttypid, TYPECACHE_EQ_OPR)->eq_opr), (Datum) 0);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  count_of_hidden_keys_open_to_every_role)
+    OLD='REVOKE EXECUTE ON FUNCTION rowbranch.hidden_keys_read() FROM PUBLIC;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  hidden_keys_read_without_the_body_check)
+    OLD='	rowbranch_only_the_extension_body("hidden_keys_read");' NEW='	(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  count_of_hidden_keys_in_a_message)
+    OLD='	of_the_statement.sets++;
+' NEW='	of_the_statement.sets++;
+	elog(DEBUG1, "keys hidden from the branch: " UINT64_FORMAT, held->keys->count);
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_read_in_order_without_an_operator_for_it)
+    OLD=' && (state->keys > 1 || (OidIsValid(state->not_less[i]) && OidIsValid(state->not_more[i])))' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  rows_that_no_policy_shows_looked_for_by_an_index)
+    OLD='	if (!is_on_branch() || IS_DUMMY_REL(rel))' NEW='	if (!is_on_branch())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  condition_of_a_table_taken_for_a_question_of_a_read)
+    OLD='	return expression_tree_walker(node, own_statement_walker, context);' NEW='	if (IsA(node, FuncExpr))
+		give_the_read_its_function(&(Query) {.jointree = makeFromExpr(NIL, node)});
+	return expression_tree_walker(node, own_statement_walker, context);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  question_about_a_key_not_open_to_every_role)
+    OLD='GRANT EXECUTE ON FUNCTION rowbranch.is_inherited TO PUBLIC;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  keys_held_in_more_than_the_memory_of_a_hash)
+    OLD='	return get_hash_memory_limit() * (is_shared' NEW='	return 1024 * get_hash_memory_limit() * (is_shared' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_of_several_processes_held_in_the_memory_of_one)
+    OLD='(is_shared ? 1 + max_parallel_workers_per_gather : 1);' NEW='(is_shared ? 1 : 1);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_of_one_process_held_in_the_memory_of_several)
+    OLD='(is_shared ? 1 + max_parallel_workers_per_gather : 1);' NEW='(1 + max_parallel_workers_per_gather);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_gathered_by_every_process)
+    OLD='	return shared != NULL && (IsParallelWorker() || IsInParallelMode());' NEW='	return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/shared_sets.c ;;
+  shared_keys_kept_after_a_failure)
+    OLD='			let_go_of_set(held);' NEW='			held->owner = NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_gathered_as_they_are_now)
+    OLD='	Snapshot	snapshot = GetActiveSnapshot();
+	TableScanDesc' NEW='	SnapshotData now = *GetActiveSnapshot();
+	Snapshot	snapshot = (now.curcid = GetCurrentCommandId(false), &now);
+	TableScanDesc' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  rows_updated_in_place_not_followed)
+    OLD='	if (ItemIdIsRedirected(item))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  first_looks_taken_for_all_of_a_scan)
+    OLD='(looked_in->cost_of_looking - looked_in->cost_when_last_weighed) / (state->asked - state->asked_when_last_weighed);' NEW='looked_in->cost_of_looking / state->asked;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  looks_of_one_scan_taken_for_those_of_the_next)
+    OLD='	if (state->asked - state->asked_by_earlier_scans >= CALLS_BEFORE_A_SET_IS_WEIGHED)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  page_of_a_branch_read_from_its_first_key)
+    OLD='paths_through_only(root, rel, index);' NEW='rel->pathlist;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_expected_for_the_whole_table_of_an_index)
+    OLD='rows = Min(rows, rel->tuples * share_through_an_index(root, rel, path, asked_first));' NEW='(void) share_through_an_index(root, rel, path, asked_first);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_expected_for_the_rows_left_by_a_branch)
+    OLD='	if (asked_about->constisnull || ' NEW='	if (!IsA(scan, SeqScan) || ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  readers_kept_after_rows_were_copied)
+    OLD='state->copies_made == rowbranch_copies_made' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_held_kept_after_rows_were_copied)
+    OLD='held->copies_made == state->copies_made' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  shared_keys_attached_twice)
+    OLD='	dsm_segment *segment = dsm_find_mapping(handle);' NEW='	dsm_segment *segment = NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  shared_keys_left_while_another_scan_asks_them)
+    OLD='		if (other->segment == segment)' NEW='		if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  conditions_on_a_key_forgotten_with_the_key)
+    OLD='	MemoryContextSwitchTo(state->context);
+	if (is_turned)' NEW='	MemoryContextSwitchTo(caller);
+	if (is_turned)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  history_before_a_branch_given_memory)
+    OLD='	if (side == LAYER || !*is_told)' NEW='	if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  history_before_a_branch_asked_about)
+    OLD='asked->per_tuple = OPERATORS_FOR_A_ROW * cpu_operator_cost;' NEW='asked->per_tuple = 2 * cpu_operator_cost;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  history_before_a_branch_read_in_order)
+    OLD='		sort_an_arm_without_rows(root, rel, entry);' NEW='		(void) sort_an_arm_without_rows;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  history_after_a_branch_sorted)
+    OLD='		rowbranch_ends_with_a_record_after(entry->relid, DatumGetInt64(pin_seq->constvalue)))' NEW='		false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_past_the_statistics_forgotten)
+    OLD='		if (!held->is_full)
+			break;' NEW='		if (true)
+			break;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  asking_about_keys_not_priced)
+    OLD='path->total_cost += (once + of_the_rows / processes_sharing(path)) / times;' NEW='(void) of_the_rows;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_of_a_key_found_not_priced)
+    OLD='state.form == KEY_IS_ONE_NUMBER ? 0 : ROWBRANCH_COST_OF_A_PAGE_SEEN_BEFORE;' NEW='0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_read_in_order_priced_as_looked_for)
+    OLD='is_along(path, prices[question].first_key_column)' NEW='is_along(path, InvalidAttrNumber)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  paths_compared_before_they_are_priced)
+    OLD='		rel->pathlist = rel->partial_pathlist = NIL;
+		create_index_paths(root, rel);' NEW='		paths = partial_paths = NIL;
+		create_index_paths(root, rel);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  paths_not_compared_once_priced)
+    OLD='		keep_the_cheapest_paths(rel);' NEW='		(void) keep_the_cheapest_paths;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  page_come_back_to_not_priced)
+    OLD='			charge_for_going_back_to_pages(root, rel);' NEW='			(void) charge_for_going_back_to_pages;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_new_to_the_parent_taken_for_hidden)
+    OLD='entries_of_layer(records, records_layer) * share_new_after(records, records_layer, pin_seq)' NEW='0 * share_new_after(records, records_layer, pin_seq)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  few_leaves_of_a_layer_counted)
+    OLD='#define LEAVES_SAMPLED_UNDER_A_PAGE 16' NEW='#define LEAVES_SAMPLED_UNDER_A_PAGE 8' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  collation_of_a_key_looked_for_not_counted)
+    OLD='COST_OF_A_PROBE + COMPARISONS_OF_A_PROBE * state->cost_of_a_comparison;' NEW='COST_OF_A_PROBE;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  processes_beside_a_look_not_counted)
+    OLD='#define COST_BESIDE_OTHER_PROCESSES 1.25' NEW='#define COST_BESIDE_OTHER_PROCESSES 1' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_never_gathered_past_what_was_expected)
+    OLD='Max(looked_in->cost_of_looking, to_come * of_one_look) * held' NEW='to_come * of_one_look * held' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  rows_expected_of_a_join_believed)
+    OLD='expect_calls(innerPlan(node), -fabs(times) *' NEW='expect_calls(innerPlan(node), fabs(times) *' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_expected_of_an_index_read_alone_not_told)
+    OLD='		case T_IndexOnlyScan:
+		case T_BitmapHeapScan:
+		case T_TidScan:' NEW='		case T_BitmapHeapScan:
+		case T_TidScan:' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_never_gathered_inside_a_join)
+    OLD='#define SHARE_OF_A_PASS_LOOKED_FOR_FIRST 0.125' NEW='#define SHARE_OF_A_PASS_LOOKED_FOR_FIRST 1000' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  conditions_behind_two_questions_not_looked_for)
+    OLD='= level_after_the_questions(root, rel);' NEW='= Min(1, level_after_the_questions(root, rel));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  conditions_looked_for_ahead_of_a_policy)
+    OLD='			level = Min(level, clause->security_level);' NEW='			level = Max(level, clause->security_level);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

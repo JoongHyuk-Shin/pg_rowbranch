@@ -91,6 +91,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('add_system_triggers',         'extension body only'),
   ('alter_as_the_owner',          'extension body only'),
   ('as_bound_role',               'extension body only'),
+  ('ask_if_inherited',            'open to every role'),
   ('bind_role',                   'documented call'),
   ('bind_to_table',               'extension body only'),
   ('bound_role_in',               'open to every role'),
@@ -137,6 +138,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('has_rows_died_after',         'extension body only'),
   ('has_rows_of',                 'extension body only'),
   ('has_run_an_action',           'extension body only'),
+  ('hidden_keys_read',            'extension body only'),
   ('history',                     'documented call'),
   ('hold',                        'extension body only'),
   ('hold_if_free',                'extension body only'),
@@ -149,6 +151,8 @@ SELECT listed.proname, listed.args, kind.kind
   ('is_fired_by_a_key_move',      'open to every role'),
   ('is_given_to_names_by',        'extension body only'),
   ('is_given_values_by_the_statement', 'extension body only'),
+  ('is_inherited',                'open to every role'),
+  ('is_inherited_support',        'open to every role'),
   ('is_kept_by_known_code',       'extension body only'),
   ('is_policed',                  'open to every role'),
   ('is_row_of_image',             'open to every role'),
@@ -219,7 +223,16 @@ SELECT listed.proname, listed.args, kind.kind
   ) AS kind(proname, kind) ON kind.proname = listed.proname
  ORDER BY listed.proname, listed.args;
 
-SELECT rowbranch.disable('guard_probe');
+\echo a condition of a table is not taken for a question that a read of a branch asks
+CREATE TABLE asked_by_a_check (id integer PRIMARY KEY);
+SELECT rowbranch.enable('asked_by_a_check'), rowbranch.create_branch('asked');
+SET rowbranch.branch = 'asked';
+INSERT INTO asked_by_a_check VALUES (1);
+RESET rowbranch.branch;
+ALTER TABLE asked_by_a_check ADD CHECK (rowbranch.ask_if_inherited(NULL, 'pg_class', NULL, NULL, NULL, 1, '3', '3:3:', false, id));
+SELECT rowbranch.drop_branch('asked');
+DROP TABLE asked_by_a_check;
+
 DROP TABLE guard_probe;
 DROP VIEW not_refused, private_functions;
 DROP OWNED BY regress_rb_guard;

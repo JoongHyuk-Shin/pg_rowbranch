@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "access/gist.h"
+#include "access/htup_details.h"
 #include "catalog/objectaccess.h"
 #include "commands/defrem.h"
 #include "executor/executor.h"
@@ -8,8 +9,10 @@
 #include "executor/spi.h"
 #include "fmgr.h"
 #include "foreign/fdwapi.h"
+#include "funcapi.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/builtins.h"
+#include "utils/guc.h"
 
 PG_MODULE_MAGIC;
 
@@ -22,6 +25,7 @@ PG_FUNCTION_INFO_V1(first_key_for_all);
 PG_FUNCTION_INFO_V1(no_penalty);
 PG_FUNCTION_INFO_V1(split_in_the_middle);
 PG_FUNCTION_INFO_V1(every_key_is_the_same);
+PG_FUNCTION_INFO_V1(shared_sets);
 
 void		_PG_init(void);
 static List *commands_in_the_options(ImportForeignSchemaStmt *statement, Oid server_oid);
@@ -37,6 +41,10 @@ static double most_rows = 0;
 void
 _PG_init(void)
 {
+	int		   *probes_before_hash = (int *) load_external_function("$libdir/pg_rowbranch", "rowbranch_probes_before_hash", true, NULL);
+
+	DefineCustomIntVariable("rowbranch_test.probes_before_hash", "Looks for a key before the hidden keys are read whole.", NULL, probes_before_hash,
+							-1, -3, INT_MAX, PGC_USERSET, 0, NULL, NULL, NULL);
 	previous_executor_start_hook = ExecutorStart_hook;
 	ExecutorStart_hook = count_rows_of_steps;
 	previous_executor_end_hook = ExecutorEnd_hook;
@@ -121,6 +129,22 @@ commands_in_the_options(ImportForeignSchemaStmt *statement, Oid server_oid)
 	foreach_node(DefElem, option, statement->options)
 		commands = lappend(commands, defGetString(option));
 	return commands;
+}
+
+Datum
+shared_sets(PG_FUNCTION_ARGS)
+{
+	Size		(*most_bytes) (bool, int *) = load_external_function("$libdir/pg_rowbranch", "rowbranch_most_bytes_of_shared_sets", true, NULL);
+	TupleDesc	columns;
+	Datum		values[2];
+	bool		nulls[2] = {false};
+	int			sets_now;
+
+	if (get_call_result_type(fcinfo, NULL, &columns) != TYPEFUNC_COMPOSITE)
+		elog(ERROR, "return type must be a row type");
+	values[0] = Int64GetDatum((int64) most_bytes(true, &sets_now));
+	values[1] = Int32GetDatum(sets_now);
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(columns), values, nulls)));
 }
 
 Datum

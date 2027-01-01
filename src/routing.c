@@ -33,11 +33,14 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/value.h"
+#include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/plancat.h"
 #include "optimizer/planner.h"
 #include "optimizer/prep.h"
+#include "optimizer/restrictinfo.h"
 #include "parser/analyze.h"
 #include "parser/parse_coerce.h"
 #include "parser/parse_func.h"
@@ -67,6 +70,7 @@
 #include "utils/relcache.h"
 #include "utils/rls.h"
 #include "utils/ruleutils.h"
+#include "utils/selfuncs.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
 #include "utils/typcache.h"
@@ -85,6 +89,7 @@ PG_FUNCTION_INFO_V1(rowbranch_raise_check_of_view);
 #define POLICED_ALIAS "rb_policed "
 #define ONLY_INHERITED_ALIAS "rb_only_inherited "
 #define LAYER_PAGES_PLANNED_AT_LEAST 10
+#define FEWEST_ROWS_THAT_GO_BACK 100
 #define GIVEN_ALIAS "rb_given"
 #define MOVED_ALIAS "rb_moved"
 #define CARRIED_NAME "rb_carried"
@@ -230,6 +235,41 @@ typedef struct WithQueryRead
 	CommandId	command;
 	CommandId  *command_now;
 } WithQueryRead;
+
+uint64		rowbranch_copies_made = 0;
+
+static get_relation_stats_hook_type previous_get_relation_stats_hook = NULL;
+
+static bool open_unions_walker(Node *node, void *context);
+static void open_arms(Query *read, Node *setop);
+static void open_arm(Query *arm);
+static List *paths_through_only(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *index);
+static void give_the_read_its_function(Query *arm);
+static void expect_calls(Plan *node, double times, double share, int processes);
+static void expect_calls_of_each(List *nodes, double times, double share, int processes);
+static bool find_the_read(Node *node, void *call);
+static bool is_the_read(Node *node);
+static bool note_expected_calls(Node *node, void *calls);
+static double rows_asked_about(Scan *scan, int processes);
+static bool give_a_branch_read_the_statistics_of_its_table(PlannerInfo *root, RangeTblEntry *entry, AttrNumber attnum, VariableStatData *found);
+static RangeTblEntry *read_of_the_arm(PlannerInfo *root, RangeTblEntry *entry);
+static void use_every_index_of_an_arm(PlannerInfo *root, RelOptInfo *rel, Index index, RangeTblEntry *entry);
+static Index level_after_the_questions(PlannerInfo *root, RelOptInfo *rel);
+static void charge_for_the_question(PlannerInfo *root, RelOptInfo *rel);
+static void charge_for_going_back_to_pages(PlannerInfo *root, RelOptInfo *rel);
+static void keep_the_cheapest_paths(RelOptInfo *rel);
+static List *questions_of_the_read(RelOptInfo *rel, List **asked_first);
+static double times_a_path_is_begun(PlannerInfo *root, Path *path);
+static double processes_sharing(Path *path);
+static bool is_along(Path *path, AttrNumber key_column);
+static void note_rows_asked_about(PlannerInfo *root, RelOptInfo *rel);
+static double share_through_an_index(PlannerInfo *root, RelOptInfo *rel, Path *path, List *asked_first);
+static void gather_index_conditions(Path *path, List **conditions);
+static void wait_for_the_first_row(List *ordered_paths);
+static void sort_an_arm_without_rows(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *entry);
+static bool died_after_walker(Node *node, void *pin_seq);
+static void read_a_layer_in_the_order_of_its_key(PlannerInfo *root, RelOptInfo *rel);
+static void put_conditions_of_the_branch_first(RangeTblEntry *branch_read);
 
 static List *moves_under_way = NIL;
 static List *with_queries_read = NIL;
@@ -378,6 +418,7 @@ static Query *only_where_a_row_is(Query *rows, Index target_index);
 static Expr *choose_by_tombstone(Var *tombstone_flag, Expr *of_a_tombstone, Expr *of_a_row);
 static Var *tombstone_flag_of(Index target_index, Index sublevels_up, VarReturningType side);
 static void keep_to_own_rows(Query *write, Query *layer_write);
+static void put_own_rows_first(RangeTblEntry *target, Node *own_rows);
 static void hold_unique_values(Query *write, Query *layer_write, RouteContext *context);
 static bool writes_column_of(Query *write, Oid index_oid);
 static bool assigns_column_of(List *assignments, Oid index_oid);
@@ -420,7 +461,6 @@ static bool refuse_unpermitted_write_walker(Node *node, void *context);
 static bool is_closed_to_the_user(Query *query, RangeTblEntry *reference);
 static Snapshot snapshot_of_the_branch_list(void);
 static bool own_text_walker(Node *node, void *context);
-static void keep_leaky_conditions_above(RangeTblEntry *branch_read);
 static bool names_system_column(Query *query, Index range_table_index);
 static bool system_column_walker(Node *node, void *context_pointer);
 static bool keeps_sql_function_whole(Oid function_oid);
@@ -440,8 +480,6 @@ static void refuse_writes_of_a_branch_inside_a_rewrite(PlannedStmt *statement);
 static void refuse_writes_of_a_branch_given(PlannedStmt *statement);
 static void refuse_write_on_a_tag(void);
 static void plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
-static void plan_every_row_as_inherited(PlannerInfo *root, RelOptInfo *rel, Index range_table_index, RangeTblEntry *reference);
-static bool is_searched_for_absence(PlannerInfo *root, RelOptInfo *rel);
 static void run_with_the_statement_noted(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void finish_with_the_statement_noted(QueryDesc *query_desc);
 static RowbranchStatement statement_of(QueryDesc *query_desc, RowbranchStatement *caller);
@@ -526,6 +564,8 @@ rowbranch_install_routing(void)
 	DefineCustomStringVariable("rowbranch.branch", "Branch whose rows this session reads and writes.", NULL,
 							   &session_branch, "", PGC_USERSET, 0, note_the_extension, branch_changed, NULL);
 	MarkGUCPrefixReserved("rowbranch");
+	previous_get_relation_stats_hook = get_relation_stats_hook;
+	get_relation_stats_hook = give_a_branch_read_the_statistics_of_its_table;
 	previous_post_parse_analyze_hook = post_parse_analyze_hook;
 	post_parse_analyze_hook = end_analysis_of_own_statement;
 	previous_planner_hook = planner_hook;
@@ -533,7 +573,7 @@ rowbranch_install_routing(void)
 	previous_get_relation_info_hook = get_relation_info_hook;
 	get_relation_info_hook = plan_small_layer_as_ten_pages;
 	previous_set_rel_pathlist_hook = set_rel_pathlist_hook;
-	set_rel_pathlist_hook = plan_every_row_as_inherited;
+	set_rel_pathlist_hook = use_every_index_of_an_arm;
 	previous_needs_fmgr_hook = needs_fmgr_hook;
 	needs_fmgr_hook = keeps_sql_function_whole;
 	previous_executor_start_hook = ExecutorStart_hook;
@@ -717,6 +757,7 @@ own_statement_walker(Node *node, void *context)
 		}
 		if (own->table_reads != READS_AS_THE_ROLE)
 			go_past_the_policies(statement, own);
+		give_the_read_its_function(statement);
 		foreach_node(RangeTblEntry, reference, statement->rtable)
 		{
 			if (reference->rtekind == RTE_RELATION && is_marked(reference, MAIN_ARM_ALIAS))
@@ -840,6 +881,602 @@ compute_stored_columns(RangeTblEntry *row, Oid table_oid)
 	table_close(table, NoLock);
 }
 
+static bool
+open_unions_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Query))
+	{
+		Query	   *query = (Query *) node;
+
+		if (query->setOperations != NULL && ((SetOperationStmt *) query->setOperations)->op == SETOP_UNION && ((SetOperationStmt *) query->setOperations)->all)
+			open_arms(query, query->setOperations);
+		return query_tree_walker(query, open_unions_walker, context, 0);
+	}
+	return expression_tree_walker(node, open_unions_walker, context);
+}
+
+static void
+open_arms(Query *read, Node *setop)
+{
+	if (IsA(setop, SetOperationStmt))
+	{
+		open_arms(read, ((SetOperationStmt *) setop)->larg);
+		open_arms(read, ((SetOperationStmt *) setop)->rarg);
+		return;
+	}
+	open_arm(rt_fetch(((RangeTblRef *) setop)->rtindex, read->rtable)->subquery);
+}
+
+static void
+open_arm(Query *arm)
+{
+	RangeTblEntry *entry;
+
+	if (list_length(arm->rtable) != 1 || arm->jointree->quals == NULL)
+		return;
+	entry = linitial_node(RangeTblEntry, arm->rtable);
+	if (entry->rtekind != RTE_RELATION)
+		return;
+	entry->securityQuals = lappend(entry->securityQuals, arm->jointree->quals);
+	arm->jointree->quals = NULL;
+}
+
+static bool
+give_a_branch_read_the_statistics_of_its_table(PlannerInfo *root, RangeTblEntry *entry, AttrNumber attnum, VariableStatData *found)
+{
+	bool		is_read;
+	bool		is_arm;
+	RangeTblEntry *read;
+
+	if (previous_get_relation_stats_hook && previous_get_relation_stats_hook(root, entry, attnum, found))
+		return true;
+	if (!is_on_branch() || attnum <= 0)
+		return false;
+	is_read = entry->rtekind == RTE_SUBQUERY && OidIsValid(entry->relid) && entry->relkind == RELKIND_RELATION;
+	read = is_read ? entry : read_of_the_arm(root, entry);
+	is_arm = !is_read && read != NULL;
+	if (!is_read && !is_arm)
+		return false;
+	found->statsTuple = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(entry->relid), Int16GetDatum(attnum), BoolGetDatum(false));
+	found->freefunc = ReleaseSysCache;
+	found->acl_ok = list_length(read->securityQuals) <= 1 && pg_class_aclcheck(read->relid, GetUserId(), ACL_SELECT) == ACLCHECK_OK;
+	return true;
+}
+
+static RangeTblEntry *
+read_of_the_arm(PlannerInfo *root, RangeTblEntry *entry)
+{
+	if (entry->rtekind != RTE_RELATION || entry->securityQuals == NIL || root->append_rel_array == NULL)
+		return NULL;
+	for (int index = 1; index < root->simple_rel_array_size; index++)
+	{
+		if (root->simple_rte_array[index] == entry)
+		{
+			AppendRelInfo *arm = root->append_rel_array[index];
+			RangeTblEntry *read = arm == NULL ? NULL : root->simple_rte_array[arm->parent_relid];
+
+			return read != NULL && read->rtekind == RTE_SUBQUERY && OidIsValid(read->relid) && read->relkind == RELKIND_RELATION ? read : NULL;
+		}
+	}
+	return NULL;
+}
+
+static void
+use_every_index_of_an_arm(PlannerInfo *root, RelOptInfo *rel, Index index, RangeTblEntry *entry)
+{
+	if (previous_set_rel_pathlist_hook)
+		previous_set_rel_pathlist_hook(root, rel, index, entry);
+	if (!is_on_branch() || IS_DUMMY_REL(rel))
+		return;
+	if (entry->rtekind == RTE_RELATION && entry->securityQuals != NIL &&
+		(rel->reloptkind == RELOPT_OTHER_MEMBER_REL || get_rel_namespace(entry->relid) == get_namespace_oid("rowbranch_storage", true)) &&
+		root->qual_security_level > 0 && rel->baserestrict_min_security == 0)
+	{
+		List	   *paths = rel->pathlist;
+		List	   *partial_paths = rel->partial_pathlist;
+
+		rel->baserestrict_min_security = level_after_the_questions(root, rel);
+		rel->pathlist = rel->partial_pathlist = NIL;
+		create_index_paths(root, rel);
+		read_a_layer_in_the_order_of_its_key(root, rel);
+		rel->pathlist = list_concat(paths, rel->pathlist);
+		rel->partial_pathlist = list_concat(partial_paths, rel->partial_pathlist);
+		if (rel->reloptkind == RELOPT_OTHER_MEMBER_REL)
+		{
+			charge_for_the_question(root, rel);
+			charge_for_going_back_to_pages(root, rel);
+		}
+		keep_the_cheapest_paths(rel);
+	}
+	if (rel->reloptkind == RELOPT_OTHER_MEMBER_REL && entry->rtekind == RTE_RELATION && entry->securityQuals != NIL)
+	{
+		wait_for_the_first_row(rel->pathlist);
+		wait_for_the_first_row(rel->partial_pathlist);
+		sort_an_arm_without_rows(root, rel, entry);
+	}
+	if (entry->rtekind == RTE_RELATION)
+		note_rows_asked_about(root, rel);
+}
+
+static Index
+level_after_the_questions(PlannerInfo *root, RelOptInfo *rel)
+{
+	Index		level = root->qual_security_level;
+
+	foreach_node(RestrictInfo, clause, rel->baserestrictinfo)
+	{
+		if (clause->security_level > 0 && !is_the_read((Node *) clause->clause))
+			level = Min(level, clause->security_level);
+	}
+	return level;
+}
+
+static void
+charge_for_the_question(PlannerInfo *root, RelOptInfo *rel)
+{
+	List	   *asked_first;
+	List	   *questions = questions_of_the_read(rel, &asked_first);
+	RowbranchPrice *prices = palloc_array(RowbranchPrice, list_length(questions));
+	double		rows_of_the_table;
+
+	if (questions == NIL)
+		return;
+	foreach_node(FuncExpr, question, questions)
+		prices[foreach_current_index(question)] = rowbranch_price_of_the_keys(question);
+	rows_of_the_table = rel->tuples * clauselist_selectivity(root, asked_first, rel->relid, JOIN_INNER, NULL);
+	foreach_ptr(Path, path, list_concat_copy(rel->pathlist, rel->partial_pathlist))
+	{
+		bool		is_through_an_index = IsA(path, IndexPath) || IsA(path, BitmapHeapPath);
+		double		times = times_a_path_is_begun(root, path);
+		double		rows = times * (is_through_an_index ? rel->tuples * share_through_an_index(root, rel, path, asked_first) : rows_of_the_table);
+
+		for (int question = 0; question < list_length(questions); question++)
+		{
+			Cost		once;
+			Cost		of_the_rows = rowbranch_cost_of_asking(&prices[question], rows, Max(1, rel->tuples),
+															  is_along(path, prices[question].first_key_column), path->parallel_workers > 0, &once);
+
+			path->total_cost += (once + of_the_rows / processes_sharing(path)) / times;
+		}
+	}
+}
+
+static void
+charge_for_going_back_to_pages(PlannerInfo *root, RelOptInfo *rel)
+{
+	foreach_ptr(Path, path, list_concat_copy(rel->pathlist, rel->partial_pathlist))
+	{
+		double		times = times_a_path_is_begun(root, path);
+		Cost		index_startup;
+		Cost		index_total;
+		Selectivity share;
+		double		correlation;
+		double		pages;
+
+		if (path->pathtype != T_IndexScan || times * rel->tuples * ((IndexPath *) path)->indexselectivity < FEWEST_ROWS_THAT_GO_BACK)
+			continue;
+		((IndexPath *) path)->indexinfo->amcostestimate(root, (IndexPath *) path, times, &index_startup, &index_total, &share, &correlation, &pages);
+		path->total_cost += rel->tuples * share * (1 - correlation * correlation) * ROWBRANCH_COST_OF_A_PAGE_SEEN_BEFORE / processes_sharing(path);
+	}
+}
+
+static void
+keep_the_cheapest_paths(RelOptInfo *rel)
+{
+	List	   *paths = rel->pathlist;
+	List	   *partial_paths = rel->partial_pathlist;
+
+	rel->pathlist = rel->partial_pathlist = NIL;
+	foreach_ptr(Path, path, paths)
+		add_path(rel, path);
+	foreach_ptr(Path, path, partial_paths)
+		add_partial_path(rel, path);
+}
+
+static List *
+questions_of_the_read(RelOptInfo *rel, List **asked_first)
+{
+	List	   *questions = NIL;
+
+	*asked_first = NIL;
+	foreach_node(RestrictInfo, clause, rel->baserestrictinfo)
+	{
+		FuncExpr   *call = NULL;
+		bool		is_told_by_the_sequence = clause->security_level == 0 && is_orclause(clause->clause);
+
+		if (find_the_read((Node *) clause->clause, &call))
+			questions = lappend(questions, call);
+		else if (!is_told_by_the_sequence && (clause->leakproof || clause->security_level == 0))
+			*asked_first = lappend(*asked_first, clause);
+	}
+	return questions;
+}
+
+static double
+times_a_path_is_begun(PlannerInfo *root, Path *path)
+{
+	double		times = 0;
+	int			outer = -1;
+
+	while (path->param_info != NULL && (outer = bms_next_member(path->param_info->ppi_req_outer, outer)) >= 0)
+	{
+		RelOptInfo *outer_rel = outer < root->simple_rel_array_size ? root->simple_rel_array[outer] : NULL;
+
+		if (outer_rel != NULL && (times == 0 || outer_rel->rows < times))
+			times = outer_rel->rows;
+	}
+	return Max(1, times);
+}
+
+static double
+processes_sharing(Path *path)
+{
+	double		of_the_leader = parallel_leader_participation ? 1.0 - 0.3 * path->parallel_workers : 0;
+
+	return path->parallel_workers == 0 ? 1 : path->parallel_workers + Max(0, of_the_leader);
+}
+
+static bool
+is_along(Path *path, AttrNumber key_column)
+{
+	IndexOptInfo *index = IsA(path, IndexPath) ? ((IndexPath *) path)->indexinfo : NULL;
+
+	return index != NULL && (index->indexkeys[0] == key_column || (index->unique && index->nkeycolumns > 1 && index->indexkeys[1] == key_column));
+}
+
+static void
+note_rows_asked_about(PlannerInfo *root, RelOptInfo *rel)
+{
+	List	   *asked_first;
+	List	   *of_the_read = questions_of_the_read(rel, &asked_first);
+	double		rows;
+
+	if (of_the_read == NIL)
+		return;
+	rows = rel->tuples * clauselist_selectivity(root, asked_first, rel->relid, JOIN_INNER, NULL);
+	foreach_ptr(Path, path, list_concat_copy(rel->pathlist, rel->partial_pathlist))
+	{
+		if (path->param_info == NULL && (IsA(path, IndexPath) || IsA(path, BitmapHeapPath)))
+			rows = Min(rows, rel->tuples * share_through_an_index(root, rel, path, asked_first));
+	}
+	(void) note_expected_calls((Node *) of_the_read, &rows);
+}
+
+static double
+share_through_an_index(PlannerInfo *root, RelOptInfo *rel, Path *path, List *asked_first)
+{
+	Path	   *of_the_index = IsA(path, BitmapHeapPath) ? ((BitmapHeapPath *) path)->bitmapqual : path;
+	List	   *told_by_the_index = NIL;
+	Cost		cost;
+	Selectivity share;
+
+	cost_bitmap_tree_node(of_the_index, &cost, &share);
+	gather_index_conditions(of_the_index, &told_by_the_index);
+	return share * clauselist_selectivity(root, list_difference_ptr(asked_first, told_by_the_index), rel->relid, JOIN_INNER, NULL);
+}
+
+static void
+gather_index_conditions(Path *path, List **conditions)
+{
+	if (IsA(path, IndexPath))
+	{
+		foreach_node(IndexClause, clause, ((IndexPath *) path)->indexclauses)
+			*conditions = lappend(*conditions, clause->rinfo);
+		return;
+	}
+	foreach_ptr(Path, part, IsA(path, BitmapAndPath) ? ((BitmapAndPath *) path)->bitmapquals : ((BitmapOrPath *) path)->bitmapquals)
+		gather_index_conditions(part, conditions);
+}
+
+static void
+wait_for_the_first_row(List *ordered_paths)
+{
+	foreach_ptr(Path, path, ordered_paths)
+	{
+		if (path->pathkeys != NIL)
+			path->startup_cost += (path->total_cost - path->startup_cost) / Max(1, path->rows);
+	}
+}
+
+static void
+sort_an_arm_without_rows(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *entry)
+{
+	List	   *orders = NIL;
+	List	   *made = NIL;
+	Path	   *cheapest = NULL;
+	Path	   *cheapest_shared = NULL;
+	Const	   *pin_seq = NULL;
+
+	if (get_rel_namespace(entry->relid) != get_namespace_oid("rowbranch_storage", true) || strncmp(get_rel_name(entry->relid), "layer_", strlen("layer_")) == 0)
+		return;
+	foreach_ptr(Path, path, rel->pathlist)
+	{
+		if (path->param_info != NULL)
+			continue;
+		if (path->pathkeys != NIL && !list_member_ptr(orders, path->pathkeys))
+			orders = lappend(orders, path->pathkeys);
+		if (cheapest == NULL || compare_path_costs(path, cheapest, TOTAL_COST) < 0)
+			cheapest = path;
+	}
+	foreach_ptr(Path, path, rel->partial_pathlist)
+	{
+		if (cheapest_shared == NULL || compare_path_costs(path, cheapest_shared, TOTAL_COST) < 0)
+			cheapest_shared = path;
+	}
+	if (orders == NIL || !died_after_walker((Node *) extract_actual_clauses(rel->baserestrictinfo, false), &pin_seq) ||
+		rowbranch_ends_with_a_record_after(entry->relid, DatumGetInt64(pin_seq->constvalue)))
+		return;
+	foreach_ptr(Path, path, rel->pathlist)
+	{
+		if (path->pathkeys != NIL)
+			path->startup_cost = path->total_cost;
+	}
+	foreach_ptr(List, order, orders)
+	{
+		double		rows;
+
+		made = lappend(made, create_sort_path(root, rel, cheapest, order, -1));
+		if (cheapest_shared == NULL)
+			continue;
+		rows = cheapest_shared->rows * cheapest_shared->parallel_workers;
+		made = lappend(made, create_gather_merge_path(root, rel, (Path *) create_sort_path(root, rel, cheapest_shared, order, -1), rel->reltarget, order, NULL, &rows));
+	}
+	foreach_ptr(Path, path, made)
+		add_path(rel, path);
+}
+
+static bool
+died_after_walker(Node *node, void *pin_seq)
+{
+	OpExpr	   *compared = (OpExpr *) node;
+
+	if (node == NULL)
+		return false;
+	if (IsA(node, OpExpr) && compared->opfuncid == F_INT8GT && IsA(linitial(compared->args), Var) && IsA(lsecond(compared->args), Const) &&
+		linitial_node(Var, compared->args)->varattno == RECORD_DIED_SEQ)
+	{
+		*(Const **) pin_seq = lsecond_node(Const, compared->args);
+		return true;
+	}
+	return expression_tree_walker(node, died_after_walker, pin_seq);
+}
+
+static void
+read_a_layer_in_the_order_of_its_key(PlannerInfo *root, RelOptInfo *rel)
+{
+	RestrictInfo *of_the_layer = NULL;
+	Oid			storage = get_namespace_oid("rowbranch_storage", true);
+	RangeTblEntry *entry = root->simple_rte_array[rel->relid];
+	const char *name;
+
+	if (!has_useful_pathkeys(root, rel) || get_rel_namespace(entry->relid) != storage)
+		return;
+	name = get_rel_name(entry->relid);
+	if (strncmp(name, "hist_", 5) == 0)
+		return;
+	foreach_node(RestrictInfo, clause, rel->baserestrictinfo)
+	{
+		OpExpr	   *compared = (OpExpr *) clause->clause;
+
+		if (clause->security_level == 0 && IsA(compared, OpExpr) && compared->opno == Int4EqualOperator && IsA(linitial(compared->args), Var) &&
+			IsA(lsecond(compared->args), Const) && strcmp(get_attname(entry->relid, ((Var *) linitial(compared->args))->varattno, false), "rb_layer") == 0)
+			of_the_layer = clause;
+	}
+	if (of_the_layer == NULL)
+		return;
+	foreach_node(IndexOptInfo, index, rel->indexlist)
+	{
+		IndexOptInfo behind_the_layer;
+		List	   *made = NIL;
+		List	   *with_every_condition;
+
+		if (index->sortopfamily == NULL || index->nkeycolumns < 2 || index->indexkeys[0] != ((Var *) linitial(((OpExpr *) of_the_layer->clause)->args))->varattno ||
+			(index->indpred != NIL && !index->predOK))
+			continue;
+		with_every_condition = paths_through_only(root, rel, index);
+		memcpy(&behind_the_layer, index, sizeof(IndexOptInfo));
+		behind_the_layer.nkeycolumns--;
+		behind_the_layer.ncolumns--;
+		behind_the_layer.indexkeys++;
+		behind_the_layer.indexcollations++;
+		behind_the_layer.opfamily++;
+		behind_the_layer.opcintype++;
+		behind_the_layer.sortopfamily++;
+		behind_the_layer.reverse_sort++;
+		behind_the_layer.nulls_first++;
+		behind_the_layer.indextlist = list_copy_tail(index->indextlist, 1);
+		for (int way = 0; way < 2; way++)
+		{
+			ScanDirection direction = way == 0 ? ForwardScanDirection : BackwardScanDirection;
+			List	   *order = truncate_useless_pathkeys(root, rel, build_index_pathkeys(root, &behind_the_layer, direction));
+			IndexClause *clause = makeNode(IndexClause);
+
+			if (order == NIL)
+				continue;
+			foreach_ptr(Path, path, with_every_condition)
+			{
+				IndexPath  *known = (IndexPath *) path;
+				IndexPath  *ordered;
+
+				if (!IsA(path, IndexPath) || known->indexclauses == NIL || path->pathkeys != NIL || path->param_info != NULL)
+					continue;
+				ordered = makeNode(IndexPath);
+				memcpy(ordered, known, sizeof(IndexPath));
+				ordered->indexinfo = index;
+				ordered->path.parent = rel;
+				ordered->indexscandir = direction;
+				ordered->path.pathkeys = order;
+				made = lappend(made, ordered);
+			}
+			clause->rinfo = of_the_layer;
+			clause->indexquals = list_make1(of_the_layer);
+			clause->indexcol = 0;
+			made = lappend(made, create_index_path(root, index, list_make1(clause), NIL, NIL, order, direction, false, NULL, 1.0, false));
+		}
+		foreach_ptr(Path, path, made)
+			add_path(rel, path);
+	}
+}
+
+static List *
+paths_through_only(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *index)
+{
+	RelOptInfo	alone;
+	IndexOptInfo only_in_order;
+
+	memcpy(&alone, rel, sizeof(RelOptInfo));
+	memcpy(&only_in_order, index, sizeof(IndexOptInfo));
+	only_in_order.rel = &alone;
+	only_in_order.amhasgetbitmap = false;
+	alone.indexlist = list_make1(&only_in_order);
+	alone.pathlist = NIL;
+	alone.partial_pathlist = NIL;
+	alone.joininfo = NIL;
+	alone.has_eclass_joins = false;
+	alone.consider_parallel = false;
+	create_index_paths(root, &alone);
+	return alone.pathlist;
+}
+
+static void
+give_the_read_its_function(Query *arm)
+{
+	Node	   *conditions = arm->jointree == NULL ? NULL : arm->jointree->quals;
+	Oid			any_arguments[1] = {InvalidOid};
+
+	if (conditions == NULL)
+		return;
+	foreach_ptr(FuncExpr, call, is_andclause(conditions) ? ((BoolExpr *) conditions)->args : list_make1(conditions))
+	{
+		if (!IsA(call, FuncExpr) || get_func_namespace(call->funcid) != get_namespace_oid("rowbranch", false) ||
+			strcmp(get_func_name(call->funcid), "ask_if_inherited") != 0)
+			continue;
+		call->funcid = LookupFuncName(list_make2(makeString("rowbranch"), makeString("is_inherited")), -1, any_arguments, false);
+		call->args = lcons(makeNullConst(INTERNALOID, -1, InvalidOid), call->args);
+	}
+}
+
+static void
+expect_calls(Plan *node, double times, double share, int processes)
+{
+	double		share_below = share;
+
+	if (node == NULL)
+		return;
+	check_stack_depth();
+	switch (nodeTag(node))
+	{
+		case T_SeqScan:
+		case T_IndexScan:
+		case T_IndexOnlyScan:
+		case T_BitmapHeapScan:
+		case T_TidScan:
+		case T_TidRangeScan:
+		case T_SampleScan:
+			{
+				double		calls = rows_asked_about((Scan *) node, processes) * times * share;
+
+				(void) note_expected_calls((Node *) node->qual, &calls);
+				return;
+			}
+		case T_Append:
+			expect_calls_of_each(((Append *) node)->appendplans, times, share, processes);
+			return;
+		case T_MergeAppend:
+			expect_calls_of_each(((MergeAppend *) node)->mergeplans, times, share, processes);
+			return;
+		case T_SubqueryScan:
+			expect_calls(((SubqueryScan *) node)->subplan, times, share, processes);
+			return;
+		case T_CustomScan:
+			expect_calls_of_each(((CustomScan *) node)->custom_plans, times, share, processes);
+			return;
+		case T_NestLoop:
+			expect_calls(outerPlan(node), times, share, processes);
+			expect_calls(innerPlan(node), -fabs(times) * Max(1, outerPlan(node)->plan_rows * share), 1, processes);
+			return;
+		case T_Gather:
+			processes = ((Gather *) node)->num_workers + 1;
+			break;
+		case T_GatherMerge:
+			processes = ((GatherMerge *) node)->num_workers + 1;
+			break;
+		case T_Limit:
+			share_below = share * Min(1, node->plan_rows / Max(1, outerPlan(node)->plan_rows));
+			break;
+		case T_Sort:
+		case T_Agg:
+		case T_Hash:
+		case T_Material:
+		case T_WindowAgg:
+			share_below = 1;
+			break;
+		default:
+			break;
+	}
+	expect_calls(outerPlan(node), times, share_below, processes);
+	expect_calls(innerPlan(node), times, share_below, processes);
+}
+
+static void
+expect_calls_of_each(List *nodes, double times, double share, int processes)
+{
+	foreach_ptr(Plan, node, nodes)
+		expect_calls(node, times, share, processes);
+}
+
+static double
+rows_asked_about(Scan *scan, int processes)
+{
+	FuncExpr   *call = NULL;
+	Const	   *asked_about;
+
+	if (!find_the_read((Node *) scan->plan.qual, &call))
+		return 0;
+	asked_about = lsecond_node(Const, call->args);
+	if (asked_about->constisnull || (!IsA(scan, SeqScan) && !scan->plan.parallel_aware && !bms_is_empty(scan->plan.allParam)))
+		return 2 * scan->plan.plan_rows;
+	return DatumGetFloat8(asked_about->constvalue) / (scan->plan.parallel_aware ? processes : 1);
+}
+
+static bool
+find_the_read(Node *node, void *call)
+{
+	if (node == NULL)
+		return false;
+	if (is_the_read(node))
+	{
+		*(FuncExpr **) call = (FuncExpr *) node;
+		return true;
+	}
+	return expression_tree_walker(node, find_the_read, call);
+}
+
+static bool
+is_the_read(Node *node)
+{
+	return IsA(node, FuncExpr) && list_length(((FuncExpr *) node)->args) > 1 && IsA(linitial(((FuncExpr *) node)->args), Const) &&
+		linitial_node(Const, ((FuncExpr *) node)->args)->consttype == INTERNALOID;
+}
+
+static bool
+note_expected_calls(Node *node, void *calls)
+{
+	if (node == NULL)
+		return false;
+	if (is_the_read(node))
+		lsecond(((FuncExpr *) node)->args) = makeConst(FLOAT8OID, -1, InvalidOid, sizeof(float8), Float8GetDatum(rint(*(double *) calls)), false, FLOAT8PASSBYVAL);
+	return expression_tree_walker(node, note_expected_calls, calls);
+}
+
+static void
+put_conditions_of_the_branch_first(RangeTblEntry *branch_read)
+{
+	branch_read->securityQuals = lcons(makeBoolConst(true, false), branch_read->securityQuals);
+}
+
 static PlannedStmt *
 route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params)
 {
@@ -871,6 +1508,12 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 		plan = previous_planner_hook(parse, query_string, cursor_options, bound_params);
 	else
 		plan = standard_planner(parse, query_string, cursor_options, bound_params);
+	if (is_on_branch())
+	{
+		expect_calls(plan->planTree, 1, 1, 1);
+		foreach(cell, plan->subplans)
+			expect_calls(lfirst(cell), 1, 1, 1);
+	}
 	if (is_rule_statement_of_key_action)
 		refuse_rule_statement_on_enabled_table(plan);
 	add_arbiters(plan, plan->planTree);
@@ -1605,7 +2248,7 @@ claim_what_the_policies_leave_to_the_statement(Query *claimed_rows, RangeTblEntr
 		return;
 	ChangeVarNodes((Node *) conditions, write->resultRelation, 1, 0);
 	inherited->securityQuals = conditions;
-	keep_leaky_conditions_above(inherited);
+	put_conditions_of_the_branch_first(inherited);
 	claimed_rows->hasSubLinks |= write->hasSubLinks;
 	query_tree_walker(claimed_rows, raise_cte_levels_walker, &levels, QTW_EXAMINE_RTES_BEFORE);
 }
@@ -1772,8 +2415,7 @@ claim_what_the_statement_reaches(Query *claimed_rows, RangeTblEntry *inherited, 
 
 	claimed_rows->rtable = copyObject(write->rtable);
 	inherited->securityQuals = copyObject(target->securityQuals);
-	if (inherited->securityQuals != NIL)
-		keep_leaky_conditions_above(inherited);
+	put_conditions_of_the_branch_first(inherited);
 	list_nth_cell(claimed_rows->rtable, target_index - 1)->ptr_value = inherited;
 	claimed_rows->rteperminfos = copyObject(write->rteperminfos);
 	claimed_rows->jointree = copyObject(reach_of(write)->jointree);
@@ -2343,7 +2985,7 @@ move_rows_to_new_keys(Query *write, Relation table, Query *put, RouteContext *co
 	target = rt_fetch(target_index, write->rtable);
 	target->eref = makeAlias(tells_places ? MOVED_MARK_WITH_PLACES : MOVED_MARK, target->eref->colnames);
 	ChangeVarNodes(own_rows, put->resultRelation, target_index, 0);
-	write->jointree->quals = make_and_qual(write->jointree->quals, own_rows);
+	put_own_rows_first(target, own_rows);
 	write->returningList = values_at_the_new_key(write->targetList, table, target_index);
 	generated_of_the_key = generated_columns_of(table, RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_PRIMARY_KEY));
 	if (generated_of_the_key != NULL)
@@ -2723,7 +3365,7 @@ route_actions(Query *merge, Query *layer_write, RouteContext *context)
 
 	ChangeVarNodes(own_rows, layer_write->resultRelation, target_index, 0);
 	keep_policies_to_their_actions(merge);
-	merge->mergeJoinCondition = make_and_qual(merge->mergeJoinCondition, copyObject(own_rows));
+	put_own_rows_first(rt_fetch(target_index, merge->rtable), own_rows);
 	foreach_node(MergeAction, action, merge->mergeActionList)
 	{
 		commands |= 1 << action->commandType;
@@ -3100,7 +3742,13 @@ keep_to_own_rows(Query *write, Query *layer_write)
 	Node	   *own_rows = (Node *) lsecond_node(TargetEntry, layer_write->returningList)->expr;
 
 	ChangeVarNodes(own_rows, layer_write->resultRelation, write->resultRelation, 0);
-	write->jointree->quals = make_and_qual(write->jointree->quals, own_rows);
+	put_own_rows_first(rt_fetch(write->resultRelation, write->rtable), own_rows);
+}
+
+static void
+put_own_rows_first(RangeTblEntry *target, Node *own_rows)
+{
+	target->securityQuals = lcons(copyObject(own_rows), target->securityQuals);
 }
 
 static void
@@ -3526,7 +4174,6 @@ static void
 route_reference(Query *query, RangeTblEntry *reference, RouteContext *context)
 {
 	Query	   *read = template_of(reference->relid, BRANCH_READ);
-	bool		is_closed = is_closed_to_the_user(query, reference);
 
 	if (list_length(read->targetList) != column_count_of(reference->relid))
 		ereport(ERROR,
@@ -3544,8 +4191,7 @@ route_reference(Query *query, RangeTblEntry *reference, RouteContext *context)
 	reference->perminfoindex = 0;
 	reference->inh = false;
 	reference->security_barrier = false;
-	if (reference->securityQuals != NIL || is_closed)
-		keep_leaky_conditions_above(reference);
+	put_conditions_of_the_branch_first(reference);
 	context->routed_reads = lappend(context->routed_reads, read);
 }
 
@@ -3722,10 +4368,11 @@ build_template(Oid table_oid, TemplateKind kind, int64 *built_for_pin)
 	*built_for_pin = DatumGetInt64(OidFunctionCall1(pin_sql, branch));
 	rewritten = pg_analyze_and_rewrite_fixedparams(linitial_node(RawStmt, pg_parse_query(template_text)),
 												   template_text, NULL, 0, NULL);
+	(void) own_text_walker(linitial(rewritten), built_for_pin);
 	AtEOXact_GUC(true, settings_level);
 	PopActiveSnapshot();
 	SetUserIdAndSecContext(caller, caller_security_context);
-	(void) own_text_walker(linitial(rewritten), built_for_pin);
+	(void) open_unions_walker(linitial(rewritten), NULL);
 	return linitial_node(Query, rewritten);
 }
 
@@ -3784,6 +4431,7 @@ own_text_walker(Node *node, void *context)
 		ListCell   *cell;
 
 		text->hasRowSecurity = false;
+		give_the_read_its_function(text);
 		foreach(cell, text->rteperminfos)
 		{
 			RTEPermissionInfo *permission = lfirst_node(RTEPermissionInfo, cell);
@@ -3807,16 +4455,6 @@ rowbranch_owner_of_relation(Oid relation_oid)
 	owner = ((Form_pg_class) GETSTRUCT(class_tuple))->relowner;
 	ReleaseSysCache(class_tuple);
 	return owner;
-}
-
-static void
-keep_leaky_conditions_above(RangeTblEntry *branch_read)
-{
-	ListCell   *cell;
-
-	branch_read->security_barrier = true;
-	foreach(cell, branch_read->subquery->rtable)
-		lfirst_node(RangeTblEntry, cell)->security_barrier = true;
 }
 
 static bool
@@ -4209,35 +4847,6 @@ rowbranch_is_layer(Oid relation_oid)
 		return false;
 	relation_name = get_rel_name(relation_oid);
 	return relation_name != NULL && strncmp(relation_name, "layer_", strlen("layer_")) == 0;
-}
-
-static void
-plan_every_row_as_inherited(PlannerInfo *root, RelOptInfo *rel, Index range_table_index, RangeTblEntry *reference)
-{
-	ListCell   *cell;
-
-	if (previous_set_rel_pathlist_hook)
-		previous_set_rel_pathlist_hook(root, rel, range_table_index, reference);
-	if (reference->rtekind != RTE_RELATION || !is_searched_for_absence(root, rel) ||
-		get_rel_namespace(reference->relid) != get_namespace_oid("rowbranch_storage", true))
-		return;
-	foreach(cell, rel->joininfo)
-		lfirst_node(RestrictInfo, cell)->outer_selec = 0;
-}
-
-static bool
-is_searched_for_absence(PlannerInfo *root, RelOptInfo *rel)
-{
-	ListCell   *cell;
-
-	foreach(cell, root->join_info_list)
-	{
-		SpecialJoinInfo *join = lfirst_node(SpecialJoinInfo, cell);
-
-		if (join->jointype == JOIN_ANTI && bms_is_subset(rel->relids, join->syn_righthand))
-			return true;
-	}
-	return false;
 }
 
 static void
@@ -5507,6 +6116,7 @@ run_claim(ModifyTableState *claim, EState *estate, CommandId claim_command)
 	rowbranch_statement.writes = write_of_the_statement;
 	estate->es_snapshot->curcid = statement_command;
 	estate->es_output_cid = statement_command;
+	rowbranch_copies_made++;
 	MemoryContextSwitchTo(caller_context);
 }
 

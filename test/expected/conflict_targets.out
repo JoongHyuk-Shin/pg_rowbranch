@@ -482,7 +482,7 @@ DECLARE
     scans integer := 0;
 BEGIN
     FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || stated LOOP
-        scans := scans + (line ~ 'Scan.* on layer_')::integer;
+        scans := scans + (line ~ 'Scan.* on layer_[0-9]+( |$)|rowbranch\.is_inherited\(.*\.layer_')::integer;
     END LOOP;
     RETURN scans;
 END

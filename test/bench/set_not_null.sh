@@ -59,12 +59,6 @@ echo "rows of the table=$(psql -X -q -At -d rowbranch_nn -c 'select count(*) fro
 both_columns rowbranch_nn_plain "database without the extension"
 both_columns rowbranch_nn "extension, branches=0"
 both_columns rowbranch_nn "extension, $(with_branches rowbranch_nn 1)"
-echo "the search one branch costs, as the gate runs it for the backfilled column:"
-psql -X -q -At -v ON_ERROR_STOP=1 -d rowbranch_nn <<SQL
-select format('explain (analyze, costs off, timing off) select exists (select 1 from (%s) at_the_pin where at_the_pin.backfilled is null)',
-              rowbranch.as_of_sql('held', (select pin from rowbranch.branch_list order by name limit 1)))
-\gexec
-SQL
 both_columns rowbranch_nn "extension, $(with_branches rowbranch_nn 10)"
 both_columns rowbranch_nn "extension, $(with_branches rowbranch_nn 100)"
 both_columns rowbranch_nn_plain "database without the extension, again"

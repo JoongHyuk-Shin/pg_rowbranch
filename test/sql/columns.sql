@@ -792,7 +792,7 @@ SELECT rowbranch.drop_branch('reader');
 ALTER TABLE indexed ALTER COLUMN w TYPE bigint;
 SELECT count(*) FROM copies WHERE of_table = 'indexed'::regclass;
 
-\echo == a copy beside the history leaves out the records of absent rows, unless it is on a later column of the key
+\echo == a copy beside the history leaves out the records of absent rows
 CREATE TABLE member (org integer, person integer, joined integer, PRIMARY KEY (org, person) INCLUDE (joined));
 CREATE INDEX member_joined ON member (joined);
 CREATE INDEX member_joined_person ON member (joined) INCLUDE (person);

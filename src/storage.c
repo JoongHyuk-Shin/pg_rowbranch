@@ -160,9 +160,8 @@ static void start_the_next_transaction(MemoryContext of_the_portal);
 static bool is_written_by_the_statement(HeapTuple row);
 static void drop_concurrently(Oid copy_oid);
 static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool for_writes, bool concurrently);
-static bool has_a_later_column_of_the_key(Relation table, Relation index);
 static bool add_layers_left_out(List **conditions, Oid layer_oid, Oid index_oid);
-static Node *condition_of_versions(Oid history_oid, bool leaves_absences_out, bool for_writes, Node *condition_of_the_index);
+static Node *condition_of_versions(Oid history_oid, bool for_writes, Node *condition_of_the_index);
 static bool every_version_has_a_key(Oid history_oid, Oid index_oid);
 static void index_versions_with_a_key(IndexStmt *copy, Oid history_oid);
 static IndexStmt *index_of_layers_left_out(IndexStmt *copy);
@@ -1358,7 +1357,6 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	bool		is_deferrable;
 	bool		has_layers_left_out = false;
 	bool		has_every_key;
-	bool		leaves_absences_out;
 	IndexStmt  *of_the_rest = NULL;
 
 	if (table == NULL)
@@ -1380,7 +1378,6 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	has_every_key = !for_writes || every_version_has_a_key(beside_oid, index_oid);
 	concurrently = concurrently && has_every_key;
 	copy = generateClonedIndexStmt(NULL, index_of_the_table, places_beside(table, index_of_the_table, beside_oid), NULL);
-	leaves_absences_out = get_attnum(beside_oid, "rb_absent") != InvalidAttrNumber && (for_writes || !has_a_later_column_of_the_key(table, index_of_the_table));
 	table_close(table, NoLock);
 	copy->idxname = named;
 	copy->concurrent = concurrently;
@@ -1398,7 +1395,7 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	{
 		copy->unique = false;
 		copy->nulls_not_distinct = false;
-		copy->whereClause = condition_of_versions(beside_oid, leaves_absences_out, for_writes, copy->whereClause);
+		copy->whereClause = condition_of_versions(beside_oid, for_writes, copy->whereClause);
 	}
 	copy->iswithoutoverlaps = false;
 	copy->primary = false;
@@ -1449,9 +1446,9 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 }
 
 static Node *
-condition_of_versions(Oid history_oid, bool leaves_absences_out, bool for_writes, Node *condition_of_the_index)
+condition_of_versions(Oid history_oid, bool for_writes, Node *condition_of_the_index)
 {
-	const char *marks[] = {leaves_absences_out ? "rb_absent" : NULL, for_writes ? "rb_dead" : NULL};
+	const char *marks[] = {"rb_absent", for_writes ? "rb_dead" : NULL};
 	List	   *conditions = NIL;
 
 	for (int nth = 0; nth < lengthof(marks); nth++)
@@ -1507,25 +1504,6 @@ index_versions_with_a_key(IndexStmt *copy, Oid history_oid)
 
 	rowbranch_index_the_versions(history_oid, copy_oid);
 	CreateComments(copy_oid, RelationRelationId, 0, some_versions_have_no_key);
-}
-
-static bool
-has_a_later_column_of_the_key(Relation table, Relation index)
-{
-	Oid			key_oid = RelationGetPrimaryKeyIndex(table, true);
-	Relation	key;
-	bool		is_found = false;
-
-	if (!OidIsValid(key_oid))
-		return false;
-	key = index_open(key_oid, AccessShareLock);
-	for (int of_the_key = 1; of_the_key < IndexRelationGetNumberOfKeyAttributes(key); of_the_key++)
-	{
-		for (int place = 0; place < IndexRelationGetNumberOfKeyAttributes(index); place++)
-			is_found |= index->rd_index->indkey.values[place] == key->rd_index->indkey.values[of_the_key];
-	}
-	index_close(key, NoLock);
-	return is_found;
 }
 
 static bool

@@ -1737,8 +1737,8 @@ SELECT count(*) FROM copies WHERE of_table = 'indexed'::regclass;
      9
 (1 row)
 
-\echo == a copy beside the history leaves out the records of absent rows, unless it is on a later column of the key
-== a copy beside the history leaves out the records of absent rows, unless it is on a later column of the key
+\echo == a copy beside the history leaves out the records of absent rows
+== a copy beside the history leaves out the records of absent rows
 CREATE TABLE member (org integer, person integer, joined integer, PRIMARY KEY (org, person) INCLUDE (joined));
 CREATE INDEX member_joined ON member (joined);
 CREATE INDEX member_joined_person ON member (joined) INCLUDE (person);
@@ -1757,11 +1757,11 @@ SELECT made_as FROM copies WHERE of_table = 'member'::regclass AND made_as LIKE 
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (joined) INCLUDE (person) WHERE (NOT rb_absent)
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (joined) WHERE (NOT rb_absent)
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (org, joined) WHERE (NOT rb_absent)
- CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (person)
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (person) WHERE (NOT rb_absent)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, joined) INCLUDE (person) WHERE (NOT rb_absent)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, joined) WHERE (NOT rb_absent)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, org, joined) WHERE (NOT rb_absent)
- CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, person)
+ CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, person) WHERE (NOT rb_absent)
 (8 rows)
 
 SELECT rowbranch.create_branch('joins');

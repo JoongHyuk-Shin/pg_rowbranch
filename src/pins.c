@@ -77,6 +77,7 @@ request_shared_memory(void)
 	if (previous_shmem_request_hook)
 		previous_shmem_request_hook();
 	RequestAddinShmemSpace(MAXALIGN(sizeof(RowbranchShared)));
+	rowbranch_request_shared_sets();
 }
 
 static void
@@ -87,6 +88,7 @@ attach_shared_memory(void)
 
 	if (previous_shmem_startup_hook)
 		previous_shmem_startup_hook();
+	rowbranch_attach_shared_sets();
 	shared_state = ShmemInitStruct("pg_rowbranch", sizeof(RowbranchShared), &found);
 	if (found)
 		return;

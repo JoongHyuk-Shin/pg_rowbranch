@@ -33,7 +33,7 @@ GRANT SELECT ON private_functions, not_refused TO regress_rb_guard;
 SELECT count(*) FROM private_functions;
  count 
 -------
-    62
+    63
 (1 row)
 
 BEGIN;
@@ -146,6 +146,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('add_system_triggers',         'extension body only'),
   ('alter_as_the_owner',          'extension body only'),
   ('as_bound_role',               'extension body only'),
+  ('ask_if_inherited',            'open to every role'),
   ('bind_role',                   'documented call'),
   ('bind_to_table',               'extension body only'),
   ('bound_role_in',               'open to every role'),
@@ -192,6 +193,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('has_rows_died_after',         'extension body only'),
   ('has_rows_of',                 'extension body only'),
   ('has_run_an_action',           'extension body only'),
+  ('hidden_keys_read',            'extension body only'),
   ('history',                     'documented call'),
   ('hold',                        'extension body only'),
   ('hold_if_free',                'extension body only'),
@@ -204,6 +206,8 @@ SELECT listed.proname, listed.args, kind.kind
   ('is_fired_by_a_key_move',      'open to every role'),
   ('is_given_to_names_by',        'extension body only'),
   ('is_given_values_by_the_statement', 'extension body only'),
+  ('is_inherited',                'open to every role'),
+  ('is_inherited_support',        'open to every role'),
   ('is_kept_by_known_code',       'extension body only'),
   ('is_policed',                  'open to every role'),
   ('is_row_of_image',             'open to every role'),
@@ -273,149 +277,168 @@ SELECT listed.proname, listed.args, kind.kind
   ('was_a_child_of_the_row',      'open to every role')
   ) AS kind(proname, kind) ON kind.proname = listed.proname
  ORDER BY listed.proname, listed.args;
-               proname               |                                                                        args                                                                        |         kind          
--------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------
- add_layer_trigger                   | layer regclass, definition text, held_by oid                                                                                                       | extension body only
- add_system_triggers                 | tbl regclass, history_name text, history_key_name text, beside regclass[]                                                                          | extension body only
- alter_as_the_owner                  | beside regclass, change text                                                                                                                       | extension body only
- as_bound_role                       | role oid                                                                                                                                           | extension body only
- bind_role                           | role regrole, branch text                                                                                                                          | documented call
- bind_to_table                       | beside regclass, tbl regclass                                                                                                                      | extension body only
- bound_role_in                       | cstring                                                                                                                                            | open to every role
- bound_role_out                      | rowbranch.bound_role                                                                                                                               | open to every role
- bound_roles                         |                                                                                                                                                    | documented call
- branches                            |                                                                                                                                                    | documented call
- change_layer_trigger                | layer regclass, layer_trigger oid, named name, is_deferred boolean, arguments bytea                                                                | extension body only
- changed_columns_noted               | internal                                                                                                                                           | open to every role
- check_is_copied                     | held_by oid, layer_check oid                                                                                                                       | extension body only
- conflicts                           | branch text                                                                                                                                        | documented call
- conflicts_from                      | branch text                                                                                                                                        | documented call
- copy_check                          | held_by oid, layer regclass                                                                                                                        | extension body only
- copy_generation_expression          | tbl regclass, table_attnum integer, beside regclass, fixed integer                                                                                 | extension body only
- copy_index                          | of_the_table regclass, beside regclass, named name, unique_among_live_rows boolean, excludes_by name, for_writes boolean                           | extension body only
- copy_missing_value                  | tbl regclass, table_attnum integer, beside regclass, beside_attnum integer                                                                         | extension body only
- copy_rows                           | layer regclass, rows_kept tid[], newer_layer integer, caller oid, path text                                                                        | extension body only
- create_branch                       | branch text, source text                                                                                                                           | documented call
- create_tag                          | tag text                                                                                                                                           | documented call
- decided_from                        | branch text                                                                                                                                        | documented call
- delete_rows_of                      | beside regclass, layer_id integer, but_those_that_died_now boolean                                                                                 | extension body only
- delete_versions_not_read            |                                                                                                                                                    | extension body only
- diff                                | branch text                                                                                                                                        | documented call
- disable                             | tbl regclass                                                                                                                                       | owns the argument
- drop_beside                         | layer regclass, history regclass, layer_history regclass                                                                                           | extension body only
- drop_branch                         | branch text                                                                                                                                        | documented call
- drop_copy                           | tbl regclass, copy regclass                                                                                                                        | extension body only
- drop_layer_trigger                  | layer regclass, layer_trigger oid                                                                                                                  | extension body only
- drop_tag                            | tag text                                                                                                                                           | documented call
- drop_view_of_a_branch               | layer_id integer                                                                                                                                   | extension body only
- enable                              | tbl regclass                                                                                                                                       | owns the argument
- enabled_tables                      |                                                                                                                                                    | extension body only
- expressions_are_copied              | of_table pg_node_tree, of_history pg_node_tree, of_layer pg_node_tree, of_layer_history pg_node_tree                                               | extension body only
- fires_triggers                      |                                                                                                                                                    | open to every role
- forget_bindings                     |                                                                                                                                                    | trigger
- forget_plans                        | layer_relation regclass                                                                                                                            | extension body only
- generation_expression_is_copied     | tbl regclass, table_attnum integer, beside regclass, fixed integer                                                                                 | extension body only
- give_from                           | branch text, leaves_some_out boolean                                                                                                               | extension body only
- goes_by_name                        | role rowbranch.bound_role                                                                                                                          | extension body only
- has_a_key                           | version record                                                                                                                                     | open to every role
- has_another_owner                   | beside regclass, tbl regclass                                                                                                                      | extension body only
- has_column_made_from_tableoid       | tbl regclass                                                                                                                                       | extension body only
- has_left_its_source                 | layer regclass, layer_number integer, VARIADIC key "any"                                                                                           | open to every role
- has_pending_trigger_events          | relation regclass                                                                                                                                  | extension body only
- has_rows_died_after                 | history regclass, layer_id integer, seq bigint, xid xid8, snapshot pg_snapshot                                                                     | extension body only
- has_rows_of                         | layer regclass, layer_id integer                                                                                                                   | extension body only
- has_run_an_action                   |                                                                                                                                                    | extension body only
- history                             | tbl regclass, pk jsonb                                                                                                                             | documented call
- hold                                | relation regclass, to_write boolean                                                                                                                | extension body only
- hold_if_free                        | tbl regclass, layer regclass                                                                                                                       | extension body only
- hold_to_follow                      | layer regclass                                                                                                                                     | extension body only
- image_of                            | record                                                                                                                                             | extension body only
- is_an_index_made_now                | index regclass                                                                                                                                     | extension body only
- is_cast_on_assignment               | from_type oid, to_type oid                                                                                                                         | extension body only
- is_compared_by_names                | compared_type oid                                                                                                                                  | extension body only
- is_fired                            | followed oid                                                                                                                                       | open to every role
- is_fired_by_a_key_move              | followed oid                                                                                                                                       | open to every role
- is_given_to_names_by                | operand_type oid, operator oid                                                                                                                     | extension body only
- is_given_values_by_the_statement    | column_name name                                                                                                                                   | extension body only
- is_kept_by_known_code               | held_by regclass                                                                                                                                   | extension body only
- is_policed                          | tbl oid, checked_role oid                                                                                                                          | open to every role
- is_row_of_image                     | image rowbranch.row_image, row_now record, columns_left_out text[]                                                                                 | open to every role
- is_row_shown                        | row_now record, shown jsonb, columns_left_out text[]                                                                                               | open to every role
- is_to_be_asked_about                | tbl regclass                                                                                                                                       | extension body only
- keep_in_step                        |                                                                                                                                                    | trigger
- keep_in_step_ahead_of_a_branch      |                                                                                                                                                    | extension body only
- keep_rewrites_from_branches         |                                                                                                                                                    | trigger
- keep_rows                           | running_role oid, statement text, path text, past_policies boolean, past_rights boolean, read_only boolean                                         | extension body only
- kept_key                            | tbl regclass, kept anyelement, given anyelement                                                                                                    | open to every role
- key_is_in_the_way                   | layer regclass, given record, key_is_the_target boolean                                                                                            | open to every role
- key_under_fixed_settings            | record                                                                                                                                             | open to every role
- keys_broken                         | OUT held oid, OUT lacks_its_parent boolean, OUT is_restricted boolean, OUT children text                                                           | extension body only
- leave_applied_row_out               |                                                                                                                                                    | trigger
- leave_layer_behind                  | branch text, layer integer, newer_layer integer                                                                                                    | extension body only
- look_at_columns                     | relation regclass, fixed integer, OUT columns bigint, OUT not_null bigint, OUT generated boolean                                                   | extension body only
- make_view_of_a_branch               | layer_id integer                                                                                                                                   | extension body only
- merge                               | branch text                                                                                                                                        | documented call
- merge_from                          | branch text                                                                                                                                        | documented call
- merge_rules                         |                                                                                                                                                    | documented call
- method_that_excludes                | operators oid[], classes oidvector, access_method oid                                                                                              | extension body only
- next_layer                          |                                                                                                                                                    | extension body only
- note_a_partition_taken_off          |                                                                                                                                                    | trigger
- note_changed_columns                | internal, record, record                                                                                                                           | open to every role
- note_rows_not_written               | due bigint, written bigint                                                                                                                         | open to every role
- note_rows_without_history           |                                                                                                                                                    | extension body only
- passes_the_policies                 | layer regclass, place tid, nth_check integer                                                                                                       | open to every role
- pin_reserve                         |                                                                                                                                                    | extension body only
- pin_state                           | OUT newest_pin_seq bigint, OUT pins_being_taken integer                                                                                            | open to every role
- prune                               |                                                                                                                                                    | documented call
- prune                               | tbl regclass                                                                                                                                       | documented call
- raise_check_of_view                 | view_name text                                                                                                                                     | open to every role
- reads_every_row                     | tbl regclass                                                                                                                                       | open to every role
- record_history                      |                                                                                                                                                    | trigger
- record_truncate                     |                                                                                                                                                    | trigger
- refuse_a_written_image              | cstring                                                                                                                                            | open to every role
- refuse_code_without_a_path_of       | tbl oid                                                                                                                                            | open to every role
- refuse_left_behind                  | branch text                                                                                                                                        | reads the branch list
- refuse_rows_newer_than_the_snapshot | branch text, layer_id integer                                                                                                                      | extension body only
- refuse_rows_under_a_lock            | layer integer                                                                                                                                      | extension body only
- relay_before                        |                                                                                                                                                    | trigger
- relay_moved_key                     |                                                                                                                                                    | trigger
- relay_row                           |                                                                                                                                                    | trigger
- relay_to_transition_tables          |                                                                                                                                                    | trigger
- resolve                             | branch text, keep text                                                                                                                             | documented call
- resolve                             | branch text, tbl regclass, pk jsonb, keep text                                                                                                     | documented call
- resolve                             | branch text, tbl regclass, pk jsonb, keep text, session_row jsonb, branch_row jsonb                                                                | documented call
- role_of                             | role rowbranch.bound_role                                                                                                                          | extension body only
- row_as_listed                       | record                                                                                                                                             | open to every role
- row_as_seen                         | record                                                                                                                                             | open to every role
- rows_as                             | running_role oid, statement text, path text, read_only boolean, checks_keys_later boolean, past_policies boolean, past_rights boolean, way_on text | extension body only
- rows_holding                        | shape anyelement, held_by oid, stored_in oid[], layers integer[], VARIADIC given "any"                                                             | open to every role
- same_key                            | anyelement, anyelement                                                                                                                             | open to every role
- same_key_support                    | internal                                                                                                                                           | open to every role
- same_value                          | anyelement, anyelement                                                                                                                             | open to every role
- same_value_support                  | internal                                                                                                                                           | open to every role
- same_values                         | record, record                                                                                                                                     | open to every role
- session_branch                      |                                                                                                                                                    | extension body only
- set_merge_rule                      | tbl regclass, column_name name, rule text                                                                                                          | owns the argument
- snapshot_is_outdated                |                                                                                                                                                    | extension body only
- table_is_held                       | tbl regclass                                                                                                                                       | extension body only
- tags                                |                                                                                                                                                    | documented call
- take_pin                            |                                                                                                                                                    | extension body only
- take_pin_of_a_tag                   | OUT pin bigint, OUT tables_enabled oid[]                                                                                                           | extension body only
- unbind_from_table                   | beside regclass                                                                                                                                    | extension body only
- unbind_role                         | role regrole                                                                                                                                       | documented call
- unbind_role_by_name                 | role name                                                                                                                                          | documented call
- values_are_asked_about_later        | tbl regclass                                                                                                                                       | open to every role
- wait_for_a_validation               | tbl oid                                                                                                                                            | extension body only
- was_a_child_of_the_row              | table_and_key record                                                                                                                               | open to every role
- was_a_child_of_the_row              | tbl oid, place tid, written_by xid                                                                                                                 | open to every role
-(133 rows)
+               proname               |                                                                                                     args                                                                                                     |         kind          
+-------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------
+ add_layer_trigger                   | layer regclass, definition text, held_by oid                                                                                                                                                                 | extension body only
+ add_system_triggers                 | tbl regclass, history_name text, history_key_name text, beside regclass[]                                                                                                                                    | extension body only
+ alter_as_the_owner                  | beside regclass, change text                                                                                                                                                                                 | extension body only
+ as_bound_role                       | role oid                                                                                                                                                                                                     | extension body only
+ ask_if_inherited                    | expected_calls double precision, records regclass, records_layer integer, layer regclass, layer_id integer, pin bigint, pin_xid xid8, pin_snapshot pg_snapshot, at_pin boolean, VARIADIC key "any"           | open to every role
+ bind_role                           | role regrole, branch text                                                                                                                                                                                    | documented call
+ bind_to_table                       | beside regclass, tbl regclass                                                                                                                                                                                | extension body only
+ bound_role_in                       | cstring                                                                                                                                                                                                      | open to every role
+ bound_role_out                      | rowbranch.bound_role                                                                                                                                                                                         | open to every role
+ bound_roles                         |                                                                                                                                                                                                              | documented call
+ branches                            |                                                                                                                                                                                                              | documented call
+ change_layer_trigger                | layer regclass, layer_trigger oid, named name, is_deferred boolean, arguments bytea                                                                                                                          | extension body only
+ changed_columns_noted               | internal                                                                                                                                                                                                     | open to every role
+ check_is_copied                     | held_by oid, layer_check oid                                                                                                                                                                                 | extension body only
+ conflicts                           | branch text                                                                                                                                                                                                  | documented call
+ conflicts_from                      | branch text                                                                                                                                                                                                  | documented call
+ copy_check                          | held_by oid, layer regclass                                                                                                                                                                                  | extension body only
+ copy_generation_expression          | tbl regclass, table_attnum integer, beside regclass, fixed integer                                                                                                                                           | extension body only
+ copy_index                          | of_the_table regclass, beside regclass, named name, unique_among_live_rows boolean, excludes_by name, for_writes boolean                                                                                     | extension body only
+ copy_missing_value                  | tbl regclass, table_attnum integer, beside regclass, beside_attnum integer                                                                                                                                   | extension body only
+ copy_rows                           | layer regclass, rows_kept tid[], newer_layer integer, caller oid, path text                                                                                                                                  | extension body only
+ create_branch                       | branch text, source text                                                                                                                                                                                     | documented call
+ create_tag                          | tag text                                                                                                                                                                                                     | documented call
+ decided_from                        | branch text                                                                                                                                                                                                  | documented call
+ delete_rows_of                      | beside regclass, layer_id integer, but_those_that_died_now boolean                                                                                                                                           | extension body only
+ delete_versions_not_read            |                                                                                                                                                                                                              | extension body only
+ diff                                | branch text                                                                                                                                                                                                  | documented call
+ disable                             | tbl regclass                                                                                                                                                                                                 | owns the argument
+ drop_beside                         | layer regclass, history regclass, layer_history regclass                                                                                                                                                     | extension body only
+ drop_branch                         | branch text                                                                                                                                                                                                  | documented call
+ drop_copy                           | tbl regclass, copy regclass                                                                                                                                                                                  | extension body only
+ drop_layer_trigger                  | layer regclass, layer_trigger oid                                                                                                                                                                            | extension body only
+ drop_tag                            | tag text                                                                                                                                                                                                     | documented call
+ drop_view_of_a_branch               | layer_id integer                                                                                                                                                                                             | extension body only
+ enable                              | tbl regclass                                                                                                                                                                                                 | owns the argument
+ enabled_tables                      |                                                                                                                                                                                                              | extension body only
+ expressions_are_copied              | of_table pg_node_tree, of_history pg_node_tree, of_layer pg_node_tree, of_layer_history pg_node_tree                                                                                                         | extension body only
+ fires_triggers                      |                                                                                                                                                                                                              | open to every role
+ forget_bindings                     |                                                                                                                                                                                                              | trigger
+ forget_plans                        | layer_relation regclass                                                                                                                                                                                      | extension body only
+ generation_expression_is_copied     | tbl regclass, table_attnum integer, beside regclass, fixed integer                                                                                                                                           | extension body only
+ give_from                           | branch text, leaves_some_out boolean                                                                                                                                                                         | extension body only
+ goes_by_name                        | role rowbranch.bound_role                                                                                                                                                                                    | extension body only
+ has_a_key                           | version record                                                                                                                                                                                               | open to every role
+ has_another_owner                   | beside regclass, tbl regclass                                                                                                                                                                                | extension body only
+ has_column_made_from_tableoid       | tbl regclass                                                                                                                                                                                                 | extension body only
+ has_left_its_source                 | layer regclass, layer_number integer, VARIADIC key "any"                                                                                                                                                     | open to every role
+ has_pending_trigger_events          | relation regclass                                                                                                                                                                                            | extension body only
+ has_rows_died_after                 | history regclass, layer_id integer, seq bigint, xid xid8, snapshot pg_snapshot                                                                                                                               | extension body only
+ has_rows_of                         | layer regclass, layer_id integer                                                                                                                                                                             | extension body only
+ has_run_an_action                   |                                                                                                                                                                                                              | extension body only
+ hidden_keys_read                    | OUT probes bigint, OUT windows bigint, OUT keys_in_order bigint, OUT keys_whole bigint, OUT sets bigint, OUT bytes bigint, OUT sets_in_part bigint                                                           | extension body only
+ history                             | tbl regclass, pk jsonb                                                                                                                                                                                       | documented call
+ hold                                | relation regclass, to_write boolean                                                                                                                                                                          | extension body only
+ hold_if_free                        | tbl regclass, layer regclass                                                                                                                                                                                 | extension body only
+ hold_to_follow                      | layer regclass                                                                                                                                                                                               | extension body only
+ image_of                            | record                                                                                                                                                                                                       | extension body only
+ is_an_index_made_now                | index regclass                                                                                                                                                                                               | extension body only
+ is_cast_on_assignment               | from_type oid, to_type oid                                                                                                                                                                                   | extension body only
+ is_compared_by_names                | compared_type oid                                                                                                                                                                                            | extension body only
+ is_fired                            | followed oid                                                                                                                                                                                                 | open to every role
+ is_fired_by_a_key_move              | followed oid                                                                                                                                                                                                 | open to every role
+ is_given_to_names_by                | operand_type oid, operator oid                                                                                                                                                                               | extension body only
+ is_given_values_by_the_statement    | column_name name                                                                                                                                                                                             | extension body only
+ is_inherited                        | internal, expected_calls double precision, records regclass, records_layer integer, layer regclass, layer_id integer, pin bigint, pin_xid xid8, pin_snapshot pg_snapshot, at_pin boolean, VARIADIC key "any" | open to every role
+ is_inherited_support                | internal                                                                                                                                                                                                     | open to every role
+ is_kept_by_known_code               | held_by regclass                                                                                                                                                                                             | extension body only
+ is_policed                          | tbl oid, checked_role oid                                                                                                                                                                                    | open to every role
+ is_row_of_image                     | image rowbranch.row_image, row_now record, columns_left_out text[]                                                                                                                                           | open to every role
+ is_row_shown                        | row_now record, shown jsonb, columns_left_out text[]                                                                                                                                                         | open to every role
+ is_to_be_asked_about                | tbl regclass                                                                                                                                                                                                 | extension body only
+ keep_in_step                        |                                                                                                                                                                                                              | trigger
+ keep_in_step_ahead_of_a_branch      |                                                                                                                                                                                                              | extension body only
+ keep_rewrites_from_branches         |                                                                                                                                                                                                              | trigger
+ keep_rows                           | running_role oid, statement text, path text, past_policies boolean, past_rights boolean, read_only boolean                                                                                                   | extension body only
+ kept_key                            | tbl regclass, kept anyelement, given anyelement                                                                                                                                                              | open to every role
+ key_is_in_the_way                   | layer regclass, given record, key_is_the_target boolean                                                                                                                                                      | open to every role
+ key_under_fixed_settings            | record                                                                                                                                                                                                       | open to every role
+ keys_broken                         | OUT held oid, OUT lacks_its_parent boolean, OUT is_restricted boolean, OUT children text                                                                                                                     | extension body only
+ leave_applied_row_out               |                                                                                                                                                                                                              | trigger
+ leave_layer_behind                  | branch text, layer integer, newer_layer integer                                                                                                                                                              | extension body only
+ look_at_columns                     | relation regclass, fixed integer, OUT columns bigint, OUT not_null bigint, OUT generated boolean                                                                                                             | extension body only
+ make_view_of_a_branch               | layer_id integer                                                                                                                                                                                             | extension body only
+ merge                               | branch text                                                                                                                                                                                                  | documented call
+ merge_from                          | branch text                                                                                                                                                                                                  | documented call
+ merge_rules                         |                                                                                                                                                                                                              | documented call
+ method_that_excludes                | operators oid[], classes oidvector, access_method oid                                                                                                                                                        | extension body only
+ next_layer                          |                                                                                                                                                                                                              | extension body only
+ note_a_partition_taken_off          |                                                                                                                                                                                                              | trigger
+ note_changed_columns                | internal, record, record                                                                                                                                                                                     | open to every role
+ note_rows_not_written               | due bigint, written bigint                                                                                                                                                                                   | open to every role
+ note_rows_without_history           |                                                                                                                                                                                                              | extension body only
+ passes_the_policies                 | layer regclass, place tid, nth_check integer                                                                                                                                                                 | open to every role
+ pin_reserve                         |                                                                                                                                                                                                              | extension body only
+ pin_state                           | OUT newest_pin_seq bigint, OUT pins_being_taken integer                                                                                                                                                      | open to every role
+ prune                               |                                                                                                                                                                                                              | documented call
+ prune                               | tbl regclass                                                                                                                                                                                                 | documented call
+ raise_check_of_view                 | view_name text                                                                                                                                                                                               | open to every role
+ reads_every_row                     | tbl regclass                                                                                                                                                                                                 | open to every role
+ record_history                      |                                                                                                                                                                                                              | trigger
+ record_truncate                     |                                                                                                                                                                                                              | trigger
+ refuse_a_written_image              | cstring                                                                                                                                                                                                      | open to every role
+ refuse_code_without_a_path_of       | tbl oid                                                                                                                                                                                                      | open to every role
+ refuse_left_behind                  | branch text                                                                                                                                                                                                  | reads the branch list
+ refuse_rows_newer_than_the_snapshot | branch text, layer_id integer                                                                                                                                                                                | extension body only
+ refuse_rows_under_a_lock            | layer integer                                                                                                                                                                                                | extension body only
+ relay_before                        |                                                                                                                                                                                                              | trigger
+ relay_moved_key                     |                                                                                                                                                                                                              | trigger
+ relay_row                           |                                                                                                                                                                                                              | trigger
+ relay_to_transition_tables          |                                                                                                                                                                                                              | trigger
+ resolve                             | branch text, keep text                                                                                                                                                                                       | documented call
+ resolve                             | branch text, tbl regclass, pk jsonb, keep text                                                                                                                                                               | documented call
+ resolve                             | branch text, tbl regclass, pk jsonb, keep text, session_row jsonb, branch_row jsonb                                                                                                                          | documented call
+ role_of                             | role rowbranch.bound_role                                                                                                                                                                                    | extension body only
+ row_as_listed                       | record                                                                                                                                                                                                       | open to every role
+ row_as_seen                         | record                                                                                                                                                                                                       | open to every role
+ rows_as                             | running_role oid, statement text, path text, read_only boolean, checks_keys_later boolean, past_policies boolean, past_rights boolean, way_on text                                                           | extension body only
+ rows_holding                        | shape anyelement, held_by oid, stored_in oid[], layers integer[], VARIADIC given "any"                                                                                                                       | open to every role
+ same_key                            | anyelement, anyelement                                                                                                                                                                                       | open to every role
+ same_key_support                    | internal                                                                                                                                                                                                     | open to every role
+ same_value                          | anyelement, anyelement                                                                                                                                                                                       | open to every role
+ same_value_support                  | internal                                                                                                                                                                                                     | open to every role
+ same_values                         | record, record                                                                                                                                                                                               | open to every role
+ session_branch                      |                                                                                                                                                                                                              | extension body only
+ set_merge_rule                      | tbl regclass, column_name name, rule text                                                                                                                                                                    | owns the argument
+ snapshot_is_outdated                |                                                                                                                                                                                                              | extension body only
+ table_is_held                       | tbl regclass                                                                                                                                                                                                 | extension body only
+ tags                                |                                                                                                                                                                                                              | documented call
+ take_pin                            |                                                                                                                                                                                                              | extension body only
+ take_pin_of_a_tag                   | OUT pin bigint, OUT tables_enabled oid[]                                                                                                                                                                     | extension body only
+ unbind_from_table                   | beside regclass                                                                                                                                                                                              | extension body only
+ unbind_role                         | role regrole                                                                                                                                                                                                 | documented call
+ unbind_role_by_name                 | role name                                                                                                                                                                                                    | documented call
+ values_are_asked_about_later        | tbl regclass                                                                                                                                                                                                 | open to every role
+ wait_for_a_validation               | tbl oid                                                                                                                                                                                                      | extension body only
+ was_a_child_of_the_row              | table_and_key record                                                                                                                                                                                         | open to every role
+ was_a_child_of_the_row              | tbl oid, place tid, written_by xid                                                                                                                                                                           | open to every role
+(137 rows)
 
-SELECT rowbranch.disable('guard_probe');
- disable 
----------
+\echo a condition of a table is not taken for a question that a read of a branch asks
+a condition of a table is not taken for a question that a read of a branch asks
+CREATE TABLE asked_by_a_check (id integer PRIMARY KEY);
+SELECT rowbranch.enable('asked_by_a_check'), rowbranch.create_branch('asked');
+ enable | create_branch 
+--------+---------------
+        | 
+(1 row)
+
+SET rowbranch.branch = 'asked';
+INSERT INTO asked_by_a_check VALUES (1);
+RESET rowbranch.branch;
+ALTER TABLE asked_by_a_check ADD CHECK (rowbranch.ask_if_inherited(NULL, 'pg_class', NULL, NULL, NULL, 1, '3', '3:3:', false, id));
+ERROR:  function "ask_if_inherited" is called only by a read of a branch
+SELECT rowbranch.drop_branch('asked');
+ drop_branch 
+-------------
  
 (1 row)
 
+DROP TABLE asked_by_a_check;
 DROP TABLE guard_probe;
 DROP VIEW not_refused, private_functions;
 DROP OWNED BY regress_rb_guard;

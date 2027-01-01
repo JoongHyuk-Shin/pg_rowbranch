@@ -10,6 +10,7 @@
 #include "nodes/execnodes.h"
 #include "nodes/pathnodes.h"
 #include "nodes/plannodes.h"
+#include "storage/dsm.h"
 #include "tcop/dest.h"
 #include "tcop/utility.h"
 #include "utils/resowner.h"
@@ -29,6 +30,8 @@
 #define REFUSED_BY_NAME "rb_refused_by"
 #define NO_CHECK_IS_ASKED 0
 #define FIRST_CHECK 1
+#define RECORD_DIED_SEQ 4
+#define ROWBRANCH_COST_OF_A_PAGE_SEEN_BEFORE (20 * cpu_tuple_cost)
 
 typedef enum RowbranchStorageColumns
 {
@@ -225,15 +228,60 @@ typedef struct RowbranchPartitionGainingKeys
 	bool		is_put_on;
 } RowbranchPartitionGainingKeys;
 
+typedef struct RowbranchSetName
+{
+	Oid			relation;
+	int32		layer;
+	int64		pin;
+	bool		at_pin;
+} RowbranchSetName;
+
+typedef enum RowbranchSetState
+{
+	SET_IS_NOT_THERE,
+	SET_IS_BUILT_HERE,
+	SET_IS_BEING_BUILT,
+	SET_IS_THERE,
+	SET_CANNOT_BE_HELD
+} RowbranchSetState;
+
+typedef struct RowbranchPrice
+{
+	bool		is_asked[2];
+	bool		can_be_held;
+	bool		can_be_read_in_order;
+	AttrNumber	first_key_column;
+	double		keys[2];
+	double		share_held[2];
+	double		share_held_by_several[2];
+	Cost		of_a_look;
+	Cost		of_gathering[2];
+	Cost		of_a_key_found[2];
+	Cost		of_asking_what_is_held;
+} RowbranchPrice;
+
 extern RowbranchRewrite rowbranch_rewrite;
 extern RowbranchStandIn *rowbranch_standing_in;
 extern RowbranchStatement rowbranch_statement;
 extern bool rowbranch_writes_are_copies;
 extern bool rowbranch_follows_what_is_there_now;
 extern bool rowbranch_rows_are_truncated;
+extern PGDLLEXPORT int rowbranch_probes_before_hash;
+extern uint64 rowbranch_copies_made;
 extern DestReceiver *rowbranch_destination_of_a_merge;
 extern RowsGiven *rowbranch_rows_given;
 
+extern bool rowbranch_ends_with_a_record_after(Oid records_oid, int64 pin_seq);
+extern RowbranchPrice rowbranch_price_of_the_keys(FuncExpr *call);
+extern Cost rowbranch_cost_of_asking(const RowbranchPrice *price, double rows, double rows_of_the_table, bool is_along_the_key, bool is_of_several, Cost *once);
+extern void rowbranch_request_shared_sets(void);
+extern void rowbranch_attach_shared_sets(void);
+extern bool rowbranch_sets_are_shared(void);
+extern int	rowbranch_hold_shared_set(const RowbranchSetName *name, bool may_be_built_here, RowbranchSetState *state);
+extern void rowbranch_finish_shared_set(int at, dsm_segment *segment);
+extern dsm_handle rowbranch_wait_for_shared_set(int at);
+extern void rowbranch_let_go_of_shared_set(int at, bool is_left_unfinished);
+extern PGDLLEXPORT Size rowbranch_most_bytes_of_shared_sets(bool is_begun_anew, int *sets_now);
 extern void rowbranch_install_shared_memory_hooks(void);
 extern void rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid);
 

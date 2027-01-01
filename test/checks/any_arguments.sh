@@ -250,6 +250,8 @@ select current_user, type, is_likely, value from (
         ('integer', true, '2'), ('integer', true, '4'), ('integer', false, '0'), ('integer', false, '-2'), ('integer', false, '1'), ('integer', false, '5'), ('integer', false, '100'), ('integer', false, '2147483647'), ('integer', false, '-2147483648'), ('integer', false, 'null::integer'),
         ('bigint', true, '1::bigint'), ('bigint', false, '0::bigint'), ('bigint', false, '-9223372036854775808'), ('bigint', false, '9223372036854775807'), ('bigint', false, 'null::bigint'),
         ('smallint', true, '1::smallint'), ('smallint', false, '-32768::smallint'), ('smallint', false, 'null::smallint'),
+        ('double precision', true, '1::float8'), ('double precision', false, '''NaN''::float8'), ('double precision', false, 'null::float8'),
+        ('"any"', true, '1'), ('"any"', false, '''x''::text'), ('"any"', false, 'null::integer'),
         ('boolean', true, 'false'), ('boolean', true, 'true'), ('boolean', false, 'null::boolean'),
         ('name', true, '''btree''::name'), ('name', true, 'null::name'), ('name', false, '''''::name'), ('name', false, '''gist''::name'), ('name', false, '''hash''::name'), ('name', false, '''id''::name'),
         ('cstring', true, '''x''::cstring'), ('cstring', false, '''''::cstring'), ('cstring', false, 'null::cstring'),

@@ -1769,24 +1769,22 @@ LANGUAGE plpgsql STABLE AS $$
 DECLARE
     storage rowbranch.enabled;
     pins bigint[] := pin || pins_under;
-    levels_under integer := cardinality(layers_under);
+    levels integer := cardinality(layers_under);
     table_columns text;
     history_columns text;
     layer_columns text;
     under_columns text;
     under_history_columns text;
-    read_under_columns text;
-    same_key text;
-    layer_has_table_key text;
-    layer_has_history_key text;
-    died_after_pin text;
-    born_after_pin text;
-    layer_rows text := '';
+    main_key text := rowbranch.key_list(tbl, 'rb_main.%I', ', ');
+    history_key text := rowbranch.key_list(tbl, 'h.%I', ', ');
+    under_key text := rowbranch.key_list(tbl, 'u.%I', ', ');
+    under_history_key text := rowbranch.key_list(tbl, 'uh.%I', ', ');
+    above_main text := '';
+    above_history text := '';
+    above_under text := '';
+    above_under_history text := '';
     main_rows text;
-    history_rows text;
-    under_rows text := '';
-    table_key_not_in_layer text := '';
-    history_key_not_in_layer text := '';
+    arms text[] := '{}';
 BEGIN
     SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
     IF NOT FOUND THEN
@@ -1800,59 +1798,38 @@ BEGIN
       INTO table_columns, history_columns, layer_columns, under_columns, under_history_columns
       FROM pg_attribute
      WHERE attrelid = tbl AND attnum > 0;
-    SELECT string_agg(format('rowbranch.same_key(h.%1$I, rb_main.%1$I)', a.attname), ' AND '),
-           string_agg(format('rowbranch.same_key(l.%1$I, rb_main.%1$I)', a.attname), ' AND '),
-           string_agg(format('rowbranch.same_key(l.%1$I, h.%1$I)', a.attname), ' AND ')
-      INTO same_key, layer_has_table_key, layer_has_history_key
-      FROM pg_index i
-     CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position)
-      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
-     WHERE i.indrelid = tbl AND i.indisprimary AND k.position <= i.indnkeyatts;
-    died_after_pin := rowbranch.after_pin_sql('h', 'died', pins[levels_under + 1]);
-    born_after_pin := rowbranch.after_pin_sql('h', 'born', pins[levels_under + 1]);
     IF layer_id IS NOT NULL THEN
-        IF with_own_rows AND kept <> 'in_main' THEN
-            layer_rows := format('SELECT %s FROM %s l WHERE l.rb_layer = %s AND NOT l.rb_dead UNION ALL ',
-                                 layer_columns, storage.layer, layer_id);
+        IF with_own_rows THEN
+            arms := arms || format('SELECT %s FROM %s l WHERE l.rb_layer = %s AND NOT l.rb_dead', layer_columns, storage.layer, layer_id);
         END IF;
-        table_key_not_in_layer := format(' AND NOT EXISTS (SELECT 1 FROM %s l WHERE l.rb_layer = %s AND %s)',
-                                         storage.layer, layer_id, layer_has_table_key);
-        history_key_not_in_layer := format(' AND NOT EXISTS (SELECT 1 FROM %s l WHERE l.rb_layer = %s AND %s)',
-                                           storage.layer, layer_id, layer_has_history_key);
+        IF levels > 0 THEN
+            above_main := ' AND ' || rowbranch.is_inherited_sql(NULL, NULL, storage.layer, layer_id, NULL, false, main_key);
+        END IF;
+        above_history := ' AND ' || rowbranch.is_inherited_sql(NULL, NULL, storage.layer, layer_id, NULL, false, history_key);
+        above_under := ' AND ' || rowbranch.is_inherited_sql(NULL, NULL, storage.layer, layer_id, NULL, false, under_key);
+        above_under_history := ' AND ' || rowbranch.is_inherited_sql(NULL, NULL, storage.layer, layer_id, NULL, false, under_history_key);
     END IF;
-    IF kept <> 'apart' THEN
-        main_rows := format('SELECT %s FROM %s rb_main WHERE NOT EXISTS (SELECT 1 FROM %s h WHERE %s AND %s)', table_columns, tbl, storage.history, same_key, died_after_pin);
-    END IF;
-    IF kept <> 'in_main' THEN
-        history_rows := format('SELECT %s FROM %s h WHERE %s AND NOT %s AND NOT h.rb_absent', history_columns, storage.history, died_after_pin, born_after_pin);
-    END IF;
-    IF levels_under = 0 THEN
-        RETURN layer_rows || concat_ws(' UNION ALL ', main_rows || table_key_not_in_layer, history_rows || history_key_not_in_layer);
-    END IF;
-    SELECT string_agg(CASE WHEN attisdropped THEN rowbranch.in_place_of_a_dropped_column(attlen, attalign, attnum) ELSE format('rb_under.%I', attname) END, ', ' ORDER BY attnum)
-      INTO read_under_columns
-      FROM pg_attribute
-     WHERE attrelid = tbl AND attnum > 0;
-    under_rows := concat_ws(' UNION ALL ', main_rows, history_rows);
-    FOR level IN REVERSE levels_under .. 1 LOOP
-        under_rows := format(
-            CASE WHEN kept = 'in_main' THEN '' ELSE
-            'SELECT %1$s FROM %2$s u WHERE u.rb_layer = %3$s AND NOT u.rb_dead'
-            ' AND NOT EXISTS (SELECT 1 FROM %4$s uh WHERE uh.rb_layer = %3$s AND %5$s AND %6$s)'
-            ' UNION ALL SELECT %7$s FROM %4$s uh WHERE uh.rb_layer = %3$s AND %6$s AND NOT %8$s AND NOT uh.rb_absent AND NOT uh.rb_dead'
-            ' UNION ALL ' END ||
-            'SELECT %9$s FROM (%10$s) AS rb_under WHERE %11$s',
-            under_columns, storage.layer, layers_under[level], storage.layer_history,
-            rowbranch.key_list(tbl, 'rowbranch.same_key(uh.%1$I, u.%1$I)', ' AND '), rowbranch.after_pin_sql('uh', 'died', pins[level]),
-            under_history_columns, rowbranch.after_pin_sql('uh', 'born', pins[level]),
-            read_under_columns, under_rows, rowbranch.not_in_layer_at_pin_sql(tbl, 'rb_under', layers_under[level], pins[level]));
+    FOR level IN 1 .. levels LOOP
+        arms := arms || format('SELECT %s FROM %s u WHERE u.rb_layer = %s AND NOT u.rb_dead AND %s%s', under_columns, storage.layer, layers_under[level],
+                               rowbranch.is_inherited_sql(storage.layer_history, layers_under[level], NULL, NULL, pins[level], false, under_key), above_under)
+                     || format('SELECT %s FROM %s uh WHERE uh.rb_layer = %s AND %s AND NOT %s AND NOT uh.rb_absent AND NOT uh.rb_dead%s', under_history_columns, storage.layer_history,
+                               layers_under[level], rowbranch.after_pin_sql('uh', 'died', pins[level]), rowbranch.after_pin_sql('uh', 'born', pins[level]), above_under_history);
+        above_main := above_main || ' AND ' || rowbranch.is_inherited_sql(storage.layer_history, layers_under[level], storage.layer, layers_under[level], pins[level], true, main_key);
+        above_history := above_history || ' AND ' || rowbranch.is_inherited_sql(storage.layer_history, layers_under[level], storage.layer, layers_under[level], pins[level], true, history_key);
+        above_under := above_under || ' AND ' || rowbranch.is_inherited_sql(storage.layer_history, layers_under[level], storage.layer, layers_under[level], pins[level], true, under_key);
+        above_under_history := above_under_history || ' AND ' || rowbranch.is_inherited_sql(storage.layer_history, layers_under[level], storage.layer, layers_under[level], pins[level], true, under_history_key);
     END LOOP;
-    IF layer_id IS NULL THEN
-        RETURN under_rows;
+    main_rows := format('SELECT %s FROM %s rb_main WHERE %s%s', table_columns, tbl,
+                        rowbranch.is_inherited_sql(storage.history, NULL, CASE WHEN levels = 0 AND layer_id IS NOT NULL THEN storage.layer END, layer_id, pins[levels + 1], false, main_key), above_main);
+    IF kept = 'in_main' THEN
+        RETURN main_rows;
     END IF;
-    RETURN format('%sSELECT %s FROM (%s) AS rb_under WHERE NOT EXISTS (SELECT 1 FROM %s l WHERE l.rb_layer = %s AND %s)',
-                  layer_rows, read_under_columns, under_rows, storage.layer, layer_id,
-                  rowbranch.key_list(tbl, 'rowbranch.same_key(l.%1$I, rb_under.%1$I)', ' AND '));
+    IF kept = 'all' THEN
+        arms := arms || main_rows;
+    END IF;
+    arms := arms || format('SELECT %s FROM %s h WHERE %s AND NOT %s AND NOT h.rb_absent%s', history_columns, storage.history,
+                           rowbranch.after_pin_sql('h', 'died', pins[levels + 1]), rowbranch.after_pin_sql('h', 'born', pins[levels + 1]), above_history);
+    RETURN array_to_string(arms, ' UNION ALL ');
 END
 $$;
 
@@ -1870,24 +1847,14 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.not_in_layer_at_pin_sql(tbl regclass, row_alias text, layer_id integer, pin bigint) RETURNS text
-LANGUAGE plpgsql STABLE AS $$
-DECLARE
-    storage rowbranch.enabled;
-BEGIN
-    SELECT * INTO storage FROM rowbranch.enabled WHERE relid = tbl;
-    RETURN format(
-        'NOT EXISTS (SELECT 1 FROM %1$s x WHERE x.rb_layer = %2$s AND %3$s'
-        ' AND NOT EXISTS (SELECT 1 FROM %4$s xh WHERE xh.rb_layer = %2$s AND %5$s AND %6$s))'
-        ' AND NOT EXISTS (SELECT 1 FROM %4$s xh WHERE xh.rb_layer = %2$s AND %7$s AND %6$s AND NOT %8$s AND NOT xh.rb_absent)',
-        storage.layer, layer_id, rowbranch.key_list(tbl, 'rowbranch.same_key(x.%1$I, ' || row_alias || '.%1$I)', ' AND '),
-        storage.layer_history, rowbranch.key_list(tbl, 'rowbranch.same_key(xh.%1$I, x.%1$I)', ' AND '), rowbranch.after_pin_sql('xh', 'died', pin),
-        rowbranch.key_list(tbl, 'rowbranch.same_key(xh.%1$I, ' || row_alias || '.%1$I)', ' AND '), rowbranch.after_pin_sql('xh', 'born', pin));
-END
-$$;
-
 CREATE FUNCTION rowbranch.as_of_sql(tbl regclass, pin bigint) RETURNS text
-LANGUAGE sql STABLE AS $$ SELECT rowbranch.read_sql(tbl, pin, NULL) $$;
+LANGUAGE sql STABLE AS $$
+    SELECT format('SELECT * FROM rowbranch.rows_as(%s, %L, ''pg_catalog, pg_temp'', true) AS as_of(%s)', quote_ident(current_user)::regrole::oid,
+                  format('SELECT %s FROM (%s) AS as_of', string_agg(quote_ident(attname), ', ' ORDER BY attnum), rowbranch.read_sql(tbl, pin, NULL)),
+                  string_agg(format('%I %s', attname, format_type(atttypid, atttypmod)), ', ' ORDER BY attnum))
+      FROM pg_attribute
+     WHERE attrelid = tbl AND attnum > 0 AND NOT attisdropped
+$$;
 
 CREATE SEQUENCE rowbranch.layer_seq;
 
@@ -5811,6 +5778,29 @@ LANGUAGE c STABLE PARALLEL SAFE AS 'MODULE_PATHNAME', 'rowbranch_kept_key';
 CREATE FUNCTION rowbranch.same_key(anyelement, anyelement) RETURNS boolean
 LANGUAGE c IMMUTABLE STRICT PARALLEL SAFE SUPPORT rowbranch.same_key_support AS 'MODULE_PATHNAME', 'rowbranch_same_key';
 
+CREATE FUNCTION rowbranch.is_inherited_support(internal) RETURNS internal
+LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_is_inherited_support';
+
+CREATE FUNCTION rowbranch.is_inherited(internal, expected_calls double precision, records regclass, records_layer integer, layer regclass, layer_id integer, pin bigint, pin_xid xid8, pin_snapshot pg_snapshot, at_pin boolean, VARIADIC key "any") RETURNS boolean
+LANGUAGE c STABLE PARALLEL SAFE SUPPORT rowbranch.is_inherited_support AS 'MODULE_PATHNAME', 'rowbranch_is_inherited';
+GRANT EXECUTE ON FUNCTION rowbranch.is_inherited TO PUBLIC;
+
+CREATE FUNCTION rowbranch.ask_if_inherited(expected_calls double precision, records regclass, records_layer integer, layer regclass, layer_id integer, pin bigint, pin_xid xid8, pin_snapshot pg_snapshot, at_pin boolean, VARIADIC key "any") RETURNS boolean
+LANGUAGE c STABLE PARALLEL SAFE AS 'MODULE_PATHNAME', 'rowbranch_only_in_a_read';
+
+CREATE FUNCTION rowbranch.hidden_keys_read(OUT probes bigint, OUT windows bigint, OUT keys_in_order bigint, OUT keys_whole bigint, OUT sets bigint, OUT bytes bigint, OUT sets_in_part bigint) RETURNS record
+LANGUAGE c VOLATILE PARALLEL RESTRICTED AS 'MODULE_PATHNAME', 'rowbranch_hidden_keys_read';
+
+CREATE FUNCTION rowbranch.is_inherited_sql(records regclass, records_layer integer, layer regclass, layer_id integer, seen_pin bigint, at_pin boolean, key text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT format('rowbranch.ask_if_inherited(NULL, %s, %s, %s, %s, %s, %s, %s, %L::boolean, %s)',
+                  coalesce(quote_literal(records::oid) || '::regclass', 'NULL'), coalesce(records_layer::text, 'NULL'),
+                  coalesce(quote_literal(layer::oid) || '::regclass', 'NULL'), coalesce(layer_id::text, 'NULL'),
+                  coalesce(p.seq::text || '::bigint', 'NULL'), coalesce(quote_literal(p.xid) || '::xid8', 'NULL'), coalesce(quote_literal(p.snapshot) || '::pg_snapshot', 'NULL'),
+                  at_pin, key)
+      FROM (SELECT 1) AS one LEFT JOIN rowbranch.pins p ON p.seq = seen_pin
+$$;
+
 CREATE FUNCTION rowbranch.same_value_support(internal) RETURNS internal
 LANGUAGE c STRICT AS 'MODULE_PATHNAME', 'rowbranch_same_value_support';
 
@@ -5838,6 +5828,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.rows_in_conflict(rowbranch.branch_list, tex
 REVOKE EXECUTE ON FUNCTION rowbranch.answered_changes_sql(regclass, text, text, text, oid, boolean), rowbranch.computes_from_rows(regclass), rowbranch.copy_rows(regclass, tid[], integer, oid, text), rowbranch.changes_of_the_source_sql(regclass, text, rowbranch.branch_list, bigint, integer[], bigint[], text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_left_behind(text), rowbranch.keys_over_periods_not_held(regclass[]), rowbranch.image_of(record) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.parents_before_merging(rowbranch.branch_list, regclass[], text[]), rowbranch.keep_parents(pg_constraint, text), rowbranch.refuse_children_of_another_parent(pg_constraint, text, text, text, text, oid, boolean, text), rowbranch.refuse_the_row_for_another_parent(regclass, rowbranch.branch_list, text, text, text, text, oid), rowbranch.wait_for_rows_of_the_values_gone(pg_constraint, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.hidden_keys_read() FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.leave_layer_behind(text, integer, integer), rowbranch.refuse_rows_under_a_lock(integer), rowbranch.delete_rows_of(regclass, integer, boolean), rowbranch.alter_as_the_owner(regclass, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.pins_read(regclass), rowbranch.refuse_to_let_go_of_values(regclass, integer), rowbranch.copy_that_holds(regclass), rowbranch.what_copies_are_lost_to(oid[]), rowbranch.make_way_for_a_rewrite(regclass, integer[]), rowbranch.refuse_beside_a_branch(regclass, text, text), rowbranch.refuse_columns_that_cannot_be_kept(regclass, text), rowbranch.is_given_values_by_the_statement(name) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_to_table(regclass, regclass), rowbranch.unbind_from_table(regclass), rowbranch.drop_beside(regclass, regclass, regclass), rowbranch.keep_what_is_beside_a_table(), rowbranch.add_system_triggers(regclass, text, text, regclass[]), rowbranch.record_history(), rowbranch.record_truncate(), rowbranch.pin_reserve(), rowbranch.take_pin(), rowbranch.take_pin_of_a_tag(), rowbranch.oids_of_enabled_tables(), rowbranch.next_layer(), rowbranch.delete_versions_not_read(), rowbranch.forget_plans(regclass) FROM PUBLIC;
