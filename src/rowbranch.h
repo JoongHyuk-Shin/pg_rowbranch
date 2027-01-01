@@ -8,6 +8,7 @@
 #include "commands/trigger.h"
 #include "executor/spi.h"
 #include "nodes/execnodes.h"
+#include "nodes/pathnodes.h"
 #include "nodes/plannodes.h"
 #include "tcop/dest.h"
 #include "tcop/utility.h"
@@ -17,6 +18,8 @@
 #define LAYER_NUMBER_ATTNO 1
 #define LAYER_DEAD_ATTNO 2
 #define LAYER_FIXED_COLUMNS 2
+#define COLUMNS_OF_A_VERSION 5
+#define CALL_OF_A_BRANCH_WRITE (-2)
 #define ANY_TABLE InvalidOid
 #define NOT_NULL_CHECK_PREFIX "!rb_not_null_"
 #define RIGHTS_TO_WRITE (ACL_INSERT | ACL_UPDATE | ACL_DELETE)
@@ -208,6 +211,7 @@ typedef struct Recording Recording;
 typedef struct RowbranchRecordings
 {
 	MemoryContext lasting;
+	List	   *rights_asked_for;
 	Recording  *open;
 	struct RowbranchRecordings *outer;
 } RowbranchRecordings;
@@ -340,6 +344,7 @@ extern ValueWatched *rowbranch_watch_the_value(Relation table, Oid index_oid, Mo
 extern bool rowbranch_is_asked_about_the_value(ValueWatched *watched, Relation table, ModifyTableState *writer, TupleTableSlot *old_row, TupleTableSlot *new_row);
 extern void rowbranch_ask_about_the_value(RowbranchRowEvent *event, Oid index_oid);
 extern void rowbranch_leave_rechecks_to_the_relay(Oid beside_oid);
+extern void rowbranch_drop_copies_without_some_versions(Oid history_oid);
 extern void rowbranch_put_in_transition_tables(RowbranchRowEvent *event);
 extern void rowbranch_watch_write(ModifyTableState *writer, bool is_of_a_merge);
 extern void rowbranch_call_truncate_triggers(Oid table_oid, bool is_over);
@@ -424,5 +429,16 @@ extern bool rowbranch_has_a_volatile_condition(Query *statement);
 extern bool rowbranch_read_sources_once(Query *reader, List *outer_with_queries);
 extern bool rowbranch_is_same_value(Datum one, Datum other, Form_pg_attribute column);
 extern bool rowbranch_with_query_walker(Node *node, void *context);
+extern void rowbranch_index_the_versions(Oid history_oid, Oid index_oid);
+extern Node *rowbranch_index_code_as_it_was_made(Relation index, AttrNumber attno);
+extern bool rowbranch_has_code_without_a_path(Relation index, bool also_under_a_path_of_the_role);
+extern void rowbranch_leave_copies_for_writes_out(RelOptInfo *rel, Oid history_oid);
+extern void rowbranch_note_versions_without_keys(Oid table_oid, List *copies);
+extern void rowbranch_refuse_to_tell_rows_not_read(Oid table_oid, List *rights_asked_for);
+extern bool rowbranch_may_reach_rows_not_read(Oid table_oid, List *rights_asked_for);
+extern Oid	rowbranch_index_code_without_a_path(Oid table_oid, bool also_under_a_path_of_the_role);
+extern bool rowbranch_reads_every_row(Oid table_oid);
+extern bool rowbranch_reads_every_column(Oid table_oid);
+extern bool rowbranch_reads_the_columns_of(Relation copy, Oid table_oid, int columns_ahead);
 
 #endif

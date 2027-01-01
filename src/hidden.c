@@ -26,7 +26,6 @@ PG_FUNCTION_INFO_V1(rowbranch_passes_the_policies);
 
 #define COMMAND_NO_READ_SEES ((CommandId) 0xFFFFFFF0)
 #define COMMAND_AFTER_THAT (COMMAND_NO_READ_SEES + 1)
-#define CALL_OF_A_BRANCH_WRITE (-2)
 #define ASK_THE_POLICIES (-1)
 
 typedef struct PlaceInALayer
@@ -62,6 +61,7 @@ static List *indexes_that_meet(TupleTableSlot *row, PlanState *rows, Oid key_ind
 static List *indexes_listed_in(TupleTableSlot *row, PlanState *rows, const char *column_name, Oid key_index);
 static bool is_put_in_the_way(List *met_by, TupleTableSlot *layer_row, int refused_by, ResultRelInfo *claim, EState *estate);
 static bool is_put_and_entered_in(List *indexes, TupleTableSlot *layer_row, ResultRelInfo *claim, EState *estate);
+static ResultRelInfo in_the_indexes_it_is_met_by(ResultRelInfo *claim, List *indexes, EState *estate);
 static bool is_beaten_in(List *indexes, TupleTableSlot *layer_row, ResultRelInfo *claim, EState *estate);
 static bool is_entered_in_more(HiddenRow *hidden, List *met_by, TupleTableSlot *layer_row, ResultRelInfo *claim, EState *estate);
 static bool is_held_by_a_row_written_since(ItemPointer place, int refused_by, ResultRelInfo *claim, EState *estate);
@@ -137,10 +137,11 @@ is_put_in_the_way(List *met_by, TupleTableSlot *layer_row, int refused_by, Resul
 {
 	Relation	layer = claim->ri_RelationDesc;
 	Oid			key_index = RelationGetPrimaryKeyIndex(layer, false);
+	ResultRelInfo entered = in_the_indexes_it_is_met_by(claim, met_by, estate);
 	ItemPointerData held_at;
 	HiddenRow  *hidden;
 
-	while (is_free_in(met_by, claim, layer_row, estate, &held_at))
+	while (is_free_in(met_by, &entered, layer_row, estate, &held_at))
 	{
 		if (!is_put_and_entered_in(met_by, layer_row, claim, estate))
 			continue;
@@ -201,14 +202,35 @@ is_put_and_entered_in(List *indexes, TupleTableSlot *layer_row, ResultRelInfo *c
 static bool
 is_beaten_in(List *indexes, TupleTableSlot *layer_row, ResultRelInfo *claim, EState *estate)
 {
-	ResultRelInfo entered = *claim;
+	ResultRelInfo entered = in_the_indexes_it_is_met_by(claim, indexes, estate);
 	bool		is_beaten = false;
 
-	entered.ri_IndexRelationDescs = palloc_array(Relation, claim->ri_NumIndices);
-	for (int nth = 0; nth < claim->ri_NumIndices; nth++)
-		entered.ri_IndexRelationDescs[nth] = list_member_oid(indexes, RelationGetRelid(claim->ri_IndexRelationDescs[nth])) ? claim->ri_IndexRelationDescs[nth] : NULL;
 	(void) ExecInsertIndexTuples(&entered, layer_row, estate, false, true, &is_beaten, indexes, false);
 	return is_beaten;
+}
+
+static ResultRelInfo
+in_the_indexes_it_is_met_by(ResultRelInfo *claim, List *indexes, EState *estate)
+{
+	ResultRelInfo entered = *claim;
+
+	entered.ri_IndexRelationDescs = palloc0_array(Relation, claim->ri_NumIndices);
+	entered.ri_IndexRelationInfo = palloc0_array(IndexInfo *, claim->ri_NumIndices);
+	for (int nth = 0; nth < claim->ri_NumIndices; nth++)
+	{
+		IndexInfo  *shape = claim->ri_IndexRelationInfo[nth];
+
+		if (!list_member_oid(indexes, RelationGetRelid(claim->ri_IndexRelationDescs[nth])))
+			continue;
+		if (shape->ii_Expressions != NIL && shape->ii_ExpressionsState == NIL)
+			shape->ii_ExpressionsState = ExecPrepareExprList(shape->ii_Expressions, estate);
+		entered.ri_IndexRelationDescs[nth] = claim->ri_IndexRelationDescs[nth];
+		entered.ri_IndexRelationInfo[nth] = palloc_object(IndexInfo);
+		*entered.ri_IndexRelationInfo[nth] = *shape;
+		entered.ri_IndexRelationInfo[nth]->ii_Predicate = NIL;
+		entered.ri_IndexRelationInfo[nth]->ii_PredicateState = NULL;
+	}
+	return entered;
 }
 
 static bool

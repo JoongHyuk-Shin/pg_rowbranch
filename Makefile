@@ -1,9 +1,9 @@
 MODULE_big = pg_rowbranch
-OBJS = src/module.o src/pins.o src/history.o src/routing.o src/sources.o src/storage.o src/calls.o src/changes.o src/values.o src/copy.o src/columns.o src/partitions.o src/stand_in.o src/keys.o src/relay.o src/held.o src/actions.o src/triggers.o src/deferred.o src/recheck.o src/rewrite.o src/rekey.o src/draw.o src/prune.o src/late.o src/bound.o src/asked.o src/rights.o src/hidden.o
+OBJS = src/module.o src/pins.o src/history.o src/routing.o src/sources.o src/storage.o src/calls.o src/changes.o src/values.o src/copy.o src/columns.o src/partitions.o src/stand_in.o src/keys.o src/relay.o src/held.o src/actions.o src/triggers.o src/deferred.o src/recheck.o src/rewrite.o src/rekey.o src/draw.o src/prune.o src/late.o src/bound.o src/asked.o src/rights.o src/hidden.o src/stored.o
 EXTENSION = pg_rowbranch
 DATA = pg_rowbranch--0.2.sql
 
-REGRESS = history recording branch merge both_ways resolve policies own_branch by_column merge_rules merge_sums same_values decided_as_shown check_constraints row_locks foreign_keys children_of_conflicts children_taken deletions_taken decided_at_once refused_rows triggers conflict_targets merge_statement exclusion_constraints deferrable_constraints periods columns tags beside_ddl near_main rewrite key_types drawn_columns exchanged_values domains alter_on_a_branch without_event_triggers event_triggers prune private_functions rows_not_shown upserts_past_hidden_rows
+REGRESS = history recording branch merge both_ways resolve policies own_branch by_column merge_rules merge_sums same_values decided_as_shown check_constraints row_locks foreign_keys children_of_conflicts children_taken deletions_taken decided_at_once refused_rows triggers conflict_targets merge_statement exclusion_constraints deferrable_constraints periods columns tags beside_ddl near_main rewrite key_types drawn_columns exchanged_values domains alter_on_a_branch without_event_triggers event_triggers prune private_functions rows_not_shown upserts_past_hidden_rows stored_keys
 REGRESS_OPTS = --inputdir=test --expecteddir=test
 NO_LOCALE = 1
 ENCODING = UTF8

@@ -28,6 +28,7 @@
 #include "parser/parsetree.h"
 #include "rewrite/rewriteHandler.h"
 #include "rewrite/rowsecurity.h"
+#include "storage/lmgr.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
@@ -38,12 +39,14 @@
 #include "utils/memutils.h"
 #include "utils/regproc.h"
 #include "utils/rel.h"
+#include "utils/rls.h"
 #include "utils/syscache.h"
 #include "utils/varlena.h"
 
 #include "rowbranch.h"
 
 PG_FUNCTION_INFO_V1(rowbranch_refuse_code_without_a_path_of);
+PG_FUNCTION_INFO_V1(rowbranch_require_a_reader_of_every_row);
 
 typedef struct PathOfAFunction
 {
@@ -64,6 +67,7 @@ typedef struct QuestionAboutATable
 	Oid			table_oid;
 	Oid			role_oid;
 	uint32		may_do_without_a_path;
+	uint32		is_about_the_indexes_alone;
 } QuestionAboutATable;
 
 typedef struct TableAskedAbout
@@ -122,10 +126,12 @@ static void note_a_path(PathOfAFunction path);
 static bool is_under_a_path_its_role_chose(void);
 static bool is_under_the_path_of_the_session(void);
 static TableAskedAbout *ask_about(Oid table_oid);
+static TableAskedAbout *answer_to(QuestionAboutATable question);
 static void note_a_changed_relation(Datum arg, Oid relation_oid);
 static void note_a_changed_object(Datum arg, int cache_id, uint32 hash_value);
-static FoundFunction find_function_without_a_path(Oid table_oid, bool may_do_without_a_path);
+static FoundFunction find_function_without_a_path(QuestionAboutATable question);
 static bool find_in_indexes(Relation table, FoundFunction *found);
+static bool find_in_the_index(Relation index, FoundFunction *found);
 static bool find_in_the_type(Oid type_oid, FoundFunction *found);
 static bool find_in_the_columns(Oid relation_oid, FoundFunction *found);
 static bool find_in_the_domain(Oid domain_oid, FoundFunction *found);
@@ -154,7 +160,6 @@ static bool is_asked_of(RowSecurityPolicy *policy, Oid role_oid);
 static bool is_first_read_of(Oid catalog_oid, Oid object_oid, FoundFunction *found);
 static bool can_look_up_names(Relation layer);
 static void compute_index_as_it_was_made(Relation index, IndexInfo *shape, EState *estate, bool looks_up_names);
-static Node *index_code_as_it_was_made(Relation index, AttrNumber attno);
 static ExprState *under_a_safe_path(ExprState *made, EState *estate);
 static Datum compute_under_a_safe_path(ExprState *asked, ExprContext *row_read, bool *is_null);
 static bool refuse_walker(Node *node, void *context);
@@ -350,11 +355,115 @@ rowbranch_refuse_code_without_a_path(Oid table_oid)
 			 errhint("Give the function one that ends in pg_temp, with ALTER FUNCTION %s SET search_path = ..., pg_temp.", format_procedure_qualified(without_a_path))));
 }
 
+void
+rowbranch_refuse_to_tell_rows_not_read(Oid table_oid, List *rights_asked_for)
+{
+	Oid			without_a_path;
+
+	if (!rowbranch_may_reach_rows_not_read(table_oid, rights_asked_for) || rowbranch_reads_every_row(table_oid))
+		return;
+	without_a_path = rowbranch_index_code_without_a_path(table_oid, true);
+	if (!OidIsValid(without_a_path))
+		return;
+	ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg("role \"%s\", which may not read every row of table \"%s\", cannot write rows on a branch without reading them", GetUserNameFromId(GetUserId(), false), get_rel_name(table_oid)),
+			 errdetail("The branch would compute function %s of an index for them, which has no search_path of its own.", format_procedure_qualified(without_a_path)),
+			 errhint("Write the table itself and read a column of it, or give the function a search_path that ends in pg_temp, with ALTER FUNCTION %s SET search_path = ..., pg_temp.", format_procedure_qualified(without_a_path))));
+}
+
+bool
+rowbranch_may_reach_rows_not_read(Oid table_oid, List *rights_asked_for)
+{
+	bool		is_asked_to_read = true;
+	bool		writes_a_view = false;
+	bool		has_rights_of_another = false;
+	bool		is_read_as_it_is_written;
+	Relation	table;
+
+	foreach_node(RTEPermissionInfo, asked_for, rights_asked_for)
+	{
+		if ((asked_for->requiredPerms & (ACL_UPDATE | ACL_DELETE)) == 0 || rowbranch_is_layer(asked_for->relid))
+			continue;
+		writes_a_view |= get_rel_relkind(asked_for->relid) == RELKIND_VIEW;
+		has_rights_of_another |= OidIsValid(asked_for->checkAsUser) && asked_for->checkAsUser != GetUserId();
+		if ((asked_for->requiredPerms & ACL_SELECT) == 0)
+			is_asked_to_read = false;
+	}
+	if (writes_a_view && has_rights_of_another)
+		return true;
+	if (is_asked_to_read)
+		return false;
+	table = table_open(table_oid, CheckRelationOidLockedByMe(table_oid, AccessShareLock, true) ? NoLock : AccessShareLock);
+	is_read_as_it_is_written = pg_class_aclcheck(table_oid, GetUserId(), ACL_SELECT) == ACLCHECK_OK;
+	foreach_ptr(RowSecurityPolicy, policy, table->rd_rsdesc == NULL ? NIL : table->rd_rsdesc->policies)
+		is_read_as_it_is_written &= policy->polcmd == '*';
+	table_close(table, NoLock);
+	return !is_read_as_it_is_written;
+}
+
+Oid
+rowbranch_index_code_without_a_path(Oid table_oid, bool also_under_a_path_of_the_role)
+{
+	QuestionAboutATable question = {.table_oid = table_oid,.role_oid = GetUserId(),.is_about_the_indexes_alone = true};
+
+	question.may_do_without_a_path = !also_under_a_path_of_the_role && is_under_a_path_its_role_chose();
+	return answer_to(question)->without_a_path;
+}
+
+bool
+rowbranch_reads_every_row(Oid table_oid)
+{
+	return check_enable_rls(table_oid, InvalidOid, true) != RLS_ENABLED && rowbranch_reads_every_column(table_oid);
+}
+
+bool
+rowbranch_reads_every_column(Oid table_oid)
+{
+	return pg_class_aclcheck(table_oid, GetUserId(), ACL_SELECT) == ACLCHECK_OK ||
+		pg_attribute_aclcheck_all(table_oid, GetUserId(), ACL_SELECT, ACLMASK_ALL) == ACLCHECK_OK;
+}
+
+bool
+rowbranch_reads_the_columns_of(Relation copy, Oid table_oid, int columns_ahead)
+{
+	Bitmapset  *computed_from = NULL;
+
+	pull_varattnos(rowbranch_index_code_as_it_was_made(copy, Anum_pg_index_indexprs), 1, &computed_from);
+	pull_varattnos(rowbranch_index_code_as_it_was_made(copy, Anum_pg_index_indpred), 1, &computed_from);
+	for (int member = columns_ahead - FirstLowInvalidHeapAttributeNumber; (member = bms_next_member(computed_from, member)) >= 0;)
+	{
+		if (pg_attribute_aclcheck(table_oid, member + FirstLowInvalidHeapAttributeNumber - columns_ahead, GetUserId(), ACL_SELECT) != ACLCHECK_OK)
+			return false;
+	}
+	return true;
+}
+
+Datum
+rowbranch_require_a_reader_of_every_row(PG_FUNCTION_ARGS)
+{
+	Oid			table_oid = PG_GETARG_OID(0);
+
+	rowbranch_require_relation(table_oid);
+	if (rowbranch_reads_every_row(table_oid))
+		PG_RETURN_BOOL(true);
+	ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg("role \"%s\", which may not read every row of table \"%s\", cannot write a value of an index on an expression or with a condition on a branch", GetUserNameFromId(GetUserId(), false), get_rel_name(table_oid)),
+			 errdetail("The history holds rows of the table without their values in the index, as a function of the index has no search_path of its own."),
+			 errhint("Write as a role that reads every row. To let this role write again, give the function a search_path, with ALTER FUNCTION ... SET search_path, drop the index and make it again.")));
+}
+
 static TableAskedAbout *
 ask_about(Oid table_oid)
 {
+	return answer_to((QuestionAboutATable) {.table_oid = table_oid,.role_oid = GetUserId(),.may_do_without_a_path = is_under_a_path_its_role_chose()});
+}
+
+static TableAskedAbout *
+answer_to(QuestionAboutATable question)
+{
 	uint64		asked_at = catalog_changes;
-	QuestionAboutATable question = {table_oid, GetUserId(), is_under_a_path_its_role_chose()};
 	TableAskedAbout *asked;
 	FoundFunction found;
 
@@ -367,7 +476,7 @@ ask_about(Oid table_oid)
 	asked = hash_search(tables_asked_about, &question, HASH_FIND, NULL);
 	if (asked != NULL && asked->asked_at == asked_at)
 		return asked;
-	found = find_function_without_a_path(table_oid, question.may_do_without_a_path);
+	found = find_function_without_a_path(question);
 	asked = hash_search(tables_asked_about, &question, HASH_ENTER, NULL);
 	asked->asked_at = asked_at;
 	asked->without_a_path = found.oid;
@@ -388,14 +497,19 @@ note_a_changed_object(Datum arg, int cache_id, uint32 hash_value)
 }
 
 static FoundFunction
-find_function_without_a_path(Oid table_oid, bool may_do_without_a_path)
+find_function_without_a_path(QuestionAboutATable question)
 {
-	Relation	table = table_open(table_oid, AccessShareLock);
+	Relation	table = table_open(question.table_oid, AccessShareLock);
 	TupleDesc	columns = RelationGetDescr(table);
 	TupleConstr *computed = columns->constr;
-	FoundFunction found = {.may_do_without_a_path = may_do_without_a_path,.roles = {GetUserId(), GetUserId()}};
+	FoundFunction found = {.may_do_without_a_path = question.may_do_without_a_path,.roles = {GetUserId(), GetUserId()}};
 	bool		is_found = find_in_indexes(table, &found);
 
+	if (question.is_about_the_indexes_alone)
+	{
+		table_close(table, NoLock);
+		return found;
+	}
 	for (int nth = 0; computed != NULL && nth < computed->num_defval && !is_found; nth++)
 	{
 		if (TupleDescAttr(columns, computed->defval[nth].adnum - 1)->attgenerated != '\0')
@@ -403,7 +517,7 @@ find_function_without_a_path(Oid table_oid, bool may_do_without_a_path)
 	}
 	for (int nth = 0; computed != NULL && nth < computed->num_check && !is_found; nth++)
 		is_found = computed->check[nth].ccenforced && find_walker(stringToNode(computed->check[nth].ccbin), &found);
-	is_found = is_found || find_in_the_columns(table_oid, &found);
+	is_found = is_found || find_in_the_columns(question.table_oid, &found);
 	if (!is_found)
 		(void) find_in_the_casts_of_unnamed_rows(&found);
 	table_close(table, NoLock);
@@ -419,14 +533,27 @@ find_in_indexes(Relation table, FoundFunction *found)
 	{
 		Relation	index = index_open(index_oid, AccessShareLock);
 
-		is_found = (index->rd_index->indisunique || index->rd_index->indisexclusion) &&
-			(find_walker(index_code_as_it_was_made(index, Anum_pg_index_indexprs), found) ||
-			 find_walker(index_code_as_it_was_made(index, Anum_pg_index_indpred), found));
+		is_found = (index->rd_index->indisunique || index->rd_index->indisexclusion) && find_in_the_index(index, found);
 		index_close(index, NoLock);
 		if (is_found)
 			break;
 	}
 	return is_found;
+}
+
+static bool
+find_in_the_index(Relation index, FoundFunction *found)
+{
+	return find_walker(rowbranch_index_code_as_it_was_made(index, Anum_pg_index_indexprs), found) ||
+		find_walker(rowbranch_index_code_as_it_was_made(index, Anum_pg_index_indpred), found);
+}
+
+bool
+rowbranch_has_code_without_a_path(Relation index, bool also_under_a_path_of_the_role)
+{
+	FoundFunction found = {.may_do_without_a_path = !also_under_a_path_of_the_role && is_under_a_path_its_role_chose(),.roles = {GetUserId(), GetUserId()}};
+
+	return find_in_the_index(index, &found);
 }
 
 static bool
@@ -944,7 +1071,7 @@ can_look_up_names(Relation layer)
 void
 rowbranch_compute_indexes_under_a_safe_path(ResultRelInfo *written, EState *estate)
 {
-	bool		looks_up_names = can_look_up_names(written->ri_RelationDesc);
+	bool		looks_up_names = !rowbranch_is_layer(RelationGetRelid(written->ri_RelationDesc)) || can_look_up_names(written->ri_RelationDesc);
 
 	for (int nth = 0; nth < written->ri_NumIndices; nth++)
 		compute_index_as_it_was_made(written->ri_IndexRelationDescs[nth], written->ri_IndexRelationInfo[nth], estate, looks_up_names);
@@ -955,7 +1082,7 @@ compute_index_as_it_was_made(Relation index, IndexInfo *shape, EState *estate, b
 {
 	if (shape->ii_ExpressionsState == NIL)
 	{
-		foreach_ptr(Expr, expression, (List *) index_code_as_it_was_made(index, Anum_pg_index_indexprs))
+		foreach_ptr(Expr, expression, (List *) rowbranch_index_code_as_it_was_made(index, Anum_pg_index_indexprs))
 		{
 			ExprState  *made = ExecPrepareExpr(expression, estate);
 			ExprState  *computed = looks_up_names ? under_a_safe_path(made, estate) : made;
@@ -967,7 +1094,7 @@ compute_index_as_it_was_made(Relation index, IndexInfo *shape, EState *estate, b
 	}
 	if (shape->ii_PredicateState == NULL)
 	{
-		ExprState  *made = ExecPrepareQual(make_ands_implicit((Expr *) index_code_as_it_was_made(index, Anum_pg_index_indpred)), estate);
+		ExprState  *made = ExecPrepareQual(make_ands_implicit((Expr *) rowbranch_index_code_as_it_was_made(index, Anum_pg_index_indpred)), estate);
 
 		shape->ii_PredicateState = looks_up_names ? under_a_safe_path(made, estate) : made;
 	}
@@ -982,8 +1109,8 @@ rowbranch_shape_under_a_safe_path(Relation index, EState *estate)
 	return shape;
 }
 
-static Node *
-index_code_as_it_was_made(Relation index, AttrNumber attno)
+Node *
+rowbranch_index_code_as_it_was_made(Relation index, AttrNumber attno)
 {
 	bool		is_null;
 	Datum		code = SysCacheGetAttr(INDEXRELID, index->rd_indextuple, attno, &is_null);

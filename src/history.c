@@ -9,6 +9,7 @@
 #include "access/transam.h"
 #include "access/xact.h"
 #include "catalog/dependency.h"
+#include "catalog/index.h"
 #include "catalog/indexing.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_class.h"
@@ -43,7 +44,7 @@ PG_FUNCTION_INFO_V1(rowbranch_record_truncate);
 PG_FUNCTION_INFO_V1(rowbranch_copy_rows);
 PG_FUNCTION_INFO_V1(rowbranch_refuse_rows_newer_than_the_snapshot);
 
-#define FIXED_COLUMNS 5
+#define FIXED_COLUMNS COLUMNS_OF_A_VERSION
 #define COL_BORN_XID 0
 #define COL_BORN_SEQ 1
 #define COL_DIED_XID 2
@@ -74,6 +75,7 @@ struct Recording
 	int			key_count;
 	bool		is_in_order;
 	bool		is_in_use;
+	List	   *copies_without_the_keys;
 };
 
 RowbranchRecordings *rowbranch_recordings = NULL;
@@ -84,7 +86,10 @@ static Oid	table_recorded_from(Relation source);
 static Oid	relation_named(char *qualified_name);
 static Relation open_key_index(HistoryTarget *target, Trigger *trigger, Relation history);
 static Recording *recording_of(Trigger *trigger, Relation source);
-static Recording *open_recording(Trigger *trigger, Relation source);
+static Recording *open_recording(Trigger *trigger, Relation source, bool reaches_every_row);
+static void open_the_indexes(Recording *recording, Relation source, bool reaches_every_row);
+static List *copies_that_get_no_key(Relation history, bool reaches_rows_not_read, Oid columns_not_read_of);
+static void open_the_indexes_that_get_a_key(Recording *recording);
 static void prepare_lookup(Recording *recording, Relation source);
 pg_noreturn static void refuse_key_column(Relation source, int column);
 static void close_recording(Recording *recording);
@@ -165,7 +170,7 @@ rowbranch_record_truncate(PG_FUNCTION_ARGS)
 	snapshot_of_the_transaction = RegisterSnapshot(GetTransactionSnapshot());
 	rowbranch_refuse_snapshot_older_than_the_mark(snapshot_of_the_transaction, RelationGetRelid(source));
 	UnregisterSnapshot(snapshot_of_the_transaction);
-	recording = open_recording(trigdata->tg_trigger, source);
+	recording = open_recording(trigdata->tg_trigger, source, true);
 	rows_at_the_truncation = RegisterSnapshot(GetLatestSnapshot());
 	scan = table_beginscan(source, rows_at_the_truncation, 0, NULL);
 	row = table_slot_create(source, NULL);
@@ -340,14 +345,14 @@ recording_of(Trigger *trigger, Relation source)
 	MemoryContext caller_context;
 
 	if (rowbranch_recordings == NULL)
-		return open_recording(trigger, source);
+		return open_recording(trigger, source, false);
 	for (recording = rowbranch_recordings->open; recording != NULL; recording = recording->next)
 	{
 		if (recording->trigger_oid == trigger->tgoid)
 			return recording;
 	}
 	caller_context = MemoryContextSwitchTo(rowbranch_recordings->lasting);
-	recording = open_recording(trigger, source);
+	recording = open_recording(trigger, source, rowbranch_may_reach_rows_not_read(table_recorded_from(source), rowbranch_recordings->rights_asked_for));
 	MemoryContextSwitchTo(caller_context);
 	recording->next = rowbranch_recordings->open;
 	rowbranch_recordings->open = recording;
@@ -355,7 +360,7 @@ recording_of(Trigger *trigger, Relation source)
 }
 
 static Recording *
-open_recording(Trigger *trigger, Relation source)
+open_recording(Trigger *trigger, Relation source, bool reaches_every_row)
 {
 	HistoryTarget *target = history_target_of(trigger, source);
 	EState	   *estate = CreateExecutorState();
@@ -379,12 +384,62 @@ open_recording(Trigger *trigger, Relation source)
 	recording->key_index = open_key_index(target, trigger, history);
 	recording->history_info = makeNode(ResultRelInfo);
 	InitResultRelInfo(recording->history_info, history, 0, NULL, 0);
-	ExecOpenIndices(recording->history_info, false);
+	open_the_indexes(recording, source, reaches_every_row);
 	recording->record = MakeSingleTupleTableSlot(RelationGetDescr(history), &TTSOpsVirtual);
 	recording->trailing = MakeSingleTupleTableSlot(RelationGetDescr(history), &TTSOpsHeapTuple);
 	prepare_lookup(recording, source);
 	MemoryContextSwitchTo(caller_context);
 	return recording;
+}
+
+static void
+open_the_indexes(Recording *recording, Relation source, bool reaches_every_row)
+{
+	Oid			table_oid = table_recorded_from(source);
+	bool		reaches_rows_not_read = rowbranch_rows_are_truncated || (reaches_every_row && !rowbranch_reads_every_row(table_oid));
+	bool		reaches_columns_not_read = !rowbranch_is_layer(RelationGetRelid(source)) && !rowbranch_reads_every_column(table_oid);
+
+	if ((rowbranch_has_the_rights_of_another_role() || reaches_rows_not_read || reaches_columns_not_read) &&
+		OidIsValid(rowbranch_index_code_without_a_path(table_oid, reaches_rows_not_read || reaches_columns_not_read)))
+		recording->copies_without_the_keys = copies_that_get_no_key(recording->history, reaches_rows_not_read, reaches_columns_not_read ? table_oid : InvalidOid);
+	if (recording->copies_without_the_keys == NIL)
+		ExecOpenIndices(recording->history_info, false);
+	else
+		open_the_indexes_that_get_a_key(recording);
+}
+
+static List *
+copies_that_get_no_key(Relation history, bool reaches_rows_not_read, Oid columns_not_read_of)
+{
+	List	   *copies = NIL;
+
+	foreach_oid(index_oid, RelationGetIndexList(history))
+	{
+		Relation	index = index_open(index_oid, RowExclusiveLock);
+		bool		is_not_read = reaches_rows_not_read || (OidIsValid(columns_not_read_of) && !rowbranch_reads_the_columns_of(index, columns_not_read_of, FIXED_COLUMNS));
+
+		if (rowbranch_has_code_without_a_path(index, is_not_read))
+			copies = lappend_oid(copies, index_oid);
+		index_close(index, NoLock);
+	}
+	return copies;
+}
+
+static void
+open_the_indexes_that_get_a_key(Recording *recording)
+{
+	ResultRelInfo *history_info = recording->history_info;
+	List	   *with_a_key = list_difference_oid(RelationGetIndexList(recording->history), recording->copies_without_the_keys);
+
+	history_info->ri_IndexRelationDescs = palloc_array(Relation, list_length(with_a_key));
+	history_info->ri_IndexRelationInfo = palloc_array(IndexInfo *, list_length(with_a_key));
+	foreach_oid(index_oid, with_a_key)
+	{
+		Relation	index = index_open(index_oid, NoLock);
+
+		history_info->ri_IndexRelationDescs[history_info->ri_NumIndices] = index;
+		history_info->ri_IndexRelationInfo[history_info->ri_NumIndices++] = BuildIndexInfo(index);
+	}
 }
 
 static void
@@ -471,7 +526,7 @@ rowbranch_close_every_recording(void)
 void
 rowbranch_fire_after_triggers(EState *estate)
 {
-	RowbranchRecordings recordings = {.lasting = estate->es_query_cxt,.outer = rowbranch_recordings};
+	RowbranchRecordings recordings = {.lasting = estate->es_query_cxt,.rights_asked_for = estate->es_rteperminfos,.outer = rowbranch_recordings};
 
 	rowbranch_recordings = &recordings;
 	PG_TRY();
@@ -556,6 +611,11 @@ record_superseded_version(Recording *recording, Relation source, HeapTuple super
 			record->tts_isnull[FIXED_COLUMNS + column] = true;
 	}
 	ExecStoreVirtualTuple(record);
+	if (recording->copies_without_the_keys != NIL && !was_absent)
+	{
+		rowbranch_note_versions_without_keys(table_recorded_from(source), recording->copies_without_the_keys);
+		recording->copies_without_the_keys = NIL;
+	}
 	if (overwrite_trailing)
 	{
 		bool		is_published = has_published_updates(history);
@@ -740,7 +800,7 @@ rowbranch_copy_rows(PG_FUNCTION_ARGS)
 	ExecOpenIndices(layer_info, false);
 	if (rowbranch_has_the_rights_of_another_role())
 		rowbranch_compute_indexes_under_a_safe_path(layer_info, estate);
-	recording = open_recording(history_trigger_of(layer_table), layer_table);
+	recording = open_recording(history_trigger_of(layer_table), layer_table, true);
 	blocks_ahead_of_the_copies = RelationGetNumberOfBlocks(layer_table);
 	for (int nth = 0; nth < place_count; nth++)
 	{

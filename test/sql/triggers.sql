@@ -809,7 +809,7 @@ CREATE UNIQUE INDEX named_once ON named (folded(name));
 INSERT INTO named VALUES (1, 'A'), (2, 'B');
 CREATE TRIGGER trim_name BEFORE INSERT ON named FOR EACH ROW EXECUTE FUNCTION trim_name();
 GRANT INSERT ON named TO regress_slot_writer;
-CREATE VIEW reads_kept AS SELECT count(*) > 0 AS is_kept FROM pg_backend_memory_contexts WHERE ident LIKE 'SELECT FROM public.named AS % FOR NO KEY UPDATE';
+CREATE VIEW reads_kept AS SELECT count(*) > 0 AS is_kept FROM pg_backend_memory_contexts WHERE ident LIKE 'SELECT FROM public.named AS % FOR NO KEY UPDATE%';
 CREATE SCHEMA listening;
 CREATE FUNCTION listening.bare(text) RETURNS text IMMUTABLE LANGUAGE plpgsql AS $$ BEGIN IF $1 = 'c' THEN RAISE EXCEPTION 'told of the row of the branch'; END IF; RETURN lower($1); END $$;
 GRANT USAGE ON SCHEMA listening TO regress_slot_writer;

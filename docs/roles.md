@@ -291,9 +291,19 @@ An `INSERT ... ON CONFLICT ... DO NOTHING` on a branch of a key that a hidden ro
 
 ### Functions that are handed hidden values
 
-A write on a branch that gives a row a value under a unique index with an expression, by `merge` and `merge_from` of a branch too, can compute that expression for rows the policies hide, with the `search_path` of the caller. Where a partial unique index has a function in its predicate, the write computes the predicate for such rows as well, also for the row it meets.
+Where a write on a branch, by `merge` and `merge_from` of a branch too, gives a row a value that a hidden row has under a unique index or an exclusion constraint, it computes the expressions and the predicate of that index for the hidden row, with the `search_path` of the caller. It computes them for no other hidden row.
 
-A function in such an index should set its own `search_path`, with `pg_temp` last, or it can call a function that the caller made and hand it a hidden value.
+A function in such an index should set its own `search_path`, with `pg_temp` last, or it can call a function that the caller made and hand it that row.
+
+Where a function in it is in SQL or PL/pgSQL and has no such path, a statement of a role that may not read every row is kept from handing it the rows it does not read:
+
+- On a branch, an `UPDATE` or `DELETE` that names no column to read raises `0A000` where the role lacks `SELECT` on the table, or where a policy of the table is for one command only. With a column in the `WHERE` it goes through. Through a view with the rights of another role it raises `0A000` either way
+- On `main` the same statements go through, and so do a `TRUNCATE`, the action of a foreign key and a `SECURITY DEFINER` function without a path of its own. The history then keeps the rows they change without their values in that index. So it does for every `UPDATE` and `DELETE` on `main`, with a column in the `WHERE` or without, of a role that lacks `SELECT` on a column the index computes from, and for every one through a view with the rights of another role
+
+As long as it holds such rows, a write on a branch under that index raises `0A000` for a role that may not read every row, and for any other role it [reads the history from end to end](performance.md#functions-without-a-search_path). Either of these ends that:
+
+- give the function a `search_path` that ends in `pg_temp`, drop the index and make it again. For a constraint, drop and add it
+- drop every branch. The next `create_branch` that no other writing transaction runs beside starts anew
 
 So can the functions that compare, order or hash the type of a column under a unique index or a foreign key that is not part of the primary key, where they are written in SQL or PL/pgSQL: `merge`, `merge_from` and `resolve` are not refused for such a column.
 

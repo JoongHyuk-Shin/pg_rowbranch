@@ -222,8 +222,8 @@ ALTER TABLE guest ADD CONSTRAINT suited CHECK (suits(age));
 UPDATE guest SET age = 7007 WHERE id = 7;
 CREATE OR REPLACE FUNCTION suits(age integer) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS 'BEGIN IF age = 7007 THEN RAISE EXCEPTION ''asked about a row that main alone reads''; END IF; RETURN true; END';
 ALTER TABLE guest RENAME CONSTRAINT suited TO suited_by_the_rows_of_the_branches;
-UPDATE guest SET age = 7 WHERE id = 7;
 CREATE OR REPLACE FUNCTION suits(age integer) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS 'BEGIN RETURN age <> 1000; END';
+UPDATE guest SET age = 7 WHERE id = 7;
 ALTER TABLE guest RENAME CONSTRAINT suited_by_the_rows_of_the_branches TO broken_in_every_branch;
 ERROR:  check constraint "broken_in_every_branch" of relation "guest" is violated by some row
 DETAIL:  Branch "late" reads such a row.

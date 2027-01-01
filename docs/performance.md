@@ -47,17 +47,22 @@ Take one job and commit before the workers of a branch start. A condition that r
 
 ## Unique indexes and exclusion constraints on expressions
 
-A unique index or an exclusion constraint on an expression has no copy beside the table's history. So each row written on a branch under it reads the history from end to end, and the write slows as the history grows.
+A write on a branch looks for its value in a copy of the index beside the table's history, so it does not slow as the history grows. An `UPDATE` or `DELETE` on `main` enters the old row in that copy.
+
+A unique index on columns alone with a predicate has two such copies, one for writes and one for reads.
 
 ### Expressions that raise an error
 
-The expression runs on the versions of rows that the history keeps for the branch, inside the index's predicate.
+The expression runs on the versions of rows that the history keeps, inside the index's predicate.
 
-- Where it raises an error on a version that the branch reads, the index cannot be made
-- Where it raises one on a version that the branch has written over, the index is made and each write on the branch under it raises that error
+- Where it raises an error on a version that a branch reads, the index cannot be made
+- Where it raises one on a version that no branch reads any more, the index is made. `CREATE INDEX CONCURRENTLY` then holds up writes to the table while it reads the history. As long as the history keeps the version, `REINDEX DATABASE` and a `VACUUM FULL` of the whole database raise that error. Once no branch and no tag needs it, `prune()` takes it out
 - Where it raises one on a row that a branch left to the branches made from it when it took a merge, the index cannot be made either, even if each of them has written over that row
+- Where a function in it was replaced and the new one raises an error on a row, an `UPDATE` or `DELETE` of that row on `main` fails, and so does a `TRUNCATE` there, where a plain table takes all three. They go through after a `DROP INDEX`, or once the function is what it was. The index can be made again when no branch reads a version it raises an error on
 
-Where the predicate calls a function whose `COST` is above 1000, or for an exclusion constraint one that costs more than the constraint's own operator and expression, as a PL/pgSQL function does unless told otherwise, the expression may run on rows outside the predicate. An error it raises there fails the write.
+### Functions without a search_path
+
+Where a function in such an index has no `search_path` of its own, some statements on `main` keep old rows without their values in the copy. From then on each row written on a branch under that index reads the history from end to end, and raises the error of an expression that raises one on a version kept there. [Functions that are handed hidden values](roles.md#functions-that-are-handed-hidden-values) lists these statements and says how to mend the index.
 
 ## Reads on a branch or a tag
 

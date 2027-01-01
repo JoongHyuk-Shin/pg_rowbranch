@@ -45,6 +45,10 @@ An exclusion constraint is held with `23P01`. That is so also where it needs the
 
 A unique index that branches hold is refused when it is made, with the branch named, while a branch reads two rows with one value.
 
+While `CREATE UNIQUE INDEX CONCURRENTLY` makes one on an expression or with a predicate, each row written on a branch reads the history from end to end, and a role that may not read every row gets `0A000`.
+
+Where a `CREATE UNIQUE INDEX CONCURRENTLY` is cancelled near its end, that stays so. `REINDEX INDEX CONCURRENTLY` of the index ends it.
+
 [Constraints that a branch does not hold](#constraints-that-a-branch-does-not-hold) lists the exceptions.
 
 ## Keys WITHOUT OVERLAPS

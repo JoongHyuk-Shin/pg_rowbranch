@@ -184,6 +184,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('generation_expression_is_copied', 'extension body only'),
   ('give_from',                   'extension body only'),
   ('goes_by_name',                'extension body only'),
+  ('has_a_key',                   'open to every role'),
   ('has_another_owner',           'extension body only'),
   ('has_column_made_from_tableoid', 'extension body only'),
   ('has_left_its_source',         'open to every role'),
@@ -235,6 +236,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('raise_check_of_view',         'open to every role'),
   ('record_history',              'trigger'),
   ('record_truncate',             'trigger'),
+  ('reads_every_row',             'open to every role'),
   ('refuse_a_written_image',      'open to every role'),
   ('refuse_code_without_a_path_of', 'open to every role'),
   ('refuse_left_behind',          'reads the branch list'),
@@ -249,6 +251,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('row_as_listed',               'open to every role'),
   ('row_as_seen',                 'open to every role'),
   ('rows_as',                     'extension body only'),
+  ('rows_holding',                'open to every role'),
   ('same_key',                    'open to every role'),
   ('same_key_support',            'open to every role'),
   ('same_value',                  'open to every role'),
@@ -288,7 +291,7 @@ SELECT listed.proname, listed.args, kind.kind
  conflicts_from                      | branch text                                                                                                                                        | documented call
  copy_check                          | held_by oid, layer regclass                                                                                                                        | extension body only
  copy_generation_expression          | tbl regclass, table_attnum integer, beside regclass, fixed integer                                                                                 | extension body only
- copy_index                          | of_the_table regclass, beside regclass, named name, unique_among_live_rows boolean, excludes_by name                                               | extension body only
+ copy_index                          | of_the_table regclass, beside regclass, named name, unique_among_live_rows boolean, excludes_by name, for_writes boolean                           | extension body only
  copy_missing_value                  | tbl regclass, table_attnum integer, beside regclass, beside_attnum integer                                                                         | extension body only
  copy_rows                           | layer regclass, rows_kept tid[], newer_layer integer, caller oid, path text                                                                        | extension body only
  create_branch                       | branch text, source text                                                                                                                           | documented call
@@ -313,6 +316,7 @@ SELECT listed.proname, listed.args, kind.kind
  generation_expression_is_copied     | tbl regclass, table_attnum integer, beside regclass, fixed integer                                                                                 | extension body only
  give_from                           | branch text, leaves_some_out boolean                                                                                                               | extension body only
  goes_by_name                        | role rowbranch.bound_role                                                                                                                          | extension body only
+ has_a_key                           | version record                                                                                                                                     | open to every role
  has_another_owner                   | beside regclass, tbl regclass                                                                                                                      | extension body only
  has_column_made_from_tableoid       | tbl regclass                                                                                                                                       | extension body only
  has_left_its_source                 | layer regclass, layer_number integer, VARIADIC key "any"                                                                                           | open to every role
@@ -363,6 +367,7 @@ SELECT listed.proname, listed.args, kind.kind
  prune                               |                                                                                                                                                    | documented call
  prune                               | tbl regclass                                                                                                                                       | documented call
  raise_check_of_view                 | view_name text                                                                                                                                     | open to every role
+ reads_every_row                     | tbl regclass                                                                                                                                       | open to every role
  record_history                      |                                                                                                                                                    | trigger
  record_truncate                     |                                                                                                                                                    | trigger
  refuse_a_written_image              | cstring                                                                                                                                            | open to every role
@@ -381,6 +386,7 @@ SELECT listed.proname, listed.args, kind.kind
  row_as_listed                       | record                                                                                                                                             | open to every role
  row_as_seen                         | record                                                                                                                                             | open to every role
  rows_as                             | running_role oid, statement text, path text, read_only boolean, checks_keys_later boolean, past_policies boolean, past_rights boolean, way_on text | extension body only
+ rows_holding                        | shape anyelement, held_by oid, stored_in oid[], layers integer[], VARIADIC given "any"                                                             | open to every role
  same_key                            | anyelement, anyelement                                                                                                                             | open to every role
  same_key_support                    | internal                                                                                                                                           | open to every role
  same_value                          | anyelement, anyelement                                                                                                                             | open to every role
@@ -400,7 +406,7 @@ SELECT listed.proname, listed.args, kind.kind
  wait_for_a_validation               | tbl oid                                                                                                                                            | extension body only
  was_a_child_of_the_row              | table_and_key record                                                                                                                               | open to every role
  was_a_child_of_the_row              | tbl oid, place tid, written_by xid                                                                                                                 | open to every role
-(129 rows)
+(132 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 

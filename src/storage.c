@@ -30,6 +30,7 @@
 #include "catalog/pg_opclass.h"
 #include "catalog/pg_operator.h"
 #include "catalog/pg_proc.h"
+#include "commands/comment.h"
 #include "commands/extension.h"
 #include "catalog/pg_am.h"
 #include "catalog/pg_class.h"
@@ -104,6 +105,7 @@ typedef struct CopyOutOfStep
 	Oid			to_drop;
 	bool		unique_among_live_rows;
 	char	   *excludes_by;
+	bool		for_writes;
 } CopyOutOfStep;
 
 typedef struct LookOfColumn
@@ -131,6 +133,8 @@ typedef struct EnabledHere
 	CommandId	enabled_at;
 } EnabledHere;
 
+static const char some_versions_have_no_key[] = "some versions have no key";
+
 static HTAB *tables_enabled_here = NULL;
 
 static void require_own_storage_table_or_view_of_a_branch(Oid beside_oid, Oid table_oid);
@@ -153,9 +157,12 @@ static void keep_trigger_firing(Oid trigger_oid);
 static List *copies_out_of_step(Oid table_oid, MemoryContext kept_in);
 static void start_the_next_transaction(MemoryContext of_the_portal);
 static void drop_concurrently(Oid copy_oid);
-static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool concurrently);
+static void make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool for_writes, bool concurrently);
 static bool has_a_later_column_of_the_key(Relation table, Relation index);
 static bool add_layers_left_out(List **conditions, Oid layer_oid, Oid index_oid);
+static Node *condition_of_versions(Oid history_oid, bool leaves_absences_out, bool for_writes, Node *condition_of_the_index);
+static bool every_version_has_a_key(Oid history_oid, Oid index_oid);
+static void index_versions_with_a_key(IndexStmt *copy, Oid history_oid);
 static IndexStmt *index_of_layers_left_out(IndexStmt *copy);
 static void define_copy(IndexStmt *copy, Oid beside_oid, Oid index_oid, Oid table_oid);
 static void exclude_the_same_values(IndexStmt *copy, Relation unique_index, Oid beside_oid);
@@ -792,6 +799,7 @@ rowbranch_alter_as_the_owner(PG_FUNCTION_ARGS)
 		rowbranch_standing_in = &stand_in;
 	PG_TRY();
 	{
+		rowbranch_drop_copies_without_some_versions(beside_oid);
 		AlterTable((AlterTableStmt *) statement, AccessExclusiveLock, &context);
 	}
 	PG_FINALLY();
@@ -1122,7 +1130,7 @@ rowbranch_copy_index(PG_FUNCTION_ARGS)
 	unique_among_live_rows = PG_GETARG_BOOL(3);
 	table_oid = IndexGetRelation(index_oid, true);
 	rowbranch_require_own_storage_table(beside_oid, table_oid, unique_among_live_rows || excludes_by != NULL ? FIRST_COLUMNS_OF_A_LAYER : NO_FIXED_COLUMN);
-	make_copy(index_oid, table_oid, beside_oid, NameStr(*PG_GETARG_NAME(2)), unique_among_live_rows, excludes_by, false);
+	make_copy(index_oid, table_oid, beside_oid, NameStr(*PG_GETARG_NAME(2)), unique_among_live_rows, excludes_by, PG_GETARG_BOOL(5), false);
 	PG_RETURN_VOID();
 }
 
@@ -1181,6 +1189,24 @@ rowbranch_drop_copy(PG_FUNCTION_ARGS)
 	PG_RETURN_VOID();
 }
 
+void
+rowbranch_drop_copies_without_some_versions(Oid history_oid)
+{
+	Relation	history = table_open(history_oid, AccessExclusiveLock);
+	List	   *copies = RelationGetIndexList(history);
+
+	table_close(history, NoLock);
+	foreach_oid(copy_oid, copies)
+	{
+		ObjectAddress copy = {RelationRelationId, copy_oid, 0};
+		char	   *comment = GetComment(copy_oid, RelationRelationId, 0);
+
+		if (comment != NULL && strcmp(comment, some_versions_have_no_key) == 0)
+			performDeletion(&copy, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
+	}
+	CommandCounterIncrement();
+}
+
 static void
 note_a_copy_dropped(Oid copy_oid)
 {
@@ -1206,10 +1232,10 @@ rowbranch_bring_in_copies_behind_a_concurrent_statement(Oid table_oid)
 			Datum		arguments[2] = {ObjectIdGetDatum(one->table), ObjectIdGetDatum(one->to_copy)};
 
 			rowbranch_call_as_the_owner_of_the_schema("refuse_values_held_twice", 2, argument_types, arguments);
-			make_copy(one->to_copy, one->table, one->beside, one->named, true, one->excludes_by, false);
+			make_copy(one->to_copy, one->table, one->beside, one->named, true, one->excludes_by, false, false);
 		}
 		else
-			make_copy(one->to_copy, one->table, one->beside, one->named, false, NULL, true);
+			make_copy(one->to_copy, one->table, one->beside, one->named, false, NULL, one->for_writes, true);
 	}
 }
 
@@ -1227,7 +1253,7 @@ copies_out_of_step(Oid table_oid, MemoryContext kept_in)
 	PG_TRY();
 	{
 		SPI_connect();
-		if (SPI_execute_with_args("SELECT e.relid, s.to_copy, s.beside, s.named, s.to_drop, s.unique_among_live_rows, s.excludes_by"
+		if (SPI_execute_with_args("SELECT e.relid, s.to_copy, s.beside, s.named, s.to_drop, s.unique_among_live_rows, s.excludes_by, s.for_writes"
 								  "  FROM rowbranch.enabled e"
 								  " CROSS JOIN LATERAL rowbranch.copies_out_of_step(e.relid, e.history, e.layer, e.layer_history) AS s"
 								  " WHERE e.relid = $1",
@@ -1251,6 +1277,7 @@ copies_out_of_step(Oid table_oid, MemoryContext kept_in)
 			one->unique_among_live_rows = DatumGetBool(SPI_getbinval(listed, columns, 6, &is_null)) && !is_null;
 			named = SPI_getbinval(listed, columns, 7, &is_null);
 			one->excludes_by = is_null ? NULL : pstrdup(NameStr(*DatumGetName(named)));
+			one->for_writes = DatumGetBool(SPI_getbinval(listed, columns, 8, &is_null)) && !is_null;
 			found = lappend(found, one);
 			MemoryContextSwitchTo(of_the_query);
 		}
@@ -1293,13 +1320,14 @@ drop_concurrently(Oid copy_oid)
 }
 
 static void
-make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool concurrently)
+make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique_among_live_rows, const char *excludes_by, bool for_writes, bool concurrently)
 {
 	Relation	table = try_table_open(table_oid, AccessShareLock);
 	Relation	index_of_the_table;
 	IndexStmt  *copy;
 	bool		is_deferrable;
 	bool		has_layers_left_out = false;
+	bool		has_every_key;
 	bool		leaves_absences_out;
 	IndexStmt  *of_the_rest = NULL;
 
@@ -1319,8 +1347,10 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 		index_close(index_of_the_table, NoLock);
 		return;
 	}
+	has_every_key = !for_writes || every_version_has_a_key(beside_oid, index_oid);
+	concurrently = concurrently && has_every_key;
 	copy = generateClonedIndexStmt(NULL, index_of_the_table, places_beside(table, index_of_the_table, beside_oid), NULL);
-	leaves_absences_out = get_attnum(beside_oid, "rb_absent") != InvalidAttrNumber && !has_a_later_column_of_the_key(table, index_of_the_table);
+	leaves_absences_out = get_attnum(beside_oid, "rb_absent") != InvalidAttrNumber && (for_writes || !has_a_later_column_of_the_key(table, index_of_the_table));
 	table_close(table, NoLock);
 	copy->idxname = named;
 	copy->concurrent = concurrently;
@@ -1338,8 +1368,7 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 	{
 		copy->unique = false;
 		copy->nulls_not_distinct = false;
-		copy->whereClause = leaves_absences_out ?
-			(Node *) makeBoolExpr(NOT_EXPR, list_make1(makeVar(1, get_attnum(beside_oid, "rb_absent"), BOOLOID, -1, InvalidOid, 0)), -1) : NULL;
+		copy->whereClause = condition_of_versions(beside_oid, leaves_absences_out, for_writes, copy->whereClause);
 	}
 	copy->iswithoutoverlaps = false;
 	copy->primary = false;
@@ -1379,12 +1408,75 @@ make_copy(Oid index_oid, Oid table_oid, Oid beside_oid, char *named, bool unique
 		of_the_rest = index_of_layers_left_out(copy);
 	if (concurrently)
 		DefineIndex(beside_oid, copy, InvalidOid, InvalidOid, InvalidOid, -1, false, false, true, false, true);
+	else if (!has_every_key)
+		index_versions_with_a_key(copy, beside_oid);
 	else
 		define_copy(copy, beside_oid, index_oid, table_oid);
 	if (of_the_rest != NULL)
 		define_copy(of_the_rest, beside_oid, index_oid, table_oid);
 	if (is_deferrable)
 		rowbranch_leave_rechecks_to_the_relay(beside_oid);
+}
+
+static Node *
+condition_of_versions(Oid history_oid, bool leaves_absences_out, bool for_writes, Node *condition_of_the_index)
+{
+	const char *marks[] = {leaves_absences_out ? "rb_absent" : NULL, for_writes ? "rb_dead" : NULL};
+	List	   *conditions = NIL;
+
+	for (int nth = 0; nth < lengthof(marks); nth++)
+	{
+		AttrNumber	mark = marks[nth] == NULL ? InvalidAttrNumber : get_attnum(history_oid, marks[nth]);
+
+		if (AttributeNumberIsValid(mark))
+			conditions = lappend(conditions, makeBoolExpr(NOT_EXPR, list_make1(makeVar(1, mark, BOOLOID, -1, InvalidOid, 0)), -1));
+	}
+	if (for_writes && condition_of_the_index != NULL)
+		conditions = lappend(conditions, condition_of_the_index);
+	return conditions == NIL ? NULL : (Node *) make_ands_explicit(conditions);
+}
+
+static bool
+every_version_has_a_key(Oid history_oid, Oid index_oid)
+{
+	MemoryContext caller_context = CurrentMemoryContext;
+	ResourceOwner caller_owner = CurrentResourceOwner;
+	Oid			argument_types[2] = {REGCLASSOID, REGCLASSOID};
+	Datum		arguments[2] = {ObjectIdGetDatum(history_oid), ObjectIdGetDatum(index_oid)};
+	volatile bool has_every_key = true;
+
+	BeginInternalSubTransaction(NULL);
+	MemoryContextSwitchTo(caller_context);
+	PG_TRY();
+	{
+		(void) rowbranch_call_as_the_owner_of_the_schema("compute_for_every_version", lengthof(argument_types), argument_types, arguments);
+		ReleaseCurrentSubTransaction();
+	}
+	PG_CATCH();
+	{
+		ErrorData  *raised;
+
+		MemoryContextSwitchTo(caller_context);
+		raised = CopyErrorData();
+		FlushErrorState();
+		RollbackAndReleaseCurrentSubTransaction();
+		if (rowbranch_is_of_the_server(raised))
+			ReThrowError(raised);
+		has_every_key = false;
+	}
+	PG_END_TRY();
+	MemoryContextSwitchTo(caller_context);
+	CurrentResourceOwner = caller_owner;
+	return has_every_key;
+}
+
+static void
+index_versions_with_a_key(IndexStmt *copy, Oid history_oid)
+{
+	Oid			copy_oid = DefineIndex(history_oid, copy, InvalidOid, InvalidOid, InvalidOid, -1, false, false, true, true, true).objectId;
+
+	rowbranch_index_the_versions(history_oid, copy_oid);
+	CreateComments(copy_oid, RelationRelationId, 0, some_versions_have_no_key);
 }
 
 static bool

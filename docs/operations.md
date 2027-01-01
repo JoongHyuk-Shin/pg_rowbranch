@@ -23,7 +23,7 @@ The rules of `set_merge_rule` are carried, and count once the table is enabled a
 
 - For a role whose setting names a branch `pg_dump` fails (`55000`). Run it with `PGOPTIONS='-c rowbranch.branch='`
 - A table owner who may not read schema `rowbranch_storage` runs it with `-N rowbranch_storage`, and one without `USAGE` on schema `rowbranch` with `-N rowbranch` besides
-- Where a table with a column of a `NOT NULL` domain was rewritten beside a branch or a tag, a restore can report an error for its history, which nothing reads there. A dump made with `-N rowbranch_storage` has none
+- Where a table with a column of a `NOT NULL` domain was rewritten beside a branch or a tag, or where the expression of a unique index [raises an error on a version](performance.md#expressions-that-raise-an-error) the history keeps, a restore can report an error for its history, which nothing reads there. A dump made with `-N rowbranch_storage` has none
 
 ## pg_upgrade
 

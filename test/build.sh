@@ -1206,11 +1206,9 @@ case "$mutation" in
   relations_made_again_left_without_copies)
     in_function bring_in_step 'PERFORM rowbranch.note_rows_without_history();' 'PERFORM rowbranch.note_rows_without_history(); RETURN;' ;;
   indexes_on_expressions_copied)
-    sed -i 's/^       AND (i.indexprs IS NULL OR (held.on_a_branch AND relation_beside.oid = layer))$/       AND (i.indexprs IS NULL OR relation_beside.oid = layer)/' pg_rowbranch--0.2.sql
-    grep -c '^       AND (i.indexprs IS NULL OR relation_beside.oid = layer)$' pg_rowbranch--0.2.sql ;;
+    in_function copies_wanted '(i.indexprs IS NULL OR (held.on_a_branch AND relation_beside.oid = layer))' '(i.indexprs IS NULL OR relation_beside.oid = layer)' ;;
   held_expressions_copied_beside_the_history)
-    sed -i 's/^       AND (i.indexprs IS NULL OR (held.on_a_branch AND relation_beside.oid = layer))$/       AND (i.indexprs IS NULL OR held.on_a_branch)/' pg_rowbranch--0.2.sql
-    grep -c '^       AND (i.indexprs IS NULL OR held.on_a_branch)$' pg_rowbranch--0.2.sql ;;
+    in_function copies_wanted '(i.indexprs IS NULL OR (held.on_a_branch AND relation_beside.oid = layer))' '(i.indexprs IS NULL OR held.on_a_branch)' ;;
   copies_kept_unique)
     sed -i 's/^\t\tcopy->unique = false;$/\t\tcopy->idxcomment = NULL;/' src/storage.c
     grep -c 'copy->idxcomment = NULL;' src/storage.c ;;
@@ -1218,8 +1216,7 @@ case "$mutation" in
     sed -i 's/^\tcopy->reset_default_tblspc = true;$/\tcopy->idxcomment = NULL;/' src/storage.c
     grep -c 'copy->idxcomment = NULL;' src/storage.c ;;
   partial_indexes_copied)
-    sed -i 's/^       AND (i.indpred IS NULL OR held.on_a_branch)$/       AND (true OR held.on_a_branch)/' pg_rowbranch--0.2.sql
-    grep -c '^       AND (true OR held.on_a_branch)$' pg_rowbranch--0.2.sql ;;
+    in_function copies_wanted '(i.indpred IS NULL OR held.on_a_branch)' 'true' ;;
   indexes_of_operator_classes_that_are_not_of_postgresql_copied)
     sed -i 's/^\tis_known = every_class_is_known(index) \&\& every_type_is_known(index);$/\tis_known = (every_class_is_known(index) || true) \&\& every_type_is_known(index);/' src/storage.c
     grep -c '(every_class_is_known(index) || true)' src/storage.c ;;
@@ -1277,8 +1274,6 @@ case "$mutation" in
     in_function copies_wanted "concat_ws('/', i.indkey, " "concat_ws('/', i.indexrelid, i.indkey, " ;;
   copies_wanted_for_an_index_that_is_not_valid)
     in_function copies_wanted ' AND i.indisvalid' '' ;;
-  copies_made_in_any_order)
-    in_function copies_out_of_step 'ORDER BY 4 NULLS LAST, 1' 'ORDER BY 4 NULLS LAST' ;;
   copy_that_is_not_valid_kept)
     in_function copies_out_of_step 'WHERE NOT made.indisvalid OR NOT EXISTS' 'WHERE NOT EXISTS' ;;
   copy_that_is_not_valid_counted_as_made)
@@ -1607,7 +1602,7 @@ case "$mutation" in
     sed -i 's/^\tcopy->iswithoutoverlaps = false;$/\tcopy->iswithoutoverlaps = copy->nulls_not_distinct = false;/' src/storage.c
     grep -c '^	copy->iswithoutoverlaps = copy->nulls_not_distinct = false;$' src/storage.c ;;
   copies_beside_keep_the_predicate)
-    OLD='		copy->whereClause = leaves_absences_out ?' NEW='		if (copy->whereClause == NULL) copy->whereClause = leaves_absences_out ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+    OLD='	if (for_writes && condition_of_the_index != NULL)' NEW='	if (condition_of_the_index != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   expressions_of_a_copy_read_the_places_of_the_table)
     sed -i 's/^\t\tplaces->attnums\[place\] = place + 1 + fixed_columns;$/\t\tplaces->attnums[place] = place + 1 + fixed_columns * 0;/' src/storage.c
     grep -c 'place + 1 + fixed_columns \* 0;$' src/storage.c ;;
@@ -1682,11 +1677,9 @@ case "$mutation" in
 ' NEW='		return detail;
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   value_refused_for_a_row_outside_the_predicate)
-    sed -i "s/' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3\$s%12\$s)'\$/' WHERE rb_inherited.rb_in AND %3\$s%12\$s)'/" pg_rowbranch--0.2.sql
-    grep -c "' WHERE rb_inherited.rb_in AND %3\$s%12\$s)'\$" pg_rowbranch--0.2.sql ;;
+    in_function rows_met_by_a_value_sql "' AND ', 'rb_new.rb_in'," "' AND ', 'true'," ;;
   inherited_row_outside_the_predicate_holds_its_value)
-    sed -i "s/' WHERE rb_new.rb_in AND rb_inherited.rb_in AND %3\$s%12\$s)'\$/' WHERE rb_new.rb_in AND %3\$s%12\$s)'/" pg_rowbranch--0.2.sql
-    grep -c "' WHERE rb_new.rb_in AND %3\$s%12\$s)'\$" pg_rowbranch--0.2.sql ;;
+    OLD='	if (for_writes && condition_of_the_index != NULL)' NEW='	if (false && condition_of_the_index != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   nulls_of_inherited_rows_told_apart)
     OLD='                                  WHEN i.indnullsnotdistinct
                                   THEN '\''(' NEW='                                  WHEN false
@@ -1801,6 +1794,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function free_values_sql 'asked_of.read), asked_of.another_row)' 'inherited_read), asked_of.another_row)' ;;
   exclusion_that_can_be_deferred_met_by_the_row_itself)
     in_function free_values_sql 'asked_of.read), asked_of.another_row)' 'asked_of.read))' ;;
+  exclusion_with_a_predicate_that_can_be_deferred_not_asked_about_by_merge_from)
+    in_function free_values_sql 'asked_of.read), asked_of.layers,' 'inherited_read), asked_of.layers,' ;;
+  exclusion_with_a_predicate_that_can_be_deferred_met_by_the_row_itself)
+    in_function free_values_sql "AS rb_one', asked_of.another_row)" "AS rb_one')" ;;
   copy_of_a_deferrable_constraint_compares_a_domain_of_an_enum)
     sed -i 's/rd_opcintype\[place\] == ANYENUMOID)$/rd_opcintype[place] == InvalidOid)/' src/storage.c
     grep -c 'rd_opcintype\[place\] == InvalidOid)$' src/storage.c ;;
@@ -3464,7 +3461,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   quoted_layer_left_in_the_detail_of_a_unique_value)
     OLD=' || strstr(detail, "(\"rb_layer\", ") != NULL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   inherited_rows_not_asked_for_exclusions)
-    OLD='FROM (%15$s OFFSET 0) AS rb_met' NEW='FROM (SELECT * FROM (%15$s) AS rb_read WHERE false) AS rb_met' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    in_function free_values_sql "' FROM (%15\$s OFFSET 0) AS rb_met" "' FROM (SELECT * FROM (%15\$s) AS rb_read WHERE false) AS rb_met" ;;
   exclusions_read_without_the_index)
     OLD=' AND rb_new.rb_v%1$s OPERATOR(%2$I.%3$s) rb_inherited.rb_v%1$s'\''' NEW=''\''' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   branches_not_asked_for_exclusions)
@@ -4878,7 +4875,9 @@ BEGIN
   value_a_trigger_gave_up_refused)
     in_function free_values_sql ' AS rb_met(has_left) WHERE NOT rb_met.has_left' ' AS rb_met(has_left)' ;;
   range_a_trigger_gave_up_refused)
-    in_function free_values_sql ' AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left' ' AS rb_met(given, existing, has_left)' ;;
+    in_function free_values_sql ' AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left LIMIT 1' ' AS rb_met(given, existing, has_left) LIMIT 1' ;;
+  value_of_an_expression_that_a_trigger_gave_up_refused)
+    in_function free_values_sql " AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left' ELSE" " AS rb_met(given, existing, has_left)' ELSE" ;;
   row_that_never_left_taken_for_one_that_did)
     OLD='	PG_RETURN_BOOL(is_in_the_layer);' NEW='	PG_RETURN_BOOL(true);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rekey.c ;;
   row_inserted_ahead_of_what_its_trigger_wrote)
@@ -5539,7 +5538,9 @@ BEGIN
   branch_from_before_the_enable_keeps_no_versions)
     in_function pins_read 'IS NOT false' "IS NOT false AND (b.is_tag OR EXISTS (SELECT 1 FROM rowbranch.enabled e JOIN pg_class c ON c.oid = e.history WHERE e.relid = tbl AND pg_visible_in_snapshot(c.xmin::text::xid8, p.snapshot)))" ;;
   empty_history_planned_as_empty)
-    OLD=' || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))' NEW=' || !rowbranch_is_layer(relation_oid))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	if (rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST && ' NEW='	if (!rowbranch_is_layer(relation_oid))
+		return;
+	if (rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_compared_whatever_their_columns)
     OLD='!are_of_one_row_type(one, other) && !is_laid_out_as(other, columns)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/values.c ;;
   rows_of_two_row_types_never_compared)
@@ -6894,7 +6895,7 @@ BEGIN
 ' NEW='		if (false)
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   index_code_for_another_role_as_the_session_keeps_it)
-    OLD='(List *) index_code_as_it_was_made(index, Anum_pg_index_indexprs)' NEW='RelationGetIndexExpressions(index)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+    OLD='(List *) rowbranch_index_code_as_it_was_made(index, Anum_pg_index_indexprs)' NEW='RelationGetIndexExpressions(index)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   path_kept_after_an_expression_for_another_role)
     OLD='	Datum		computed = ExecEvalExpr((ExprState *) asked->evalfunc_private, row_read, is_null);
 
@@ -6947,10 +6948,10 @@ BEGIN
 		(void) refuse_walker' NEW='	if (!is_under_a_path_its_role_chose())
 		(void) refuse_walker' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   code_without_a_path_refused_by_the_planner_alone)
-    OLD='		refuse_what_a_writer_cannot_compute(query_desc->planstate);
+    OLD='	refuse_what_a_writer_cannot_compute(query_desc->planstate, query_desc->plannedstmt->permInfos);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   code_without_a_path_of_a_write_in_a_with_refused_by_the_planner_alone)
-    OLD='			refuse_what_a_writer_cannot_compute(lfirst(cell));' NEW='			;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='		refuse_what_a_writer_cannot_compute(lfirst(cell), query_desc->plannedstmt->permInfos);' NEW='		;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   code_without_a_path_asked_about_a_value_at_the_end)
     OLD='	rowbranch_refuse_code_without_a_path(RelationGetRelid(event->table));
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/deferred.c ;;
@@ -6985,9 +6986,9 @@ BEGIN
 			return false;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   code_without_a_path_in_an_expression_missed)
-    OLD='find_walker(index_code_as_it_was_made(index, Anum_pg_index_indexprs), found)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+    OLD='find_walker(rowbranch_index_code_as_it_was_made(index, Anum_pg_index_indexprs), found)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   code_without_a_path_in_a_predicate_missed)
-    OLD='find_walker(index_code_as_it_was_made(index, Anum_pg_index_indpred), found)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+    OLD='find_walker(rowbranch_index_code_as_it_was_made(index, Anum_pg_index_indpred), found)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   code_without_a_path_in_an_exclusion_missed)
     OLD='(index->rd_index->indisunique || index->rd_index->indisexclusion)' NEW='index->rd_index->indisunique' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   code_without_a_path_in_any_index_refused)
@@ -6999,7 +7000,7 @@ BEGIN
   code_without_a_path_in_a_check_missed)
     OLD='nth < computed->num_check && !is_found' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   code_without_a_path_in_the_type_of_a_column_missed)
-    OLD='is_found || find_in_the_columns(table_oid, &found)' NEW='is_found' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+    OLD='is_found || find_in_the_columns(question.table_oid, &found)' NEW='is_found' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   code_without_a_path_in_a_cast_to_a_domain_missed)
     OLD='		case T_CoerceToDomain:
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
@@ -7064,7 +7065,7 @@ BEGIN
   code_without_a_path_refused_under_a_path_of_the_role)
     OLD='found->may_do_without_a_path || ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   answer_about_a_table_kept_for_every_path)
-    OLD='question = {table_oid, GetUserId(), is_under_a_path_its_role_chose()};' NEW='question = {table_oid, GetUserId(), false};' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+    OLD='.may_do_without_a_path = is_under_a_path_its_role_chose()}' NEW='.may_do_without_a_path = false}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   code_without_a_path_computed_by_a_merge_into_main)
     in_function take_from_branch '%L AND rowbranch.refuse_code_without_a_path_of(%s)' '%L IS NULL AND %s IS NULL' ;;
   code_without_a_path_refused_to_a_merge_that_deletes)
@@ -7321,7 +7322,9 @@ BEGIN
     OLD='	return is_entered_in_more(hidden, met_by, layer_row, claim, estate);' NEW='	(void) is_entered_in_more;
 	return true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
   hidden_row_entered_in_every_index)
-    OLD='list_member_oid(indexes, RelationGetRelid(claim->ri_IndexRelationDescs[nth])) ? ' NEW='true ? ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+    OLD='		if (!list_member_oid(indexes, RelationGetRelid(claim->ri_IndexRelationDescs[nth])))
+			continue;
+		if (shape' NEW='		if (shape' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
   hidden_row_met_past_the_target)
     OLD='	List	   *targets_met = list_difference_oid(met_by, list_difference_oid(met_by, targets));' NEW='	List	   *targets_met = list_union_oid(met_by, targets);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
   row_written_while_the_policies_were_asked_not_refused)
@@ -7370,7 +7373,9 @@ BEGIN
   subqueries_of_a_policy_not_told_to_a_claim)
     OLD='	inherited->hasSubLinks |= checkExprHasSubLink((Node *) refused_by);' NEW='	(void) inherited->hasSubLinks;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   index_a_row_was_met_by_not_told)
-    OLD='CASE WHEN tells_the_index THEN format('\'', %L::oid'\'', copy.oid) END' NEW='CASE WHEN tells_the_index THEN '\'', NULL::oid'\'' END' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='CASE WHEN tells_the_index THEN format('\'', %L::oid'\'', copy.oid) END)) END' NEW='CASE WHEN tells_the_index THEN '\'', NULL::oid'\'' END)) END' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  index_on_an_expression_a_row_was_met_by_not_told)
+    OLD='CASE WHEN tells_the_index THEN format('\'', %L::oid'\'', copy.oid) END),' NEW='CASE WHEN tells_the_index THEN '\'', NULL::oid'\'' END),' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   copy_of_an_inherited_row_asked_about)
     OLD='		ask_no_exclusion_again(claim->resultRelInfo, NULL);' NEW='		(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   row_whose_key_stays_asked_about_again)
@@ -7382,7 +7387,7 @@ BEGIN
   key_that_a_trigger_gives_not_asked_about)
     OLD='		!rowbranch_trigger_may_assign(rowbranch_table_of_the_layer(writer->resultRelInfo->ri_RelationDesc)))' NEW='		true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   absences_left_out_of_a_copy_that_looks_for_them)
-    OLD=' && !has_a_later_column_of_the_key(table, index_of_the_table);' NEW=';' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+    OLD='(for_writes || !has_a_later_column_of_the_key(table, index_of_the_table))' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   included_columns_of_an_index_taken_for_those_it_searches)
     OLD='for (int place = 0; place < IndexRelationGetNumberOfKeyAttributes(index); place++)' NEW='for (int place = 0; place < IndexRelationGetNumberOfAttributes(index); place++)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   included_columns_of_the_key_taken_for_the_key)
@@ -7582,6 +7587,105 @@ BEGIN
     in_function take_rows_of_the_other 'WHERE rowbranch.has_refused_rows(e.relid, taker, giver)), tables) c;' 'WHERE false), tables) c;' ;;
   merge_stopped_for_a_reference_no_decision_keeps)
     in_function take_from_branch 'WHERE a.rb_clash @> %L::text[]' 'WHERE a.rb_clash @> %L::text[] OR true' ;;
+  rows_holding_a_value_sought_under_a_later_snapshot)
+    OLD='LANGUAGE c STABLE ROWS 1 COST 100' NEW='LANGUAGE c VOLATILE ROWS 1 COST 100' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  copies_made_in_any_order)
+    in_function copies_out_of_step 'ORDER BY 4 NULLS LAST, 1' 'ORDER BY 4 NULLS LAST' ;;
+  copies_for_writes_read_by_the_planner)
+    OLD='	rowbranch_leave_copies_for_writes_out(rel, relation_oid);' NEW='	(void) rowbranch_leave_copies_for_writes_out;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  absences_given_a_key)
+    OLD='{leaves_absences_out ? "rb_absent" : NULL, ' NEW='{leaves_absences_out && !for_writes ? "rb_absent" : NULL, ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  deleted_rows_given_a_key)
+    OLD='for_writes ? "rb_dead" : NULL}' NEW='NULL}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  values_not_sought_in_the_table)
+    in_function rows_holding_sql "                  i.indexrelid || ARRAY(SELECT to_regclass" "                  ARRAY(SELECT to_regclass" ;;
+  values_not_sought_in_the_history)
+    in_function rows_holding_sql 'w.beside = e.history OR cardinality(layers) > 0' 'w.beside <> e.history AND cardinality(layers) > 0' ;;
+  values_not_sought_in_the_history_of_a_branch)
+    in_function rows_holding_sql '(w.for_writes OR w.beside = e.layer)' '(w.beside IN (e.history, e.layer))' ;;
+  values_not_sought_in_the_rows_of_a_branch)
+    in_function rows_holding_sql '(w.for_writes OR w.beside = e.layer)' 'w.for_writes' ;;
+  values_not_sought_in_the_layers_left_out)
+    in_function rows_holding_sql 'w.unique_among_live_rows AND cardinality(layers) > 0' 'false' ;;
+  version_of_the_same_values_told_again)
+    OLD='	if (is_told(sought, *told_alike, row))' NEW='	if (false && is_told(sought, *told_alike, row))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stored.c ;;
+  value_left_behind_by_a_row_held)
+    in_function is_the_row_held_sql '%s AND record_image_eq(ROW(%s), ROW(%s))' '%s AND (true OR record_image_eq(ROW(%s), ROW(%s)))' ;;
+  index_made_since_the_snapshot_asked)
+    OLD='	if (!TransactionIdIsCurrentTransactionId(made_by) && XidInMVCCSnapshot' NEW='	if (false && XidInMVCCSnapshot' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stored.c ;;
+  index_made_in_the_transaction_refused)
+    OLD='	if (!TransactionIdIsCurrentTransactionId(made_by) && XidInMVCCSnapshot' NEW='	if (XidInMVCCSnapshot' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stored.c ;;
+  index_replaced_since_the_statement_was_planned_refused)
+    OLD='		if (!stored_in->rd_index->indisvalid)
+			refuse_an_index_still_made(sought->held_by);
+	}' NEW='	}
+	if (!stored_in->rd_index->indisvalid)
+		refuse_an_index_still_made(sought->held_by);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stored.c ;;
+  index_replaced_since_the_statement_was_planned_taken_for_a_new_one)
+    OLD='	if (stored_in->rd_index->indisvalid)' NEW='	if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stored.c ;;
+  copy_not_made_to_the_end_asked)
+    in_function has_every_key_stored 'AND missing.to_copy = held_by' 'AND false' ;;
+  copy_made_of_versions_without_a_key)
+    OLD='has_every_key = !for_writes || every_version_has_a_key(beside_oid, index_oid);' NEW='has_every_key = true || every_version_has_a_key(beside_oid, index_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  copy_of_versions_without_a_key_made_beside_writes)
+    OLD='	concurrently = concurrently && has_every_key;' NEW='	concurrently = concurrently;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  copy_without_some_versions_kept_through_a_rewrite)
+    OLD='		rowbranch_drop_copies_without_some_versions(beside_oid);' NEW='		(void) rowbranch_drop_copies_without_some_versions;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  copy_without_some_versions_kept_through_a_change_that_follows)
+    OLD='		rowbranch_drop_copies_without_some_versions(beside_oid);' NEW='		(void) rowbranch_drop_copies_without_some_versions;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  versions_without_keys_not_noted)
+    OLD='		rowbranch_note_versions_without_keys(table_recorded_from(source), recording->copies_without_the_keys);' NEW='		(void) rowbranch_note_versions_without_keys;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  versions_of_rows_not_read_given_a_key)
+    OLD='(reaches_every_row && !rowbranch_reads_every_row(table_oid))' NEW='(false && rowbranch_reads_every_row(table_oid) && reaches_every_row)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  versions_of_a_truncated_table_given_a_key)
+    OLD='	recording = open_recording(trigdata->tg_trigger, source, true);' NEW='	recording = open_recording(trigdata->tg_trigger, source, false);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  versions_given_no_key_for_a_reader_of_every_row)
+    OLD='(reaches_every_row && !rowbranch_reads_every_row(table_oid))' NEW='reaches_every_row' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  versions_given_no_key_of_any_index)
+    OLD='		if (rowbranch_has_code_without_a_path(index, is_not_read))' NEW='		if (index->rd_indexprs != NIL || RelationGetIndexExpressions(index) != NIL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  copy_noted_since_the_statement_was_planned_read)
+    OLD='		refuse_versions_without_keys(stored_in, sought->table, sought->snapshot);' NEW='		(void) refuse_versions_without_keys;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stored.c ;;
+  cancel_taken_for_a_version_without_a_key)
+    OLD='		if (rowbranch_is_of_the_server(raised))' NEW='		if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stored.c ;;
+  cancel_taken_for_a_version_that_raises_an_error)
+    OLD='		if (rowbranch_is_of_the_server(raised))
+			ReThrowError(raised);
+		has_every_key = false;' NEW='		has_every_key = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  versions_with_columns_not_read_given_a_key)
+    OLD='!rowbranch_is_layer(RelationGetRelid(source)) && !rowbranch_reads_every_column(table_oid)' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  versions_on_a_branch_given_no_key_for_columns_not_read)
+    OLD='!rowbranch_is_layer(RelationGetRelid(source)) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  versions_given_no_key_of_columns_that_are_read)
+    OLD=' && !rowbranch_reads_the_columns_of(index, columns_not_read_of, FIXED_COLUMNS)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  value_of_an_index_that_carries_columns_not_found)
+    OLD='place < sought->held_by->rd_index->indnatts' NEW='place < sought->count' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stored.c ;;
+  rows_not_read_told_on_a_branch)
+    OLD='	rowbranch_refuse_to_tell_rows_not_read(rowbranch_table_of_the_layer(written), rights_asked_for);' NEW='	(void) rowbranch_refuse_to_tell_rows_not_read;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  statement_that_reads_taken_for_one_that_does_not)
+    OLD='		if ((asked_for->requiredPerms & ACL_SELECT) == 0)' NEW='		if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  rows_reached_with_the_rights_of_another_role_not_looked_at)
+    OLD='	if (writes_a_view && has_rights_of_another)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  statement_without_the_right_to_read_not_looked_at)
+    OLD='	is_read_as_it_is_written = pg_class_aclcheck(table_oid, GetUserId(), ACL_SELECT) == ACLCHECK_OK;' NEW='	is_read_as_it_is_written = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  policies_for_one_command_not_looked_at)
+    OLD='		is_read_as_it_is_written &= policy->polcmd == '\''*'\'';' NEW='		(void) policy;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  versions_without_keys_asked_by_a_role_that_does_not_read_them)
+    in_function read_for_an_index_sql 'WHERE rowbranch.reads_every_row(%L::regclass)' 'WHERE %L::regclass IS NOT NULL' ;;
+  copies_without_keys_noted_for_good)
+    in_function create_branch_body 'DELETE FROM rowbranch.without_keys noted WHERE noted.ctid' 'DELETE FROM rowbranch.without_keys noted WHERE false AND noted.ctid' ;;
+  copies_without_keys_forgotten_beside_a_branch)
+    in_function create_branch_body ' AND NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE NOT b.is_tag) THEN' ' THEN' ;;
+  copies_without_keys_forgotten_beside_an_open_branch)
+    in_function create_branch_body 'IF pg_snapshot_xmin(pg_current_snapshot()) = pg_current_xact_id() AND ' 'IF ' ;;
+  copies_without_keys_forgotten_only_without_a_tag)
+    in_function create_branch_body 'NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b WHERE NOT b.is_tag) THEN' 'NOT EXISTS (SELECT 1 FROM rowbranch.branch_list b) THEN' ;;
+  copies_without_keys_noted_in_the_way_of_a_publication)
+    OLD='ALTER TABLE rowbranch.without_keys REPLICA IDENTITY FULL;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  predicate_of_a_hidden_row_computed_for_the_layer)
+    OLD='		entered.ri_IndexRelationInfo[nth]->ii_Predicate = NIL;' NEW='		(void) entered;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden.c ;;
+  row_met_by_one_outside_the_predicate)
+    in_function rows_met_sql "'rb_new.rb_in AND '" "''" ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

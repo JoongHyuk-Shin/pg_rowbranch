@@ -2399,6 +2399,11 @@ WARNING:  a function of the caller is given K
 WARNING:  a function of the caller is given K
 WARNING:  a function of the caller is given K
 WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
+WARNING:  a function of the caller is given K
  count | count | count | count | count 
 -------+-------+-------+-------+-------
      1 |     1 |     1 |     1 |     1
@@ -2418,6 +2423,7 @@ WARNING:  a function of the caller is given N6
 WARNING:  a function of the caller is given N6
 WARNING:  a function of the caller is given N6
 WARNING:  a function of the caller is given N6
+WARNING:  a function of the caller is given K
 WARNING:  a function of the caller is given N7
 WARNING:  a function of the caller is given N7
 WARNING:  a function of the caller is given N7
@@ -2444,6 +2450,7 @@ ERROR:  a branch cannot compute function keys.in_lower(character varying) for th
 DELETE FROM heads WHERE id = 7;
 ERROR:  a branch cannot compute function keys.in_lower(character varying) for the rows of table "limbs_gone" with the rights of role "regress_key_child_owner" under the search_path in force
 SELECT * FROM limbs_gone UNION ALL SELECT * FROM limbs_null UNION ALL SELECT * FROM limbs_default UNION ALL SELECT * FROM limbs_kept UNION ALL SELECT * FROM limbs_moved ORDER BY id;
+WARNING:  a function of the caller is given K
 WARNING:  a function of the caller is given K
 WARNING:  a function of the caller is given K
  id | head | name | lowered 
@@ -3463,8 +3470,6 @@ SELECT refused_for($$ INSERT INTO kinds.of_half_a_path VALUES (2, 'on a branch')
 SET ROLE regress_key_child_owner;
 SELECT refused_for($$ INSERT INTO kinds.of_half_a_path VALUES (3, 'by the role of the session') $$);
 WARNING:  a temporary domain is given a name by the role of the session
-WARNING:  a temporary domain is given a name by the role of the session
-WARNING:  a temporary domain is given a name <NULL>
 WARNING:  a temporary domain is given a name by the role of the session
  refused_for 
 -------------

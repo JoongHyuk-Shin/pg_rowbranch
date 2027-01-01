@@ -1750,6 +1750,7 @@ alter_beside(Rewrite *rewrite, Oid beside_oid, const char *name, List *commands)
 	EventTriggerInhibitCommandCollection();
 	PG_TRY();
 	{
+		rowbranch_drop_copies_without_some_versions(beside_oid);
 		AlterTable(same, AccessExclusiveLock, &context);
 	}
 	PG_FINALLY();

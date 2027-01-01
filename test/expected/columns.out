@@ -1970,17 +1970,27 @@ ALTER TABLE singled ADD CONSTRAINT singled_late UNIQUE (id, code) DEFERRABLE;
 CREATE FUNCTION note_of(noted singled) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT (noted).note $$;
 CREATE UNIQUE INDEX singled_row ON singled (note_of(singled));
 SELECT made_as FROM copies WHERE of_table = 'singled'::regclass ORDER BY made_as COLLATE "C";
-                                                                   made_as                                                                    
-----------------------------------------------------------------------------------------------------------------------------------------------
+                                                                          made_as                                                                          
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (((N / (id - N)))) WHERE ((NOT rb_absent) AND (id <> N))
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (code) WHERE (NOT rb_absent)
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (id, code) WHERE (NOT rb_absent)
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (lower(code)) WHERE (NOT rb_absent)
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (lower(tag)) WHERE ((NOT rb_absent) AND (id <= N))
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (lower(tag)) WHERE ((NOT rb_absent) AND (id > N))
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (note) WHERE (NOT rb_absent)
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (tag) WHERE ((NOT rb_absent) AND ((N / length(note)) > N))
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (tag) WHERE (NOT rb_absent)
  CREATE INDEX hist_N_key ON rowbranch_storage.hist_N USING btree (id, rb_died_seq DESC) WITH (deduplicate_items=off)
  CREATE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, id, code) WHERE (NOT rb_dead)
+ CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, ((N / (id - N)))) WHERE ((NOT rb_absent) AND (NOT rb_dead) AND (id <> N))
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, code) WHERE (NOT rb_absent)
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, id, code) WHERE (NOT rb_absent)
+ CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, lower(code)) WHERE ((NOT rb_absent) AND (NOT rb_dead))
+ CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, lower(tag)) WHERE ((NOT rb_absent) AND (NOT rb_dead) AND (id <= N))
+ CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, lower(tag)) WHERE ((NOT rb_absent) AND (NOT rb_dead) AND (id > N))
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, note) WHERE (NOT rb_absent)
+ CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, tag) WHERE ((NOT rb_absent) AND (NOT rb_dead) AND ((N / length(note)) > N))
  CREATE INDEX lhist_N_copy ON rowbranch_storage.lhist_N USING btree (rb_layer, tag) WHERE (NOT rb_absent)
  CREATE INDEX lhist_N_key ON rowbranch_storage.lhist_N USING btree (rb_layer, id, rb_died_seq DESC) WITH (deduplicate_items=off)
  CREATE UNIQUE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, ((N / (id - N)))) WHERE ((NOT rb_dead) AND (id <> N))
@@ -1991,7 +2001,7 @@ SELECT made_as FROM copies WHERE of_table = 'singled'::regclass ORDER BY made_as
  CREATE UNIQUE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, note) WHERE (NOT rb_dead)
  CREATE UNIQUE INDEX layer_N_copy ON rowbranch_storage.layer_N USING btree (rb_layer, tag) WHERE ((NOT rb_dead) AND ((N / length(note)) > N))
  CREATE UNIQUE INDEX layer_N_pkey ON rowbranch_storage.layer_N USING btree (rb_layer, id)
-(19 rows)
+(29 rows)
 
 SET rowbranch.branch = 'twice';
 EXECUTE noted(7, 'n6');
@@ -2228,7 +2238,7 @@ DROP INDEX singled_code;
 SELECT count(*) AS copies_on_code FROM copies WHERE of_table = 'singled'::regclass AND made_as ~ '\((rb_layer, )?code\)';
  copies_on_code 
 ----------------
-              1
+              3
 (1 row)
 
 SELECT rowbranch.drop_branch('twice');
@@ -2307,12 +2317,15 @@ SELECT regexp_replace(made_as, '^.* USING ', '') AS made_as FROM copies WHERE of
  btree (rb_layer, code) WHERE ((NOT rb_dead) AND (rb_layer = ANY ('{N}'::integer[])))
  btree (rb_layer, code) WHERE ((NOT rb_dead) AND (rb_layer = ANY ('{N}'::integer[])))
  gist (intNrange(rb_layer, rb_layer, '[]'::text), intNrange((ascii(code) * N), ((ascii(code) * N) + id))) WHERE ((NOT rb_dead) AND (rb_layer = ANY ('{N}'::integer[])))
+ btree (rb_layer, NULLIF(code, 'a'::text)) WHERE ((NOT rb_absent) AND (NOT rb_dead))
+ btree (rb_layer, note) WHERE ((NOT rb_absent) AND (NOT rb_dead) AND (id > N))
+ gist (intNrange((ascii(code) * N), ((ascii(code) * N) + id))) WHERE ((NOT rb_absent) AND (NOT rb_dead))
  btree (rb_layer, NULLIF(code, 'a'::text)) NULLS NOT DISTINCT WHERE ((NOT rb_dead) AND (rb_layer <> ALL ('{N}'::integer[])))
  btree (rb_layer, NULLIF(code, 'a'::text)) WHERE (NOT rb_dead)
  btree (rb_layer, code) WHERE ((NOT rb_dead) AND (rb_layer <> ALL ('{N}'::integer[])))
  btree (rb_layer, note) NULLS NOT DISTINCT WHERE ((NOT rb_dead) AND (id > N))
  btree (rb_layer, note) WHERE (NOT rb_dead)
-(12 rows)
+(15 rows)
 
 SET rowbranch.branch = 'wrote_twice';
 INSERT INTO parted VALUES (4, 'y', 'n5');
@@ -2507,6 +2520,11 @@ SELECT rowbranch.enable('shaped');
 SELECT made_as FROM copies_of_shaped WHERE made_as LIKE 'CREATE INDEX hist%' OR made_as LIKE 'CREATE UNIQUE%' ORDER BY made_as COLLATE "C";
                                                      made_as                                                      
 ------------------------------------------------------------------------------------------------------------------
+ CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree ((                                             +
+ CASE                                                                                                            +
+     WHEN (id < N) THEN m                                                                                        +
+     ELSE NULL::mood                                                                                             +
+ END)) WHERE (NOT rb_absent)
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (a COLLATE "C") WHERE (NOT rb_absent)
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (a DESC) WHERE (NOT rb_absent)
  CREATE INDEX hist_N_copy ON rowbranch_storage.hist_N USING btree (a text_pattern_ops) WHERE (NOT rb_absent)
@@ -2520,7 +2538,7 @@ SELECT made_as FROM copies_of_shaped WHERE made_as LIKE 'CREATE INDEX hist%' OR 
      WHEN (id < N) THEN m                                                                                        +
      ELSE NULL::mood                                                                                             +
  END)) WHERE (NOT rb_dead)
-(9 rows)
+(10 rows)
 
 SELECT rowbranch.copy_index('shaped_a', 'shaped', 'made_by_hand', false, NULL);
 ERROR:  "shaped" is not a relation pg_rowbranch keeps beside "shaped"

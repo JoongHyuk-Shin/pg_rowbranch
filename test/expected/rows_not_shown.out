@@ -253,13 +253,12 @@ SELECT setting, statement, on_a_plain_table, on_the_branch_instead FROM beside W
 (0 rows)
 
 SELECT statement, given_plain, given_branch FROM beside WHERE setting = 'writer' AND given_plain + given_branch > 0 ORDER BY nr;
-                                                                                                                statement                                                                                                                | given_plain | given_branch 
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-------------+--------------
- INSERT INTO accounts (id, email, owner, u, span) VALUES (50, 'HIDDEN 4 UNDER', 'regress_rb_writer', 50, NULL) ON CONFLICT DO NOTHING RETURNING id, email                                                                                |           1 |            4
- INSERT INTO accounts (id, email, owner, u, span) VALUES (50, 'HIDDEN 4 UNDER', 'regress_rb_writer', 50, NULL) ON CONFLICT (noted(email)) DO NOTHING RETURNING id, email                                                                 |           1 |            4
- INSERT INTO accounts (id, email, owner, u, span) VALUES (50, 'HIDDEN 4 UNDER', 'regress_rb_writer', 50, NULL) ON CONFLICT (noted(email)) DO UPDATE SET n = 5 RETURNING id, email                                                        |           1 |            4
- INSERT INTO accounts (id, email, owner, u, span) VALUES (50, 'new', 'regress_rb_writer', 2, NULL), (51, 'newer', 'regress_rb_writer', 5, NULL), (52, 'newest', 'regress_rb_writer', 6, NULL) ON CONFLICT DO NOTHING RETURNING id, email |           0 |            4
-(4 rows)
+                                                                                    statement                                                                                     | given_plain | given_branch 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-------------+--------------
+ INSERT INTO accounts (id, email, owner, u, span) VALUES (50, 'HIDDEN 4 UNDER', 'regress_rb_writer', 50, NULL) ON CONFLICT DO NOTHING RETURNING id, email                         |           1 |            4
+ INSERT INTO accounts (id, email, owner, u, span) VALUES (50, 'HIDDEN 4 UNDER', 'regress_rb_writer', 50, NULL) ON CONFLICT (noted(email)) DO NOTHING RETURNING id, email          |           1 |            4
+ INSERT INTO accounts (id, email, owner, u, span) VALUES (50, 'HIDDEN 4 UNDER', 'regress_rb_writer', 50, NULL) ON CONFLICT (noted(email)) DO UPDATE SET n = 5 RETURNING id, email |           1 |            4
+(3 rows)
 
 CREATE FUNCTION given_by(statement text) RETURNS bigint LANGUAGE plpgsql AS $$
 DECLARE
@@ -296,7 +295,7 @@ CREATE TRIGGER let_through BEFORE UPDATE OR DELETE ON branched.accounts FOR EACH
 SELECT given_by('DELETE FROM plain.accounts WHERE id = 5') AS on_a_plain_table, given_by('DELETE FROM branched.accounts WHERE id = 5') AS on_the_branch;
  on_a_plain_table | on_the_branch 
 ------------------+---------------
-                0 |             0
+                0 |             2
 (1 row)
 
 CREATE TABLE before_it AS SELECT * FROM branched.accounts;

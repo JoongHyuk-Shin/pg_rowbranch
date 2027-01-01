@@ -411,6 +411,7 @@ static void forget_on_subtransaction_abort(SubXactEvent event, SubTransactionId 
 static void forget_an_undone_branch(void);
 static Query *build_template(Oid table_oid, TemplateKind kind, int64 *built_for_pin);
 static bool own_statement_walker(Node *node, void *context);
+static void let_read_what_is_stored(Node *node);
 static void go_past_the_policies(Query *statement, OwnStatement *own);
 static void put_rows_to_the_policies(Query *statement, Index range_table_index, Oid asking_role);
 static Query *question_to_the_policies(const char *asked, Oid table_oid, Oid asking_role);
@@ -450,7 +451,7 @@ static bool is_part_of_a_merge(QueryDesc *query_desc);
 static void watch_writes_of(QueryDesc *query_desc);
 static void claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void run_claims_of(QueryDesc *query_desc);
-static void refuse_what_a_writer_cannot_compute(PlanState *node);
+static void refuse_what_a_writer_cannot_compute(PlanState *node, List *rights_asked_for);
 static void prepare_to_write(PlanState *node, EState *estate, bool is_path_of_another);
 static void meet_the_copies_first(ModifyTableState *writer, EState *estate);
 static void compute_every_generated_column(ResultRelInfo *written, EState *estate);
@@ -725,7 +726,17 @@ own_statement_walker(Node *node, void *context)
 				put_rows_to_the_policies(statement, index, own->role_asked_about);
 		return false;
 	}
+	let_read_what_is_stored(node);
 	return expression_tree_walker(node, own_statement_walker, context);
+}
+
+static void
+let_read_what_is_stored(Node *node)
+{
+	FuncExpr   *call = (FuncExpr *) node;
+
+	if (IsA(node, FuncExpr) && get_func_namespace(call->funcid) == get_namespace_oid("rowbranch", false) && strcmp(get_func_name(call->funcid), "rows_holding") == 0)
+		call->location = CALL_OF_A_BRANCH_WRITE;
 }
 
 static void
@@ -3095,13 +3106,11 @@ hold_unique_values(Query *write, Query *layer_write, RouteContext *context)
 	{
 		TargetEntry *carried = list_nth_node(TargetEntry, layer_write->returningList, nth);
 		CaseWhen   *when_held = linitial_node(CaseWhen, castNode(CaseExpr, carried->expr)->args);
-		Query	   *probe = castNode(Query, castNode(SubLink, when_held->expr)->subselect);
-		Query	   *inherited_with_values = linitial_node(RangeTblEntry, probe->rtable)->subquery;
 		WithCheckOption *value_is_free;
 
 		if (!writes_column_of(write, (Oid) strtoul(carried->resname, NULL, 10)))
 			continue;
-		context->routed_reads = lappend(context->routed_reads, linitial_node(RangeTblEntry, inherited_with_values->rtable)->subquery);
+		context->routed_reads = lappend(context->routed_reads, castNode(SubLink, when_held->expr)->subselect);
 		if (layer_write->resultRelation != write->resultRelation)
 			ChangeVarNodes((Node *) carried->expr, layer_write->resultRelation, write->resultRelation, 0);
 		value_is_free = makeNode(WithCheckOption);
@@ -3772,6 +3781,7 @@ own_text_walker(Node *node, void *context)
 		}
 		return query_tree_walker(text, own_text_walker, context, QTW_EXAMINE_RTES_BEFORE);
 	}
+	let_read_what_is_stored(node);
 	return expression_tree_walker(node, own_text_walker, context);
 }
 
@@ -4161,7 +4171,10 @@ plan_small_layer_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparen
 {
 	if (previous_get_relation_info_hook)
 		previous_get_relation_info_hook(root, relation_oid, inhparent, rel);
-	if ((rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST && rel->tuples >= MaxHeapTuplesPerPage * LAYER_PAGES_PLANNED_AT_LEAST) || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))
+	if (get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))
+		return;
+	rowbranch_leave_copies_for_writes_out(rel, relation_oid);
+	if (rel->pages >= LAYER_PAGES_PLANNED_AT_LEAST && rel->tuples >= MaxHeapTuplesPerPage * LAYER_PAGES_PLANNED_AT_LEAST)
 		return;
 	if (rel->pages > 0 && rel->pages < LAYER_PAGES_PLANNED_AT_LEAST && rel->tuples > 0)
 		rel->tuples = rint(rel->tuples * LAYER_PAGES_PLANNED_AT_LEAST / rel->pages);
@@ -4249,7 +4262,7 @@ static void
 finish_with_the_statement_noted(QueryDesc *query_desc)
 {
 	RowbranchStatement statement_of_the_caller = rowbranch_statement;
-	RowbranchRecordings recordings = {.lasting = query_desc->estate->es_query_cxt,.outer = rowbranch_recordings};
+	RowbranchRecordings recordings = {.lasting = query_desc->estate->es_query_cxt,.rights_asked_for = query_desc->plannedstmt->permInfos,.outer = rowbranch_recordings};
 	RowbranchAsked asked;
 	int			security_context;
 	bool		is_relayed = rowbranch_run_as_nested_in_the_relay(&security_context);
@@ -4422,15 +4435,17 @@ claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count)
 }
 
 static void
-refuse_what_a_writer_cannot_compute(PlanState *node)
+refuse_what_a_writer_cannot_compute(PlanState *node, List *rights_asked_for)
 {
 	Relation	written;
 
 	if (node == NULL || !IsA(node, ModifyTableState))
 		return;
 	written = ((ModifyTableState *) node)->resultRelInfo->ri_RelationDesc;
-	if (rowbranch_is_layer(RelationGetRelid(written)))
-		rowbranch_refuse_code_without_a_path(rowbranch_table_of_the_layer(written));
+	if (!rowbranch_is_layer(RelationGetRelid(written)))
+		return;
+	rowbranch_refuse_code_without_a_path(rowbranch_table_of_the_layer(written));
+	rowbranch_refuse_to_tell_rows_not_read(rowbranch_table_of_the_layer(written), rights_asked_for);
 }
 
 static void
@@ -4864,12 +4879,9 @@ run_claims_of(QueryDesc *query_desc)
 	ListCell   *cell;
 	bool		is_path_of_another = rowbranch_has_the_rights_of_another_role();
 
-	if (is_path_of_another)
-	{
-		refuse_what_a_writer_cannot_compute(query_desc->planstate);
-		foreach(cell, estate->es_subplanstates)
-			refuse_what_a_writer_cannot_compute(lfirst(cell));
-	}
+	refuse_what_a_writer_cannot_compute(query_desc->planstate, query_desc->plannedstmt->permInfos);
+	foreach(cell, estate->es_subplanstates)
+		refuse_what_a_writer_cannot_compute(lfirst(cell), query_desc->plannedstmt->permInfos);
 	prepare_to_write(query_desc->planstate, estate, is_path_of_another);
 	foreach(cell, estate->es_subplanstates)
 		prepare_to_write(lfirst(cell), estate, is_path_of_another);

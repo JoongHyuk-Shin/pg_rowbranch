@@ -327,6 +327,31 @@ INSERT INTO seat (id, turn) VALUES (12, 31);
 ERROR:  duplicate key value violates unique constraint "seat_turn"
 SET search_path = held, public;
 RESET rowbranch.branch;
+CREATE TABLE berth (id integer PRIMARY KEY, span int4range, note text, CONSTRAINT berth_span EXCLUDE USING gist (span WITH &&) DEFERRABLE);
+INSERT INTO berth VALUES (1, '[1,3)'), (2, '[50,52)');
+SELECT rowbranch.enable('berth');
+ enable 
+--------
+ 
+(1 row)
+
+SET rowbranch.branch = 'owner';
+UPDATE berth SET note = 'by the owner' WHERE id = 1;
+UPDATE berth SET span = '[11,13)' WHERE id = 2;
+RESET rowbranch.branch;
+UPDATE berth SET span = '[2,12)' WHERE id = 1;
+SET rowbranch.branch = 'owner';
+SELECT rowbranch.merge_from('main');
+ERROR:  conflicting key value violates exclusion constraint "berth_span"
+UPDATE berth SET span = '[12,14)' WHERE id = 2;
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          1
+(1 row)
+
+RESET rowbranch.branch;
+DROP TABLE berth;
 CREATE TYPE public.shade AS ENUM ('red', 'green', 'blue');
 CREATE DOMAIN public.paint AS public.shade;
 CREATE DOMAIN public.coat AS public.paint;

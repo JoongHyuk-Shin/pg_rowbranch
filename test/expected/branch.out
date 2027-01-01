@@ -2971,15 +2971,31 @@ SELECT count(*) FILTER (WHERE of_an_update_of = 'code') AS reads_under_an_update
 
 BEGIN;
 SET LOCAL enable_seqscan = off;
-SELECT count(*) FILTER (WHERE line ~ 'Index Scan using held_login on held') AS scans_of_the_index_with_a_collation_of_its_own,
-       count(*) FILTER (WHERE line ~ 'BitmapOr') AS reads_by_the_value_or_by_null_where_nulls_are_one_value
+SELECT count(*) FILTER (WHERE line ~ 'Function Scan on (rowbranch\.)?rows_holding') AS lookups_of_what_is_stored_for_four_indexes
   FROM pg_temp.explained('COSTS OFF', $$INSERT INTO held (id, email, login, a, b) VALUES (50, 'z@x', 'new', 9, 9)$$) AS line;
- scans_of_the_index_with_a_collation_of_its_own | reads_by_the_value_or_by_null_where_nulls_are_one_value 
-------------------------------------------------+---------------------------------------------------------
-                                              1 |                                                       2
+ lookups_of_what_is_stored_for_four_indexes 
+--------------------------------------------
+                                          4
 (1 row)
 
-COMMIT;
+SELECT count(*) FILTER (WHERE line ~ 'BitmapOr') > 0 AS is_read_by_the_value_or_by_null_where_nulls_are_one_value
+  FROM pg_temp.explained('COSTS OFF', $$INSERT INTO held_shown VALUES (true, 'zz', '10.0.0.9', 'x')$$) AS line;
+ is_read_by_the_value_or_by_null_where_nulls_are_one_value 
+-----------------------------------------------------------
+ t
+(1 row)
+
+SET LOCAL rowbranch.branch = 'main';
+CREATE UNIQUE INDEX held_by_login ON held (login COLLATE "C");
+SET LOCAL rowbranch.branch = 'holds';
+SELECT count(*) FILTER (WHERE line ~ 'Index Scan using held_by_login on held') > 0 AS scans_the_index_with_a_collation_of_its_own
+  FROM pg_temp.explained('COSTS OFF', $$INSERT INTO held (id, email, login, a, b) VALUES (50, 'z@x', 'new', 9, 9)$$) AS line;
+ scans_the_index_with_a_collation_of_its_own 
+---------------------------------------------
+ t
+(1 row)
+
+ROLLBACK;
 SELECT * FROM pg_temp.on_both($$INSERT INTO %s (id, email) VALUES (27, NULL)$$);
  as_on_a_plain_table |                                                                                          on_the_branch                                                                                           
 ---------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
