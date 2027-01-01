@@ -154,6 +154,8 @@ update pier set number = 21 where id = 2;
 SQL
 beside "alter table pier drop column note" commit "begin isolation level repeatable read; select rowbranch.resolve('marina', 'boat', '{\"id\": 1}', 'theirs')" "ERROR:  40001"
 beside "alter table boat drop column note" commit "begin isolation level repeatable read; select rowbranch.resolve('marina', 'pier', '{\"id\": 2}', 'theirs')" "ERROR:  40001"
+q -c "select rowbranch.resolve('marina', 'pier', '{\"id\": 2}', 'mine')" > /dev/null
+beside "select rowbranch.create_branch('yard', 'marina')" "select rowbranch.merge_from('marina'); rollback" "select from rowbranch.resolve('marina', 'pier', '{\"id\": 2}', 'theirs')" ""
 q > /dev/null <<SQL
 create table wharf (id int primary key, number int unique, note text);
 create table barge (id int primary key, wharf int references wharf (number) on delete set null, note text);

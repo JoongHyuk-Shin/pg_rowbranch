@@ -4550,11 +4550,12 @@ BEGIN
         RAISE EXCEPTION 'a row in conflict is kept as ''mine'' or ''theirs'', or left ''undecided''' USING ERRCODE = 'RB400';
     END IF;
     LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;
-    PERFORM 1 FROM rowbranch.branch_list b WHERE b.name = CASE WHEN from_the_source THEN taker ELSE giver END FOR KEY SHARE;
-    compared := rowbranch.branch_under_a_parent(CASE WHEN from_the_source THEN taker ELSE giver END);
     IF keep = 'theirs' THEN
-        PERFORM 1 FROM rowbranch.branch_list b WHERE b.name = compared.name FOR NO KEY UPDATE;
+        PERFORM 1 FROM rowbranch.branch_list b WHERE b.name = CASE WHEN from_the_source THEN taker ELSE giver END FOR NO KEY UPDATE;
+    ELSE
+        PERFORM 1 FROM rowbranch.branch_list b WHERE b.name = CASE WHEN from_the_source THEN taker ELSE giver END FOR KEY SHARE;
     END IF;
+    compared := rowbranch.branch_under_a_parent(CASE WHEN from_the_source THEN taker ELSE giver END);
     IF NOT EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = tbl) THEN
         RAISE EXCEPTION 'table % is not enabled for branching', tbl USING ERRCODE = 'RB400';
     END IF;

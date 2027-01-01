@@ -6305,6 +6305,9 @@ BEGIN
     in_function decide_between "IF keep = 'theirs' THEN
         PERFORM 1 FROM" "IF false THEN
         PERFORM 1 FROM" ;;
+  branch_held_for_a_decision_in_two_steps)
+    in_function decide_between "LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;" "LOCK TABLE rowbranch.merge_rule_list IN ROW SHARE MODE;
+    PERFORM 1 FROM rowbranch.branch_list b WHERE b.name IN (taker, giver) FOR KEY SHARE;" ;;
   child_taken_loses_its_reference_to_the_action)
     in_function parents_before_resolving 'CASE WHEN rowbranch.has_references_taken(held.conrelid, taker, giver) THEN' 'CASE WHEN false THEN' ;;
   child_taken_and_changed_since_asked_about)
