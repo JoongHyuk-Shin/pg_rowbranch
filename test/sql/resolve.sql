@@ -171,6 +171,35 @@ SELECT waits_for_a_transaction();
 COMMIT;
 \! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.decided && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.decided; rm -f $ROWBRANCH_SCRATCH.*
 SELECT id, note FROM decided WHERE id = 1;
+CREATE FUNCTION decides_with_the_rows_of_now(giver text) RETURNS text LANGUAGE sql AS $$
+    SELECT format('SELECT rowbranch.resolve(%L, %L, %L, ''theirs'', %L, %L)', giver, tbl, pk, session_row, branch_row) FROM rowbranch.conflicts_from(giver) WHERE tbl = 'decided'::regclass AND pk = '{"id": 1}'
+$$;
+SELECT decides_with_the_rows_of_now('main') AS call \gset
+\setenv ROWBRANCH_CALL :call
+BEGIN;
+UPDATE decided SET note = 'b, once more' WHERE id = 1;
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'b'" -c "$ROWBRANCH_CALL" > $ROWBRANCH_SCRATCH.decided 2>&1 &
+SELECT waits_for_a_transaction();
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.decided && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.decided; rm -f $ROWBRANCH_SCRATCH.*
+SELECT decides_with_the_rows_of_now('main') AS call \gset
+\setenv ROWBRANCH_CALL :call
+BEGIN;
+DELETE FROM decided WHERE id = 1;
+\! psql -X -q -At -v VERBOSITY=terse -c "SET rowbranch.branch = 'b'" -c "$ROWBRANCH_CALL" > $ROWBRANCH_SCRATCH.decided 2>&1 &
+SELECT waits_for_a_transaction();
+COMMIT;
+\! for i in $(seq 100); do test -s $ROWBRANCH_SCRATCH.decided && break; sleep 0.1; done; cat $ROWBRANCH_SCRATCH.decided; rm -f $ROWBRANCH_SCRATCH.*
+SET rowbranch.branch = 'main';
+SELECT decides_with_the_rows_of_now('b') AS call \gset
+BEGIN;
+CREATE TABLE beside_decided (LIKE decided);
+CREATE RULE keeps_in AS ON DELETE TO decided DO INSTEAD DELETE FROM beside_decided WHERE id = OLD.id RETURNING beside_decided.*;
+:call;
+ROLLBACK;
+DROP FUNCTION decides_with_the_rows_of_now(text);
+SET rowbranch.branch = 'b';
+INSERT INTO decided SELECT of_main.* FROM rowbranch.conflicts_from('main') AS listed CROSS JOIN LATERAL jsonb_populate_record(NULL::decided, listed.branch_row) AS of_main WHERE listed.tbl = 'decided'::regclass AND listed.pk = '{"id": 1}';
 UPDATE decided SET note = 'main' WHERE id = 1;
 SELECT rowbranch.merge_from('main') AS rows_b_took;
 

@@ -2370,6 +2370,12 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function branch_held_to_decide ' FOR KEY SHARE' '' ;;
   row_changed_beside_the_decision_written_over)
     in_function take_rows_of_the_other 'IF written <> due THEN' 'IF false THEN' ;;
+  row_given_changed_beside_the_decision_not_told)
+    in_function take_rows_of_the_other 'IF rows_shown IS NOT NULL AND NOT' 'IF false AND NOT' ;;
+  row_given_deleted_beside_the_decision_not_told)
+    in_function is_row_of_now ', %L::jsonb IS NULL)' ', %L::jsonb IS NULL OR true)' ;;
+  row_given_told_as_changed_where_a_rule_kept_it)
+    in_function take_rows_of_the_other 'IF rows_shown IS NOT NULL AND NOT rowbranch.is_row_of_now(tables[1], taker, pk, rows_shown[1], caller, caller_path) THEN' 'IF rows_shown IS NOT NULL THEN' ;;
   identity_left_apart_by_the_row_of_the_other)
     in_function take_rows_of_the_other 'a.attidentity = '"'"'a'"'"'' false ;;
   decisions_of_the_other_side_kept_after_a_merge)
