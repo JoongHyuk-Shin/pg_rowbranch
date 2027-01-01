@@ -54,6 +54,7 @@ The limits of each are in the sections below.
 - `TABLESAMPLE`
 - A read of a system column of an enabled table, such as `ctid`, `xmin` or `tableoid`, also in `RETURNING`. To ask whether an `INSERT ... ON CONFLICT` inserted the row, write `RETURNING old.id IS NULL` with a column of the key, in place of `(xmax = 0)`. `postgres_fdw` reads `ctid` for an `UPDATE` or `DELETE` that it does not send whole
 - `COPY FROM` into a table with an `INSERT` rule, where the rule would run for the session
+- An `UPDATE` or `DELETE` of a row that a `WITH` query of the same statement updated or deleted, where it reads that query (`21000`). A plain table leaves the row to the `WITH` query
 - A read, an `UPDATE` or a `DELETE` of a table through its inheritance parent, where the child is enabled
 - An `INSERT` or a `COPY` through a partitioned table that gives a row to an enabled partition
 
@@ -177,6 +178,8 @@ A `TRUNCATE` on a branch runs the expressions of the table's indexes and generat
 A lock taken on a branch holds up the sessions of that branch that write or lock the row, and not a write or a lock on `main` or on another branch.
 
 It is no change of the branch: `diff` does not show it and `merge` does not carry it.
+
+Where one part of a statement locks a row that another part updates or deletes, such as two `WITH` queries, the one that runs first decides whether the lock returns the row. That is so on a plain table too, but on a branch it can be the other one.
 
 ### Inherited rows are copied to be locked
 
