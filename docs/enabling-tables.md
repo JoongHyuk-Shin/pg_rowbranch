@@ -41,6 +41,8 @@ A superuser can read the view. Another role needs `USAGE` on schema `rowbranch` 
 - a table whose key `WITHOUT OVERLAPS`, primary or unique and not `DEFERRABLE`, has 32 columns or an operator class that comes neither with PostgreSQL nor with an extension (`RB400`)
 - a table with such a key, an exclusion constraint or a `DEFERRABLE` unique constraint on a column of an enum, where the enum has an implicit cast of yours to another type, such as `integer`
 
+`enable` does not look at the functions that the table's constraints, unique indexes and generated columns call. Where one has no `search_path` of its own, a write on a branch can raise `0A000`, such as an `INSERT` by a role that does not own the table it references. See [Writes with the rights of another role](roles.md#writes-with-the-rights-of-another-role).
+
 ## Changes that an enabled table refuses
 
 - It cannot become a partition or an inheritance parent (`42809`)
