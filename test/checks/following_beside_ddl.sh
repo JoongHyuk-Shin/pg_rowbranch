@@ -187,6 +187,24 @@ beside "the type of a column is changed through a parent that another session gi
   raise exception 'the change was not refused';
 exception when feature_not_supported then if sqlerrm !~ 'under .joined_' then raise; end if;
 end \$\$"
+q > /dev/null <<SQL
+create table noted (id int primary key, qty int);
+select rowbranch.enable('noted');
+create function does_nothing() returns event_trigger language plpgsql as 'begin end';
+SQL
+for i in $(seq 1500); do echo "create event trigger comes_and_goes on ddl_command_end when tag in ('CREATE SCHEMA') execute function does_nothing(); drop event trigger comes_and_goes;"; done > "$w/event_triggers"
+q -f "$w/event_triggers" > "$w/first" 2>&1 &
+made=$!
+rewritten_beside=0
+while kill -0 "$made" 2>/dev/null; do
+  q -c "begin; alter table noted alter qty type bigint; rollback" > "$w/second" 2>&1 || break
+  rewritten_beside=$((rewritten_beside + 1))
+done
+wait "$made" || true
+if [ -s "$w/first" ] || [ -s "$w/second" ] || [ "$rewritten_beside" -lt 3 ]; then
+  echo "following_beside_ddl: after $rewritten_beside rewrites beside a session that makes event triggers one answered '$(cat "$w/second")' and the other '$(tail -1 "$w/first")'"
+  wrong=$((wrong + 1))
+fi
 dropdb "$db"
 echo "following_beside_ddl: DDL that brings another table in step beside a second session: wrong=$wrong names=$names left_out_of_step_by_a_disable=$left written_after_the_column=$written kept_for_a_branch=$kept left_out_of_step_by_a_rewrite=$remade changed_on_a_branch_made_beside_a_rewrite=${checked//$'\n'/ }"
 if [ "$wrong" = 0 ] && [ "$names" = two,three ] && [ "$left" = 0 ] && [ "$written" = '1|2' ] && [ "$kept" = a1,b1 ] && [ "$remade" = "checks 0, not null 0, triggers 0" ] && [ "$checked" = $'1\nERROR:  23514' ]; then echo "following_beside_ddl: PASS"; else echo "following_beside_ddl: FAIL"; exit 1; fi

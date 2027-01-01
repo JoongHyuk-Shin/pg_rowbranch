@@ -765,7 +765,7 @@ case "$mutation" in
     OLD='	hold_to_the_domains(rewrite, &beside);' NEW='	(void) hold_to_the_domains;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   rewrite_for_a_domain_shown_to_event_triggers)
     OLD='	rowbranch_quiet_event_triggers();
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+	for (int nth' NEW='	for (int nth' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   constraint_of_a_domain_not_asked_beside_a_table)
     OLD='rewrite->asks_a_domain = true;' NEW='(void) 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   constraint_of_a_domain_refused_beside_drawn_values)
@@ -815,6 +815,30 @@ case "$mutation" in
   decisions_lost_where_only_the_table_is_rewritten)
     OLD='	keep_the_decisions(&rewrite);' NEW='	if (rewrite.followed != NIL)
 		keep_the_decisions(&rewrite);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  decisions_put_aside_for_a_rewrite_that_is_refused)
+    OLD='		let_the_server_refuse(&rewrite);' NEW='		(void) let_the_server_refuse;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  notices_of_a_rewrite_told_twice)
+    OLD='	(void) set_config_option("client_min_messages", "error", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	EventTriggerInhibitCommandCollection();' NEW='	EventTriggerInhibitCommandCollection();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  event_triggers_of_a_rewrite_fired_twice)
+    OLD='	rowbranch_quiet_event_triggers();
+	(void) set_config_option("client_min_messages"' NEW='	(void) set_config_option("client_min_messages"' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  rewrite_tried_ahead_of_its_event_triggers)
+    OLD='	if (is_led_by_an_event_trigger())' NEW='	if (false && is_led_by_an_event_trigger())' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  commands_of_a_trial_collected)
+    OLD='	EventTriggerInhibitCommandCollection();
+	PG_TRY();
+	{
+		AlterTable(' NEW='	EventTriggerInhibitCommandCollection();
+	EventTriggerUndoInhibitCommandCollection();
+	PG_TRY();
+	{
+		AlterTable(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
+  event_triggers_looked_up_while_their_list_can_go)
+    OLD='		functions = lappend_oid(functions, trigger->fnoid);' NEW='	{
+		if (get_func_namespace(trigger->fnoid) != of_the_extension)
+			return true;
+	}' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rewrite.c ;;
   image_of_the_old_columns_left_in_place_by_a_rewrite)
     in_function keep_the_decisions '    UPDATE rowbranch.decisions d SET seen_image = rowbranch.image_of(ROW()) WHERE d.tbl = keep_the_decisions.tbl AND NOT d.is_written_back;
 ' '' ;;

@@ -39,6 +39,7 @@
 #include "tcop/utility.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
+#include "utils/evtcache.h"
 #include "utils/fmgrprotos.h"
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
@@ -142,6 +143,9 @@ static RowbranchIndexMadeAgain *note_an_index(Oid index_oid, const char *taken_a
 static char *name_given_again(Oid index_oid);
 static bool is_noted_around_the_statement(Oid index_oid);
 static bool is_held_by_a_copy(Oid index_oid);
+static void let_the_server_refuse(Rewrite *rewrite);
+static bool is_led_by_an_event_trigger(void);
+static void go_through_the_catalog(Rewrite *rewrite, List *readers);
 static void keep_the_decisions(Rewrite *rewrite);
 static bool is_being_rewritten(Oid table_oid);
 static bool has_new_storage_under_way(Oid relation_oid);
@@ -232,6 +236,8 @@ rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_strin
 	}
 	if (rewrite.followed != NIL)
 		hold_what_is_beside(rewrite.table_oid);
+	if (rewrite.is_of_the_rows || rewrite.has_generated || rewrite.draws)
+		let_the_server_refuse(&rewrite);
 	keep_the_decisions(&rewrite);
 	if (rewrite.draws)
 		note_drawing(rewrite.table_oid);
@@ -454,6 +460,73 @@ rowbranch_refuse_to_lose_a_copy(void)
 																	"change a column under \"%s\" this way", index->name),
 										 "No branch could hold it afterwards. To give it up, drop it first in a statement of its own.");
 	}
+}
+
+static void
+let_the_server_refuse(Rewrite *rewrite)
+{
+	Rewrite		tried = *rewrite;
+	RowbranchRewrite rewrite_of_the_statement = rowbranch_rewrite;
+	RowbranchStandIn *standing_in_for_the_statement = rowbranch_standing_in;
+	RowbranchStandIn stand_in = {0};
+	ErrorData  *raised;
+	bool		is_past_the_catalog;
+
+	if (is_led_by_an_event_trigger())
+		return;
+	tried.step = go_through_the_catalog;
+	rowbranch_rewrite = (RowbranchRewrite) {.tried_on = rewrite->table_oid,.hint = rewrite_of_the_statement.hint};
+	rowbranch_standing_in = &stand_in;
+	raised = run_apart(&tried, NIL, false);
+	is_past_the_catalog = rowbranch_rewrite.is_past_the_catalog;
+	rowbranch_rewrite = rewrite_of_the_statement;
+	rowbranch_standing_in = standing_in_for_the_statement;
+	if (raised != NULL && !is_past_the_catalog)
+		ReThrowError(raised);
+}
+
+static bool
+is_led_by_an_event_trigger(void)
+{
+	Oid			of_the_extension = get_namespace_oid("rowbranch", false);
+	List	   *functions = NIL;
+
+	foreach_ptr(EventTriggerCacheItem, trigger, EventCacheLookup(EVT_DDLCommandStart))
+		functions = lappend_oid(functions, trigger->fnoid);
+	foreach_oid(function_oid, functions)
+	{
+		if (get_func_namespace(function_oid) != of_the_extension)
+			return true;
+	}
+	return false;
+}
+
+static void
+go_through_the_catalog(Rewrite *rewrite, List *readers)
+{
+	AlterTableUtilityContext context = {.pstmt = rewrite->statement,.queryString = rewrite->query_string,.relid = rewrite->table_oid};
+	int			settings_level = NewGUCNestLevel();
+
+	rowbranch_quiet_event_triggers();
+	(void) set_config_option("client_min_messages", "error", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	EventTriggerInhibitCommandCollection();
+	PG_TRY();
+	{
+		AlterTable(copyObject(rewrite->alter), AlterTableGetLockLevel(rewrite->alter->cmds), &context);
+	}
+	PG_FINALLY();
+	{
+		EventTriggerUndoInhibitCommandCollection();
+	}
+	PG_END_TRY();
+	AtEOXact_GUC(true, settings_level);
+}
+
+void
+rowbranch_stop_behind_the_catalog(void)
+{
+	rowbranch_rewrite.is_past_the_catalog = true;
+	elog(ERROR, "the statement was tried up to the rows");
 }
 
 static void

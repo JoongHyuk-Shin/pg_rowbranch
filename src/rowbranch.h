@@ -194,6 +194,8 @@ typedef struct RowbranchRewrite
 	char	   *decisions_kept;
 	RowbranchWatch *watch;
 	RowbranchDrawing *drawing;
+	Oid			tried_on;
+	bool		is_past_the_catalog;
 } RowbranchRewrite;
 
 typedef struct RowbranchUtilityCall
@@ -435,6 +437,7 @@ extern uint64 rowbranch_delete_what_is_not_read(Oid table_oid, Snapshot ahead_of
 extern bool rowbranch_pass_the_gate(bool passes);
 extern bool rowbranch_is_keeping_in_step(void);
 extern void rowbranch_rewrite_what_is_beside(PlannedStmt *statement, const char *query_string);
+extern void rowbranch_stop_behind_the_catalog(void);
 extern void rowbranch_note_the_names_to_be_given_again(Oid table_oid);
 extern void rowbranch_note_an_index_made_again(Oid index_oid);
 extern void rowbranch_note_an_index_that_is_back(Oid index_oid);

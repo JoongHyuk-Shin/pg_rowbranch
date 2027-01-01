@@ -112,6 +112,8 @@ rowbranch_keep_a_rewrite_from_branches(Oid table_oid)
 				 errmsg("relation \"%s\", which pg_rowbranch keeps beside a table, cannot be rewritten", get_rel_name(table_oid))));
 	if (!rowbranch_is_enabled_table(table_oid))
 		return;
+	if (table_oid == rowbranch_rewrite.tried_on && !IsolationUsesXactSnapshot())
+		rowbranch_stop_behind_the_catalog();
 	if (table_oid == rowbranch_rewrite.followed && !IsolationUsesXactSnapshot())
 	{
 		rowbranch_note_rewritten(table_oid, InvalidCommandId);
