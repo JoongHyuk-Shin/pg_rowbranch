@@ -1483,6 +1483,52 @@ SELECT rowbranch.drop_branch('kept_plans');
 
 DROP TABLE grown, booked;
 DROP FUNCTION rows_read_of(name), rows_expected_of_grown(text);
+CREATE TABLE halved (id integer PRIMARY KEY, next_id integer, v integer);
+INSERT INTO halved SELECT g, g, 0 FROM generate_series(1, 10000) g;
+CREATE TABLE listed AS SELECT id FROM halved WHERE id > 5000;
+CREATE TABLE beside (id integer PRIMARY KEY);
+INSERT INTO beside SELECT g FROM generate_series(1, 5000) g;
+SELECT rowbranch.enable('halved'), rowbranch.enable('beside');
+ enable | enable 
+--------+--------
+        | 
+(1 row)
+
+SELECT rowbranch.create_branch('halves');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 'halves';
+DELETE FROM halved WHERE id <= 5000;
+RESET rowbranch.branch;
+\set ECHO none
+SET rowbranch.branch = 'halves';
+EXPLAIN (COSTS OFF) UPDATE halved SET v = 1 WHERE EXISTS (SELECT FROM listed WHERE listed.id = halved.id) \g (format=unaligned tuples_only=on) | grep -c 'Nested Loop'
+0
+EXPLAIN (COSTS OFF) UPDATE halved SET id = id + 10000 WHERE EXISTS (SELECT FROM listed WHERE listed.id = halved.id) \g (format=unaligned tuples_only=on) | grep -c 'Nested Loop'
+0
+EXPLAIN (COSTS OFF) WITH locked AS (SELECT id FROM halved WHERE EXISTS (SELECT FROM listed WHERE listed.id = halved.id) FOR UPDATE) SELECT count(*) FROM locked \g (format=unaligned tuples_only=on) | grep -c 'Nested Loop'
+0
+EXPLAIN (COSTS OFF) WITH given AS MATERIALIZED (SELECT 6000 AS id) SELECT id FROM (SELECT one.id FROM halved one JOIN halved other ON other.id = one.next_id WHERE one.id = (SELECT id FROM given) FOR UPDATE OF one, other) locked \g (format=unaligned tuples_only=on) | grep -c 'Index Scan using layer_[0-9]*_pkey'
+2
+EXPLAIN (COSTS OFF) WITH given AS MATERIALIZED (SELECT g AS id FROM generate_series(6001, 6200) g) SELECT id FROM (SELECT halved.id FROM given JOIN halved USING (id) FOR UPDATE OF halved) locked \g (format=unaligned tuples_only=on) | grep -c 'Nested Loop'
+0
+EXPLAIN (COSTS OFF) SELECT count(*) FROM listed, LATERAL (SELECT FROM halved JOIN beside ON beside.id = halved.next_id WHERE halved.id BETWEEN listed.id AND listed.id + 1 FOR UPDATE OF halved) locked \g (format=unaligned tuples_only=on) | grep -c 'Nested Loop'
+2
+EXPLAIN WITH locked AS (SELECT id FROM beside FOR UPDATE) UPDATE halved SET v = 1 WHERE id BETWEEN 6000 AND 6009 \g (format=unaligned tuples_only=on) | grep -c 'Scan .*on layer_[0-9]* .*rows=[0-9]\{4\} '
+1
+EXPLAIN WITH changed AS (UPDATE halved SET v = 2 WHERE id > 7000 RETURNING id) UPDATE halved SET v = 1 WHERE id BETWEEN 6000 AND 6009 \g (format=unaligned tuples_only=on) | grep -c 'Scan .*on layer_[0-9]* .*rows=[0-9]\{4\} '
+1
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('halves');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE halved, listed, beside;
 CREATE TABLE sought (id integer PRIMARY KEY, grp integer NOT NULL, v integer NOT NULL);
 INSERT INTO sought SELECT g, g % 10, 0 FROM generate_series(1, 200) g;
 CREATE INDEX sought_grp ON sought (grp);

@@ -34,6 +34,7 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/value.h"
+#include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
@@ -179,6 +180,8 @@ typedef struct RouteContext
 	List	   *outer_with_queries;
 	Query	   *statement;
 	List	   *lock_claims;
+	List	   *claims_ahead_of_with_queries;
+	List	   *claims_behind_with_queries;
 	List	   *questions_to_the_policies;
 	int			depth;
 } RouteContext;
@@ -266,6 +269,9 @@ static RangeTblEntry *read_of_the_arm(PlannerInfo *root, RangeTblEntry *entry);
 static Index index_of_entry(PlannerInfo *root, RangeTblEntry *entry);
 static void use_every_index_of_an_arm(PlannerInfo *root, RelOptInfo *rel, Index index, RangeTblEntry *entry);
 static void leave_out_the_rows_of_other_branches(PlannerInfo *root, RelOptInfo *read);
+static void expect_the_rows_claimed(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *entry);
+static bool is_asked_for_each_outer_row(PlannerInfo *root, RelOptInfo *rel);
+static double rows_claimed_by(PlannerGlobal *plans, int plan_id, Oid layer_oid);
 static Index level_after_the_questions(PlannerInfo *root, RelOptInfo *rel);
 static void charge_for_the_question(PlannerInfo *root, RelOptInfo *rel);
 static void read_main_in_the_order_of_its_key(PlannerInfo *root, RelOptInfo *rel, const RowbranchPrice *price);
@@ -474,6 +480,7 @@ static void go_past_the_policies(Query *statement, OwnStatement *own);
 static void put_rows_to_the_policies(Query *statement, Index range_table_index, Oid asking_role);
 static Query *question_to_the_policies(const char *asked, Oid table_oid, Oid asking_role);
 static void compute_stored_columns(RangeTblEntry *row, Oid table_oid);
+static void put_claims_of_locks_in_their_order(Query *statement, RouteContext *context);
 static bool refuse_unpermitted_write_walker(Node *node, void *context);
 static bool is_closed_to_the_user(Query *query, RangeTblEntry *reference);
 static Snapshot snapshot_of_the_branch_list(void);
@@ -574,6 +581,7 @@ static bool is_written_by(ModifyTableState *claim, TupleTableSlot *row_met);
 static void refuse_another_row(Oid table_oid);
 static TupleTableSlot *compute_at_statement_command(PlanState *rows);
 static bool is_claim(ModifyTableState *writer, EState *estate);
+static bool is_marked_as_a_claim(RangeTblEntry *target);
 static bool is_claim_ahead_of_lock(ModifyTableState *claim, EState *estate);
 static bool is_marked(RangeTblEntry *reference, const char *mark);
 static int	column_count_of(Oid relation_oid);
@@ -1066,6 +1074,58 @@ use_every_index_of_an_arm(PlannerInfo *root, RelOptInfo *rel, Index index, Range
 		note_rows_asked_about(root, rel);
 	if (entry->rtekind == RTE_SUBQUERY && entry->inh && OidIsValid(entry->relid))
 		leave_out_the_rows_of_other_branches(root, rel);
+	if (entry->rtekind == RTE_RELATION && rel->reloptkind == RELOPT_BASEREL)
+		expect_the_rows_claimed(root, rel, entry);
+}
+
+static void
+expect_the_rows_claimed(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *entry)
+{
+	double		claimed = 0;
+
+	if (!rowbranch_is_layer(entry->relid) || names_one_key_of_a_layer(rel) || is_asked_for_each_outer_row(root, rel))
+		return;
+	for (PlannerInfo *statement = root; statement != NULL; statement = statement->parent_root)
+	{
+		foreach_int(plan_id, statement->cte_plan_ids)
+			claimed += rows_claimed_by(root->glob, plan_id, entry->relid);
+	}
+	rel->rows = Max(rel->rows, claimed);
+	foreach_ptr(Path, path, rel->pathlist)
+	{
+		if (path->param_info == NULL)
+			path->rows = Max(path->rows, claimed);
+	}
+}
+
+static bool
+is_asked_for_each_outer_row(PlannerInfo *root, RelOptInfo *rel)
+{
+	Bitmapset  *asked = NULL;
+
+	foreach_node(RestrictInfo, condition, rel->baserestrictinfo)
+		asked = bms_join(asked, pull_paramids(condition->clause));
+	for (PlannerInfo *outer = root->parent_root; outer != NULL; outer = outer->parent_root)
+	{
+		foreach_node(PlannerParamItem, given, outer->plan_params)
+		{
+			if (bms_is_member(given->paramId, asked))
+				return true;
+		}
+	}
+	return false;
+}
+
+static double
+rows_claimed_by(PlannerGlobal *plans, int plan_id, Oid layer_oid)
+{
+	Plan	   *claim = plan_id > 0 ? list_nth(plans->subplans, plan_id - 1) : NULL;
+	RangeTblEntry *target;
+
+	if (claim == NULL || !IsA(claim, ModifyTable))
+		return 0;
+	target = rt_fetch(linitial_int(((ModifyTable *) claim)->resultRelations), list_nth_node(PlannerInfo, plans->subroots, plan_id - 1)->parse->rtable);
+	return target->relid == layer_oid && is_marked_as_a_claim(target) ? outerPlan(claim)->plan_rows : 0;
 }
 
 static void
@@ -1639,6 +1699,7 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 		context.depth = 1;
 		foreach(cell, context.questions_to_the_policies)
 			route_walker(lfirst(cell), &context);
+		put_claims_of_locks_in_their_order(parse, &context);
 		rowbranch_refuse_code_without_a_path_in(parse);
 	}
 	if (is_a_branch_named() && !is_on_branch())
@@ -1663,6 +1724,15 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 	if (reported_command != CMD_UNKNOWN)
 		plan->commandType = reported_command;
 	return plan;
+}
+
+static void
+put_claims_of_locks_in_their_order(Query *statement, RouteContext *context)
+{
+	List	   *ahead = list_copy(context->claims_ahead_of_with_queries);
+	List	   *others = list_difference_ptr(list_difference_ptr(statement->cteList, ahead), context->claims_behind_with_queries);
+
+	statement->cteList = list_concat(list_concat(ahead, others), context->claims_behind_with_queries);
 }
 
 static bool
@@ -1721,7 +1791,7 @@ add_arbiters(PlannedStmt *plan, Plan *node)
 	if (node == NULL || !IsA(node, ModifyTable) || writer->operation != CMD_INSERT || writer->onConflictAction != ONCONFLICT_UPDATE)
 		return;
 	target = rt_fetch(linitial_int(writer->resultRelations), plan->rtable);
-	if (is_marked(target, CLAIM_MARK) || is_marked(target, LOCK_CLAIM_MARK) || is_marked(target, CLAIM_OF_A_TRUNCATE_MARK))
+	if (is_marked_as_a_claim(target))
 		writer->arbiterIndexes = every_index_that_holds(target->relid);
 	copies = copies_met_by(target, NULL);
 	while (copies != NULL && *copies == ' ')
@@ -1783,6 +1853,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	LOCKMODE	lock_mode;
 	bool		moves_keys;
 	bool		is_policed = false;
+	int			with_queries_given;
 	ConflictTarget met = {false};
 	CommonTableExpr *claim_without_source = NULL;
 
@@ -1826,6 +1897,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 		is_policed = check_enable_rls(target->relid, role_that_writes(write), true) == RLS_ENABLED;
 		claim = claim_of_given_rows(write, table, &met, layer_write, is_policed, context);
 	}
+	with_queries_given = list_length(write->cteList);
 	if (moves_keys)
 	{
 		write = move_rows_to_new_keys(write, table, layer_write, context);
@@ -1869,7 +1941,7 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 	}
 	if (claim != NULL)
 	{
-		write->cteList = lappend(write->cteList, claim);
+		write->cteList = list_insert_nth(write->cteList, moves_keys ? with_queries_given : list_length(write->cteList), claim);
 		write->hasModifyingCTE = true;
 	}
 	if (claim_without_source != NULL)
@@ -4298,6 +4370,10 @@ claim_ahead_of_lock(Query *query, Index locked_index, bool reach_can_be_read, Ro
 	claim = castNode(Query, with_query->ctequery);
 	rt_fetch(claim->resultRelation, claim->rtable)->eref->aliasname = pstrdup(LOCK_CLAIM_MARK);
 	context->statement->cteList = lappend(context->statement->cteList, with_query);
+	if (context->depth > 0)
+		context->claims_ahead_of_with_queries = lcons(with_query, context->claims_ahead_of_with_queries);
+	else
+		context->claims_behind_with_queries = lcons(with_query, context->claims_behind_with_queries);
 	table_close(table, NoLock);
 	return claim;
 }
@@ -5814,12 +5890,12 @@ run_claims_of(QueryDesc *query_desc)
 		command_now = keep_with_queries_from_seeing_claims(query_desc, next_claim_command);
 	if (estate->es_top_eflags & EXEC_FLAG_SKIP_TRIGGERS)
 		AfterTriggerBeginQuery();
-	for (int nth = list_length(claims) - 1; nth >= 0; nth--)
+	foreach(cell, claims)
 	{
-		if (!is_claim_ahead_of_lock(list_nth(claims, nth), estate))
+		if (!is_claim_ahead_of_lock(lfirst(cell), estate))
 			continue;
 		rowbranch_note_lock_under_way(estate, layer_of_the_branch_now());
-		run_claim(list_nth(claims, nth), estate, *command_now = next_claim_command++);
+		run_claim(lfirst(cell), estate, *command_now = next_claim_command++);
 	}
 	foreach(cell, claims)
 	{
@@ -6460,6 +6536,12 @@ is_claim(ModifyTableState *writer, EState *estate)
 	if (plan->operation != CMD_INSERT || plan->canSetTag || list_length(plan->resultRelations) != 1)
 		return false;
 	target = exec_rt_fetch(linitial_int(plan->resultRelations), estate);
+	return is_marked_as_a_claim(target);
+}
+
+static bool
+is_marked_as_a_claim(RangeTblEntry *target)
+{
 	return is_marked(target, CLAIM_MARK) || is_marked(target, LOCK_CLAIM_MARK) || is_marked(target, CLAIM_OF_A_TRUNCATE_MARK);
 }
 

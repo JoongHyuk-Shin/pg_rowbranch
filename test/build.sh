@@ -2659,8 +2659,15 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   check_asks_the_branches_under_the_policies_of_the_owner)
     perl -0pi -e 's/(refuse_rows_that_break_a_check\(storage rowbranch\.enabled, held_by oid\) RETURNS void\nLANGUAGE plpgsql SET rowbranch\.branch = .main. SET row_security = )off/$places++; $1 . "on"/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
-  claims_of_locks_run_in_the_order_of_the_list)
-    OLD='for (int nth = list_length(claims) - 1; nth >= 0; nth--)' NEW='for (int nth = 0; nth < list_length(claims); nth++)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claims_of_locks_run_from_the_last_of_the_list)
+    OLD='	foreach(cell, claims)
+	{
+		if (!is_claim_ahead_of_lock(lfirst(cell), estate))
+			continue;' NEW='	for (int nth = list_length(claims) - 1; nth >= 0; nth--)
+	{
+		cell = list_nth_cell(claims, nth);
+		if (!is_claim_ahead_of_lock(lfirst(cell), estate))
+			continue;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   claims_of_locks_run_among_the_claims_of_writes)
     OLD='	return is_marked(exec_rt_fetch(linitial_int(((ModifyTable *) claim->ps.plan)->resultRelations), estate), LOCK_CLAIM_MARK);' NEW='	return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   own_rows_of_a_lock_asked_in_where)
@@ -7994,6 +8001,26 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='		if (is_claim_of_rows && (' NEW='		if (false && is_claim_of_rows && (' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_an_upsert_meets_expected_as_few)
     OLD='(writer->parent_root == NULL || writer->parent_root->parse->commandType != CMD_INSERT)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_claimed_not_expected)
+    OLD='		expect_the_rows_claimed(root, rel, entry);' NEW='		(void) expect_the_rows_claimed;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_claimed_expected_of_one_key)
+    OLD='!rowbranch_is_layer(entry->relid) || names_one_key_of_a_layer(rel) || ' NEW='!rowbranch_is_layer(entry->relid) || ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_claimed_expected_for_each_outer_row)
+    OLD=' || is_asked_for_each_outer_row(root, rel))' NEW=' || (false && is_asked_for_each_outer_row(root, rel)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_claimed_expected_of_each_lookup)
+    OLD='		if (path->param_info == NULL)
+			path->rows = Max(' NEW='		if (true)
+			path->rows = Max(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_claimed_of_another_table_expected)
+    OLD='	return target->relid == layer_oid && is_marked_as_a_claim(target) ?' NEW='	return is_marked_as_a_claim(target) ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_written_taken_for_claimed)
+    OLD='	return target->relid == layer_oid && is_marked_as_a_claim(target) ?' NEW='	return target->relid == layer_oid ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claim_planned_behind_the_move_of_keys)
+    OLD='moves_keys ? with_queries_given : list_length(write->cteList)' NEW='list_length(write->cteList)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  claim_ahead_of_a_lock_planned_behind_the_with_query)
+    OLD='	if (context->depth > 0)
+		context->claims_ahead_of_with_queries' NEW='	if (false)
+		context->claims_ahead_of_with_queries' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   values_of_every_branch_told_of_one)
     OLD='			read->tuples -= rel->tuples * ' NEW='			read->tuples -= 0 * ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
