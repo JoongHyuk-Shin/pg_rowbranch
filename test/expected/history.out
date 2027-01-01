@@ -252,8 +252,10 @@ SELECT rowbranch.enable('reserved_name');
 ERROR:  RB400
 CREATE TABLE whole (id integer PRIMARY KEY) PARTITION BY RANGE (id);
 CREATE TABLE piece PARTITION OF whole FOR VALUES FROM (0) TO (10);
+\set VERBOSITY terse
 SELECT rowbranch.enable('whole');
-ERROR:  RB400
+ERROR:  table whole is partitioned, and neither it nor its partitions can have branches
+\set VERBOSITY sqlstate
 SELECT rowbranch.enable('piece');
 ERROR:  RB400
 CREATE TABLE parent (id integer PRIMARY KEY);

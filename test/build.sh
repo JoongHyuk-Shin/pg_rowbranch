@@ -4556,6 +4556,10 @@ BEGIN
     OLD='	if (system_column_named(question, 1) != InvalidAttrNumber)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   system_columns_of_a_written_table_let_through)
     OLD='	refuse_a_system_column(write, write->resultRelation);' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  partitioned_table_refused_without_saying_so)
+    in_function enable_body "relkind = 'p'" 'false' ;;
+  main_without_a_parent_shows_no_way_on)
+    in_function branch_under_a_parent "HINT = 'Only" "DETAIL = 'Only" ;;
   policies_with_a_subquery_not_locked_and_expanded)
     OLD='statement->hasSubLinks |= question->hasSubLinks;' NEW='(void) statement;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   tables_of_a_policy_not_locked)

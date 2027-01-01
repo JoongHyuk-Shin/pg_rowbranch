@@ -45,8 +45,11 @@ SELECT count(*) AS changes_seen_from_a_session_on_the_branch FROM rowbranch.diff
 RESET rowbranch.branch;
 SELECT * FROM rowbranch.conflicts('work');
 
-\set VERBOSITY sqlstate
+\set VERBOSITY default
+\set SHOW_CONTEXT never
 SELECT * FROM rowbranch.diff('main');
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
 SELECT * FROM rowbranch.diff('nowhere');
 SELECT * FROM rowbranch.conflicts('main');
 SELECT * FROM rowbranch.conflicts('nowhere');

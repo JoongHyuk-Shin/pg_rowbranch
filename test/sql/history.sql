@@ -113,7 +113,9 @@ CREATE TABLE reserved_name (id integer PRIMARY KEY, rb_dead boolean);
 SELECT rowbranch.enable('reserved_name');
 CREATE TABLE whole (id integer PRIMARY KEY) PARTITION BY RANGE (id);
 CREATE TABLE piece PARTITION OF whole FOR VALUES FROM (0) TO (10);
+\set VERBOSITY terse
 SELECT rowbranch.enable('whole');
+\set VERBOSITY sqlstate
 SELECT rowbranch.enable('piece');
 CREATE TABLE parent (id integer PRIMARY KEY);
 CREATE TABLE child () INHERITS (parent);

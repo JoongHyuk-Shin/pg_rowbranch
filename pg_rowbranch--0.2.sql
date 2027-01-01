@@ -135,6 +135,9 @@ BEGIN
     IF EXISTS (SELECT 1 FROM rowbranch.enabled WHERE relid = tbl) THEN
         RAISE EXCEPTION 'table % is already enabled for branching', shown USING ERRCODE = 'RB400';
     END IF;
+    IF (SELECT relkind = 'p' FROM pg_class WHERE oid = tbl) THEN
+        RAISE EXCEPTION 'table % is partitioned, and neither it nor its partitions can have branches', shown USING ERRCODE = 'RB400';
+    END IF;
     IF (SELECT relkind <> 'r' OR relpersistence <> 'p' FROM pg_class WHERE oid = tbl) THEN
         RAISE EXCEPTION '% is not an ordinary permanent table', shown USING ERRCODE = 'RB400';
     END IF;
@@ -5670,7 +5673,8 @@ DECLARE
     listed rowbranch.branch_list;
 BEGIN
     IF branch = 'main' THEN
-        RAISE EXCEPTION 'main has no parent' USING ERRCODE = 'RB400';
+        RAISE EXCEPTION 'main has no parent' USING ERRCODE = 'RB400',
+            HINT = 'Only a branch has changes to list or merge. rowbranch.merge_from(''main'') takes those of "main", and a function with SET rowbranch.branch = ''main'' reads its rows beside those of a branch or a tag.';
     END IF;
     SELECT * INTO listed FROM rowbranch.branch_list b WHERE b.name = branch;
     IF NOT FOUND THEN

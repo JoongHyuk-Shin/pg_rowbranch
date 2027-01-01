@@ -77,9 +77,13 @@ SELECT * FROM rowbranch.conflicts('work');
 -----+----+----------+------------+------------+---------
 (0 rows)
 
-\set VERBOSITY sqlstate
+\set VERBOSITY default
+\set SHOW_CONTEXT never
 SELECT * FROM rowbranch.diff('main');
-ERROR:  RB400
+ERROR:  main has no parent
+HINT:  Only a branch has changes to list or merge. rowbranch.merge_from('main') takes those of "main", and a function with SET rowbranch.branch = 'main' reads its rows beside those of a branch or a tag.
+\set SHOW_CONTEXT errors
+\set VERBOSITY sqlstate
 SELECT * FROM rowbranch.diff('nowhere');
 ERROR:  RB404
 SELECT * FROM rowbranch.conflicts('main');
