@@ -177,11 +177,38 @@ A column of the primary key, a generated column and a table that is not enabled 
 
 `merge` and `merge_from` fire none of the table's triggers for the rows they carry over, see [Triggers and rules in merge, merge_from and resolve](constraints-and-triggers.md#triggers-and-rules-in-merge-merge_from-and-resolve).
 
+### What a merge says when a foreign key stops it
+
+`merge` and `merge_from` raise `23503`, and `merge` raises `23001` where the key says `RESTRICT`. They change nothing. The message names the first key that stops the call. The detail lists, for every such key, how many rows stop it and the first ten of them, each with its primary key and what it references. The hint says for every key how to go on:
+
+```
+ERROR:  insert or update on table "bought" violates foreign key constraint "bought_buyer_fkey"
+DETAIL:  On "main", 12 row(s) of "bought" would reference a row of "buyers" that is not there:
+{"id": 1}: (buyer)=(1)
+...
+{"id": 10}: (buyer)=(1)
+and 2 more
+On "main", 1 row(s) of "parcels" would reference a row of "bought" that is not there:
+{"id": 1}: (bought)=(50)
+HINT:  On "main" that row of "buyers" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "shop", delete the rows of "bought" that reference it or let them reference another row, and merge again.
+On "main" that row of "bought" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "shop", delete the rows of "parcels" that reference it or let them reference another row, and merge again.
+```
+
+Only rows that the calling role may read are counted and named. Where there are others, or the role lacks `SELECT` on the columns of either key, the detail says that rows this role may not see stop the call, and not how many.
+
+Some keys are told alone, without the others: one with `PERIOD`, with the first value found, and one whose value [another row took](#a-key-that-another-row-took), with its rows. `merge` tells a key that is `INITIALLY DEFERRED` only once no other key stops it.
+
 ### A row that the other side still references
 
-Where the branch deleted a row that a row of the other side still references, one that was inserted there, pointed there since or kept by a decision, the call raises `23503`, names the key and the table, and changes nothing. That is so whether the key says `CASCADE`, `SET NULL`, `SET DEFAULT` or `NO ACTION`, also where another row of the branch took the value the key references.
+Where the branch deleted a row that a row of the other side still references, one that was inserted there, pointed there since or kept by a decision, the call raises `23503`. That is so whether the key says `CASCADE`, `SET NULL`, `SET DEFAULT` or `NO ACTION`, also where another row of the branch took the value the key references.
 
 To go on, delete the referencing row or let it reference another one, and merge again.
+
+### A row whose referenced row the other side deleted
+
+Where the branch added a row, or let one reference another, and the other side has deleted the row it references, the call raises `23503`.
+
+To go on, write the referenced row there again, or delete the referencing row on the branch or let it reference another one, and merge again.
 
 ### In a session with session_replication_role = replica
 

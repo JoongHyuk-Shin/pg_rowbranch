@@ -952,17 +952,18 @@ SELECT rowbranch.enable('owner_of'), rowbranch.enable('owned');
 (1 row)
 
 SELECT tried('INSERT INTO owned VALUES (1, ''secret'')', 'DELETE FROM owner_of', 't', 'SELECT rowbranch.merge_from(''main'')') AS without_a_policy;
-                                                                           without_a_policy                                                                            
------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- 23503 insert or update on table "owned" violates foreign key constraint "owned_holder_fkey" / Key (holder)=(secret) is not present in table "owner_of" on branch "t".
+                                                                                 without_a_policy                                                                                 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ 23503 insert or update on table "owned" violates foreign key constraint "owned_holder_fkey" / On "t", 1 row(s) of "owned" would reference a row of "owner_of" that is not there:+
+ {"id": 1}: (holder)=(secret)
 (1 row)
 
 ALTER TABLE owned ENABLE ROW LEVEL SECURITY;
 CREATE POLICY numbered ON owned USING (id > 1);
 SELECT tried('INSERT INTO owned VALUES (1, ''secret'')', 'DELETE FROM owner_of', 't', 'SELECT rowbranch.merge_from(''main'')') AS under_a_policy;
-                                                       under_a_policy                                                       
-----------------------------------------------------------------------------------------------------------------------------
- 23503 insert or update on table "owned" violates foreign key constraint "owned_holder_fkey" / Branch "t" reads such a row.
+                                                                                             under_a_policy                                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ 23503 insert or update on table "owned" violates foreign key constraint "owned_holder_fkey" / On "t", rows of "owned" that this role may not see would reference a row of "owner_of" that is not there.
 (1 row)
 
 \echo == a virtual column is computed for the rows a role is shown, and by a policy that reads it

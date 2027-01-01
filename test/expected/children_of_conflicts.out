@@ -1387,7 +1387,8 @@ UPDATE berth SET number = 10 WHERE id = 3;
 \set VERBOSITY default
 SELECT rowbranch.resolve('port', 'sailor', '{"id": 1}', 'theirs');
 ERROR:  update or delete on table "berth" violates foreign key constraint "sailor_berth_fkey" on table "sailor"
-DETAIL:  Key (number)=(10) is referenced from table "sailor" on branch "port", and on the other side another row of "berth" took that key.
+DETAIL:  On "port", 1 row(s) of "sailor" reference a row of "berth" whose key another row took on the other side:
+{"id": 1}: (berth)=(10)
 HINT:  If the row of "berth" that has the key on "main" is in conflict, decide it first. Otherwise decide this row with 'mine', or let it reference another row in a session on "port".
 \set VERBOSITY terse
 SELECT rowbranch.resolve('port', 'sailor', '{"id": 1}', 'mine');

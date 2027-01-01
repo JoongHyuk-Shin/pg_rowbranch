@@ -1156,6 +1156,18 @@ rowbranch_is_key_still_there(Relation table, TupleTableSlot *old_row, Oid key_oi
 	return is_there;
 }
 
+void
+rowbranch_ask_for_the_referenced_row(TriggerData *fired)
+{
+	RowbranchRowEvent event = {
+		.table = fired->tg_relation,
+		.new_row = TRIGGER_FIRED_BY_UPDATE(fired->tg_event) ? fired->tg_newslot : fired->tg_trigslot,
+	};
+
+	if (table_tuple_satisfies_snapshot(event.table, event.new_row, SnapshotSelf))
+		check_referenced_row_exists(&event, fired->tg_trigger->tgconstraint);
+}
+
 static void
 check_referenced_row_exists(RowbranchRowEvent *event, Oid key_oid)
 {
@@ -1170,8 +1182,14 @@ check_referenced_row_exists(RowbranchRowEvent *event, Oid key_oid)
 	DeconstructFkConstraintRow(constraint, &key.column_count, key.referencing, key.referenced, key.equality, NULL, NULL, NULL, NULL);
 	for (int nth = 0; nth < key.column_count; nth++)
 		key.types[nth] = TupleDescAttr(RelationGetDescr(event->table), key.referencing[nth] - 1)->atttypid;
-	if (has_values_to_check(event, &key, values) && !is_row_held(event, &key, values) && !is_row_there(&key, values))
-		raise_missing_row(event, &key, values);
+	if (has_values_to_check(event, &key, values) && !(event->layer != NULL && is_row_held(event, &key, values)) && !is_row_there(&key, values))
+	{
+		if (rowbranch_rows_given != NULL && rowbranch_statement.is_of_a_merge)
+			rowbranch_note_key_broken(key_oid, RelationGetRelid(event->table), true, false,
+									  heap_copy_tuple_as_datum(ExecFetchSlotHeapTuple(event->new_row, false, NULL), RelationGetDescr(event->table)));
+		else
+			raise_missing_row(event, &key, values);
+	}
 	ReleaseSysCache(constraint);
 }
 

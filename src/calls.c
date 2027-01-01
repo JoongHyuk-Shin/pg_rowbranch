@@ -46,7 +46,7 @@ PG_FUNCTION_INFO_V1(rowbranch_keep_rows);
 PG_FUNCTION_INFO_V1(rowbranch_is_policed);
 PG_FUNCTION_INFO_V1(rowbranch_note_rows_not_written);
 
-typedef struct KeptRows
+struct KeptRows
 {
 	dlist_node	node;
 	MemoryContext context;
@@ -54,7 +54,7 @@ typedef struct KeptRows
 	char	   *name;
 	TupleDesc	columns;
 	Tuplestorestate *rows;
-} KeptRows;
+};
 
 typedef struct RowsReceiver
 {
@@ -584,6 +584,33 @@ rowbranch_drop_rows_kept_after(uint64 number)
 			MemoryContextDelete(kept->context);
 		}
 	}
+}
+
+KeptRows *
+rowbranch_keep_children(Oid table_oid)
+{
+	KeptRows   *children = new_kept_rows();
+	MemoryContext caller_context = MemoryContextSwitchTo(children->context);
+
+	children->columns = CreateTemplateTupleDesc(1);
+	TupleDescInitEntry(children->columns, 1, "rb_child", get_rel_type_id(table_oid), -1, 0);
+	MemoryContextSwitchTo(caller_context);
+	remember_kept_rows(children);
+	return children;
+}
+
+void
+rowbranch_keep_child(KeptRows *children, Datum child)
+{
+	bool		is_null = false;
+
+	tuplestore_putvalues(children->rows, children->columns, &child, &is_null);
+}
+
+const char *
+rowbranch_name_of_kept_rows(KeptRows *kept)
+{
+	return kept->name;
 }
 
 static void

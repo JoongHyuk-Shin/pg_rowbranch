@@ -2827,7 +2827,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   referenced_rows_read_as_the_writer)
     OLD='SetUserIdAndSecContext(rowbranch_owner_of_relation(key->form->confrelid),' NEW='SetUserIdAndSecContext(caller,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   main_read_for_a_referenced_row_of_the_branch)
-    OLD=' && !is_row_held(event, &key, values)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+    OLD=' && !(event->layer != NULL && is_row_held(event, &key, values))' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   referenced_row_of_the_branch_left_unlocked)
     OLD=' && lock_row(layer, row)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/held.c ;;
   referenced_row_locked_without_its_newer_version)
@@ -2952,8 +2952,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='    PERFORM rowbranch.refuse_keys_left_to_the_commit(create_branch_body.branch);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   takers_not_asked_for_keys_left_to_the_commit)
-    OLD='    PERFORM rowbranch.refuse_keys_left_to_the_commit(taker.name);
-' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='        PERFORM rowbranch.refuse_keys_left_to_the_commit(taker.name, caller);
+' NEW='        NULL;
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   merged_branches_not_asked_for_keys_left_to_the_commit)
     in_function merge_body 'EXISTS (SELECT 1 FROM rowbranch.keys_left_to_the_commit())' 'false' ;;
   actions_of_a_merge_not_asked_for_at_its_end)
@@ -2968,10 +2969,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function refuse_keys_broken_by_taking '%s%s) OR %s' '%s%s) OR false AND %s' ;;
   keys_of_two_owners_read_by_one)
     OLD='    IF reads_both IS NULL THEN
-' NEW='    IF false THEN
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+        referencing_rows := rowbranch.' NEW='    IF false THEN
+        referencing_rows := rowbranch.' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   rows_of_a_key_read_under_forced_policies)
-    in_function refuse_a_broken_key 'past_policies => true' 'past_policies => false' ;;
+    in_function find_broken_key "columns, referencing_rows), 'pg_catalog, pg_temp', past_rights => true" "columns, referencing_rows), 'pg_catalog, pg_temp', past_rights => false" ;;
   owners_under_a_policy_read_keys_at_once)
     OLD=' OR rowbranch.is_policed(t.tbl, o.owner))' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_relayed_ahead_of_every_trigger)
@@ -3438,8 +3439,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i 's/make_orclause(list_make2(tombstone_flag_of(target_index, 0, VAR_RETURNING_DEFAULT), check->qual))/makeBoolConst(true, false)/' src/routing.c
     grep -c 'check->qual = (Node \*) makeBoolConst(true, false);' src/routing.c ;;
   key_of_a_refused_merge_not_shown)
-    sed -i 's/^\( *DETAIL = CASE WHEN \)shows_values AND /\1false AND /' pg_rowbranch--0.2.sql
-    grep -c 'DETAIL = CASE WHEN false AND ' pg_rowbranch--0.2.sql ;;
+    in_function rows_told 'CASE WHEN may_be_shown THEN' 'CASE WHEN false THEN' ;;
   checks_left_to_the_commit_lost_with_their_trigger)
     OLD='            PERFORM rowbranch.change_layer_trigger(storage.layer, t.made, t.named, t.is_deferred, convert_to(t.followed || '"'"' '"'"' || t.key_asked, '"'"'UTF8'"'"') || '"'"'\x00'"'"');
 ' NEW='            PERFORM rowbranch.drop_layer_trigger(storage.layer, t.made);
@@ -3649,8 +3649,6 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     in_function parents_before_merging 'IF current_setting('"'"'session_replication_role'"'"') = '"'"'replica'"'"' THEN' 'IF false THEN' ;;
   key_not_enforced_asked_for_another_parent)
     in_function keys_a_parent_can_hand_over 'c.conenforced AND ' '' ;;
-  key_of_another_parent_shown_past_a_policy)
-    in_function refuse_children_of_another_parent 'IF NOT rowbranch.is_policed(held.conrelid, caller) AND NOT rowbranch.is_policed(held.confrelid, caller) THEN' 'IF true THEN' ;;
   branch_of_the_configuration_file_not_noted)
     OLD='	if (!OidIsValid(*storage_the_branch_is_of))
 		*storage_the_branch_is_of = storage_last_seen;' NEW='	if (!OidIsValid(*storage_the_branch_is_of))
@@ -3694,7 +3692,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_given_follow_their_old_parent)
     OLD='!is_action(function_oid) || !act_past_the_rows_given(fired)' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   rows_given_on_main_follow_their_old_parent)
-    OLD='		written->ri_TrigFunctions[nth].fn_addr = act_on_the_children_there_were;
+    OLD='		written->ri_TrigFunctions[nth].fn_addr = call_as_of_a_merge;
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   no_child_follows_a_key_handed_over)
     OLD='is_done = run_action(&key, fired) == 0 || !only_asks(&key)' NEW='is_done = true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
@@ -3954,7 +3952,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   index_of_an_exclusion_opened_for_every_ddl)
     in_function copies_wanted 'FROM pg_constraint k WHERE' 'FROM pg_constraint k WHERE pg_relation_size(i.indexrelid) IS NOT NULL AND' ;;
   part_of_a_key_matched_in_full_let_through)
-    OLD="CASE WHEN held.confmatchtype = 'f' THEN 1 ELSE cardinality(held.conkey) END, referenced_rows" NEW="cardinality(held.conkey), referenced_rows" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD="CASE WHEN held.confmatchtype = 'f' THEN 1 ELSE cardinality(held.conkey) END," NEW="cardinality(held.conkey)," perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   tag_reads_a_table_enabled_after_it)
     OLD='IF tbl <> ALL (read_branch.tables_at_the_tag) THEN' NEW='IF false THEN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   history_of_tags_ahead_of_enable)
@@ -4015,12 +4013,11 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   children_added_beside_set_to_the_default)
     OLD=' || function_oid == F_RI_FKEY_SETDEFAULT_DEL' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   children_left_behind_not_told)
-    OLD='    PERFORM rowbranch.refuse_children_left_behind(merged.source);
+    OLD='    PERFORM rowbranch.refuse_keys_broken_by_the_writes(merged, caller);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   children_left_behind_told_ahead_of_conflicts)
-    OLD='		rowbranch_rows_given->value_left_behind = MemoryContextStrdup(rowbranch_rows_given->context, value_shown(&key, fired));
-' NEW='		rowbranch_rows_given->value_left_behind = "";
-		(void) DirectFunctionCall1(rowbranch_refuse_children_left_behind, CStringGetTextDatum("main"));
+    OLD='	rowbranch_keep_child(key->children, child);
+' NEW='	elog(ERROR, "foreign key %u is broken", constraint);
 ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   rows_given_told_as_left_behind)
     OLD='has_a_new_holder ? F_RI_FKEY_RESTRICT_DEL : F_RI_FKEY_NOACTION_DEL' NEW='F_RI_FKEY_NOACTION_DEL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
@@ -4029,11 +4026,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   children_in_plain_tables_asked_of_the_branch)
     OLD='has_a_new_holder = rowbranch_is_enabled_table(trigger->tgconstrrelid) &&' NEW='has_a_new_holder =' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   children_in_partitions_not_told)
-    OLD='"SELECT 1 FROM %s%s x", table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY "' NEW='"SELECT 1 FROM %s%s x", "ONLY "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
-  value_left_behind_shown_past_the_policies)
-    OLD='	if (check_enable_rls(key->form->conrelid, InvalidOid, true) == RLS_ENABLED)
-' NEW='	if (false)
-' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+    OLD='"SELECT x FROM %s%s x", table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY "' NEW='"SELECT x FROM %s%s x", "ONLY "' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   rows_under_a_lock_moved_by_a_merge)
     OLD='    PERFORM rowbranch.refuse_rows_under_a_lock(layer_id);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
@@ -4074,7 +4067,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   deferrable_triggers_called_behind_the_others)
     OLD='ELSE 0 END, t.tgname, t.tginitdeferred' NEW='ELSE 0 END, (CASE WHEN t.tgdeferrable THEN '"'"'zz_'"'"' ELSE '"'"''"'"' END || t.tgname)::name, t.tginitdeferred' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   broken_keys_of_main_not_asked)
-    OLD='    PERFORM rowbranch.refuse_a_broken_key(held, '\''main'\'',' NEW='    PERFORM format('\''%%s%%s%%s'\'',' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+    OLD='    PERFORM rowbranch.refuse_broken_keys(rowbranch.find_broken_key(held, '\''main'\'',' NEW='    PERFORM num_nulls(num_nulls(held,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   keys_of_partitions_asked)
     OLD="c.contype = 'f' AND c.conparentid = 0 AND NOT c.conperiod" NEW="c.contype = 'f' AND NOT c.conperiod" perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   history_updates_published)
@@ -4400,8 +4393,32 @@ BEGIN
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   dropped_columns_left_out_of_the_rows_policies_read)
     in_function passes_sql 'CASE WHEN a.attisdropped THEN rowbranch.in_place_of_a_dropped_column(a.attlen, a.attalign, a.attnum) ELSE format(column_of_the_row, a.attname) END' 'CASE WHEN NOT a.attisdropped THEN format(column_of_the_row, a.attname) END' ;;
+  broken_key_named_to_a_role_without_rights)
+    in_function rows_told 'CASE WHEN may_be_shown THEN' 'CASE WHEN true THEN' ;;
   broken_key_named_to_a_role_under_policies)
-    in_function refuse_keys_broken_by_taking 'NOT rowbranch.is_policed(held.conrelid, caller) AND NOT rowbranch.is_policed(held.confrelid, caller)' 'true' ;;
+    in_function rows_told "rowbranch.are_seen_sql(held.conrelid, told_to, ARRAY['x.rb_child'])" "'true'" ;;
+  hidden_rows_of_a_broken_key_unsaid)
+    in_function rows_told 'WHEN told.hides_some THEN' 'WHEN false THEN' ;;
+  eleven_rows_of_a_broken_key_told)
+    in_function rows_told 'LIMIT 10' 'LIMIT 11' ;;
+  second_broken_key_not_told)
+    in_function refuse_broken_keys 'AS f(key_broken, code, message, told, way_on, position);' 'AS f(key_broken, code, message, told, way_on, position) WHERE f.message = first_one.message;' ;;
+  first_child_without_a_parent_told_at_once)
+    OLD='rowbranch_rows_given != NULL && rowbranch_statement.is_of_a_merge)
+			rowbranch_note_key_broken(' NEW='false)
+			rowbranch_note_key_broken(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
+  children_of_a_row_gone_sought_with_the_rights_of_their_owner)
+    in_function find_broken_key "columns, referencing_rows), 'pg_catalog, pg_temp', past_rights => true" "columns, referencing_rows), 'pg_catalog, pg_temp', past_policies => true" ;;
+  children_of_a_row_gone_told_with_the_rights_of_their_owner)
+    in_function find_broken_key "referencing_owner, referencing_rows, 'pg_catalog, pg_temp', past_rights => true" "referencing_owner, referencing_rows, 'pg_catalog, pg_temp', past_policies => true" ;;
+  row_told_twice_under_a_key_by_merge_from)
+    in_function refuse_keys_broken_by_taking 'IF left_behind.key_broken IS NOT NULL THEN' 'IF false THEN' ;;
+  row_told_twice_under_a_key_by_merge)
+    in_function refuse_keys_broken_by_the_writes 'IF broken.lacks_its_parent THEN' 'IF false THEN' ;;
+  key_told_of_with_none_of_its_rows_left)
+    in_function refuse_keys_broken_by_the_writes 'CONTINUE WHEN NOT rowbranch.has_kept_rows(caller, broken.children);' '' ;;
+  restricted_key_told_as_another)
+    OLD='.is_restricted = is_restricted' NEW='.is_restricted = false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   rows_the_branch_deleted_put_to_the_policies_of_a_drop)
     in_function require_the_rights_to_drop 'WHERE NOT x.rb_gone AND NOT %s)'"'"'' 'WHERE NOT %s)'"'"'' ;;
   virtual_column_of_the_row_of_a_branch_computed)
@@ -5969,7 +5986,7 @@ BEGIN
     in_function refuse_to_take_a_partition_off "        CONTINUE WHEN rows_of_the_piece IS NULL;
 " "" ;;
   partition_taken_off_read_with_the_rights_of_its_owner)
-    in_function refuse_a_broken_key "past_rights => takes_a_partition_off" "past_rights => false" ;;
+    in_function find_broken_key "past_rights => takes_a_partition_off" "past_rights => false" ;;
   concurrent_detach_in_a_transaction_asks_the_branches_first)
     OLD='	rowbranch_refuse_a_concurrent_detach_in_a_transaction(statement->utilityStmt, context == PROCESS_UTILITY_TOPLEVEL);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
@@ -6066,7 +6083,7 @@ BEGIN
   reference_set_back_kept_by_an_old_decision)
     in_function rows_deleted_beside_a_conflict "OR NOT EXISTS (SELECT 1" "OR true OR NOT EXISTS (SELECT 1" ;;
   way_back_from_a_child_kept_not_told_by_merge)
-    OLD=" Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back." NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+    in_function refuse_keys_broken_by_the_writes " Where such a row was decided ''mine'', rowbranch.resolve() with ''undecided'' takes that back." '' ;;
   way_back_from_a_child_kept_not_told_by_merge_from_the_source)
     in_function refuse_keys_broken_by_taking " Where such a row was decided ''mine'', rowbranch.resolve() with ''undecided'' takes that back." '' ;;
   child_that_the_other_side_keeps_not_asked_about)

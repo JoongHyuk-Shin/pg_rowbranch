@@ -64,6 +64,7 @@ typedef enum TableReads
 } TableReads;
 
 typedef struct RowsGiven RowsGiven;
+typedef struct KeptRows KeptRows;
 typedef struct UniqueIndexesAskedLate UniqueIndexesAskedLate;
 
 typedef struct RowbranchRowEvent
@@ -310,6 +311,11 @@ extern bool rowbranch_is_key_still_there(Relation table, TupleTableSlot *old_row
 extern void rowbranch_leave_rows_given_to_their_parents(EState *estate);
 extern void rowbranch_end_giving(RowsGiven *given_next);
 extern void rowbranch_call_key_action(TriggerData *fired, Oid function_oid);
+extern void rowbranch_ask_for_the_referenced_row(TriggerData *fired);
+extern void rowbranch_note_key_broken(Oid constraint, Oid table_of_the_child, bool lacks_its_parent, bool is_restricted, Datum child);
+extern KeptRows *rowbranch_keep_children(Oid table_oid);
+extern void rowbranch_keep_child(KeptRows *children, Datum child);
+extern const char *rowbranch_name_of_kept_rows(KeptRows *kept);
 extern void rowbranch_note_that_values_met(void);
 extern bool rowbranch_have_values_met(void);
 extern UniqueIndexesAskedLate *rowbranch_ask_unique_indexes_late(EState *estate, bool goes_on);

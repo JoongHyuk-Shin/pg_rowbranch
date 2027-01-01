@@ -36,7 +36,7 @@
 
 PG_FUNCTION_INFO_V1(rowbranch_give_from);
 PG_FUNCTION_INFO_V1(rowbranch_has_run_an_action);
-PG_FUNCTION_INFO_V1(rowbranch_refuse_children_left_behind);
+PG_FUNCTION_INFO_V1(rowbranch_keys_broken);
 PG_FUNCTION_INFO_V1(rowbranch_was_a_child_of_the_row);
 PG_FUNCTION_INFO_V1(rowbranch_was_a_child_by_its_key);
 PG_FUNCTION_INFO_V1(rowbranch_values_are_asked_about_later);
@@ -95,14 +95,22 @@ struct RowsGiven
 	HTAB	   *parents_moved;
 	HTAB	   *rows_elsewhere;
 	ChildrenThereWere *children;
-	Oid			key_left_behind;
-	char	   *value_left_behind;
+	List	   *keys_broken;
 };
+
+typedef struct KeyBroken
+{
+	Oid			constraint;
+	bool		lacks_its_parent;
+	bool		is_restricted;
+	KeptRows   *children;
+} KeyBroken;
 
 typedef struct ActingKey
 {
 	Form_pg_constraint form;
 	Oid			action;
+	bool		notes_children;
 	int			column_count;
 	AttrNumber	referencing[INDEX_MAX_KEYS];
 	AttrNumber	referenced[INDEX_MAX_KEYS];
@@ -113,12 +121,13 @@ typedef struct ActingKey
 RowsGiven  *rowbranch_rows_given = NULL;
 
 static void leave_rows_given(ResultRelInfo *written, EState *estate);
+static Datum call_as_of_a_merge(PG_FUNCTION_ARGS);
 static bool is_action(Oid function_oid);
-static Datum act_on_the_children_there_were(PG_FUNCTION_ARGS);
+static bool has_a_period(Oid constraint_oid);
+static void ask_about_children_left(TriggerData *fired, Oid function_oid);
 static void call_trigger_function(TriggerData *fired, Oid function_oid);
 static bool takes_children_along(Oid function_oid);
 static void note_children_left_behind(TriggerData *fired);
-static char *value_shown(ActingKey *key, TriggerData *fired);
 static HeapTuple open_key(ActingKey *key, Oid constraint_oid);
 static bool act_past_the_rows_given(TriggerData *fired);
 static uint64 run_action(ActingKey *key, TriggerData *fired);
@@ -173,8 +182,7 @@ rowbranch_give_from(PG_FUNCTION_ARGS)
 	given->parents_moved = make_table_of_places("pg_rowbranch parents moved by a merge", sizeof(MovedParent), context);
 	given->rows_elsewhere = hash_create("pg_rowbranch rows moved to another partition by a merge", 32, &by_row, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	given->children = NULL;
-	given->key_left_behind = InvalidOid;
-	given->value_left_behind = NULL;
+	given->keys_broken = NIL;
 	given->actions = hash_create("pg_rowbranch foreign key actions", 32, &shape, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	rowbranch_end_giving(given);
 	PG_RETURN_VOID();
@@ -188,29 +196,44 @@ rowbranch_has_run_an_action(PG_FUNCTION_ARGS)
 }
 
 Datum
-rowbranch_refuse_children_left_behind(PG_FUNCTION_ARGS)
+rowbranch_keys_broken(PG_FUNCTION_ARGS)
 {
-	char	   *taker;
-	RowsGiven  *given = rowbranch_rows_given;
-	ActingKey	key;
-	Relation	referencing;
-	char	   *referencing_name;
+	ListCell   *cell;
 
-	rowbranch_only_the_extension_body("refuse_children_left_behind");
-	taker = text_to_cstring(PG_GETARG_TEXT_PP(0));
-	if (given == NULL || !OidIsValid(given->key_left_behind))
-		PG_RETURN_VOID();
-	(void) open_key(&key, given->key_left_behind);
-	referencing = table_open(key.form->conrelid, AccessShareLock);
-	referencing_name = RelationGetRelationName(referencing);
-	ereport(ERROR,
-			(errcode(ERRCODE_FOREIGN_KEY_VIOLATION),
-			 errmsg("update or delete on table \"%s\" violates foreign key constraint \"%s\" on table \"%s\"",
-					get_rel_name(key.form->confrelid), NameStr(key.form->conname), referencing_name),
-			 errdetail("Key%s is still referenced from table \"%s\" on branch \"%s\".", given->value_left_behind, referencing_name, taker),
-			 errhint("Branch \"%s\" deleted that row of \"%s\" or changed its key. In a session on \"%s\", delete the rows of \"%s\" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.",
-					 given->branch, get_rel_name(key.form->confrelid), taker, referencing_name),
-			 errtableconstraint(referencing, NameStr(key.form->conname))));
+	rowbranch_only_the_extension_body("keys_broken");
+	InitMaterializedSRF(fcinfo, 0);
+	foreach(cell, rowbranch_rows_given == NULL ? NIL : rowbranch_rows_given->keys_broken)
+	{
+		ReturnSetInfo *returned = (ReturnSetInfo *) fcinfo->resultinfo;
+		KeyBroken  *key = lfirst(cell);
+		Datum		values[] = {ObjectIdGetDatum(key->constraint), BoolGetDatum(key->lacks_its_parent), BoolGetDatum(key->is_restricted), CStringGetTextDatum(rowbranch_name_of_kept_rows(key->children))};
+		bool		nulls[] = {false, false, false, false};
+
+		tuplestore_putvalues(returned->setResult, returned->setDesc, values, nulls);
+	}
+	return (Datum) 0;
+}
+
+void
+rowbranch_note_key_broken(Oid constraint, Oid table_of_the_child, bool lacks_its_parent, bool is_restricted, Datum child)
+{
+	KeyBroken  *key = NULL;
+
+	foreach_ptr(KeyBroken, noted, rowbranch_rows_given->keys_broken)
+	{
+		if (noted->constraint == constraint && noted->lacks_its_parent == lacks_its_parent)
+			key = noted;
+	}
+	if (key == NULL)
+	{
+		MemoryContext caller_context = MemoryContextSwitchTo(rowbranch_rows_given->context);
+
+		key = palloc(sizeof(KeyBroken));
+		*key = (KeyBroken) {.constraint = constraint,.lacks_its_parent = lacks_its_parent,.is_restricted = is_restricted,.children = rowbranch_keep_children(table_of_the_child)};
+		rowbranch_rows_given->keys_broken = lappend(rowbranch_rows_given->keys_broken, key);
+		MemoryContextSwitchTo(caller_context);
+	}
+	rowbranch_keep_child(key->children, child);
 }
 
 void
@@ -302,10 +325,10 @@ leave_rows_given(ResultRelInfo *written, EState *estate)
 {
 	for (int nth = 0; written->ri_TrigDesc != NULL && nth < written->ri_TrigDesc->numtriggers; nth++)
 	{
-		if (!is_action(written->ri_TrigDesc->triggers[nth].tgfoid) || written->ri_TrigFunctions[nth].fn_addr == act_on_the_children_there_were)
+		if (RI_FKey_trigger_type(written->ri_TrigDesc->triggers[nth].tgfoid) == RI_TRIGGER_NONE || written->ri_TrigFunctions[nth].fn_addr == call_as_of_a_merge)
 			continue;
 		fmgr_info_cxt(written->ri_TrigDesc->triggers[nth].tgfoid, &written->ri_TrigFunctions[nth], estate->es_query_cxt);
-		written->ri_TrigFunctions[nth].fn_addr = act_on_the_children_there_were;
+		written->ri_TrigFunctions[nth].fn_addr = call_as_of_a_merge;
 	}
 }
 
@@ -329,7 +352,7 @@ is_action(Oid function_oid)
 }
 
 static Datum
-act_on_the_children_there_were(PG_FUNCTION_ARGS)
+call_as_of_a_merge(PG_FUNCTION_ARGS)
 {
 	rowbranch_call_key_action((TriggerData *) fcinfo->context, ((TriggerData *) fcinfo->context)->tg_trigger->tgfoid);
 	return PointerGetDatum(NULL);
@@ -340,10 +363,39 @@ rowbranch_call_key_action(TriggerData *fired, Oid function_oid)
 {
 	bool		is_of_a_merge = rowbranch_rows_given != NULL && rowbranch_statement.is_of_a_merge;
 
-	if (is_of_a_merge && takes_children_along(fired->tg_trigger->tgfoid))
-		note_children_left_behind(fired);
-	else if (!is_of_a_merge || !is_action(function_oid) || !act_past_the_rows_given(fired))
+	if (!is_of_a_merge || has_a_period(fired->tg_trigger->tgconstraint))
 		call_trigger_function(fired, function_oid);
+	else if (RI_FKey_trigger_type(function_oid) == RI_TRIGGER_FK)
+		rowbranch_ask_for_the_referenced_row(fired);
+	else if (takes_children_along(fired->tg_trigger->tgfoid))
+		note_children_left_behind(fired);
+	else if (!is_action(function_oid) || !act_past_the_rows_given(fired))
+		ask_about_children_left(fired, function_oid);
+}
+
+static bool
+has_a_period(Oid constraint_oid)
+{
+	ActingKey	key;
+	HeapTuple	constraint = open_key(&key, constraint_oid);
+	bool		has_period = key.form->conperiod;
+
+	ReleaseSysCache(constraint);
+	return has_period;
+}
+
+static void
+ask_about_children_left(TriggerData *fired, Oid function_oid)
+{
+	bool		is_no_action = function_oid == F_RI_FKEY_NOACTION_DEL || function_oid == F_RI_FKEY_NOACTION_UPD;
+	ActingKey	key = {.action = is_no_action ? F_RI_FKEY_NOACTION_DEL : F_RI_FKEY_RESTRICT_DEL,.notes_children = true};
+	HeapTuple	constraint = open_key(&key, fired->tg_trigger->tgconstraint);
+
+	if (!is_no_action && function_oid != F_RI_FKEY_RESTRICT_DEL && function_oid != F_RI_FKEY_RESTRICT_UPD)
+		call_trigger_function(fired, function_oid);
+	else if (!is_no_action || !rowbranch_is_key_still_there(fired->tg_relation, fired->tg_trigslot, key.form->oid))
+		(void) run_action(&key, fired);
+	ReleaseSysCache(constraint);
 }
 
 static void
@@ -369,39 +421,11 @@ note_children_left_behind(TriggerData *fired)
 	Trigger    *trigger = fired->tg_trigger;
 	bool		has_a_new_holder = rowbranch_is_enabled_table(trigger->tgconstrrelid) &&
 		rowbranch_is_key_still_there(fired->tg_relation, fired->tg_trigslot, trigger->tgconstraint);
-	ActingKey	key = {.action = has_a_new_holder ? F_RI_FKEY_RESTRICT_DEL : F_RI_FKEY_NOACTION_DEL};
+	ActingKey	key = {.action = has_a_new_holder ? F_RI_FKEY_RESTRICT_DEL : F_RI_FKEY_NOACTION_DEL,.notes_children = true};
 	HeapTuple	constraint = open_key(&key, trigger->tgconstraint);
 
-	if (run_action(&key, fired) > 0)
-	{
-		rowbranch_rows_given->key_left_behind = trigger->tgconstraint;
-		rowbranch_rows_given->value_left_behind = MemoryContextStrdup(rowbranch_rows_given->context, value_shown(&key, fired));
-	}
+	(void) run_action(&key, fired);
 	ReleaseSysCache(constraint);
-}
-
-static char *
-value_shown(ActingKey *key, TriggerData *fired)
-{
-	StringInfoData names;
-	StringInfoData values;
-
-	if (check_enable_rls(key->form->conrelid, InvalidOid, true) == RLS_ENABLED)
-		return "";
-	initStringInfo(&names);
-	initStringInfo(&values);
-	for (int nth = 0; nth < key->column_count; nth++)
-	{
-		bool		is_null;
-		Datum		value = slot_getattr(fired->tg_trigslot, key->referenced[nth], &is_null);
-		Oid			output;
-		bool		is_varlena;
-
-		getTypeOutputInfo(key->types[nth], &output, &is_varlena);
-		appendStringInfo(&names, "%s%s", nth > 0 ? ", " : "", get_attname(key->form->confrelid, key->referenced[nth], false));
-		appendStringInfo(&values, "%s%s", nth > 0 ? ", " : "", OidOutputFunctionCall(output, value));
-	}
-	return psprintf(" (%s)=(%s)", names.data, values.data);
 }
 
 static HeapTuple
@@ -435,7 +459,7 @@ act_past_the_rows_given(TriggerData *fired)
 	is_done = run_action(&key, fired) == 0 || !only_asks(&key);
 	ReleaseSysCache(constraint);
 	if (is_done && !is_key_there && (rowbranch_rows_given->leaves_some_out || key.action == F_RI_FKEY_SETDEFAULT_UPD))
-		call_trigger_function(fired, TRIGGER_FIRED_BY_UPDATE(fired->tg_event) ? F_RI_FKEY_NOACTION_UPD : F_RI_FKEY_NOACTION_DEL);
+		ask_about_children_left(fired, TRIGGER_FIRED_BY_UPDATE(fired->tg_event) ? F_RI_FKEY_NOACTION_UPD : F_RI_FKEY_NOACTION_DEL);
 	return is_done;
 }
 
@@ -481,6 +505,13 @@ run_action(ActingKey *key, TriggerData *fired)
 			rows_found = SPI_processed;
 			if (follows_partitions)
 				note_rows_elsewhere(SPI_tuptable);
+			for (uint64 nth = 0; key->notes_children && nth < rows_found; nth++)
+			{
+				bool		is_null;
+
+				rowbranch_note_key_broken(key->form->oid, key->form->conrelid, false, fired->tg_trigger->tgfoid == F_RI_FKEY_RESTRICT_DEL || fired->tg_trigger->tgfoid == F_RI_FKEY_RESTRICT_UPD,
+										  SPI_getbinval(SPI_tuptable->vals[nth], SPI_tuptable->tupdesc, 1, &is_null));
+			}
 		}
 	}
 	PG_FINALLY();
@@ -914,7 +945,7 @@ action_text(ActingKey *key, ChildrenAskedFor asked_for)
 	if (asked_for == CHILDREN_THERE_WERE)
 		appendStringInfo(&text, "SELECT %s FROM %s%s x", place_of_the_child(table), table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY ", table_name);
 	else if (only_asks(key))
-		appendStringInfo(&text, "SELECT 1 FROM %s%s x", table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY ", table_name);
+		appendStringInfo(&text, "SELECT x FROM %s%s x", table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY ", table_name);
 	else
 	{
 		appendStringInfo(&text, "UPDATE %s%s x SET ", table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ? "" : "ONLY ", table_name);

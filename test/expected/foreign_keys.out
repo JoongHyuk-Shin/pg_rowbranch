@@ -508,12 +508,14 @@ UPDATE taken_child SET a = 6 WHERE id = 2;
 SET rowbranch.branch = 'taking_1';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
-DETAIL:  Key (a, b)=(4, 1) is not present in table "taken_parent" on branch "taking_1".
+DETAIL:  On "taking_1", 1 row(s) of "taken_child" would reference a row of "taken_parent" that is not there:
+{"id": 10}: (a, b)=(4, 1)
 HINT:  In a session on "taking_1", delete those rows of "taken_child" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
 SET rowbranch.branch = 'taking_2';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
-DETAIL:  Key (a, b)=(5, 1) is not present in table "taken_parent" on branch "taking_2".
+DETAIL:  On "taking_2", 1 row(s) of "taken_child" reference a row of "taken_parent" that "taking_2" deleted or whose key it changed:
+{"id": 11}: (a, b)=(5, 1)
 HINT:  Branch "taking_2" deleted that row of "taken_parent" or changed its key. Insert a row with that key there, or, in a session on "main", delete the rows of "taken_child" that reference it or let them reference another row, and merge again.
 \set VERBOSITY terse
 SET rowbranch.branch = 'taking_4';
@@ -808,7 +810,8 @@ DELETE FROM left_parent WHERE id = 1;
 BEGIN;
 SELECT rowbranch.merge('giving');
 ERROR:  insert or update on table "left_child" violates foreign key constraint "left_child_pid_fkey"
-DETAIL:  Key (pid)=(1) is not present in table "left_parent" on branch "giving".
+DETAIL:  On "giving", 1 row(s) of "left_child" would reference a row of "left_parent" that is not there:
+{"id": 1}: (pid)=(1)
 HINT:  Before this call, write the missing row of "left_parent" on the branch that lacks it, or delete the rows of "left_child" that reference it.
 ROLLBACK;
 \set VERBOSITY terse
@@ -1302,14 +1305,20 @@ SELECT rowbranch.resolve('row_of_the_hall', 'sitters', '{"id": 9}', 'mine');
  
 (1 row)
 
-SELECT rowbranch.merge('row_of_the_hall');
-ERROR:  update or delete on table "seats" violates foreign key constraint "of_a_kind_seat_kind_fkey" on table "of_a_kind"
-UPDATE of_a_kind SET seat = NULL WHERE id = 8;
-SELECT rowbranch.merge('row_of_the_hall');
-ERROR:  update or delete on table "seats" violates foreign key constraint "of_a_kind_spare_fkey" on table "of_a_kind"
-UPDATE of_a_kind SET spare = 50 WHERE id = 8;
+\set VERBOSITY default
 SELECT rowbranch.merge('row_of_the_hall');
 ERROR:  update or delete on table "seats" violates foreign key constraint "sitters_seat_fkey" on table "sitters"
+DETAIL:  On "hall", 1 row(s) of "sitters" reference a row of "seats" that "row_of_the_hall" deleted or whose key it changed:
+{"id": 8}: (seat)=(30)
+On "hall", 1 row(s) of "of_a_kind" reference a row of "seats" that "row_of_the_hall" deleted or whose key it changed:
+{"id": 8}: (spare)=(30)
+On "hall", 1 row(s) of "of_a_kind" reference a row of "seats" that "row_of_the_hall" deleted or whose key it changed:
+{"id": 8}: (seat, kind)=(30, 0)
+HINT:  Branch "row_of_the_hall" deleted that row of "seats" or changed its key. In a session on "hall", delete the rows of "sitters" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+Branch "row_of_the_hall" deleted that row of "seats" or changed its key. In a session on "hall", delete the rows of "of_a_kind" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+Branch "row_of_the_hall" deleted that row of "seats" or changed its key. In a session on "hall", delete the rows of "of_a_kind" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+\set VERBOSITY terse
+UPDATE of_a_kind SET seat = NULL, spare = 50 WHERE id = 8;
 DELETE FROM sitters WHERE id = 8;
 SELECT rowbranch.merge('row_of_the_hall');
  merge 
@@ -1641,12 +1650,14 @@ UPDATE lockers SET number = number - 10 WHERE id < 4;
 \set VERBOSITY default
 SELECT rowbranch.merge('cloakroom');
 ERROR:  update or delete on table "lockers" violates foreign key constraint "coats_number_fkey" on table "coats"
-DETAIL:  Key (number)=(10) is referenced from table "coats" on branch "cloakroom", and on the other side another row of "lockers" took that key.
+DETAIL:  On "cloakroom", 1 row(s) of "coats" reference a row of "lockers" whose key another row took on the other side:
+{"id": 1}: (number)=(10)
 HINT:  In a session on "cloakroom", delete the rows of "coats" that reference it, or let them reference another row, and merge again.
 SET rowbranch.branch = 'cloakroom';
 SELECT rowbranch.merge_from('main');
 ERROR:  update or delete on table "lockers" violates foreign key constraint "coats_number_fkey" on table "coats"
-DETAIL:  Key (number)=(10) is referenced from table "coats" on branch "cloakroom", and on the other side another row of "lockers" took that key.
+DETAIL:  On "cloakroom", 1 row(s) of "coats" reference a row of "lockers" whose key another row took on the other side:
+{"id": 1}: (number)=(10)
 HINT:  In a session on "cloakroom", delete the rows of "coats" that reference it, or let them reference another row, and merge again.
 ALTER TABLE coats ENABLE ROW LEVEL SECURITY;
 CREATE POLICY every_coat ON coats USING (true);
@@ -1656,7 +1667,8 @@ GRANT EXECUTE ON FUNCTION rowbranch.merge_from(text) TO regress_key_writer;
 SET ROLE regress_key_writer;
 SELECT rowbranch.merge_from('main');
 ERROR:  update or delete on table "lockers" violates foreign key constraint "coats_number_fkey" on table "coats"
-DETAIL:  Key is referenced from table "coats" on branch "cloakroom", and on the other side another row of "lockers" took that key.
+DETAIL:  On "cloakroom", 1 row(s) of "coats" reference a row of "lockers" whose key another row took on the other side:
+{"id": 1}: (number)=(10)
 HINT:  In a session on "cloakroom", delete the rows of "coats" that reference it, or let them reference another row, and merge again.
 RESET ROLE;
 REVOKE USAGE ON SCHEMA rowbranch FROM regress_key_writer;
@@ -1776,7 +1788,8 @@ INSERT INTO concerts VALUES (20, 2);
 \set VERBOSITY default
 SELECT rowbranch.merge_from('week');
 ERROR:  update or delete on table "halls" violates foreign key constraint "concerts_hall_fkey" on table "concerts"
-DETAIL:  Key (id)=(2) is still referenced from table "concerts" on branch "season".
+DETAIL:  On "season", 1 row(s) of "concerts" reference a row of "halls" that "week" deleted or whose key it changed:
+{"id": 20}: (hall)=(2)
 HINT:  Branch "week" deleted that row of "halls" or changed its key. In a session on "season", delete the rows of "concerts" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
 \set VERBOSITY terse
 SELECT * FROM concerts ORDER BY id;
@@ -1821,7 +1834,8 @@ SET ROLE regress_key_writer;
 \set SHOW_CONTEXT never
 SELECT rowbranch.merge('season');
 ERROR:  update or delete on table "halls" violates foreign key constraint "tickets_door_fkey" on table "tickets"
-DETAIL:  Key is still referenced from table "tickets" on branch "main".
+DETAIL:  On "main", 1 row(s) of "tickets" reference a row of "halls" that "season" deleted or whose key it changed:
+(door)=(20)
 HINT:  Branch "season" deleted that row of "halls" or changed its key. In a session on "main", delete the rows of "tickets" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
 \set SHOW_CONTEXT errors
 \set VERBOSITY terse
@@ -3661,7 +3675,8 @@ INSERT INTO sent VALUES (1, 1), (2, 2);
 SET rowbranch.branch = 'unsold';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "sent" violates foreign key constraint "sent_sold_id_fkey"
-DETAIL:  Key (sold_id)=(2) is not present in table "sold" on branch "unsold".
+DETAIL:  On "unsold", 1 row(s) of "sent" reference a row of "sold" that "unsold" deleted or whose key it changed:
+{"id": 2}: (sold_id)=(2)
 HINT:  Branch "unsold" deleted that row of "sold" or changed its key. Insert a row with that key there, or, in a session on "main", delete the rows of "sent" that reference it or let them reference another row, and merge again.
 BEGIN;
 INSERT INTO sold VALUES (2);
@@ -3688,7 +3703,8 @@ DELETE FROM sold WHERE id = 1;
 SET rowbranch.branch = 'unsold';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "sent" violates foreign key constraint "sent_sold_id_fkey"
-DETAIL:  Key (sold_id)=(1) is not present in table "sold" on branch "unsold".
+DETAIL:  On "unsold", 1 row(s) of "sent" would reference a row of "sold" that is not there:
+{"id": 3}: (sold_id)=(1)
 HINT:  In a session on "unsold", delete those rows of "sent" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
 DELETE FROM sent WHERE id = 3;
 SELECT rowbranch.merge_from('main');
@@ -3705,6 +3721,165 @@ HINT:  In a session on "unsold", call rowbranch.merge_from('main') if the row of
 INSERT INTO sold VALUES (2);
 ALTER TABLE sent ADD COLUMN also_of integer DEFAULT 2 REFERENCES sold;
 RESET rowbranch.branch;
+\echo == a merge names the rows of every foreign key that stops it
+== a merge names the rows of every foreign key that stops it
+CREATE TABLE buyers (id integer PRIMARY KEY);
+CREATE TABLE bought (id integer PRIMARY KEY, buyer integer REFERENCES buyers);
+CREATE TABLE parcels (id integer PRIMARY KEY, bought integer REFERENCES bought);
+CREATE TABLE notes (buyer integer REFERENCES buyers);
+INSERT INTO buyers VALUES (1), (2);
+INSERT INTO bought VALUES (50, 2);
+SELECT rowbranch.enable('buyers'), rowbranch.enable('bought'), rowbranch.enable('parcels'), rowbranch.create_branch('shop');
+ enable | enable | enable | create_branch 
+--------+--------+--------+---------------
+        |        |        | 
+(1 row)
+
+SET rowbranch.branch = 'shop';
+INSERT INTO bought SELECT id, 1 FROM generate_series(1, 12) AS id;
+INSERT INTO parcels VALUES (1, 50);
+RESET rowbranch.branch;
+DELETE FROM bought;
+DELETE FROM buyers WHERE id = 1;
+SELECT rowbranch.merge('shop');
+ERROR:  insert or update on table "bought" violates foreign key constraint "bought_buyer_fkey"
+DETAIL:  On "main", 12 row(s) of "bought" would reference a row of "buyers" that is not there:
+{"id": 1}: (buyer)=(1)
+{"id": 2}: (buyer)=(1)
+{"id": 3}: (buyer)=(1)
+{"id": 4}: (buyer)=(1)
+{"id": 5}: (buyer)=(1)
+{"id": 6}: (buyer)=(1)
+{"id": 7}: (buyer)=(1)
+{"id": 8}: (buyer)=(1)
+{"id": 9}: (buyer)=(1)
+{"id": 10}: (buyer)=(1)
+and 2 more
+On "main", 1 row(s) of "parcels" would reference a row of "bought" that is not there:
+{"id": 1}: (bought)=(50)
+HINT:  On "main" that row of "buyers" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "shop", delete the rows of "bought" that reference it or let them reference another row, and merge again.
+On "main" that row of "bought" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "shop", delete the rows of "parcels" that reference it or let them reference another row, and merge again.
+SET rowbranch.branch = 'shop';
+SELECT rowbranch.merge_from('main');
+ERROR:  insert or update on table "bought" violates foreign key constraint "bought_buyer_fkey"
+DETAIL:  On "shop", 12 row(s) of "bought" would reference a row of "buyers" that is not there:
+{"id": 1}: (buyer)=(1)
+{"id": 2}: (buyer)=(1)
+{"id": 3}: (buyer)=(1)
+{"id": 4}: (buyer)=(1)
+{"id": 5}: (buyer)=(1)
+{"id": 6}: (buyer)=(1)
+{"id": 7}: (buyer)=(1)
+{"id": 8}: (buyer)=(1)
+{"id": 9}: (buyer)=(1)
+{"id": 10}: (buyer)=(1)
+and 2 more
+On "shop", 1 row(s) of "parcels" would reference a row of "bought" that is not there:
+{"id": 1}: (bought)=(50)
+HINT:  In a session on "shop", delete those rows of "bought" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+In a session on "shop", delete those rows of "parcels" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+RESET rowbranch.branch;
+INSERT INTO buyers VALUES (1);
+INSERT INTO bought VALUES (50, 2);
+SELECT rowbranch.merge('shop');
+ merge 
+-------
+    13
+(1 row)
+
+SET rowbranch.branch = 'shop';
+DELETE FROM parcels;
+DELETE FROM bought;
+DELETE FROM buyers WHERE id = 2;
+RESET rowbranch.branch;
+INSERT INTO bought VALUES (51, 2), (52, 2);
+INSERT INTO notes VALUES (2);
+CREATE ROLE regress_key_teller;
+GRANT USAGE ON SCHEMA keys, rowbranch TO regress_key_teller;
+GRANT SELECT, INSERT, UPDATE, DELETE ON buyers, bought, parcels TO regress_key_teller;
+GRANT EXECUTE ON FUNCTION rowbranch.merge(text) TO regress_key_teller;
+CREATE POLICY all_but_one ON bought TO regress_key_teller USING (id <> 52);
+ALTER TABLE bought ENABLE ROW LEVEL SECURITY;
+SET ROLE regress_key_teller;
+SELECT rowbranch.merge('shop');
+ERROR:  update or delete on table "buyers" violates foreign key constraint "bought_buyer_fkey" on table "bought"
+DETAIL:  On "main", 1 row(s) of "bought" reference a row of "buyers" that "shop" deleted or whose key it changed:
+{"id": 51}: (buyer)=(2)
+and rows that this role may not see
+On "main", rows of "notes" that this role may not see reference a row of "buyers" that "shop" deleted or whose key it changed.
+HINT:  Branch "shop" deleted that row of "buyers" or changed its key. In a session on "main", delete the rows of "bought" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+Branch "shop" deleted that row of "buyers" or changed its key. In a session on "main", delete the rows of "notes" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+RESET ROLE;
+SELECT rowbranch.drop_branch('shop');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP OWNED BY regress_key_teller;
+DROP ROLE regress_key_teller;
+\echo == a merge names a row once under one foreign key
+== a merge names a row once under one foreign key
+CREATE TABLE lenders (id integer PRIMARY KEY);
+CREATE TABLE loans (id integer PRIMARY KEY, lender integer REFERENCES lenders, note text);
+INSERT INTO lenders VALUES (1), (2), (3);
+INSERT INTO loans VALUES (8, 2), (9, 2);
+SELECT rowbranch.enable('lenders'), rowbranch.enable('loans'), rowbranch.create_branch('desk');
+ enable | enable | create_branch 
+--------+--------+---------------
+        |        | 
+(1 row)
+
+ALTER TABLE lenders OWNER TO regress_key_parent_owner;
+ALTER TABLE loans OWNER TO regress_key_child_owner;
+SET rowbranch.branch = 'desk';
+UPDATE loans SET note = 'of the branch' WHERE id = 8;
+INSERT INTO loans VALUES (10, 3);
+DELETE FROM lenders WHERE id = 1;
+RESET rowbranch.branch;
+UPDATE loans SET lender = 1;
+DELETE FROM lenders WHERE id = 3;
+SET rowbranch.branch = 'desk';
+SELECT rowbranch.merge_from('main');
+ERROR:  insert or update on table "loans" violates foreign key constraint "loans_lender_fkey"
+DETAIL:  On "desk", 1 row(s) of "loans" would reference a row of "lenders" that is not there:
+{"id": 10}: (lender)=(3)
+On "desk", 2 row(s) of "loans" reference a row of "lenders" that "desk" deleted or whose key it changed:
+{"id": 8}: (lender)=(1)
+{"id": 9}: (lender)=(1)
+HINT:  In a session on "desk", delete those rows of "loans" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+Branch "desk" deleted that row of "lenders" or changed its key. Insert a row with that key there, or, in a session on "main", delete the rows of "loans" that reference it or let them reference another row, and merge again.
+RESET rowbranch.branch;
+BEGIN;
+UPDATE loans SET lender = 1;
+SELECT rowbranch.merge('desk');
+ERROR:  update or delete on table "lenders" violates foreign key constraint "loans_lender_fkey" on table "loans"
+DETAIL:  On "main", 2 row(s) of "loans" reference a row of "lenders" that "desk" deleted or whose key it changed:
+{"id": 8}: (lender)=(1)
+{"id": 9}: (lender)=(1)
+On "main", 1 row(s) of "loans" would reference a row of "lenders" that is not there:
+{"id": 10}: (lender)=(3)
+HINT:  Branch "desk" deleted that row of "lenders" or changed its key. In a session on "main", delete the rows of "loans" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+On "main" that row of "lenders" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "desk", delete the rows of "loans" that reference it or let them reference another row, and merge again.
+ROLLBACK;
+SET rowbranch.branch = 'desk';
+DELETE FROM loans WHERE id = 10;
+RESET rowbranch.branch;
+BEGIN;
+UPDATE loans SET lender = 1;
+SELECT rowbranch.merge('desk');
+ERROR:  update or delete on table "lenders" violates foreign key constraint "loans_lender_fkey" on table "loans"
+DETAIL:  On "main", 2 row(s) of "loans" reference a row of "lenders" that "desk" deleted or whose key it changed:
+{"id": 8}: (lender)=(1)
+{"id": 9}: (lender)=(1)
+HINT:  Branch "desk" deleted that row of "lenders" or changed its key. In a session on "main", delete the rows of "loans" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+ROLLBACK;
+SELECT rowbranch.drop_branch('desk');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 \set SHOW_CONTEXT errors
 \set VERBOSITY terse
 SELECT rowbranch.drop_branch('unsold');
@@ -3736,7 +3911,7 @@ DROP ROLE regress_key_writer;
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid::regclass::text !~ '\.' AND relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'keys'::regnamespace);
  count 
 -------
-    88
+    93
 (1 row)
 
 RESET search_path;
