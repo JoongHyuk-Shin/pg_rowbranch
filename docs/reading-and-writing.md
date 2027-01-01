@@ -270,7 +270,12 @@ Outside these cases a `FOR UPDATE` cursor takes all its locks when it is declare
 
 ### Reading a branch while it is merged
 
-A read of a branch whose snapshot is older than a `merge` or `merge_from` that moved the branch raises `40001`, in `READ COMMITTED` too: a statement that began before the merge committed, and in a `REPEATABLE READ` transaction every later one. Run again, or in a new transaction, it succeeds.
+In `READ COMMITTED` a statement that began before a `merge` or `merge_from` moved its branch reads to its end the rows of before. Two kinds of read that start after the merge raise `40001` there:
+
+- The read of a `STABLE` function that a statement calls which began before the merge
+- A statement inside a PL/pgSQL function or a `DO` block, or a prepared one, that ran before the merge and runs again in the same transaction
+
+In a `REPEATABLE READ` transaction that began before the merge every later read of the branch raises it. Run again in a new transaction, each of them succeeds.
 
 ## REPEATABLE READ and SERIALIZABLE
 
