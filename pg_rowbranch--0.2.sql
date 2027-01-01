@@ -3591,7 +3591,7 @@ LANGUAGE sql STABLE AS $$
     UNION ALL
     SELECT held.confrelid, d.giver, format('SELECT ROW(%s)::%s AS rb_was FROM (%s) k CROSS JOIN LATERAL (SELECT * FROM (%s) o WHERE %s OFFSET 0) fk CROSS JOIN LATERAL (SELECT * FROM (%s) p WHERE %s OFFSET 0) pk'
                                            ' WHERE NOT EXISTS (SELECT 1 FROM (%s) g WHERE %s OFFSET 0) OR NOT EXISTS (SELECT 1 FROM (%s) g WHERE %s OFFSET 0)', rowbranch.column_list(held.confrelid, 'pk.%I', 'carried'), held.confrelid::regclass,
-                                           rowbranch.keys_decided_sql(d.tbl, d.taker, d.giver, false) || rowbranch.is_the_row_sql(d.tbl, 'k', CASE d.tbl WHEN only_of THEN only_row END), rowbranch.common_point_sql(d.tbl, compared), rowbranch.key_list(d.tbl, 'rowbranch.same_key(o.%1$I, k.%1$I)', ' AND '),
+                                           rowbranch.keys_decided_sql(d.tbl, d.taker, d.giver, false) || ' AND NOT d.is_refused' || rowbranch.is_the_row_sql(d.tbl, 'k', CASE d.tbl WHEN only_of THEN only_row END), rowbranch.common_point_sql(d.tbl, compared), rowbranch.key_list(d.tbl, 'rowbranch.same_key(o.%1$I, k.%1$I)', ' AND '),
                                            rowbranch.common_point_sql(held.confrelid, compared), rowbranch.same_key_values_sql(held, 'fk', 'p'),
                                            of_the_giver.parents, rowbranch.key_list(held.confrelid, 'rowbranch.same_key(g.%1$I, pk.%1$I)', ' AND '),
                                            of_the_giver.children, rowbranch.key_list(d.tbl, 'rowbranch.same_key(g.%1$I, k.%1$I)', ' AND ')), d.taker

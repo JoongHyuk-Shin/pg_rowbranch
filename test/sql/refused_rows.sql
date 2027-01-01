@@ -255,6 +255,20 @@ END
 $$;
 SELECT in_both_ways('resolved(THERE, ''label'', ''mine'', 1)', 'changed(''UPDATE bed SET note = ''''here'''' WHERE id = 1'')', 'resolved(THERE, ''bed'', ''mine'', 1)', 'rowbranch.merge_from(THERE)');
 ROLLBACK;
+\echo the rows that a refused deletion took along are in no conflict
+BEGIN;
+CREATE TABLE sprout (id integer PRIMARY KEY, label integer REFERENCES label ON DELETE CASCADE);
+INSERT INTO sprout VALUES (3, 3);
+SELECT rowbranch.enable('sprout');
+CREATE OR REPLACE PROCEDURE plant_changes(giver text, taker text) LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', giver, true);
+    DELETE FROM label WHERE id = 3;
+    PERFORM set_config('rowbranch.branch', taker, true);
+END
+$$;
+SELECT in_both_ways('resolved(THERE, ''label'', ''mine'', 3)', 'shown(THERE)', 'rowbranch.merge_from(THERE)', 'count(*) FROM sprout');
+ROLLBACK;
 
 \echo == a role that sees some of the rows and writes some of the tables
 CREATE ROLE regress_rb_gardener;

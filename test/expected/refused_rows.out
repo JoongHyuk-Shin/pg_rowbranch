@@ -634,6 +634,34 @@ mine1
 0
 beds 1 1 here, 2 2 made, 3 3 made, 4 4 made; labels 1 1 made, 2 2 made, 3 3 made, 4 4 made
 ROLLBACK;
+\echo the rows that a refused deletion took along are in no conflict
+the rows that a refused deletion took along are in no conflict
+BEGIN;
+CREATE TABLE sprout (id integer PRIMARY KEY, label integer REFERENCES label ON DELETE CASCADE);
+INSERT INTO sprout VALUES (3, 3);
+SELECT rowbranch.enable('sprout');
+
+CREATE OR REPLACE PROCEDURE plant_changes(giver text, taker text) LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', giver, true);
+    DELETE FROM label WHERE id = 3;
+    PERFORM set_config('rowbranch.branch', taker, true);
+END
+$$;
+SELECT in_both_ways('resolved(THERE, ''label'', ''mine'', 3)', 'shown(THERE)', 'rowbranch.merge_from(THERE)', 'count(*) FROM sprout');
+-- from b
+mine1
+decided: label was (id 3, note made, number 3), here (id 3, note made, number 3), there (no row) 
+1
+0
+beds 1 1 made, 2 2 made, 3 3 made, 4 4 made; labels 1 1 made, 2 2 made, 3 3 made, 4 4 made
+-- from main
+mine1
+decided: label was (id 3, note made, number 3), here (id 3, note made, number 3), there (no row) 
+1
+0
+beds 1 1 made, 2 2 made, 3 3 made, 4 4 made; labels 1 1 made, 2 2 made, 3 3 made, 4 4 made
+ROLLBACK;
 \echo == a role that sees some of the rows and writes some of the tables
 == a role that sees some of the rows and writes some of the tables
 CREATE ROLE regress_rb_gardener;

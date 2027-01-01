@@ -7639,6 +7639,8 @@ BEGIN
     in_function take_from_branch 'FROM rowbranch.keys_that_change_rows_with_an_update(tables_along, changed) c;' 'FROM rowbranch.keys_that_change_rows_with_an_update(tables_along, changed) c WHERE false;' ;;
   refused_row_given_another_key_by_a_resolve)
     in_function take_rows_of_the_other 'WHERE rowbranch.has_refused_rows(e.relid, taker, giver)), tables) c;' 'WHERE false), tables) c;' ;;
+  rows_a_refused_deletion_took_along_asked_about)
+    in_function rows_deleted_beside_a_conflict " || ' AND NOT d.is_refused'" '' ;;
   merge_stopped_for_a_reference_no_decision_keeps)
     in_function take_from_branch 'WHERE a.rb_clash @> %L::text[]' 'WHERE a.rb_clash @> %L::text[] OR true' ;;
   rows_holding_a_value_sought_under_a_later_snapshot)
