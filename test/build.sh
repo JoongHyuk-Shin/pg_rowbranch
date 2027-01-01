@@ -3776,6 +3776,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   actions_of_a_merge_run_as_the_caller)
     OLD='SetUserIdAndSecContext(rowbranch_owner_of_relation(key->form->conrelid), caller_context | SECURITY_LOCAL_USERID_CHANGE | SECURITY_NOFORCE_RLS);' NEW='SetUserIdAndSecContext(caller, caller_context | SECURITY_LOCAL_USERID_CHANGE | SECURITY_NOFORCE_RLS);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
+  rows_given_by_main_looked_for_on_a_branch)
+    OLD='makeString("rows_of_sql")), 2' NEW='makeString("branch_sql")), 2' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   rows_given_told_by_the_layer_alone)
     OLD='rows_the_giver_reads(RelationGetRelid(table))' NEW='psprintf("SELECT l.* FROM rowbranch_storage.layer_%u l JOIN rowbranch.branch_list b ON b.layer = l.rb_layer WHERE NOT l.rb_dead AND b.name = '\''%s'\''", RelationGetRelid(table), rowbranch_rows_given->branch)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/actions.c ;;
   rows_given_read_as_the_branch_that_takes)

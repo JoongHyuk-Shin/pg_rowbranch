@@ -975,7 +975,7 @@ static char *
 rows_the_giver_reads(Oid table_oid)
 {
 	Oid			argument_types[2] = {REGCLASSOID, TEXTOID};
-	Oid			function_oid = LookupFuncName(list_make2(makeString("rowbranch"), makeString("branch_sql")), 2, argument_types, false);
+	Oid			function_oid = LookupFuncName(list_make2(makeString("rowbranch"), makeString("rows_of_sql")), 2, argument_types, false);
 	char	   *read;
 
 	PushActiveSnapshot(GetLatestSnapshot());

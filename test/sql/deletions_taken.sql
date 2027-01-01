@@ -165,6 +165,16 @@ SET session_replication_role = replica;
 SELECT * FROM both_ways(:'renames_ann' || 'INSERT INTO boat VALUES (2, 1, 1, ''here'')', :'ann_leaves' || '; DELETE FROM boat; DELETE FROM sail; UPDATE note SET owner = NULL; UPDATE fee SET code = 0', :'take_ann');
 RESET session_replication_role;
 
+\echo == a key with RESTRICT lets a row go along that the other side gave to another row
+BEGIN;
+ALTER TABLE debt DROP CONSTRAINT debt_code_fkey, ADD CONSTRAINT debt_code_fkey FOREIGN KEY (code) REFERENCES owner (code) ON DELETE RESTRICT;
+INSERT INTO debt VALUES (1, 1);
+SET rowbranch.branch = 'b';
+SELECT rowbranch.merge_from('main');
+RESET rowbranch.branch;
+SELECT * FROM both_ways(:'renames_ann', 'UPDATE debt SET code = 3; ' || :'ann_leaves', :'take_ann', 'merge');
+ROLLBACK;
+
 \echo == no trigger of a row that goes along fires
 CREATE FUNCTION say() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE WARNING '% of %', TG_OP, TG_TABLE_NAME; RETURN coalesce(NEW, OLD); END $$;
 SET rowbranch.branch = 'late';
