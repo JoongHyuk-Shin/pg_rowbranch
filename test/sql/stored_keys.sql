@@ -339,6 +339,9 @@ CREATE TABLE letters (id integer PRIMARY KEY, owner text, secret text, note text
 INSERT INTO letters VALUES (1, 'nobody', 'Hidden 1', ''), (2, 'regress_rb_writer', 'Own 2', ''), (3, 'nobody', 'Hidden 3', '');
 CREATE UNIQUE INDEX letters_secret ON letters (bare(secret));
 CREATE UNIQUE INDEX letters_lower ON letters (lower(secret));
+CREATE TABLE posted (id integer PRIMARY KEY, secret text);
+INSERT INTO posted VALUES (1, 'Hidden 1'), (2, 'Own 2');
+CREATE UNIQUE INDEX posted_secret ON posted (bare(secret));
 ALTER FUNCTION bare(text) RESET search_path;
 ALTER TABLE letters ENABLE ROW LEVEL SECURITY;
 CREATE POLICY shown ON letters FOR SELECT USING (owner = 'regress_rb_writer');
@@ -347,7 +350,7 @@ CREATE POLICY changed ON letters FOR UPDATE USING (true);
 CREATE POLICY deleted ON letters FOR DELETE USING (true);
 GRANT ALL ON letters TO regress_rb_writer;
 CREATE VIEW letters_shown AS SELECT id, note FROM letters;
-GRANT SELECT, DELETE ON letters_shown TO regress_rb_writer;
+GRANT SELECT, INSERT, DELETE ON letters_shown TO regress_rb_writer;
 CREATE TABLE sealed (id integer PRIMARY KEY, secret text, note text);
 INSERT INTO sealed VALUES (1, 'Hidden 1', '');
 CREATE UNIQUE INDEX sealed_secret ON sealed (folded(secret));
@@ -357,15 +360,24 @@ INSERT INTO masked VALUES (1, 'Hidden 1', 'a'), (2, 'Hidden 2', 'b'), (3, 'Hidde
 CREATE UNIQUE INDEX masked_secret ON masked (folded(secret));
 CREATE UNIQUE INDEX masked_note ON masked (folded(note));
 CREATE VIEW masked_shown AS SELECT id, note FROM masked;
-GRANT SELECT (id, note), DELETE ON masked TO regress_rb_writer;
+GRANT SELECT (id, note), INSERT, UPDATE, DELETE ON masked TO regress_rb_writer;
 GRANT SELECT, DELETE ON masked_shown TO regress_rb_writer;
+CREATE TABLE noted (id integer PRIMARY KEY, secret text, note text);
+INSERT INTO noted VALUES (1, 'Hidden 1', 'a'), (2, 'Hidden 2', 'b');
+CREATE UNIQUE INDEX noted_note ON noted (folded(note));
+GRANT SELECT (id, note), DELETE ON noted TO regress_rb_writer;
+ALTER TABLE posted ENABLE ROW LEVEL SECURITY;
+CREATE POLICY shown ON posted USING (secret LIKE 'Own%');
+GRANT ALL ON posted TO regress_rb_writer;
 RESET ROLE;
+SELECT rowbranch.enable('noted') \gset
 CREATE VIEW copies_without_every_key AS SELECT count(*) AS copies FROM rowbranch.without_keys;
 GRANT SELECT ON copies_without_every_key TO PUBLIC;
-SELECT rowbranch.enable('letters'), rowbranch.enable('sealed'), rowbranch.enable('masked'), rowbranch.create_branch('sent');
+SELECT rowbranch.enable('letters'), rowbranch.enable('sealed'), rowbranch.enable('masked'), rowbranch.enable('posted'), rowbranch.create_branch('sent');
 SET search_path = kept;
 SET rowbranch.branch = 'sent';
 INSERT INTO masked VALUES (5, 'Own 5', 'e');
+DELETE FROM masked WHERE id = 5;
 RESET rowbranch.branch;
 BEGIN;
 UPDATE letters SET note = 'x';
@@ -378,9 +390,19 @@ SET rowbranch.branch = 'sent';
 \set SHOW_CONTEXT never
 UPDATE letters SET note = 'x';
 \echo :LAST_ERROR_SQLSTATE
+DELETE FROM masked WHERE id = 1;
+\echo :LAST_ERROR_SQLSTATE
 \set VERBOSITY terse
+UPDATE masked SET note = 'x' WHERE id = 1;
+INSERT INTO masked VALUES (1, 'Own 1', 'x') ON CONFLICT DO NOTHING;
+MERGE INTO masked USING (VALUES (1)) given (id) ON masked.id = given.id WHEN MATCHED THEN DO NOTHING WHEN NOT MATCHED THEN INSERT (id, secret) VALUES (given.id, 'Own 1');
+MERGE INTO letters_shown shown USING (VALUES (1)) given (id) ON shown.id = given.id WHEN MATCHED THEN DO NOTHING WHEN NOT MATCHED THEN INSERT (id) VALUES (given.id);
+INSERT INTO posted VALUES (3, 'Own 3');
+MERGE INTO posted USING (VALUES (1)) given (id) ON true WHEN MATCHED THEN DELETE;
+MERGE INTO posted USING (VALUES (1), (2)) given (id) ON posted.id = given.id WHEN MATCHED THEN DELETE RETURNING posted.id;
 DELETE FROM letters;
 DELETE FROM letters_shown WHERE id = 1;
+INSERT INTO letters_shown VALUES (1, 'x') ON CONFLICT DO NOTHING;
 UPDATE sealed SET note = 'x';
 UPDATE letters SET note = 'x' WHERE id > 0 RETURNING id;
 RESET rowbranch.branch;
@@ -410,7 +432,8 @@ ROLLBACK;
 BEGIN;
 SET LOCAL search_path = kept;
 SET LOCAL rowbranch.branch = 'sent';
-DELETE FROM masked WHERE id = 5;
+INSERT INTO masked VALUES (5, 'Own 5', 'e');
+WITH gone AS (DELETE FROM noted WHERE id = 1) INSERT INTO masked VALUES (6, 'Own 6', 'f');
 TABLE copies_without_every_key;
 ROLLBACK;
 TRUNCATE letters;

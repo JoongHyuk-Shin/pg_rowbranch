@@ -452,6 +452,7 @@ static void watch_writes_of(QueryDesc *query_desc);
 static void claim_before_run(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void run_claims_of(QueryDesc *query_desc);
 static void refuse_what_a_writer_cannot_compute(PlanState *node, List *rights_asked_for);
+static bool locks_the_rows_it_meets(ModifyTableState *writer);
 static void prepare_to_write(PlanState *node, EState *estate, bool is_path_of_another);
 static void meet_the_copies_first(ModifyTableState *writer, EState *estate);
 static void compute_every_generated_column(ResultRelInfo *written, EState *estate);
@@ -4445,6 +4446,7 @@ static void
 refuse_what_a_writer_cannot_compute(PlanState *node, List *rights_asked_for)
 {
 	Relation	written;
+	bool		is_a_merge;
 
 	if (node == NULL || !IsA(node, ModifyTableState))
 		return;
@@ -4452,7 +4454,16 @@ refuse_what_a_writer_cannot_compute(PlanState *node, List *rights_asked_for)
 	if (!rowbranch_is_layer(RelationGetRelid(written)))
 		return;
 	rowbranch_refuse_code_without_a_path(rowbranch_table_of_the_layer(written));
-	rowbranch_refuse_to_tell_rows_not_read(rowbranch_table_of_the_layer(written), rights_asked_for);
+	is_a_merge = ((ModifyTableState *) node)->operation == CMD_MERGE;
+	rowbranch_refuse_to_tell_rows_not_read(rowbranch_table_of_the_layer(written), rights_asked_for, is_a_merge || locks_the_rows_it_meets((ModifyTableState *) node), is_a_merge);
+}
+
+static bool
+locks_the_rows_it_meets(ModifyTableState *writer)
+{
+	ModifyTable *plan = (ModifyTable *) writer->ps.plan;
+
+	return is_marked(exec_rt_fetch(linitial_int(plan->resultRelations), writer->ps.state), STATED_MARK ROWS_THAT_MEET " ");
 }
 
 static void

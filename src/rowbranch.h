@@ -434,7 +434,7 @@ extern Node *rowbranch_index_code_as_it_was_made(Relation index, AttrNumber attn
 extern bool rowbranch_has_code_without_a_path(Relation index, bool also_under_a_path_of_the_role);
 extern void rowbranch_leave_copies_for_writes_out(RelOptInfo *rel, Oid history_oid);
 extern void rowbranch_note_versions_without_keys(Oid table_oid, List *copies);
-extern void rowbranch_refuse_to_tell_rows_not_read(Oid table_oid, List *rights_asked_for);
+extern void rowbranch_refuse_to_tell_rows_not_read(Oid table_oid, List *rights_asked_for, bool locks_the_rows_it_meets, bool is_a_merge);
 extern bool rowbranch_may_reach_rows_not_read(Oid table_oid, List *rights_asked_for);
 extern Oid	rowbranch_index_code_without_a_path(Oid table_oid, bool also_under_a_path_of_the_role);
 extern bool rowbranch_reads_every_row(Oid table_oid);

@@ -96,6 +96,7 @@ typedef struct FoundFunction
 	bool		may_do_without_a_path;
 	bool		can_look_up_names;
 	bool		makes_columns_nobody_names;
+	bool		is_given_columns_not_read;
 	Oid			oid;
 	RolesOfCode roles;
 	List	   *roles_turning_records_into_json;
@@ -125,6 +126,10 @@ static List *schemas_named_in(const char *path);
 static void note_a_path(PathOfAFunction path);
 static bool is_under_a_path_its_role_chose(void);
 static bool is_under_the_path_of_the_session(void);
+static bool matches_rows_a_policy_hides(Oid table_oid, List *rights_asked_for);
+static bool writes_over_rows_of(Oid table_oid, List *rights_asked_for);
+static void refuse_to_tell_columns_not_read(Oid table_oid);
+static bool goes_through_a_view_of_another(List *rights_asked_for, AclMode to_write);
 static TableAskedAbout *ask_about(Oid table_oid);
 static TableAskedAbout *answer_to(QuestionAboutATable question);
 static void note_a_changed_relation(Datum arg, Oid relation_oid);
@@ -356,12 +361,19 @@ rowbranch_refuse_code_without_a_path(Oid table_oid)
 }
 
 void
-rowbranch_refuse_to_tell_rows_not_read(Oid table_oid, List *rights_asked_for)
+rowbranch_refuse_to_tell_rows_not_read(Oid table_oid, List *rights_asked_for, bool locks_the_rows_it_meets, bool is_a_merge)
 {
+	bool		may_reach_rows_not_read = rowbranch_may_reach_rows_not_read(table_oid, rights_asked_for) ||
+		(locks_the_rows_it_meets && goes_through_a_view_of_another(rights_asked_for, ACL_INSERT)) ||
+		(is_a_merge && matches_rows_a_policy_hides(table_oid, rights_asked_for));
 	Oid			without_a_path;
 
-	if (!rowbranch_may_reach_rows_not_read(table_oid, rights_asked_for) || rowbranch_reads_every_row(table_oid))
+	if (!may_reach_rows_not_read || rowbranch_reads_every_row(table_oid))
+	{
+		if (locks_the_rows_it_meets || writes_over_rows_of(table_oid, rights_asked_for))
+			refuse_to_tell_columns_not_read(table_oid);
 		return;
+	}
 	without_a_path = rowbranch_index_code_without_a_path(table_oid, true);
 	if (!OidIsValid(without_a_path))
 		return;
@@ -372,26 +384,64 @@ rowbranch_refuse_to_tell_rows_not_read(Oid table_oid, List *rights_asked_for)
 			 errhint("Write the table itself and read a column of it, or give the function a search_path that ends in pg_temp, with ALTER FUNCTION %s SET search_path = ..., pg_temp.", format_procedure_qualified(without_a_path))));
 }
 
+static bool
+matches_rows_a_policy_hides(Oid table_oid, List *rights_asked_for)
+{
+	foreach_node(RTEPermissionInfo, asked_for, rights_asked_for)
+	{
+		if (asked_for->relid == table_oid && (asked_for->requiredPerms & ACL_SELECT) == 0)
+			return check_enable_rls(table_oid, InvalidOid, true) == RLS_ENABLED;
+	}
+	return false;
+}
+
+static bool
+writes_over_rows_of(Oid table_oid, List *rights_asked_for)
+{
+	foreach_node(RTEPermissionInfo, asked_for, rights_asked_for)
+	{
+		if (asked_for->relid == table_oid && (asked_for->requiredPerms & (ACL_UPDATE | ACL_DELETE)) != 0)
+			return true;
+	}
+	return false;
+}
+
+static void
+refuse_to_tell_columns_not_read(Oid table_oid)
+{
+	Relation	table;
+	FoundFunction found = {.is_given_columns_not_read = true,.roles = {GetUserId(), GetUserId()}};
+
+	if (rowbranch_reads_every_column(table_oid))
+		return;
+	table = table_open(table_oid, AccessShareLock);
+	(void) find_in_indexes(table, &found);
+	table_close(table, NoLock);
+	if (!OidIsValid(found.oid))
+		return;
+	ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg("role \"%s\", which may not read every column of table \"%s\", cannot update, delete or lock its rows on a branch", GetUserNameFromId(GetUserId(), false), get_rel_name(table_oid)),
+			 errdetail("The branch would compute function %s of an index from a column that the role may not read, and the function has no search_path of its own.", format_procedure_qualified(found.oid)),
+			 errhint("Give the function a search_path that ends in pg_temp, with ALTER FUNCTION %s SET search_path = ..., pg_temp.", format_procedure_qualified(found.oid))));
+}
+
 bool
 rowbranch_may_reach_rows_not_read(Oid table_oid, List *rights_asked_for)
 {
 	bool		is_asked_to_read = true;
-	bool		writes_a_view = false;
-	bool		has_rights_of_another = false;
 	bool		is_read_as_it_is_written;
 	Relation	table;
 
+	if (goes_through_a_view_of_another(rights_asked_for, ACL_UPDATE | ACL_DELETE))
+		return true;
 	foreach_node(RTEPermissionInfo, asked_for, rights_asked_for)
 	{
 		if ((asked_for->requiredPerms & (ACL_UPDATE | ACL_DELETE)) == 0 || rowbranch_is_layer(asked_for->relid))
 			continue;
-		writes_a_view |= get_rel_relkind(asked_for->relid) == RELKIND_VIEW;
-		has_rights_of_another |= OidIsValid(asked_for->checkAsUser) && asked_for->checkAsUser != GetUserId();
 		if ((asked_for->requiredPerms & ACL_SELECT) == 0)
 			is_asked_to_read = false;
 	}
-	if (writes_a_view && has_rights_of_another)
-		return true;
 	if (is_asked_to_read)
 		return false;
 	table = table_open(table_oid, CheckRelationOidLockedByMe(table_oid, AccessShareLock, true) ? NoLock : AccessShareLock);
@@ -400,6 +450,22 @@ rowbranch_may_reach_rows_not_read(Oid table_oid, List *rights_asked_for)
 		is_read_as_it_is_written &= policy->polcmd == '*';
 	table_close(table, NoLock);
 	return !is_read_as_it_is_written;
+}
+
+static bool
+goes_through_a_view_of_another(List *rights_asked_for, AclMode to_write)
+{
+	bool		writes_a_view = false;
+	bool		has_rights_of_another = false;
+
+	foreach_node(RTEPermissionInfo, asked_for, rights_asked_for)
+	{
+		if ((asked_for->requiredPerms & to_write) == 0 || rowbranch_is_layer(asked_for->relid))
+			continue;
+		writes_a_view |= get_rel_relkind(asked_for->relid) == RELKIND_VIEW;
+		has_rights_of_another |= OidIsValid(asked_for->checkAsUser) && asked_for->checkAsUser != GetUserId();
+	}
+	return writes_a_view && has_rights_of_another;
 }
 
 Oid
@@ -533,7 +599,9 @@ find_in_indexes(Relation table, FoundFunction *found)
 	{
 		Relation	index = index_open(index_oid, AccessShareLock);
 
-		is_found = (index->rd_index->indisunique || index->rd_index->indisexclusion) && find_in_the_index(index, found);
+		is_found = (index->rd_index->indisunique || index->rd_index->indisexclusion) &&
+			!(found->is_given_columns_not_read && rowbranch_reads_the_columns_of(index, RelationGetRelid(table), 0)) &&
+			find_in_the_index(index, found);
 		index_close(index, NoLock);
 		if (is_found)
 			break;

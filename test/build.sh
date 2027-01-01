@@ -7663,14 +7663,41 @@ BEGIN
     OLD='!rowbranch_is_layer(RelationGetRelid(source)) && ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   versions_given_no_key_of_columns_that_are_read)
     OLD=' && !rowbranch_reads_the_columns_of(index, columns_not_read_of, FIXED_COLUMNS)' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  columns_not_read_told_on_a_branch)
+    OLD='		if (locks_the_rows_it_meets || writes_over_rows_of(table_oid, rights_asked_for))' NEW='		if (locks_the_rows_it_meets)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  update_by_a_role_without_a_column_let_through)
+    OLD=' && (asked_for->requiredPerms & (ACL_UPDATE | ACL_DELETE)) != 0)' NEW=' && (asked_for->requiredPerms & ACL_DELETE) != 0)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  insert_by_a_role_without_a_column_refused)
+    OLD=' && (asked_for->requiredPerms & (ACL_UPDATE | ACL_DELETE)) != 0)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  delete_from_another_table_taken_for_one_from_this)
+    OLD='		if (asked_for->relid == table_oid && (asked_for->requiredPerms & (ACL_UPDATE' NEW='		if ((asked_for->requiredPerms & (ACL_UPDATE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  row_met_by_a_role_without_a_column_told)
+    OLD='		if (locks_the_rows_it_meets || writes_over_rows_of(' NEW='		if (writes_over_rows_of(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  row_met_through_a_view_of_another_told)
+    OLD='(locks_the_rows_it_meets && goes_through_a_view_of_another(rights_asked_for, ACL_INSERT))' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  row_met_by_a_role_that_reads_it_taken_for_one_it_does_not)
+    OLD='locks_the_rows_it_meets && goes_through_a_view_of_another(rights_asked_for, ACL_INSERT)' NEW='locks_the_rows_it_meets' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  insert_that_meets_no_row_taken_for_one_that_does)
+    OLD='STATED_MARK ROWS_THAT_MEET " ")' NEW='STATED_MARK ROWS_THAT_MEET)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  index_of_columns_that_are_read_refused)
+    OLD='			!(found->is_given_columns_not_read && rowbranch_reads_the_columns_of(index, RelationGetRelid(table), 0)) &&
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   value_of_an_index_that_carries_columns_not_found)
     OLD='place < sought->held_by->rd_index->indnatts' NEW='place < sought->count' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/stored.c ;;
   rows_not_read_told_on_a_branch)
-    OLD='	rowbranch_refuse_to_tell_rows_not_read(rowbranch_table_of_the_layer(written), rights_asked_for);' NEW='	(void) rowbranch_refuse_to_tell_rows_not_read;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	rowbranch_refuse_to_tell_rows_not_read(rowbranch_table_of_the_layer(written), rights_asked_for, is_a_merge || locks_the_rows_it_meets((ModifyTableState *) node), is_a_merge);' NEW='	(void) locks_the_rows_it_meets;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_a_merge_meets_told)
+    OLD='is_a_merge || locks_the_rows_it_meets(' NEW='locks_the_rows_it_meets(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_a_merge_meets_past_a_policy_told)
+    OLD='(is_a_merge && matches_rows_a_policy_hides(table_oid, rights_asked_for))' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  insert_beside_a_policy_refused)
+    OLD='(is_a_merge && matches_rows' NEW='(matches_rows' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+  merge_that_reads_refused_beside_a_policy)
+    OLD='asked_for->relid == table_oid && (asked_for->requiredPerms & ACL_SELECT) == 0' NEW='asked_for->relid == table_oid' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   statement_that_reads_taken_for_one_that_does_not)
     OLD='		if ((asked_for->requiredPerms & ACL_SELECT) == 0)' NEW='		if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   rows_reached_with_the_rights_of_another_role_not_looked_at)
-    OLD='	if (writes_a_view && has_rights_of_another)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
+    OLD='	if (goes_through_a_view_of_another(rights_asked_for, ACL_UPDATE | ACL_DELETE))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   statement_without_the_right_to_read_not_looked_at)
     OLD='	is_read_as_it_is_written = pg_class_aclcheck(table_oid, GetUserId(), ACL_SELECT) == ACLCHECK_OK;' NEW='	is_read_as_it_is_written = true;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/rights.c ;;
   policies_for_one_command_not_looked_at)
