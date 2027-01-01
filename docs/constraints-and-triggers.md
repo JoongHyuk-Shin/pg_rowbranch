@@ -133,7 +133,7 @@ The other table has no branches, so a row deleted from it is gone for a branch t
 
 A foreign key with `ON UPDATE RESTRICT` refuses the `UPDATE` of a referenced key with `23001` as on a plain table, also where another row takes the old key in the same statement.
 
-An `UPDATE` that changes a key raises `0A000` on a branch while an enabled table references the key by a foreign key with `ON UPDATE CASCADE`, `SET NULL` or `SET DEFAULT`. A key that is equal and written differently is a changed one.
+An `UPDATE` that changes a primary key raises `0A000` on a branch while an enabled table references the table by a foreign key with `ON UPDATE CASCADE`, `SET NULL` or `SET DEFAULT`, also one to another key. A primary key that is equal and written differently is a changed one. Another key can be changed, and the action follows it as on a plain table.
 
 So does a `merge` into another branch of one that deleted a row and inserted it again with a key that is equal and written differently, as `'ann'` and `'Ann'` of type `citext`.
 

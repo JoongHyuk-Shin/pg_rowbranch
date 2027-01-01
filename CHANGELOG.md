@@ -50,7 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Removed
 
 - `pg_dump` and `pg_upgrade` no longer carry branches. A table restored from a dump is a plain one with the rows of `main`, which a session that sets `rowbranch.branch` to the old name of a branch reads too. After `pg_upgrade` such a session gets `55000`. See [Backup, upgrade and replication](docs/operations.md).
-- On a branch these raise `0A000`: an `UPDATE` of a key that an enabled table references with `ON UPDATE CASCADE`, `SET NULL` or `SET DEFAULT`, or of a key of a table with a trigger on `UPDATE`; a `BEFORE UPDATE` trigger that gives the row another key; an `INSERT ... ON CONFLICT DO UPDATE` or a `MERGE` that changes a key; a `FOR EACH ROW` trigger that names a transition table; and a `TRUNCATE` of an enabled table together with one that is not.
+- On a branch these raise `0A000`: an `UPDATE` of a primary key of a table that an enabled table references with `ON UPDATE CASCADE`, `SET NULL` or `SET DEFAULT`, or that has a trigger on `UPDATE`; a `BEFORE UPDATE` trigger that gives the row another key; an `INSERT ... ON CONFLICT DO UPDATE` or a `MERGE` that changes a key; a `FOR EACH ROW` trigger that names a transition table; and a `TRUNCATE` of an enabled table together with one that is not.
 - `merge` above `READ COMMITTED` raises `0A000`.
 - `enable` refuses an unlogged table, a `DEFERRABLE` primary key, a column whose name starts with `rb_` and a generated column that reads `tableoid`.
 
