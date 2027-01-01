@@ -67,7 +67,7 @@ What is not a row of an enabled table is the same for every branch: a sequence, 
 
 A trigger that writes there, such as `lo_manage`, does so for a write on a branch too, and dropping the branch does not take it back. Whether to enable a table that triggers fill is under [A log that a trigger writes](constraints-and-triggers.md#a-log-that-a-trigger-writes).
 
-`REFRESH MATERIALIZED VIEW` in a session on a branch stores the rows of that branch in the view, which every session reads.
+`REFRESH MATERIALIZED VIEW` in a session on a branch stores the rows of that branch in the view, which every session reads. To keep the totals of several branches side by side, make the view once in a schema for each: with `SET search_path = plan, public` next to `SET rowbranch.branch = 'plan'`, `REFRESH MATERIALIZED VIEW totals` fills the one of that branch.
 
 ## Changing a primary key value
 

@@ -164,6 +164,8 @@ GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_br
   rowbranch.history(regclass, jsonb), rowbranch.merge_rules() TO dev;
 ```
 
+`SELECT relid FROM rowbranch.enabled`, which [lists the enabled tables](enabling-tables.md), needs `GRANT SELECT (relid) ON rowbranch.enabled TO dev` besides.
+
 ### Rights on the tables
 
 Plain SQL on a branch needs no grant besides those on the table. The rows are read there as the table's owner, so an owner who revokes their own `SELECT` on the table makes it unreadable on branches for every role.
