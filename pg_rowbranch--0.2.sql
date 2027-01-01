@@ -4145,6 +4145,7 @@ BEGIN
         new_pins_under := parent.pin || parent.pins_under;
     END IF;
     new_pin := rowbranch.take_pin();
+    PERFORM set_config('rowbranch.branch', taker.name, true);
     FOR along IN SELECT * FROM rowbranch.decided_rows_taken_along(taker, taker.name, taker.source, caller, caller_path, new_pin) LOOP
         tables_along := tables_along || along.relid;
         kept_along := kept_along || along.kept;
@@ -4153,7 +4154,6 @@ BEGIN
                           e.layer, rowbranch.column_list(e.relid, '%I', 'written'), taker.layer, rowbranch.column_list(e.relid, '(a.rb_now).%I', 'written'), along.kept, rowbranch.key_list(e.relid, '%I', ', '))
               FROM rowbranch.enabled e WHERE e.relid = along.relid), rowbranch.path_over_hidden_rows(along.relid, caller, caller_path), false, checks_keys_later => true) AS counted(c1 bigint);
     END LOOP;
-    PERFORM set_config('rowbranch.branch', taker.name, true);
     FOR storage IN SELECT * FROM rowbranch.enabled_tables() LOOP
         holds_rows := rowbranch.has_rows_of(storage.layer, taker.layer);
         source_changed := rowbranch.is_changed_under(storage, taker, new_pin, new_layers, new_pins_under);

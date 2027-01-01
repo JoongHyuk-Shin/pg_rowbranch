@@ -4378,8 +4378,8 @@ BEGIN
   drop_puts_rows_to_the_policies_of_main)
     in_function require_the_rights_to_drop 'PERFORM set_config('"'"'rowbranch.branch'"'"', dropped.name, true);' '' ;;
   merge_from_puts_rows_to_the_policies_of_main)
-    in_function take_from_source '    PERFORM set_config('"'"'rowbranch.branch'"'"', taker.name, true);
-    FOR storage IN' '    FOR storage IN' ;;
+    in_function take_from_source '        holds_rows := rowbranch.has_rows_of(storage.layer, taker.layer);' '        PERFORM set_config('"'"'rowbranch.branch'"'"', '"'"'main'"'"', true);
+        holds_rows := rowbranch.has_rows_of(storage.layer, taker.layer);' ;;
   policies_that_read_a_system_column_guessed)
     OLD='	if (names_system_column(question, 1))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   policies_with_a_subquery_not_locked_and_expanded)
@@ -7361,6 +7361,9 @@ BEGIN
     in_function count_rows_to_take 'bool_or(NOT x.rb_seen)' 'bool_or(true)' ;;
   children_in_conflict_hidden_from_a_merge_unsaid)
     in_function decided_rows_taken_along 'bool_or(NOT x.rb_seen)' 'bool_or(false)' ;;
+  children_shown_by_the_policies_of_main_in_merge_from)
+    in_function take_from_source "PERFORM set_config('rowbranch.branch', taker.name, true);
+    FOR along" "FOR along" ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

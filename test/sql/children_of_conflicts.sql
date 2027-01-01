@@ -580,7 +580,34 @@ DELETE FROM on_tray WHERE id = 20;
 SELECT rowbranch.merge('tea');
 SELECT * FROM on_tray ORDER BY id;
 
-SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('b', 'c', 'd', 'board', 'film', 'game', 'port', 'harbour', 'clock', 'kiln', 'tea');
+\echo == merge_from asks a policy about the children on the branch that it writes
+CREATE ROLE regress_rb_baker;
+GRANT USAGE ON SCHEMA rowbranch, shop TO regress_rb_baker;
+GRANT EXECUTE ON FUNCTION rowbranch.merge_from(text), rowbranch.conflicts_from(text), rowbranch.resolve(text, regclass, jsonb, text) TO regress_rb_baker;
+CREATE TABLE oven (id integer PRIMARY KEY, label text);
+CREATE TABLE loaf (id integer PRIMARY KEY, oven integer REFERENCES oven ON DELETE CASCADE, note text);
+GRANT ALL ON oven, loaf TO regress_rb_baker;
+ALTER TABLE loaf ENABLE ROW LEVEL SECURITY;
+CREATE POLICY in_an_oven_that_is_seen ON loaf USING (EXISTS (SELECT 1 FROM oven WHERE oven.id = loaf.oven));
+INSERT INTO oven VALUES (1, 'made');
+INSERT INTO loaf VALUES (1, 1, 'made');
+SELECT rowbranch.enable('oven'), rowbranch.enable('loaf'), rowbranch.create_branch('bakery');
+SET rowbranch.branch = 'bakery';
+UPDATE oven SET label = 'bakery';
+UPDATE loaf SET note = 'bakery';
+RESET rowbranch.branch;
+DELETE FROM oven;
+SET ROLE regress_rb_baker;
+SET rowbranch.branch = 'bakery';
+SELECT count(rowbranch.resolve('main', tbl, pk, 'mine')) AS decided FROM rowbranch.conflicts_from('main');
+SELECT rowbranch.merge_from('main') AS rows_main_changed;
+SELECT oven.label, loaf.note FROM oven JOIN loaf ON loaf.oven = oven.id;
+RESET rowbranch.branch;
+RESET ROLE;
+DROP OWNED BY regress_rb_baker;
+DROP ROLE regress_rb_baker;
+
+SELECT count(rowbranch.drop_branch(name)) FROM rowbranch.branches() WHERE name IN ('b', 'c', 'd', 'board', 'film', 'game', 'port', 'harbour', 'clock', 'kiln', 'tea', 'bakery');
 SELECT count(rowbranch.disable(relid)) FROM rowbranch.enabled WHERE relid IN (SELECT oid FROM pg_class WHERE relnamespace = 'shop'::regnamespace);
 
 \echo == a row set aside is listed while the server forgets each table it looked up

@@ -202,6 +202,7 @@ A branch inserts order 3 with a line and deletes order 2 with its line. In a ses
 - `diff` leaves out the line of order 3 in the first session, and that of order 2 in the second
 - `merge` raises `42501`
 - a line that both sides changed, and whose order one of them deleted, is not listed by `conflicts_from`, and `merge` raises `RB409` also after every listed row is decided
+- a merge that a line without its order stops says that there is one, and not which
 
 Give the role a policy of its own beside it:
 
