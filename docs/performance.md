@@ -66,9 +66,48 @@ Where a function in such an index has no `search_path` of its own, some statemen
 
 ## Reads on a branch or a tag
 
-A read of an enabled table on a branch or a tag uses the table's indexes for a condition that compares a column with a value the statement gives.
+A read of an enabled table on a branch or a tag uses the table's indexes as a read of a plain table does: for a condition, for a join and for the order of the rows. For each row of `main` that it meets it looks up whether the branch reads that row, and it adds the rows the branch reads in place of those it does not.
 
-A join, `IN (SELECT ...)`, `ORDER BY` with `LIMIT`, `max` and `min` read the whole table there.
+Milliseconds for a statement on a table of 1,000,000 rows, on a server with 12 CPUs, PostgreSQL 18.7 and `shared_buffers = 2GB`, everything in memory. The table has an `integer` key, and since the branch was made 10,000 rows were changed on `main` and 10,000 others on the branch:
+
+| Statement | Plain table | On a branch |
+|---|---|---|
+| One row by its key | 0.01 | 0.12 |
+| The first 20 rows in the order of the key | 0.02 | 0.19 |
+| The 20 rows after a given key | 0.02 | 0.22 |
+| The newest 20 rows, by an index on the time | 0.02 | 0.18 |
+| The newest 10 rows of one customer, by an index on the customer | 0.02 | 0.23 |
+| 101 rows by their keys, joined with their customers | 0.16 | 0.62 |
+| `count(*)` of the table | 12.8 | 25.2 |
+| A sum over the newest 14,400 rows | 0.9 | 1.7 |
+| `UPDATE` of one row by its key | 0.02 | 0.21 |
+| `INSERT` of one row | 0.02 | 0.17 |
+
+Each time is the median of 15 runs and holds the planning of the statement. With a `uuid` key the statements that read few rows took as long on the branch, `count(*)` 38 and the sum 3.5 milliseconds.
+
+A table that was never analyzed is planned badly on a branch as it is anywhere: the newest 10 rows of one customer took 54 milliseconds there and 47 on the plain table.
+
+### Where a branch has changed most of a table
+
+A read passes over each row of `main` that the branch has changed or deleted. Where that is most of them, it reads the table and the rows of the branch, and so do `ORDER BY` with `LIMIT`, `max` and `min`, which on a plain table stop at the first rows. It keeps the keys to pass over in memory, up to `work_mem` times `hash_mem_multiplier` for each of its processes, and takes longer where they do not fit.
+
+Milliseconds on the same server with a `uuid` key, where the branch had changed all 1,000,000 rows:
+
+| Statement | Plain table | On the branch | With `work_mem = 576kB` |
+|---|---|---|---|
+| One row by its key | 0.02 | 0.14 | 0.14 |
+| The first 20 rows in the order of the key | 0.02 | 208 | 268 |
+| The newest 20 rows | 0.02 | 208 | 269 |
+| A sum over the table | 16 | 203 | 262 |
+| The same under a condition that no index serves | 36 | 183 | 247 |
+| A count of a fifth of the rows, by an index | 4 | 118 | 165 |
+| A sum over the newest fifth | 8 | 114 | 158 |
+| `count(DISTINCT ...)` of the customers | 30 | 279 | 353 |
+| Sums in seven groups | 41 | 208 | 270 |
+
+The same holds for a role that row-level security shows only rows the branch has changed: its first 20 rows took 336 milliseconds, where the branch had changed the half of the table that the role reads.
+
+Right after so large a change some reads of the branch take two to three times as long as they do once autovacuum has been at the rows it wrote. Where autovacuum is off, a `VACUUM (ANALYZE)` of the whole database by the owner of the table does the same.
 
 ## Planning on a branch
 

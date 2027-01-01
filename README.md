@@ -45,7 +45,7 @@ What decides against it:
 - A merge compares values: two sides that each add 10 to one balance end with one 10, unless the column has the rule `'sum'`. See [Columns that add up](docs/merging.md#columns-that-add-up)
 - A merge does not fire the table's triggers for the rows it carries over. See [Triggers and rules in merge, merge_from and resolve](docs/constraints-and-triggers.md#triggers-and-rules-in-merge-merge_from-and-resolve)
 - A tag cannot be written, and no branch can be made from one. See [Tags](docs/tags-and-history.md#tags)
-- A write of many rows takes longer than on a plain table, on `main` too, and a join on a branch reads the whole table. See [How fast it is](docs/performance.md)
+- A write of many rows takes longer than on a plain table, on `main` too, and a read of one row by its key on a branch takes about 0.1 milliseconds longer. A read of a branch that has changed most of a table can take many times as long as on a plain one. See [How fast it is](docs/performance.md)
 - `pg_dump` and `pg_upgrade` do not carry branches and tags, and logical replication carries the rows of `main`. See [Backup, upgrade and replication](docs/operations.md)
 
 ## Where to find what
