@@ -57,12 +57,12 @@ SELECT call, tried('INSERT INTO kid VALUES (2, 1, ''new'')', 'INSERT INTO kid VA
                (4, 'main', 'SELECT rowbranch.merge(''t'')'),
                (5, 't', 'SELECT rowbranch.merge_from(''main'')'),
                (6, 'main', 'SELECT rowbranch.drop_branch(''t'')')) AS calls(nth, session, call) ORDER BY nth;
-                     call                     |                   only_locked                    |                                          changed                                          
-----------------------------------------------+--------------------------------------------------+-------------------------------------------------------------------------------------------
+                     call                     |                   only_locked                    |                                                  changed                                                  
+----------------------------------------------+--------------------------------------------------+-----------------------------------------------------------------------------------------------------------
  SELECT pk FROM rowbranch.diff('t')           | {"id": 2} and then (1,1,first) (3,2,"of main")   | {"id": 1} {"id": 2}
  SELECT pk FROM rowbranch.conflicts('t')      | (1,1,first) (3,2,"of main")                      | 
  SELECT pk FROM rowbranch.conflicts_from('t') | (1,1,first) (3,2,"of main")                      | 
- SELECT rowbranch.merge('t')                  | 1 and then (1,1,first) (2,1,new) (3,2,"of main") | 42501 permission denied for table par
+ SELECT rowbranch.merge('t')                  | 1 and then (1,1,first) (2,1,new) (3,2,"of main") | 42501 permission denied for table par / merge('t') needs the right to update column "name" of this table.
  SELECT rowbranch.merge_from('main')          | 1 and then (1,1,first) (2,1,new) (3,2,"of main") | 0
  SELECT rowbranch.drop_branch('t')            |  and then (1,1,first) (3,2,"of main")            | 42501 permission denied for table par / drop_branch('t') would delete rows of this table.
 (6 rows)
@@ -389,7 +389,7 @@ SELECT of_the_branch, of_main, call, tried(of_the_branch, concat_ws('; ', of_mai
 ---------------------------------------------+-----------------------------------------------------------+-------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------------------------
  UPDATE marked SET note = 'new' WHERE id = 2 |                                                           | SELECT rowbranch.merge('t')         | 42501 permission denied for table marked / merge('t') would write or delete rows of this table that its row-level security policies keep from this role.
  UPDATE marked SET memo = 'new' WHERE id = 2 |                                                           | SELECT rowbranch.merge('t')         | 42501 permission denied for table marked / merge('t') would write or delete rows of this table that its row-level security policies keep from this role.
- UPDATE marked SET memo = 'new' WHERE id = 1 |                                                           | SELECT rowbranch.merge('t')         | 42501 permission denied for table marked
+ UPDATE marked SET memo = 'new' WHERE id = 1 |                                                           | SELECT rowbranch.merge('t')         | 42501 permission denied for table marked / merge('t') needs the right to update column "memo" of this table.
                                              | UPDATE marked SET note = 'new' WHERE id = 2               | SELECT rowbranch.merge_from('main') | 42501 permission denied for table marked / merge_from('main') would write or delete rows of this table that its row-level security policies keep from this role.
                                              | UPDATE marked SET memo = 'new' WHERE id = 2               | SELECT rowbranch.merge_from('main') | 42501 permission denied for table marked / merge_from('main') would write or delete rows of this table that its row-level security policies keep from this role.
  UPDATE marked SET note = 'new' WHERE id = 2 | UPDATE marked SET note = 'new', memo = 'new' WHERE id = 2 | SELECT rowbranch.merge_from('main') | RB409 branch "t" changed rows that its parent changed differently
@@ -414,8 +414,8 @@ SELECT change, by_the_other_side, tried(change, by_the_other_side, 'main', 'SELE
  DELETE FROM marked WHERE id = 2             |                                 | 42501 permission denied for table marked / merge('t') would write or delete rows of this table that its row-level security policies keep from this role. | 42501 permission denied for table marked / merge_from('main') would write or delete rows of this table that its row-level security policies keep from this role.
  INSERT INTO marked VALUES (7, 'r', 'new')   |                                 | 42501 permission denied for table marked / merge('t') would write or delete rows of this table that its row-level security policies keep from this role. | 42501 permission denied for table marked / merge_from('main') would write or delete rows of this table that its row-level security policies keep from this role.
  DELETE FROM marked WHERE id = 2             | DELETE FROM marked WHERE id = 2 | 0                                                                                                                                                        | 0
- DELETE FROM marked WHERE id = 1             |                                 | 42501 permission denied for table marked                                                                                                                 | 42501 permission denied for table marked
- INSERT INTO marked VALUES (7, '', 'new')    |                                 | 42501 permission denied for table marked                                                                                                                 | 42501 permission denied for table marked
+ DELETE FROM marked WHERE id = 1             |                                 | 42501 permission denied for table marked / merge('t') needs the right to delete rows of this table.                                                      | 42501 permission denied for table marked / merge_from('main') needs the right to delete rows of this table.
+ INSERT INTO marked VALUES (7, '', 'new')    |                                 | 42501 permission denied for table marked / merge('t') needs the right to insert rows into this table.                                                    | 42501 permission denied for table marked / merge_from('main') needs the right to insert rows into this table.
 (6 rows)
 
 GRANT INSERT, DELETE ON marked TO regress_rb_ann;
@@ -774,11 +774,11 @@ SELECT DISTINCT tbl, nth, call, answer
  opening           |   2 | SELECT rowbranch.merge_from('t')    | 42501 permission denied for table opening / merge_from('t') would write or delete rows of this table that its row-level security policies keep from this role.
  opening           |   3 | SELECT rowbranch.merge_from('main') | 2 and then (1,new,b) (2,a,new)
  opening           |   3 | SELECT rowbranch.merge_from('main') | 42501 permission denied for table opening / merge_from('main') would write or delete rows of this table that its row-level security policies keep from this role.
- opening_by_column |   1 | SELECT rowbranch.merge('t')         | 42501 permission denied for table opening_by_column
+ opening_by_column |   1 | SELECT rowbranch.merge('t')         | 42501 permission denied for table opening_by_column / merge('t') needs the right to update column "a" of this table.
  opening_by_column |   1 | SELECT rowbranch.merge('t')         | 42501 permission denied for table opening_by_column / merge('t') would write or delete rows of this table that its row-level security policies keep from this role.
- opening_by_column |   2 | SELECT rowbranch.merge_from('t')    | 42501 permission denied for table opening_by_column
+ opening_by_column |   2 | SELECT rowbranch.merge_from('t')    | 42501 permission denied for table opening_by_column / merge_from('t') needs the right to update column "a" of this table.
  opening_by_column |   2 | SELECT rowbranch.merge_from('t')    | 42501 permission denied for table opening_by_column / merge_from('t') would write or delete rows of this table that its row-level security policies keep from this role.
- opening_by_column |   3 | SELECT rowbranch.merge_from('main') | 42501 permission denied for table opening_by_column
+ opening_by_column |   3 | SELECT rowbranch.merge_from('main') | 42501 permission denied for table opening_by_column / merge_from('main') needs the right to update column "a" of this table.
  opening_by_column |   3 | SELECT rowbranch.merge_from('main') | 42501 permission denied for table opening_by_column / merge_from('main') would write or delete rows of this table that its row-level security policies keep from this role.
 (12 rows)
 
@@ -789,11 +789,11 @@ SELECT DISTINCT nth, call, answer
  CROSS JOIN LATERAL tried(CASE session WHEN 'main' THEN of_the_other ELSE of_one_side END,
                           concat_ws('; ', CASE session WHEN 'main' THEN of_one_side ELSE of_the_other END, format('SELECT setval(''askings'', %s)', 100 - askings)), session, call, 'SELECT * FROM opening_by_column') AS answer
  ORDER BY nth, answer;
- nth |                call                 |                              answer                               
------+-------------------------------------+-------------------------------------------------------------------
-   1 | SELECT rowbranch.merge('t')         | 42501 permission denied for table opening_by_column
+ nth |                call                 |                                                            answer                                                            
+-----+-------------------------------------+------------------------------------------------------------------------------------------------------------------------------
+   1 | SELECT rowbranch.merge('t')         | 42501 permission denied for table opening_by_column / merge('t') needs the right to update column "a" of this table.
    1 | SELECT rowbranch.merge('t')         | RB409 branch "t" changed rows that its parent changed differently
-   2 | SELECT rowbranch.merge_from('main') | 42501 permission denied for table opening_by_column
+   2 | SELECT rowbranch.merge_from('main') | 42501 permission denied for table opening_by_column / merge_from('main') needs the right to update column "a" of this table.
    2 | SELECT rowbranch.merge_from('main') | RB409 branch "t" changed rows that its parent changed differently
 (4 rows)
 
@@ -1889,6 +1889,50 @@ SELECT rowbranch.drop_branch('t');
 (1 row)
 
 DROP TABLE not_compiled;
+\echo == the error for a right that a role lacks says who can make the call, and where
+== the error for a right that a role lacks says who can make the call, and where
+CREATE TABLE read_alone (id integer PRIMARY KEY, v text);
+INSERT INTO read_alone VALUES (1, 'of main');
+SELECT rowbranch.enable('read_alone');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('t'), rowbranch.create_branch('under_t', 't');
+ create_branch | create_branch 
+---------------+---------------
+               | 
+(1 row)
+
+SET rowbranch.branch = 'under_t';
+UPDATE read_alone SET v = 'of the branch under t';
+RESET rowbranch.branch;
+INSERT INTO read_alone VALUES (2, 'of main');
+GRANT SELECT ON read_alone TO regress_rb_ann;
+SET ROLE regress_rb_ann;
+SELECT rowbranch.merge('under_t');
+ERROR:  permission denied for table read_alone
+DETAIL:  merge('under_t') needs the right to update column "v" of this table.
+HINT:  Another role that has the right can make the call.
+SET rowbranch.branch = 't';
+SELECT rowbranch.merge_from('under_t');
+ERROR:  permission denied for table read_alone
+DETAIL:  merge_from('under_t') needs the right to update column "v" of this table.
+HINT:  Another role that has the right can make the call, in a session on branch "t".
+SELECT rowbranch.merge_from('main');
+ERROR:  permission denied for table read_alone
+DETAIL:  merge_from('main') needs the right to insert rows into this table.
+HINT:  Another role that has the right can make the call, in a session on branch "t".
+RESET rowbranch.branch;
+RESET ROLE;
+SELECT rowbranch.drop_branch('under_t'), rowbranch.drop_branch('t');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
+DROP TABLE read_alone;
 DROP TABLE strayed_local, strayed_session, combined_unique, combined_stored;
 DROP FUNCTION goes_to_main, by_name, named;
 DROP TABLE par, kid, pay, pay_of_others, pay_under_a_policy, marked, stock, staff, box, pass, crate, opening, opening_by_column, slot, slip_plain, slip_stored, slip_checked, slip_unique, slip_partial, gauge, owner_of, owned, launch, report, added, copied_stored, copied_unique, copied_full, copied_lowered, looked_up CASCADE;

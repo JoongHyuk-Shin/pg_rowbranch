@@ -532,17 +532,17 @@ GRANT EXECUTE ON FUNCTION rowbranch.conflicts_from(text), rowbranch.decided_from
 SELECT in_both_ways($$there: UPDATE customer SET city = 'there' WHERE id <= 2$$, $$there: UPDATE customer SET email = 'BAD' WHERE id = 1$$, 'SET LOCAL ROLE regress_rb_clerk', $$SELECT said(THERE, 'refused', 1)$$, $$SELECT said(THERE, 'refused', 2)$$, 'RESET ROLE', $$here: UPDATE customer SET city = 'here' WHERE id = 1$$,
                     'SET LOCAL ROLE regress_rb_clerk', $$SELECT said(THERE, 'refused', 1)$$, $$SELECT rowbranch.resolve(THERE, 'refused')$$, $$SELECT said(THERE, 'mine', 1)$$, 'SELECT decided(THERE)', 'RESET ROLE');
 -- from b
-42501 permission denied for table customer
+42501 permission denied for table customer / Another role that has the right can make the call, in a session on branch "main".
 refused1
-42501 permission denied for table customer
-42501 permission denied for table customer
+42501 permission denied for table customer / Another role that has the right can make the call, in a session on branch "main".
+42501 permission denied for table customer / Another role that has the right can make the call, in a session on branch "main".
 mine1
 asks ; decided customer 1 mine {city}, customer 2 refused {city}
 -- from main
-42501 permission denied for table customer
+42501 permission denied for table customer / Another role that has the right can make the call, in a session on branch "b".
 refused1
-42501 permission denied for table customer
-42501 permission denied for table customer
+42501 permission denied for table customer / Another role that has the right can make the call, in a session on branch "b".
+42501 permission denied for table customer / Another role that has the right can make the call, in a session on branch "b".
 mine1
 asks ; decided customer 1 mine {city}, customer 2 refused {city}
 DROP OWNED BY regress_rb_clerk;

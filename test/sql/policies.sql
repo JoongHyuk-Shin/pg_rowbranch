@@ -866,6 +866,26 @@ RESET jit;
 SELECT rowbranch.drop_branch('t');
 DROP TABLE not_compiled;
 
+\echo == the error for a right that a role lacks says who can make the call, and where
+CREATE TABLE read_alone (id integer PRIMARY KEY, v text);
+INSERT INTO read_alone VALUES (1, 'of main');
+SELECT rowbranch.enable('read_alone');
+SELECT rowbranch.create_branch('t'), rowbranch.create_branch('under_t', 't');
+SET rowbranch.branch = 'under_t';
+UPDATE read_alone SET v = 'of the branch under t';
+RESET rowbranch.branch;
+INSERT INTO read_alone VALUES (2, 'of main');
+GRANT SELECT ON read_alone TO regress_rb_ann;
+SET ROLE regress_rb_ann;
+SELECT rowbranch.merge('under_t');
+SET rowbranch.branch = 't';
+SELECT rowbranch.merge_from('under_t');
+SELECT rowbranch.merge_from('main');
+RESET rowbranch.branch;
+RESET ROLE;
+SELECT rowbranch.drop_branch('under_t'), rowbranch.drop_branch('t');
+DROP TABLE read_alone;
+
 DROP TABLE strayed_local, strayed_session, combined_unique, combined_stored;
 DROP FUNCTION goes_to_main, by_name, named;
 DROP TABLE par, kid, pay, pay_of_others, pay_under_a_policy, marked, stock, staff, box, pass, crate, opening, opening_by_column, slot, slip_plain, slip_stored, slip_checked, slip_unique, slip_partial, gauge, owner_of, owned, launch, report, added, copied_stored, copied_unique, copied_full, copied_lowered, looked_up CASCADE;

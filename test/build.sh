@@ -2337,7 +2337,13 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   deletes_taken_without_the_privilege)
     in_function require_the_rights_to_write 'IF deletes AND NOT' 'IF false AND NOT' ;;
   inserts_taken_without_the_privilege)
-    in_function require_the_rights_to_write 'OR inserts AND NOT rowbranch' 'OR false AND NOT rowbranch' ;;
+    in_function require_the_rights_to_write 'IF inserts AND NOT rowbranch' 'IF false AND NOT rowbranch' ;;
+  caller_of_merge_from_sent_to_no_branch)
+    in_function take_from_branch "CASE call WHEN 'merge_from' THEN merged.source END" 'NULL' ;;
+  caller_of_merge_sent_to_a_branch)
+    in_function take_from_branch "CASE call WHEN 'merge_from' THEN merged.source END" 'merged.source' ;;
+  branch_told_to_call_merge_from_exchanged)
+    in_function count_rows_to_take "format('merge_from(%L)', taker.source), taker.name)" "format('merge_from(%L)', taker.name), taker.source)" ;;
   updates_taken_without_the_privilege)
     in_function require_the_rights_to_write 'a.attname = ANY (updated)' false ;;
   rows_of_the_two_sides_exchanged_in_conflicts_from)
@@ -2382,7 +2388,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   row_with_an_empty_column_taken_as_no_row)
     in_function rows_to_decide_sql 'WHEN x.rb_now IS DISTINCT FROM NULL AND x.rb_parent IS DISTINCT FROM NULL' 'WHEN x.rb_now IS NOT NULL AND x.rb_parent IS NOT NULL' ;;
   decision_made_without_the_rights_to_write)
-    in_function decide_rows 'PERFORM rowbranch.require_the_rights_to_write(decided, caller, met.deletes, met.inserts, met.updated);' 'PERFORM 1;' ;;
+    in_function decide_rows 'PERFORM rowbranch.require_the_rights_to_write(decided, caller, met.deletes, met.inserts, met.updated, format('"'"'resolve(%L)'"'"', giver), taker);' 'PERFORM 1;' ;;
   decision_made_over_the_policies_of_the_role)
     in_function decide_rows 'IF met.is_kept_from_the_role THEN' 'IF false THEN' ;;
   decision_made_beside_a_drop_of_the_branch)
