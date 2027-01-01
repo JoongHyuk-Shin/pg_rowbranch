@@ -4560,6 +4560,18 @@ BEGIN
     in_function enable_body "relkind = 'p'" 'false' ;;
   main_without_a_parent_shows_no_way_on)
     in_function branch_under_a_parent "HINT = 'Only" "DETAIL = 'Only" ;;
+  rows_of_every_branch_not_told)
+    OLD='	raise_reference_of_every_branch(raised);' NEW='	(void) raise_reference_of_every_branch;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_every_branch_told_of_an_enabled_table)
+    OLD='!OidIsValid(referencing) || rowbranch_is_enabled_table(referencing)' NEW='!OidIsValid(referencing)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_every_branch_told_where_none_is_enabled)
+    OLD='	if (!rowbranch_is_enabled_table(referenced))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_every_branch_told_in_a_session_on_main)
+    OLD='!is_on_branch() || (raised->sqlerrcode != ERRCODE_FOREIGN' NEW='(raised->sqlerrcode != ERRCODE_FOREIGN' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_every_branch_told_over_another_hint)
+    OLD='raised->hint != NULL || raised->schema_name' NEW='raised->schema_name' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_every_branch_asked_of_an_error_that_names_no_table)
+    OLD='raised->hint != NULL || raised->schema_name == NULL || raised->table_name == NULL || raised->constraint_name == NULL)' NEW='raised->hint != NULL)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   policies_with_a_subquery_not_locked_and_expanded)
     OLD='statement->hasSubLinks |= question->hasSubLinks;' NEW='(void) statement;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   tables_of_a_policy_not_locked)

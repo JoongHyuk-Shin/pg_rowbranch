@@ -97,13 +97,32 @@ CREATE TABLE up_child (id integer PRIMARY KEY, pid integer REFERENCES up_parent 
 CREATE TABLE plain_child (id integer PRIMARY KEY, pid integer REFERENCES up_parent ON UPDATE CASCADE ON DELETE CASCADE);
 CREATE TABLE plain_parent (id integer PRIMARY KEY);
 CREATE TABLE to_plain (id integer PRIMARY KEY, pid integer REFERENCES plain_parent);
+CREATE TABLE both_plain (id integer PRIMARY KEY, pid integer REFERENCES plain_parent);
+CREATE FUNCTION raises_of_its_own(names_the_key boolean) RETURNS integer LANGUAGE plpgsql AS $$
+BEGIN
+    IF names_the_key THEN
+        RAISE foreign_key_violation USING SCHEMA = 'keys', TABLE = 'plain_child', CONSTRAINT = 'plain_child_pid_fkey', HINT = 'A hint of its own.';
+    END IF;
+    RAISE foreign_key_violation;
+END
+$$;
 INSERT INTO up_parent VALUES (1), (2), (3);
 INSERT INTO plain_child VALUES (1, 1);
 INSERT INTO plain_parent VALUES (1);
 SELECT rowbranch.enable('up_parent'), rowbranch.enable('to_plain');
 SET rowbranch.branch = 'keys';
 UPDATE up_parent SET id = 10 WHERE id = 1;
+\set VERBOSITY default
+\set SHOW_CONTEXT never
 DELETE FROM up_parent WHERE id = 1;
+INSERT INTO both_plain VALUES (1, 2);
+SELECT raises_of_its_own(true) FROM up_parent;
+SELECT raises_of_its_own(false) FROM up_parent;
+RESET rowbranch.branch;
+INSERT INTO plain_child VALUES (2, 99);
+SET rowbranch.branch = 'keys';
+\set SHOW_CONTEXT errors
+\set VERBOSITY terse
 UPDATE up_parent SET id = 20 WHERE id = 2;
 INSERT INTO to_plain VALUES (1, 1);
 INSERT INTO to_plain VALUES (2, 2);

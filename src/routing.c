@@ -17,6 +17,7 @@
 #include "commands/extension.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_collation.h"
+#include "catalog/pg_constraint.h"
 #include "catalog/pg_language_d.h"
 #include "catalog/pg_namespace.h"
 #include "catalog/pg_operator.h"
@@ -549,6 +550,7 @@ static TupleTableSlot *each_added_row_under_its_own_command(PlanState *rows);
 static void finish_with_the_errors_of_the_table(QueryDesc *query_desc);
 static void refuse_rows_given_to_a_partition(EState *estate);
 static void raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context);
+static void raise_reference_of_every_branch(ErrorData *raised);
 static void raise_lock_of_the_table(ErrorData *raised, List *names);
 static void raise_not_null_of_the_table(ErrorData *raised, List *names, Oid table_oid, EState *estate);
 static char *column_left_null(ErrorData *raised, Oid table_oid);
@@ -6001,8 +6003,34 @@ raise_as_of_the_table(QueryDesc *query_desc, MemoryContext caller_context)
 		raise_not_null_of_the_table(raised, names, table_oid, query_desc->estate);
 		raise_check_of_the_table(raised, names, table_oid, query_desc->estate);
 	}
+	raise_reference_of_every_branch(raised);
 	FreeErrorData(raised);
 	MemoryContextSwitchTo(error_context);
+}
+
+static void
+raise_reference_of_every_branch(ErrorData *raised)
+{
+	Oid			referencing;
+	Oid			referenced;
+	HeapTuple	constraint;
+
+	if (!is_on_branch() || (raised->sqlerrcode != ERRCODE_FOREIGN_KEY_VIOLATION && raised->sqlerrcode != ERRCODE_RESTRICT_VIOLATION) ||
+		raised->hint != NULL || raised->schema_name == NULL || raised->table_name == NULL || raised->constraint_name == NULL)
+		return;
+	referencing = get_relname_relid(raised->table_name, get_namespace_oid(raised->schema_name, true));
+	if (!OidIsValid(referencing) || rowbranch_is_enabled_table(referencing))
+		return;
+	constraint = SearchSysCache1(CONSTROID, ObjectIdGetDatum(get_relation_constraint_oid(referencing, raised->constraint_name, true)));
+	if (!HeapTupleIsValid(constraint))
+		return;
+	referenced = ((Form_pg_constraint) GETSTRUCT(constraint))->confrelid;
+	ReleaseSysCache(constraint);
+	if (!rowbranch_is_enabled_table(referenced))
+		return;
+	raised->hint = psprintf(_("Table \"%s\" is not enabled for branching, so it has the same rows on every branch."), raised->table_name);
+	FlushErrorState();
+	ReThrowError(raised);
 }
 
 static void
