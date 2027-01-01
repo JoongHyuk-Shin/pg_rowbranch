@@ -195,7 +195,7 @@ A key that does not fit the new type, or would get another value in it, such as 
 
 ## After a rewrite
 
-A statement whose snapshot is from before the change raises a serialization failure (`40001`) where it reads or writes the table on a branch or a tag, reaches it through `diff`, `conflicts`, `conflicts_from`, `resolve` or `history`, drops a branch that changed it or empties it on `main`. Run again in a new transaction it succeeds.
+A statement whose snapshot is from before the change raises a serialization failure (`40001`) where it reads or writes the table on a branch or a tag, reaches it through `diff`, `conflicts`, `conflicts_from`, `decided_from`, `resolve` or `history`, drops a branch that changed it or empties it on `main`. Run again in a new transaction it succeeds.
 
 A statement that changes the table in one function and reads it on a branch in another, under the snapshot it began with, is refused (`55000`).
 
@@ -206,6 +206,8 @@ A decision of `resolve` that held before the statement holds after it. Three kin
 - One is about a row that is, on the deciding branch, made from the other, what the two had in common, because the branch had set it back or the statement made the two equal. It is asked about once that branch changes the row again
 - One is about a row whose value in a column with a [rule](merging.md#columns-that-never-clash) had changed since the decision. It is asked about when a rule of the table is taken away, or when an `ALTER TABLE` gives a column without a rule values from other columns, with `USING` or `DROP EXPRESSION`
 - All that were made about the table before the statement, where an event trigger writes or rewrites the table, or merges a branch that others were made from, before the statement has ended
+
+Of these only the last concerns a row that was [refused](merging.md#refusing-a-change). The row is then listed as one that changed again.
 
 ## Changes that are refused while a branch or a tag exists
 
@@ -266,7 +268,7 @@ An `ALTER TABLE` that adds, changes, validates or drops a column or a constraint
 
 ### What a function called there can do
 
-- A write to an enabled table there raises `0A000`, as it would go to `main`, and so do `merge_from`, `conflicts_from` and `resolve`, which are about the session's branch
+- A write to an enabled table there raises `0A000`, as it would go to `main`, and so do `merge_from`, `conflicts_from`, `decided_from` and `resolve`, which are about the session's branch
 - A call that names its branches, such as `merge('b')`, goes through and writes `main`
 - A function with a `SET rowbranch.branch` clause of its own reads and writes where that says, so an event trigger that logs into an enabled table needs one
 - A function that changes `rowbranch.branch` there for the rest of the session fails the statement (`0A000`). `SET LOCAL` ends with the statement

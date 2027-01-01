@@ -1,13 +1,13 @@
 #!/bin/bash
 set -euo pipefail
-: "${1:?usage: walkthrough.sh README.md docs/schema-changes.md docs/roles.md}"
+: "${1:?usage: walkthrough.sh README.md docs/schema-changes.md docs/roles.md docs/merging.md}"
 db=rowbranch_walkthrough
 w=$(mktemp -d /tmp/rowbranch-walkthrough.XXXXXX)
 trap 'rm -rf "$w"' EXIT
 
 awk -v w="$w" '
   /^## / {
-    inside = ($0 == "## A short example" || $0 == "## Walkthrough" || $0 == "## Migrations" || $0 == "## A role that writes on one branch")
+    inside = ($0 == "## A short example" || $0 == "## Walkthrough" || $0 == "## Migrations" || $0 == "## A role that writes on one branch" || $0 == "## Refusing a change")
     next
   }
   !inside { next }
@@ -29,7 +29,7 @@ for block in "$w"/*.sql; do
 done
 dropdb "$db"
 dropuser agent
-if [ "$wrong" = 0 ] && [ "$blocks" -ge 17 ]; then
+if [ "$wrong" = 0 ] && [ "$blocks" -ge 19 ]; then
   echo "walkthrough: PASS, $blocks blocks print what the README and docs say"
 else
   echo "walkthrough: FAIL, of $blocks blocks"

@@ -76,7 +76,7 @@ A key type whose equality function calls another function without naming its sch
 
 - a read of the table on a branch
 - a write there that compares keys
-- `diff`, `conflicts`, `merge`, `resolve` and the two calls ending in `_from`
+- `diff`, `conflicts`, `merge`, `resolve` and the three calls ending in `_from`
 - on `main`, an `UPDATE` of a row that has history
 
 A read or a write on a branch by a role under row-level security can hand a key that the policies hide to a function the role made and put first in its `search_path`. The calls are refused to such a role, see [Policies and key types that the calls refuse](roles.md#policies-and-key-types-that-the-calls-refuse).

@@ -1,0 +1,730 @@
+\set VERBOSITY terse
+\pset format unaligned
+\pset tuples_only on
+CREATE SCHEMA nursery;
+SET search_path = nursery;
+CREATE TABLE plant (id integer PRIMARY KEY, height integer, note text, seen integer DEFAULT 0);
+INSERT INTO plant SELECT n, n, 'made' FROM generate_series(1, 9) AS n;
+SELECT rowbranch.enable('plant'), rowbranch.set_merge_rule('plant', 'seen', 'mine');
+|
+CREATE FUNCTION rows_here() RETURNS text LANGUAGE sql AS $$
+    SELECT string_agg(concat_ws(' ', id, height, note, nullif(seen, 0)), ', ' ORDER BY id) FROM plant
+$$;
+CREATE FUNCTION brief(shown jsonb) RETURNS text LANGUAGE sql AS $$
+    SELECT coalesce(string_agg(concat_ws(' ', key, value), ', ' ORDER BY key), 'no row') FROM jsonb_each_text(shown)
+$$;
+CREATE FUNCTION shown(giver text) RETURNS SETOF text LANGUAGE sql AS $$
+    SELECT format('%s: %s was (%s), here (%s), there (%s) %s', what, tbl, brief(base_row), brief(session_row), brief(branch_row), columns)
+      FROM (SELECT 'asks', * FROM rowbranch.conflicts_from(giver) UNION ALL SELECT 'decided', * FROM rowbranch.decided_from(giver)) AS listed(what, tbl, pk, base_row, session_row, branch_row, columns)
+     ORDER BY tbl::text, pk
+$$;
+CREATE FUNCTION resolved(giver text, name text, keep text, VARIADIC ids integer[]) RETURNS text LANGUAGE sql AS $$
+    SELECT concat(keep, count(rowbranch.resolve(giver, name::regclass, jsonb_build_object('id', id), keep))) FROM unnest(ids) AS id
+$$;
+CREATE FUNCTION rows_after(VARIADIC calls text[]) RETURNS SETOF text LANGUAGE plpgsql AS $$
+DECLARE
+    call text;
+    answer text;
+    way_on text;
+BEGIN
+    BEGIN
+        FOREACH call IN ARRAY calls || ARRAY['rows_here()'] LOOP
+            BEGIN
+                IF call LIKE 'on %' THEN
+                    PERFORM set_config('rowbranch.branch', substr(call, 4), true);
+                ELSE
+                    FOR answer IN EXECUTE 'SELECT ' || call LOOP
+                        RETURN NEXT answer;
+                    END LOOP;
+                END IF;
+            EXCEPTION WHEN OTHERS THEN
+                GET STACKED DIAGNOSTICS answer = PG_EXCEPTION_DETAIL, way_on = PG_EXCEPTION_HINT;
+                RETURN NEXT concat_ws(' / ', SQLSTATE || ' ' || SQLERRM, nullif(answer, ''), nullif(way_on, ''));
+            END;
+        END LOOP;
+        RAISE EXCEPTION USING ERRCODE = 'RB000';
+    EXCEPTION WHEN SQLSTATE 'RB000' THEN
+        NULL;
+    END;
+END
+$$;
+CREATE FUNCTION both_ways() RETURNS TABLE (giver text, taker text) LANGUAGE sql AS $$ VALUES ('b', 'main'), ('main', 'b') $$;
+SELECT rowbranch.create_branch('b');
+
+\echo == rows that one side changed are refused by the other
+== rows that one side changed are refused by the other
+CREATE PROCEDURE plant_changes(giver text, taker text) LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', giver, true);
+    UPDATE plant SET height = id * 10 WHERE id <= 3;
+    UPDATE plant SET note = 'there' WHERE id = 3;
+    DELETE FROM plant WHERE id IN (4, 5);
+    INSERT INTO plant VALUES (11, 11, 'there'), (12, 12, 'there'), (13, 13, 'there');
+    PERFORM set_config('rowbranch.branch', taker, true);
+    UPDATE plant SET note = 'here' WHERE id IN (2, 3, 9);
+    INSERT INTO plant VALUES (13, 0, 'here');
+    DELETE FROM plant WHERE id = 13;
+END
+$$;
+CREATE FUNCTION after_the_changes(giver text, taker text, VARIADIC calls text[]) RETURNS SETOF text LANGUAGE plpgsql AS $$
+BEGIN
+    BEGIN
+        CALL plant_changes(giver, taker);
+        RETURN NEXT format('-- from %s', giver);
+        RETURN QUERY SELECT * FROM rows_after(VARIADIC (SELECT array_agg(replace(call, 'THERE', quote_literal(giver))) FROM unnest(calls) AS call));
+        RAISE EXCEPTION USING ERRCODE = 'RB001';
+    EXCEPTION WHEN SQLSTATE 'RB001' THEN
+        NULL;
+    END;
+END
+$$;
+CREATE FUNCTION in_both_ways(VARIADIC calls text[]) RETURNS SETOF text LANGUAGE sql AS $$
+    SELECT told FROM both_ways() CROSS JOIN LATERAL after_the_changes(giver, taker, VARIADIC calls) AS told
+$$;
+SELECT in_both_ways('resolved(THERE, ''plant'', ''mine'', 1, 2, 4, 11, 13)', 'shown(THERE)', 'resolved(THERE, ''plant'', ''mine'', 3)', 'rowbranch.merge_from(THERE)', 'rows_here()', 'shown(THERE)', 'rowbranch.merge_from(THERE)');
+-- from b
+mine5
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 10, id 1, note made, seen 0) {height}
+decided: plant was (height 2, id 2, note made, seen 0), here (height 2, id 2, note here, seen 0), there (height 20, id 2, note made, seen 0) {height}
+asks: plant was (height 3, id 3, note made, seen 0), here (height 3, id 3, note here, seen 0), there (height 30, id 3, note there, seen 0) {note}
+decided: plant was (height 4, id 4, note made, seen 0), here (height 4, id 4, note made, seen 0), there (no row) 
+decided: plant was (no row), here (no row), there (height 11, id 11, note there, seen 0) 
+decided: plant was (no row), here (no row), there (height 13, id 13, note there, seen 0) 
+mine1
+3
+1 1 made, 2 2 here, 3 30 here, 4 4 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 12 12 there
+0
+1 1 made, 2 2 here, 3 30 here, 4 4 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 12 12 there
+-- from main
+mine5
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 10, id 1, note made, seen 0) {height}
+decided: plant was (height 2, id 2, note made, seen 0), here (height 2, id 2, note here, seen 0), there (height 20, id 2, note made, seen 0) {height}
+asks: plant was (height 3, id 3, note made, seen 0), here (height 3, id 3, note here, seen 0), there (height 30, id 3, note there, seen 0) {note}
+decided: plant was (height 4, id 4, note made, seen 0), here (height 4, id 4, note made, seen 0), there (no row) 
+decided: plant was (no row), here (no row), there (height 11, id 11, note there, seen 0) 
+decided: plant was (no row), here (no row), there (height 13, id 13, note there, seen 0) 
+mine1
+3
+1 1 made, 2 2 here, 3 30 here, 4 4 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 12 12 there
+0
+1 1 made, 2 2 here, 3 30 here, 4 4 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 12 12 there
+\echo rows that the other side did not change, or as this side did
+rows that the other side did not change, or as this side did
+SELECT in_both_ways('resolved(THERE, ''plant'', ''mine'', 9)', 'resolved(THERE, ''plant'', ''mine'', 7)', 'resolved(THERE, ''plant'', ''theirs'', 1)', 'resolved(THERE, ''plant'', ''undecided'', 1)');
+-- from b
+RB400 row {"id": 9} of table nursery.plant is not in conflict between "main" and "b"
+RB400 row {"id": 7} of table nursery.plant is not in conflict between "main" and "b"
+RB400 row {"id": 1} of table nursery.plant is not in conflict between "main" and "b"
+RB400 row {"id": 1} of table nursery.plant is not in conflict between "main" and "b"
+1 1 made, 2 2 here, 3 3 here, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here
+-- from main
+RB400 row {"id": 9} of table nursery.plant is not in conflict between "b" and "main"
+RB400 row {"id": 7} of table nursery.plant is not in conflict between "b" and "main"
+RB400 row {"id": 1} of table nursery.plant is not in conflict between "b" and "main"
+RB400 row {"id": 1} of table nursery.plant is not in conflict between "b" and "main"
+1 1 made, 2 2 here, 3 3 here, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here
+\echo refused, and taken after all
+refused, and taken after all
+SELECT in_both_ways('resolved(THERE, ''plant'', ''mine'', 1, 2, 3, 4, 5, 11, 12, 13)', 'resolved(THERE, ''plant'', ''undecided'', 1, 4, 11)', 'resolved(THERE, ''plant'', ''theirs'', 2, 5, 12)', 'rows_here()', 'shown(THERE)', 'rowbranch.merge_from(THERE)');
+-- from b
+mine8
+undecided3
+theirs3
+1 1 made, 2 2 here, 3 3 here, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here
+decided: plant was (height 3, id 3, note made, seen 0), here (height 3, id 3, note here, seen 0), there (height 30, id 3, note there, seen 0) {note}
+decided: plant was (no row), here (no row), there (height 13, id 13, note there, seen 0) 
+7
+1 10 made, 2 20 here, 3 30 here, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 11 11 there, 12 12 there
+-- from main
+mine8
+undecided3
+theirs3
+1 1 made, 2 2 here, 3 3 here, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here
+decided: plant was (height 3, id 3, note made, seen 0), here (height 3, id 3, note here, seen 0), there (height 30, id 3, note there, seen 0) {note}
+decided: plant was (no row), here (no row), there (height 13, id 13, note there, seen 0) 
+7
+1 10 made, 2 20 here, 3 30 here, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 11 11 there, 12 12 there
+\echo the branch below keeps the rows of before
+the branch below keeps the rows of before
+SELECT in_both_ways('rowbranch.create_branch(''below'', ''b'')', 'resolved(THERE, ''plant'', ''mine'', 1, 4, 11, 13)', 'resolved(THERE, ''plant'', ''theirs'', 3)', 'rowbranch.merge_from(THERE)', 'rows_here()', 'on below', 'rows_here()', 'rowbranch.merge_from(''b'')');
+-- from b
+
+mine4
+theirs1
+4
+1 1 made, 2 20 here, 3 30 there, 4 4 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 12 12 there
+1 10 made, 2 20 made, 3 30 there, 6 6 made, 7 7 made, 8 8 made, 9 9 made, 11 11 there, 12 12 there, 13 13 there
+0
+1 10 made, 2 20 made, 3 30 there, 6 6 made, 7 7 made, 8 8 made, 9 9 made, 11 11 there, 12 12 there, 13 13 there
+-- from main
+
+mine4
+theirs1
+4
+1 1 made, 2 20 here, 3 30 there, 4 4 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 12 12 there
+1 1 made, 2 2 here, 3 3 here, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here
+4
+1 1 made, 2 20 here, 3 30 there, 4 4 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 12 12 there
+\echo with the rows as they were shown
+with the rows as they were shown
+SELECT in_both_ways('rowbranch.resolve(THERE, ''plant'', ''{"id": 1}'', ''mine'', ''{"id": 1, "height": 1, "note": "made", "seen": 0}'', ''{"id": 1, "height": 11, "note": "made", "seen": 0}'')', 'count(*) FROM rowbranch.decided_from(THERE)',
+                    'rowbranch.resolve(THERE, ''plant'', ''{"id": 1}'', ''mine'', ''{"id": 1, "height": 1, "note": "made", "seen": 0}'', ''{"id": 1, "height": 10, "note": "made", "seen": 0}'')', 'count(*) FROM rowbranch.decided_from(THERE)');
+-- from b
+RB412 row {"id": 1} of table nursery.plant is not in conflict between "main" and "b" with the rows given / rowbranch.conflicts_from('b') lists the rows in conflict as they are now.
+0
+
+1
+1 1 made, 2 2 here, 3 3 here, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here
+-- from main
+RB412 row {"id": 1} of table nursery.plant is not in conflict between "b" and "main" with the rows given / rowbranch.conflicts_from('main') lists the rows in conflict as they are now.
+0
+
+1
+1 1 made, 2 2 here, 3 3 here, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here
+\echo == a refused row that the other side changes again is asked about
+== a refused row that the other side changes again is asked about
+CREATE FUNCTION changed(change text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN EXECUTE change; RETURN change; END $$;
+CREATE FUNCTION after_a_second_change(VARIADIC calls text[]) RETURNS SETOF text LANGUAGE sql AS $$
+    SELECT told FROM both_ways() CROSS JOIN LATERAL after_the_changes(giver, taker, VARIADIC ARRAY['resolved(THERE, ''plant'', ''mine'', 1, 2, 4, 5, 11, 12)', 'on ' || giver,
+        'changed(''UPDATE plant SET note = ''''again'''' WHERE id IN (2, 11)'')', 'changed(''INSERT INTO plant VALUES (4, 4, ''''again'''', 0), (5, 5, ''''made'''', 0)'')', 'changed(''UPDATE plant SET seen = 1 WHERE id = 1'')',
+        'changed(''DELETE FROM plant WHERE id = 12'')', 'on ' || taker] || calls) AS told
+$$;
+SELECT after_a_second_change('resolved(THERE, ''plant'', ''theirs'', 3)', 'shown(THERE)', 'rowbranch.merge_from(THERE)');
+-- from b
+mine6
+UPDATE plant SET note = 'again' WHERE id IN (2, 11)
+INSERT INTO plant VALUES (4, 4, 'again', 0), (5, 5, 'made', 0)
+UPDATE plant SET seen = 1 WHERE id = 1
+DELETE FROM plant WHERE id = 12
+theirs1
+asks: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 10, id 1, note made, seen 1) {height,seen}
+asks: plant was (height 2, id 2, note made, seen 0), here (height 2, id 2, note here, seen 0), there (height 20, id 2, note again, seen 0) {note}
+asks: plant was (height 4, id 4, note made, seen 0), here (height 4, id 4, note made, seen 0), there (height 4, id 4, note again, seen 0) {note}
+asks: plant was (no row), here (no row), there (height 11, id 11, note again, seen 0) 
+RB409 "b" changed rows again that "main" had refused / Rows of table "plant" are to be decided again. / rowbranch.conflicts_from('b') lists them in a session on "main".
+1 1 made, 2 2 here, 3 3 there, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here
+-- from main
+mine6
+UPDATE plant SET note = 'again' WHERE id IN (2, 11)
+INSERT INTO plant VALUES (4, 4, 'again', 0), (5, 5, 'made', 0)
+UPDATE plant SET seen = 1 WHERE id = 1
+DELETE FROM plant WHERE id = 12
+theirs1
+asks: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 10, id 1, note made, seen 1) {height,seen}
+asks: plant was (height 2, id 2, note made, seen 0), here (height 2, id 2, note here, seen 0), there (height 20, id 2, note again, seen 0) {note}
+asks: plant was (height 4, id 4, note made, seen 0), here (height 4, id 4, note made, seen 0), there (height 4, id 4, note again, seen 0) {note}
+asks: plant was (no row), here (no row), there (height 11, id 11, note again, seen 0) 
+RB409 "main" changed rows again that "b" had refused / Rows of table "plant" are to be decided again. / rowbranch.conflicts_from('main') lists them in a session on "b".
+1 1 made, 2 2 here, 3 3 there, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here
+SELECT after_a_second_change('rowbranch.resolve(THERE, ''mine'')', 'shown(THERE)', 'rowbranch.merge_from(THERE)');
+-- from b
+mine6
+UPDATE plant SET note = 'again' WHERE id IN (2, 11)
+INSERT INTO plant VALUES (4, 4, 'again', 0), (5, 5, 'made', 0)
+UPDATE plant SET seen = 1 WHERE id = 1
+DELETE FROM plant WHERE id = 12
+5
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 10, id 1, note made, seen 1) {height,seen}
+decided: plant was (height 2, id 2, note made, seen 0), here (height 2, id 2, note here, seen 0), there (height 20, id 2, note again, seen 0) {note}
+decided: plant was (height 3, id 3, note made, seen 0), here (height 3, id 3, note here, seen 0), there (height 30, id 3, note there, seen 0) {note}
+decided: plant was (height 4, id 4, note made, seen 0), here (height 4, id 4, note made, seen 0), there (height 4, id 4, note again, seen 0) {note}
+decided: plant was (no row), here (no row), there (height 11, id 11, note again, seen 0) 
+2
+1 1 made, 2 2 here, 3 30 here, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 13 13 there
+-- from main
+mine6
+UPDATE plant SET note = 'again' WHERE id IN (2, 11)
+INSERT INTO plant VALUES (4, 4, 'again', 0), (5, 5, 'made', 0)
+UPDATE plant SET seen = 1 WHERE id = 1
+DELETE FROM plant WHERE id = 12
+5
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 10, id 1, note made, seen 1) {height,seen}
+decided: plant was (height 2, id 2, note made, seen 0), here (height 2, id 2, note here, seen 0), there (height 20, id 2, note again, seen 0) {note}
+decided: plant was (height 3, id 3, note made, seen 0), here (height 3, id 3, note here, seen 0), there (height 30, id 3, note there, seen 0) {note}
+decided: plant was (height 4, id 4, note made, seen 0), here (height 4, id 4, note made, seen 0), there (height 4, id 4, note again, seen 0) {note}
+decided: plant was (no row), here (no row), there (height 11, id 11, note again, seen 0) 
+2
+1 1 made, 2 2 here, 3 30 here, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 13 13 there
+SELECT after_a_second_change('rowbranch.resolve(THERE, ''theirs'')', 'shown(THERE)', 'rows_here()', 'rowbranch.merge_from(THERE)');
+-- from b
+mine6
+UPDATE plant SET note = 'again' WHERE id IN (2, 11)
+INSERT INTO plant VALUES (4, 4, 'again', 0), (5, 5, 'made', 0)
+UPDATE plant SET seen = 1 WHERE id = 1
+DELETE FROM plant WHERE id = 12
+5
+1 1 made, 2 2 again, 3 3 there, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here
+6
+1 10 made 1, 2 20 again, 3 30 there, 4 4 again, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 11 11 again, 13 13 there
+-- from main
+mine6
+UPDATE plant SET note = 'again' WHERE id IN (2, 11)
+INSERT INTO plant VALUES (4, 4, 'again', 0), (5, 5, 'made', 0)
+UPDATE plant SET seen = 1 WHERE id = 1
+DELETE FROM plant WHERE id = 12
+5
+1 1 made, 2 2 again, 3 3 there, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here
+6
+1 10 made 1, 2 20 again, 3 30 there, 4 4 again, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 11 11 again, 13 13 there
+\echo one that the other side set back is not refused
+one that the other side set back is not refused
+SELECT rows_after('on b', 'changed(''UPDATE plant SET note = ''''there'''' WHERE id = 1'')', 'changed(''UPDATE plant SET note = ''''made'''' WHERE id = 1'')', 'on main', 'changed(''UPDATE plant SET note = ''''here'''' WHERE id = 1'')', 'resolved(''b'', ''plant'', ''mine'', 1)');
+UPDATE plant SET note = 'there' WHERE id = 1
+UPDATE plant SET note = 'made' WHERE id = 1
+UPDATE plant SET note = 'here' WHERE id = 1
+RB400 row {"id": 1} of table nursery.plant is not in conflict between "main" and "b"
+1 1 here, 2 2 made, 3 3 made, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 made
+\echo conflicts() lists them for the branch that was refused
+conflicts() lists them for the branch that was refused
+SELECT rows_after('on b', 'changed(''UPDATE plant SET height = 0 WHERE id IN (1, 2)'')', 'on main', 'resolved(''b'', ''plant'', ''mine'', 1, 2)', 'on b', 'changed(''UPDATE plant SET height = -1 WHERE id = 2'')', 'on main', 'pk FROM rowbranch.conflicts(''b'')', 'rowbranch.merge(''b'')');
+UPDATE plant SET height = 0 WHERE id IN (1, 2)
+mine2
+UPDATE plant SET height = -1 WHERE id = 2
+{"id": 2}
+RB409 "b" changed rows again that "main" had refused / Rows of table "plant" are to be decided again. / rowbranch.conflicts_from('b') lists them in a session on "main".
+1 1 made, 2 2 made, 3 3 made, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 made
+\echo a refused row that is in conflict later is kept whole
+a refused row that is in conflict later is kept whole
+SELECT rows_after('on b', 'changed(''UPDATE plant SET height = 0 WHERE id = 1'')', 'on main', 'resolved(''b'', ''plant'', ''mine'', 1)', 'changed(''UPDATE plant SET note = ''''here'''' WHERE id = 1'')', 'shown(''b'')',
+                  'on b', 'changed(''UPDATE plant SET note = ''''there'''' WHERE id = 1'')', 'on main', 'shown(''b'')', 'resolved(''b'', ''plant'', ''mine'', 1)', 'shown(''b'')', 'rowbranch.merge(''b'')');
+UPDATE plant SET height = 0 WHERE id = 1
+mine1
+UPDATE plant SET note = 'here' WHERE id = 1
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note here, seen 0), there (height 0, id 1, note made, seen 0) {height}
+UPDATE plant SET note = 'there' WHERE id = 1
+asks: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note here, seen 0), there (height 0, id 1, note there, seen 0) {note}
+mine1
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note here, seen 0), there (height 0, id 1, note there, seen 0) {note}
+1
+1 1 here, 2 2 made, 3 3 made, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 made
+SELECT rows_after('on b', 'changed(''UPDATE plant SET height = 0 WHERE id = 1'')', 'on main', 'resolved(''b'', ''plant'', ''mine'', 1)', 'changed(''DELETE FROM plant WHERE id = 1'')', 'shown(''b'')', 'rowbranch.merge(''b'')');
+UPDATE plant SET height = 0 WHERE id = 1
+mine1
+DELETE FROM plant WHERE id = 1
+decided: plant was (height 1, id 1, note made, seen 0), here (no row), there (height 0, id 1, note made, seen 0) 
+1
+2 2 made, 3 3 made, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 made
+\echo == a merge the other way leaves the refusal
+== a merge the other way leaves the refusal
+SELECT rows_after('on b', 'changed(''UPDATE plant SET height = 0 WHERE id = 1'')', 'on main', 'resolved(''b'', ''plant'', ''mine'', 1)', 'changed(''UPDATE plant SET height = 0 WHERE id = 5'')', 'on b', 'rowbranch.merge_from(''main'')', 'on main', 'shown(''b'')', 'rowbranch.merge(''b'')');
+UPDATE plant SET height = 0 WHERE id = 1
+mine1
+UPDATE plant SET height = 0 WHERE id = 5
+1
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 0, id 1, note made, seen 0) {height}
+1
+1 1 made, 2 2 made, 3 3 made, 4 4 made, 5 0 made, 6 6 made, 7 7 made, 8 8 made, 9 9 made
+SELECT rows_after('changed(''UPDATE plant SET height = 0 WHERE id = 1'')', 'on b', 'resolved(''main'', ''plant'', ''mine'', 1)', 'changed(''UPDATE plant SET height = 0 WHERE id = 5'')', 'on main', 'rowbranch.merge_from(''b'')', 'on b', 'shown(''main'')', 'rowbranch.merge_from(''main'')');
+UPDATE plant SET height = 0 WHERE id = 1
+mine1
+UPDATE plant SET height = 0 WHERE id = 5
+1
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 0, id 1, note made, seen 0) {height}
+0
+1 1 made, 2 2 made, 3 3 made, 4 4 made, 5 0 made, 6 6 made, 7 7 made, 8 8 made, 9 9 made
+\echo == a merge_from leaves the refusal
+== a merge_from leaves the refusal
+SELECT told FROM both_ways() CROSS JOIN LATERAL after_the_changes(giver, taker, 'resolved(THERE, ''plant'', ''mine'', 1, 2, 3, 4, 5, 11, 12)', 'rowbranch.merge_from(THERE)', 'shown(THERE)', 'rowbranch.merge_from(THERE)',
+    'on ' || giver, 'changed(''UPDATE plant SET note = ''''again'''' WHERE id IN (1, 3, 11)'')', 'changed(''UPDATE plant SET seen = 1 WHERE id = 2'')', 'changed(''INSERT INTO plant VALUES (4, 4, ''''again'''', 0)'')',
+    'on ' || taker, 'shown(THERE)', 'rowbranch.merge_from(THERE)', 'rowbranch.resolve(THERE, ''theirs'')', 'rowbranch.merge_from(THERE)', 'concat_ws('' '', taker, giver, pk ->> ''id'', is_refused) FROM rowbranch.decisions ORDER BY pk') AS told;
+-- from b
+mine7
+2
+0
+UPDATE plant SET note = 'again' WHERE id IN (1, 3, 11)
+UPDATE plant SET seen = 1 WHERE id = 2
+INSERT INTO plant VALUES (4, 4, 'again', 0)
+asks: plant was (height 10, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 10, id 1, note again, seen 0) {note}
+asks: plant was (height 20, id 2, note made, seen 0), here (height 2, id 2, note here, seen 0), there (height 20, id 2, note made, seen 1) {seen}
+asks: plant was (height 30, id 3, note there, seen 0), here (height 30, id 3, note here, seen 0), there (height 30, id 3, note again, seen 0) {note}
+asks: plant was (no row), here (height 4, id 4, note made, seen 0), there (height 4, id 4, note again, seen 0) 
+asks: plant was (height 11, id 11, note there, seen 0), here (no row), there (height 11, id 11, note again, seen 0) 
+RB409 "b" changed rows again that "main" had refused / Rows of table "plant" are to be decided again. / rowbranch.conflicts_from('b') lists them in a session on "main".
+5
+2
+main b 5 t
+main b 12 t
+1 1 again, 2 2 here 1, 3 30 again, 4 4 again, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 11 11 again, 13 13 there
+-- from main
+mine7
+2
+0
+UPDATE plant SET note = 'again' WHERE id IN (1, 3, 11)
+UPDATE plant SET seen = 1 WHERE id = 2
+INSERT INTO plant VALUES (4, 4, 'again', 0)
+asks: plant was (height 10, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 10, id 1, note again, seen 0) {note}
+asks: plant was (height 20, id 2, note made, seen 0), here (height 2, id 2, note here, seen 0), there (height 20, id 2, note made, seen 1) {seen}
+asks: plant was (height 30, id 3, note there, seen 0), here (height 30, id 3, note here, seen 0), there (height 30, id 3, note again, seen 0) {note}
+asks: plant was (no row), here (height 4, id 4, note made, seen 0), there (height 4, id 4, note again, seen 0) 
+asks: plant was (height 11, id 11, note there, seen 0), here (no row), there (height 11, id 11, note again, seen 0) 
+RB409 "main" changed rows again that "b" had refused / Rows of table "plant" are to be decided again. / rowbranch.conflicts_from('main') lists them in a session on "b".
+5
+2
+b main 5 t
+b main 12 t
+1 1 again, 2 2 here 1, 3 30 again, 4 4 again, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 11 11 again, 13 13 there
+\echo also where the refused side took the rows over
+also where the refused side took the rows over
+SELECT told FROM after_the_changes('b', 'main', 'resolved(THERE, ''plant'', ''mine'', 1, 3, 11)', 'rowbranch.merge_from(THERE)', 'on b', 'rowbranch.merge_from(''main'')', 'rows_here()', 'changed(''UPDATE plant SET note = ''''again'''' WHERE id IN (1, 2, 3)'')', 'on main', 'shown(THERE)', 'rowbranch.merge(THERE)') AS told;
+-- from b
+mine3
+6
+5
+1 1 made, 2 20 here, 3 30 here, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 12 12 there, 13 13 there
+UPDATE plant SET note = 'again' WHERE id IN (1, 2, 3)
+asks: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 1, id 1, note again, seen 0) {note}
+RB409 "b" changed rows again that "main" had refused / Rows of table "plant" are to be decided again. / rowbranch.conflicts_from('b') lists them in a session on "main".
+1 1 made, 2 20 here, 3 30 here, 6 6 made, 7 7 made, 8 8 made, 9 9 here, 12 12 there, 13 13 there
+\echo and where the key got another type
+and where the key got another type
+BEGIN;
+CREATE TABLE pot (id real PRIMARY KEY, note text, seen integer);
+INSERT INTO pot VALUES (0.1, 'made'), (0.2, 'made');
+SELECT rowbranch.enable('pot');
+
+SELECT rowbranch.create_branch('c');
+
+SET LOCAL rowbranch.branch = 'c';
+UPDATE pot SET note = 'there';
+SET LOCAL rowbranch.branch = 'main';
+SELECT rowbranch.resolve('c', 'pot', '{"id": 0.1}', 'mine');
+
+SELECT rowbranch.merge_from('c');
+1
+ALTER TABLE pot ALTER id TYPE double precision;
+SELECT shown('c');
+SET LOCAL rowbranch.branch = 'c';
+UPDATE pot SET seen = 1;
+SET LOCAL rowbranch.branch = 'main';
+SELECT shown('c');
+asks: pot was (id 0.10000000149011612, note there, seen), here (id 0.10000000149011612, note made, seen), there (id 0.10000000149011612, note there, seen 1) {seen}
+SELECT rowbranch.resolve('c', 'mine');
+1
+SELECT rowbranch.merge_from('c');
+1
+TABLE pot ORDER BY id;
+0.10000000149011612|made|
+0.20000000298023224|there|1
+ROLLBACK;
+\echo == a merge compares no refusal with all the others
+== a merge compares no refusal with all the others
+BEGIN;
+CREATE FUNCTION most_rows_of_a_step(statement text) RETURNS bigint LANGUAGE c AS 'rowbranch_test', 'most_rows_of_a_step';
+INSERT INTO plant SELECT n, n, 'made' FROM generate_series(101, 500) AS n;
+SELECT rowbranch.create_branch('c');
+
+SET LOCAL rowbranch.branch = 'c';
+UPDATE plant SET height = 0 WHERE id > 100;
+SET LOCAL rowbranch.branch = 'main';
+SELECT resolved('c', 'plant', 'mine', VARIADIC ARRAY(SELECT generate_series(101, 500)));
+mine400
+SELECT most_rows_of_a_step('SELECT rowbranch.merge_from(''c'')') <= 40000 AS no_step_compares_each_with_all;
+t
+ROLLBACK;
+\echo == a changed table keeps refusals and still asks about the rows changed again
+== a changed table keeps refusals and still asks about the rows changed again
+BEGIN;
+SET LOCAL rowbranch.branch = 'b';
+UPDATE plant SET height = 0 WHERE id IN (1, 2);
+DELETE FROM plant WHERE id IN (3, 4);
+SET LOCAL rowbranch.branch = 'main';
+SELECT resolved('b', 'plant', 'mine', 1, 2, 3, 4);
+mine4
+UPDATE plant SET height = 0 WHERE id IN (5, 6);
+SET LOCAL rowbranch.branch = 'b';
+SELECT resolved('main', 'plant', 'mine', 5, 6);
+mine2
+UPDATE plant SET note = 'again' WHERE id = 2;
+INSERT INTO plant VALUES (4, 4, 'again');
+SET LOCAL rowbranch.branch = 'main';
+UPDATE plant SET note = 'again' WHERE id = 6;
+ALTER TABLE plant RENAME id TO "%s";
+SELECT shown('b');
+decided: plant was (%s 1, height 1, note made, seen 0), here (%s 1, height 1, note made, seen 0), there (%s 1, height 0, note made, seen 0) {height}
+asks: plant was (%s 2, height 2, note made, seen 0), here (%s 2, height 2, note made, seen 0), there (%s 2, height 0, note again, seen 0) {height,note}
+decided: plant was (%s 3, height 3, note made, seen 0), here (%s 3, height 3, note made, seen 0), there (no row) 
+asks: plant was (%s 4, height 4, note made, seen 0), here (%s 4, height 4, note made, seen 0), there (%s 4, height 4, note again, seen 0) {note}
+ALTER TABLE plant DROP COLUMN seen;
+ALTER TABLE plant ALTER "%s" TYPE bigint, ALTER height TYPE numeric USING height + 0.5;
+SELECT shown('b');
+decided: plant was (%s 1, height 1.5, note made), here (%s 1, height 1.5, note made), there (%s 1, height 0.5, note made) {height}
+asks: plant was (%s 2, height 2.5, note made), here (%s 2, height 2.5, note made), there (%s 2, height 0.5, note again) {height,note}
+decided: plant was (%s 3, height 3.5, note made), here (%s 3, height 3.5, note made), there (no row) 
+asks: plant was (%s 4, height 4.5, note made), here (%s 4, height 4.5, note made), there (%s 4, height 4.5, note again) {note}
+SET LOCAL rowbranch.branch = 'b';
+SELECT shown('main');
+decided: plant was (%s 5, height 5.5, note made), here (%s 5, height 5.5, note made), there (%s 5, height 0.5, note made) {height}
+asks: plant was (%s 6, height 6.5, note made), here (%s 6, height 6.5, note made), there (%s 6, height 0.5, note again) {height,note}
+SET LOCAL rowbranch.branch = 'main';
+CREATE FUNCTION write_beside() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE nursery.plant SET note = 'beside' WHERE "%s" = 9; END $$;
+CREATE EVENT TRIGGER regress_rb_beside ON ddl_command_end WHEN TAG IN ('ALTER TABLE') EXECUTE FUNCTION write_beside();
+ALTER TABLE plant ALTER height TYPE integer;
+DROP EVENT TRIGGER regress_rb_beside;
+SELECT shown('b');
+asks: plant was (%s 1, height 2, note made), here (%s 1, height 2, note made), there (%s 1, height 1, note made) {height}
+asks: plant was (%s 2, height 3, note made), here (%s 2, height 3, note made), there (%s 2, height 1, note again) {height,note}
+asks: plant was (%s 3, height 4, note made), here (%s 3, height 4, note made), there (no row) 
+asks: plant was (%s 4, height 5, note made), here (%s 4, height 5, note made), there (%s 4, height 5, note again) {note}
+CREATE TABLE pot (id real PRIMARY KEY, note text);
+INSERT INTO pot VALUES (0.1, 'made'), (0.2, 'made');
+SELECT rowbranch.enable('pot');
+
+SELECT rowbranch.create_branch('c');
+
+UPDATE pot SET note = 'there';
+SET LOCAL rowbranch.branch = 'c';
+SELECT rowbranch.resolve('main', 'pot', format('{"id": %s}', id)::jsonb, 'mine') FROM unnest('{0.1,0.2}'::numeric[]) AS id;
+
+
+SET LOCAL rowbranch.branch = 'main';
+UPDATE pot SET note = 'again' WHERE id = 0.2::real;
+ALTER TABLE pot ALTER id TYPE double precision;
+SET LOCAL rowbranch.branch = 'c';
+SELECT shown('main');
+decided: pot was (id 0.10000000149011612, note made), here (id 0.10000000149011612, note made), there (id 0.10000000149011612, note there) {note}
+asks: pot was (id 0.20000000298023224, note made), here (id 0.20000000298023224, note made), there (id 0.20000000298023224, note again) {note}
+ROLLBACK;
+\echo a row that the other side had set back when the table changed
+a row that the other side had set back when the table changed
+BEGIN;
+SET LOCAL rowbranch.branch = 'b';
+UPDATE plant SET height = 0 WHERE id = 1;
+DELETE FROM plant WHERE id = 3;
+SET LOCAL rowbranch.branch = 'main';
+SELECT resolved('b', 'plant', 'mine', 1, 3);
+mine2
+SET LOCAL rowbranch.branch = 'b';
+UPDATE plant SET height = 1 WHERE id = 1;
+INSERT INTO plant VALUES (3, 3, 'made');
+SET LOCAL rowbranch.branch = 'main';
+ALTER TABLE plant ALTER height TYPE bigint;
+SELECT shown('b');
+SET LOCAL rowbranch.branch = 'b';
+UPDATE plant SET height = -1 WHERE id IN (1, 3);
+SET LOCAL rowbranch.branch = 'main';
+SELECT shown('b');
+asks: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height -1, id 1, note made, seen 0) {height}
+asks: plant was (height 3, id 3, note made, seen 0), here (height 3, id 3, note made, seen 0), there (height -1, id 3, note made, seen 0) {height}
+ROLLBACK;
+\echo == foreign keys
+== foreign keys
+CREATE TABLE bed (id integer PRIMARY KEY, number integer UNIQUE, note text);
+CREATE TABLE label (id integer PRIMARY KEY, number integer REFERENCES bed (number) ON UPDATE CASCADE ON DELETE CASCADE, note text);
+INSERT INTO bed SELECT n, n, 'made' FROM generate_series(1, 4) AS n;
+INSERT INTO label SELECT n, n, 'made' FROM generate_series(1, 4) AS n;
+SELECT count(rowbranch.enable(name)) FROM unnest('{bed,label}'::regclass[]) AS name;
+2
+CREATE OR REPLACE PROCEDURE plant_changes(giver text, taker text) LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', giver, true);
+    INSERT INTO bed VALUES (7, 7, 'there');
+    INSERT INTO label VALUES (7, 7, 'there');
+    UPDATE bed SET number = 20, note = 'there' WHERE id = 2;
+    DELETE FROM label WHERE id = 4;
+    UPDATE bed SET number = 40 WHERE id = 4;
+    DELETE FROM bed WHERE id = 1;
+    PERFORM set_config('rowbranch.branch', taker, true);
+END
+$$;
+CREATE OR REPLACE FUNCTION rows_here() RETURNS text LANGUAGE sql AS $$
+    SELECT concat('beds ', (SELECT string_agg(concat_ws(' ', id, number, note), ', ' ORDER BY id) FROM bed), '; labels ', (SELECT string_agg(concat_ws(' ', id, number, note), ', ' ORDER BY id) FROM label))
+$$;
+\echo a row that references a refused one
+a row that references a refused one
+SELECT in_both_ways('resolved(THERE, ''bed'', ''mine'', 7)', 'rowbranch.merge_from(THERE)', 'resolved(THERE, ''label'', ''mine'', 7)', 'rowbranch.merge_from(THERE)');
+-- from b
+mine1
+23503 insert or update on table "label" violates foreign key constraint "label_number_fkey" / On "main", 1 row(s) of "label" would reference a row of "bed" that is not there:
+{"id": 7}: (number)=(7) / On "main" that row of "bed" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "b", delete the rows of "label" that reference it or let them reference another row, and merge again.
+mine1
+6
+beds 2 20 there, 3 3 made, 4 40 made; labels 2 20 made, 3 3 made
+-- from main
+mine1
+23503 insert or update on table "label" violates foreign key constraint "label_number_fkey" / On "b", 1 row(s) of "label" would reference a row of "bed" that is not there:
+{"id": 7}: (number)=(7) / Branch "b" deleted that row of "bed", changed its key or decided to keep it out. Insert a row with that key there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "main", delete the rows of "label" that reference it or let them reference another row, and merge again.
+mine1
+6
+beds 2 20 there, 3 3 made, 4 40 made; labels 2 20 made, 3 3 made
+\echo a refused row that references one the merge deletes
+a refused row that references one the merge deletes
+SELECT in_both_ways('resolved(THERE, ''label'', ''mine'', 1)', 'rowbranch.merge_from(THERE)', 'resolved(THERE, ''bed'', ''mine'', 1)', 'rowbranch.merge_from(THERE)');
+-- from b
+mine1
+23503 update or delete on table "bed" violates foreign key constraint "label_number_fkey" on table "label" / On "main", 1 row(s) of "label" reference a row of "bed" that "b" deleted or whose key it changed:
+{"id": 1}: (number)=(1) / Branch "b" deleted that row of "bed" or changed its key. In a session on "main", delete the rows of "label" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+mine1
+6
+beds 1 1 made, 2 20 there, 3 3 made, 4 40 made, 7 7 there; labels 1 1 made, 2 20 made, 3 3 made, 7 7 there
+-- from main
+mine1
+23503 insert or update on table "label" violates foreign key constraint "label_number_fkey" / On "b", 1 row(s) of "label" would reference a row of "bed" that is not there:
+{"id": 1}: (number)=(1) / In a session on "b", delete those rows of "label" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+mine1
+6
+beds 1 1 made, 2 20 there, 3 3 made, 4 40 made, 7 7 there; labels 1 1 made, 2 20 made, 3 3 made, 7 7 there
+\echo a refused row that the key would change with the one it references
+a refused row that the key would change with the one it references
+SELECT in_both_ways('resolved(THERE, ''label'', ''mine'', 2)', 'rowbranch.merge_from(THERE)', 'resolved(THERE, ''bed'', ''mine'', 2)', 'rowbranch.merge_from(THERE)');
+-- from b
+mine1
+23503 update or delete on table "bed" violates foreign key constraint "label_number_fkey" on table "label" / A row of "bed" would get another key, and the foreign key would change rows of "label" with it that a decision on "main" keeps as they are. / Refuse that row of "bed" too, if it is in no conflict, or take the decisions about those rows of "label" back with rowbranch.resolve() and 'undecided'.
+mine1
+6
+beds 2 2 made, 3 3 made, 4 40 made, 7 7 there; labels 2 2 made, 3 3 made, 7 7 there
+-- from main
+mine1
+23503 insert or update on table "label" violates foreign key constraint "label_number_fkey" / On "b", 1 row(s) of "label" would reference a row of "bed" that is not there:
+{"id": 2}: (number)=(2) / In a session on "b", delete those rows of "label" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+mine1
+6
+beds 2 2 made, 3 3 made, 4 40 made, 7 7 there; labels 2 2 made, 3 3 made, 7 7 there
+SELECT in_both_ways('resolved(THERE, ''label'', ''mine'', 4)', 'rowbranch.merge_from(THERE)', 'resolved(THERE, ''bed'', ''mine'', 4)', 'rowbranch.merge_from(THERE)');
+-- from b
+mine1
+23503 update or delete on table "bed" violates foreign key constraint "label_number_fkey" on table "label" / A row of "bed" would get another key, and the foreign key would change rows of "label" with it that a decision on "main" keeps as they are. / Refuse that row of "bed" too, if it is in no conflict, or take the decisions about those rows of "label" back with rowbranch.resolve() and 'undecided'.
+mine1
+6
+beds 2 20 there, 3 3 made, 4 4 made, 7 7 there; labels 2 20 made, 3 3 made, 4 4 made, 7 7 there
+-- from main
+mine1
+23503 insert or update on table "label" violates foreign key constraint "label_number_fkey" / On "b", 1 row(s) of "label" would reference a row of "bed" that is not there:
+{"id": 4}: (number)=(4) / In a session on "b", delete those rows of "label" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+mine1
+6
+beds 2 20 there, 3 3 made, 4 4 made, 7 7 there; labels 2 20 made, 3 3 made, 4 4 made, 7 7 there
+SELECT in_both_ways('resolved(THERE, ''label'', ''mine'', 2)', 'changed(''UPDATE bed SET number = 200 WHERE id = 2'')', 'resolved(THERE, ''bed'', ''theirs'', 2)', 'changed(''UPDATE label SET number = 3 WHERE id = 2'')', 'resolved(THERE, ''bed'', ''theirs'', 2)');
+-- from b
+mine1
+UPDATE bed SET number = 200 WHERE id = 2
+23503 update or delete on table "bed" violates foreign key constraint "label_number_fkey" on table "label" / A row of "bed" would get another key, and the foreign key would change rows of "label" with it that a decision on "main" keeps as they are. / Refuse that row of "bed" too, if it is in no conflict, or take the decisions about those rows of "label" back with rowbranch.resolve() and 'undecided'.
+UPDATE label SET number = 3 WHERE id = 2
+theirs1
+beds 1 1 made, 2 20 made, 3 3 made, 4 4 made; labels 1 1 made, 2 3 made, 3 3 made, 4 4 made
+-- from main
+mine1
+UPDATE bed SET number = 200 WHERE id = 2
+23503 update or delete on table "bed" violates foreign key constraint "label_number_fkey" on table "label" / A row of "bed" would get another key, and the foreign key would change rows of "label" with it that a decision on "b" keeps as they are. / Refuse that row of "bed" too, if it is in no conflict, or take the decisions about those rows of "label" back with rowbranch.resolve() and 'undecided'.
+UPDATE label SET number = 3 WHERE id = 2
+theirs1
+beds 1 1 made, 2 20 made, 3 3 made, 4 4 made; labels 1 1 made, 2 3 made, 3 3 made, 4 4 made
+\echo a refused row of which another decision keeps the reference
+a refused row of which another decision keeps the reference
+BEGIN;
+ALTER TABLE label DROP CONSTRAINT label_number_fkey, ADD FOREIGN KEY (number) REFERENCES bed (number) ON DELETE SET NULL;
+CREATE OR REPLACE PROCEDURE plant_changes(giver text, taker text) LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', giver, true);
+    DELETE FROM bed WHERE id = 1;
+    UPDATE label SET note = 'there' WHERE id = 1;
+    PERFORM set_config('rowbranch.branch', taker, true);
+END
+$$;
+SELECT in_both_ways('resolved(THERE, ''label'', ''mine'', 1)', 'changed(''UPDATE bed SET note = ''''here'''' WHERE id = 1'')', 'resolved(THERE, ''bed'', ''mine'', 1)', 'rowbranch.merge_from(THERE)');
+-- from b
+mine1
+UPDATE bed SET note = 'here' WHERE id = 1
+mine1
+0
+beds 1 1 here, 2 2 made, 3 3 made, 4 4 made; labels 1 1 made, 2 2 made, 3 3 made, 4 4 made
+-- from main
+mine1
+UPDATE bed SET note = 'here' WHERE id = 1
+mine1
+0
+beds 1 1 here, 2 2 made, 3 3 made, 4 4 made; labels 1 1 made, 2 2 made, 3 3 made, 4 4 made
+ROLLBACK;
+\echo == a role that sees some of the rows and writes some of the tables
+== a role that sees some of the rows and writes some of the tables
+CREATE ROLE regress_rb_gardener;
+GRANT USAGE ON SCHEMA nursery, rowbranch TO regress_rb_gardener;
+GRANT SELECT, INSERT, UPDATE, DELETE ON plant TO regress_rb_gardener;
+GRANT SELECT ON bed TO regress_rb_gardener;
+SELECT rows_after('changed(''SET LOCAL ROLE regress_rb_gardener'')', 'count(*) FROM rowbranch.decided_from(''b'')');
+SET LOCAL ROLE regress_rb_gardener
+42501 permission denied for function decided_from
+42501 permission denied for table label
+GRANT EXECUTE ON FUNCTION rowbranch.conflicts_from(text), rowbranch.decided_from(text), rowbranch.merge_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve(text, text) TO regress_rb_gardener;
+CREATE POLICY seen ON plant USING (id < 5);
+ALTER TABLE plant ENABLE ROW LEVEL SECURITY;
+CREATE OR REPLACE PROCEDURE plant_changes(giver text, taker text) LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM set_config('rowbranch.branch', giver, true);
+    UPDATE plant SET note = 'there' WHERE id IN (1, 2, 8);
+    UPDATE bed SET note = 'there' WHERE id = 1;
+    PERFORM set_config('rowbranch.branch', taker, true);
+END
+$$;
+CREATE OR REPLACE FUNCTION rows_here() RETURNS text LANGUAGE sql AS $$
+    SELECT string_agg(concat_ws(' ', id, height, note), ', ' ORDER BY id) FROM plant
+$$;
+SELECT in_both_ways('changed(''SET LOCAL ROLE regress_rb_gardener'')', 'resolved(THERE, ''plant'', ''mine'', 1)', 'resolved(THERE, ''plant'', ''mine'', 8)', 'resolved(THERE, ''bed'', ''mine'', 1)', 'shown(THERE)', 'resolved(THERE, ''plant'', ''undecided'', 1)', 'shown(THERE)');
+-- from b
+SET LOCAL ROLE regress_rb_gardener
+mine1
+RB400 row {"id": 8} of table nursery.plant is not in conflict between "main" and "b"
+42501 permission denied for table bed
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 1, id 1, note there, seen 0) {note}
+undecided1
+1 1 made, 2 2 made, 3 3 made, 4 4 made
+-- from main
+SET LOCAL ROLE regress_rb_gardener
+mine1
+RB400 row {"id": 8} of table nursery.plant is not in conflict between "b" and "main"
+42501 permission denied for table bed
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 1, id 1, note there, seen 0) {note}
+undecided1
+1 1 made, 2 2 made, 3 3 made, 4 4 made
+\echo refused by another role, where the role does not see it
+refused by another role, where the role does not see it
+SELECT in_both_ways('resolved(THERE, ''plant'', ''mine'', 1, 8)', 'resolved(THERE, ''bed'', ''mine'', 1)', 'changed(''SET LOCAL ROLE regress_rb_gardener'')', 'shown(THERE)', 'rowbranch.resolve(THERE, ''mine'')', 'resolved(THERE, ''plant'', ''undecided'', 8)', 'rowbranch.merge_from(THERE)',
+                    'changed(''RESET ROLE'')', 'rowbranch.merge_from(THERE)');
+-- from b
+mine2
+mine1
+SET LOCAL ROLE regress_rb_gardener
+decided: bed was (id 1, note made, number 1), here (id 1, note made, number 1), there (id 1, note there, number 1) {note}
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 1, id 1, note there, seen 0) {note}
+0
+RB400 row {"id": 8} of table nursery.plant is not in conflict between "main" and "b"
+1
+RESET ROLE
+0
+1 1 made, 2 2 there, 3 3 made, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 made
+-- from main
+mine2
+mine1
+SET LOCAL ROLE regress_rb_gardener
+decided: bed was (id 1, note made, number 1), here (id 1, note made, number 1), there (id 1, note there, number 1) {note}
+decided: plant was (height 1, id 1, note made, seen 0), here (height 1, id 1, note made, seen 0), there (height 1, id 1, note there, seen 0) {note}
+0
+RB400 row {"id": 8} of table nursery.plant is not in conflict between "b" and "main"
+1
+RESET ROLE
+0
+1 1 made, 2 2 there, 3 3 made, 4 4 made, 5 5 made, 6 6 made, 7 7 made, 8 8 made, 9 9 made
+\echo and changed again
+and changed again
+SELECT told FROM both_ways() CROSS JOIN LATERAL after_the_changes(giver, taker, 'resolved(THERE, ''plant'', ''mine'', 8)', 'on ' || giver, 'changed(''UPDATE plant SET seen = 1 WHERE id = 8'')',
+    'on ' || taker, 'changed(''SET LOCAL ROLE regress_rb_gardener'')', 'shown(THERE)', 'rowbranch.merge_from(THERE)') AS told;
+-- from b
+mine1
+UPDATE plant SET seen = 1 WHERE id = 8
+SET LOCAL ROLE regress_rb_gardener
+RB409 "b" changed rows again that "main" had refused / Rows of table "plant" are to be decided again. / rowbranch.conflicts_from('b') lists those that this role may see in a session on "main". Row-level security hides others from it: a role that sees them has to decide them and merge.
+1 1 made, 2 2 made, 3 3 made, 4 4 made
+-- from main
+mine1
+UPDATE plant SET seen = 1 WHERE id = 8
+SET LOCAL ROLE regress_rb_gardener
+RB409 "main" changed rows again that "b" had refused / Rows of table "plant" are to be decided again. / rowbranch.conflicts_from('main') lists those that this role may see in a session on "b". Row-level security hides others from it: a role that sees them has to decide them and merge.
+1 1 made, 2 2 made, 3 3 made, 4 4 made
+DROP OWNED BY regress_rb_gardener;
+DROP ROLE regress_rb_gardener;
+\echo == what is left when the merge is done
+== what is left when the merge is done
+SELECT rowbranch.drop_branch('b'), count(*) FROM rowbranch.decisions;
+|0
+RESET search_path;
+SET client_min_messages = warning;
+DROP SCHEMA nursery CASCADE;

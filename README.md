@@ -281,7 +281,8 @@ All functions are in schema `rowbranch`.
 | `conflicts(branch text)` | `TABLE (tbl regclass, pk jsonb, base_row jsonb, branch_row jsonb, parent_row jsonb, columns text[])` | The rows that both sides of that merge changed differently |
 | `merge_from(branch text)` | `bigint` | Takes the changes of `branch` into the session's branch |
 | `conflicts_from(branch text)` | `TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[])` | The rows in conflict between the session's branch and `branch` |
-| `resolve(branch text, tbl regclass, pk jsonb, keep text)` | `void` | Decides one of them: `'mine'`, `'theirs'` or `'undecided'`. See [Deciding conflicts](docs/merging.md#deciding-conflicts) |
+| `decided_from(branch text)` | the same | The rows that `'mine'` keeps out of the next merge |
+| `resolve(branch text, tbl regclass, pk jsonb, keep text)` | `void` | Decides a row in conflict: `'mine'`, `'theirs'` or `'undecided'`. `'mine'` also refuses a row that `branch` alone changed. See [Deciding conflicts](docs/merging.md#deciding-conflicts) and [Refusing a change](docs/merging.md#refusing-a-change) |
 | `resolve(branch text, tbl regclass, pk jsonb, keep text, session_row jsonb, branch_row jsonb)` | `void` | The same, if the two rows are still those that `conflicts_from` listed |
 | `resolve(branch text, keep text)` | `bigint` | Decides every row that `conflicts_from` still lists. See [Deciding all of them at once](docs/merging.md#deciding-all-of-them-at-once) |
 | `set_merge_rule(tbl regclass, column_name name, rule text)` | `void` | `'mine'` takes a column out of conflicts; NULL takes that back. See [Columns that never clash](docs/merging.md#columns-that-never-clash) |
@@ -300,7 +301,7 @@ All functions are in schema `rowbranch`.
 |---|---|
 | `RB400` | The call is not allowed in the current state or for these arguments, such as `enable` of a table without a primary key |
 | `RB404` | There is no branch or tag of that name |
-| `RB409` | The merge stopped because both sides changed the same rows differently. It changed nothing |
+| `RB409` | The merge stopped because both sides changed the same rows differently, or one changed a row again that the other had refused. It changed nothing |
 | `RB412` | `resolve` was given rows that are not the ones in conflict now. It changed nothing |
 
 ## Running the tests

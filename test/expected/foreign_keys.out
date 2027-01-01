@@ -514,9 +514,9 @@ HINT:  In a session on "taking_1", delete those rows of "taken_child" or let the
 SET rowbranch.branch = 'taking_2';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "taken_child" violates foreign key constraint "taken_child_a_b_fkey"
-DETAIL:  On "taking_2", 1 row(s) of "taken_child" reference a row of "taken_parent" that "taking_2" deleted or whose key it changed:
+DETAIL:  On "taking_2", 1 row(s) of "taken_child" would reference a row of "taken_parent" that is not there:
 {"id": 11}: (a, b)=(5, 1)
-HINT:  Branch "taking_2" deleted that row of "taken_parent" or changed its key. Insert a row with that key there, or, in a session on "main", delete the rows of "taken_child" that reference it or let them reference another row, and merge again.
+HINT:  Branch "taking_2" deleted that row of "taken_parent", changed its key or decided to keep it out. Insert a row with that key there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "main", delete the rows of "taken_child" that reference it or let them reference another row, and merge again.
 \set VERBOSITY terse
 SET rowbranch.branch = 'taking_4';
 SELECT rowbranch.merge_from('main');
@@ -3675,9 +3675,9 @@ INSERT INTO sent VALUES (1, 1), (2, 2);
 SET rowbranch.branch = 'unsold';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "sent" violates foreign key constraint "sent_sold_id_fkey"
-DETAIL:  On "unsold", 1 row(s) of "sent" reference a row of "sold" that "unsold" deleted or whose key it changed:
+DETAIL:  On "unsold", 1 row(s) of "sent" would reference a row of "sold" that is not there:
 {"id": 2}: (sold_id)=(2)
-HINT:  Branch "unsold" deleted that row of "sold" or changed its key. Insert a row with that key there, or, in a session on "main", delete the rows of "sent" that reference it or let them reference another row, and merge again.
+HINT:  Branch "unsold" deleted that row of "sold", changed its key or decided to keep it out. Insert a row with that key there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "main", delete the rows of "sent" that reference it or let them reference another row, and merge again.
 BEGIN;
 INSERT INTO sold VALUES (2);
 SELECT rowbranch.merge_from('main');
@@ -3757,8 +3757,8 @@ DETAIL:  On "main", 12 row(s) of "bought" would reference a row of "buyers" that
 and 2 more
 On "main", 1 row(s) of "parcels" would reference a row of "bought" that is not there:
 {"id": 1}: (bought)=(50)
-HINT:  On "main" that row of "buyers" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "shop", delete the rows of "bought" that reference it or let them reference another row, and merge again.
-On "main" that row of "bought" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "shop", delete the rows of "parcels" that reference it or let them reference another row, and merge again.
+HINT:  On "main" that row of "buyers" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "shop", delete the rows of "bought" that reference it or let them reference another row, and merge again.
+On "main" that row of "bought" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "shop", delete the rows of "parcels" that reference it or let them reference another row, and merge again.
 SET rowbranch.branch = 'shop';
 SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "bought" violates foreign key constraint "bought_buyer_fkey"
@@ -3844,11 +3844,11 @@ SELECT rowbranch.merge_from('main');
 ERROR:  insert or update on table "loans" violates foreign key constraint "loans_lender_fkey"
 DETAIL:  On "desk", 1 row(s) of "loans" would reference a row of "lenders" that is not there:
 {"id": 10}: (lender)=(3)
-On "desk", 2 row(s) of "loans" reference a row of "lenders" that "desk" deleted or whose key it changed:
+On "desk", 2 row(s) of "loans" would reference a row of "lenders" that is not there:
 {"id": 8}: (lender)=(1)
 {"id": 9}: (lender)=(1)
 HINT:  In a session on "desk", delete those rows of "loans" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
-Branch "desk" deleted that row of "lenders" or changed its key. Insert a row with that key there, or, in a session on "main", delete the rows of "loans" that reference it or let them reference another row, and merge again.
+Branch "desk" deleted that row of "lenders", changed its key or decided to keep it out. Insert a row with that key there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "main", delete the rows of "loans" that reference it or let them reference another row, and merge again.
 RESET rowbranch.branch;
 BEGIN;
 UPDATE loans SET lender = 1;
@@ -3860,7 +3860,7 @@ DETAIL:  On "main", 2 row(s) of "loans" reference a row of "lenders" that "desk"
 On "main", 1 row(s) of "loans" would reference a row of "lenders" that is not there:
 {"id": 10}: (lender)=(3)
 HINT:  Branch "desk" deleted that row of "lenders" or changed its key. In a session on "main", delete the rows of "loans" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
-On "main" that row of "lenders" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "desk", delete the rows of "loans" that reference it or let them reference another row, and merge again.
+On "main" that row of "lenders" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "desk", delete the rows of "loans" that reference it or let them reference another row, and merge again.
 ROLLBACK;
 SET rowbranch.branch = 'desk';
 DELETE FROM loans WHERE id = 10;

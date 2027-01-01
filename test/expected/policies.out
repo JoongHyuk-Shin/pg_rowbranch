@@ -3,7 +3,7 @@ CREATE ROLE regress_rb_ann;
 CREATE ROLE regress_rb_keeper;
 CREATE ROLE regress_rb_auditor BYPASSRLS;
 GRANT USAGE ON SCHEMA rowbranch TO regress_rb_ann, regress_rb_keeper, regress_rb_auditor;
-GRANT EXECUTE ON FUNCTION rowbranch.drop_branch(text), rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.merge(text), rowbranch.conflicts_from(text),
+GRANT EXECUTE ON FUNCTION rowbranch.drop_branch(text), rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.merge(text), rowbranch.conflicts_from(text), rowbranch.decided_from(text),
     rowbranch.merge_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.history(regclass, jsonb) TO regress_rb_ann, regress_rb_keeper, regress_rb_auditor;
 CREATE FUNCTION tried(change_of_the_branch text, change_of_main text, session text, call text, shown text DEFAULT NULL, asking name DEFAULT 'regress_rb_ann') RETURNS text
 LANGUAGE plpgsql AS $$
@@ -1479,7 +1479,10 @@ CREATE TEMP TABLE calls_on_codes (nth, change_of_main, session, call) AS VALUES
     (5, NULL, 'main', 'SELECT rowbranch.merge(''t'')'),
     (6, 'UPDATE %s SET who = ''main'' WHERE who = ''boss''', 't', 'SELECT rowbranch.merge_from(''main'')'),
     (7, 'UPDATE %s SET note = ''main'' WHERE who = ''ann''', 'main', 'SELECT ''decided'' FROM rowbranch.resolve(''t'', ''%s'', ''{"id": {"letter": "a"}}'', ''mine'')'),
-    (8, NULL, 'main', 'SELECT ''dropped'' FROM rowbranch.drop_branch(''t'')');
+    (8, NULL, 'main', 'SELECT ''dropped'' FROM rowbranch.drop_branch(''t'')'),
+    (9, 'SELECT rowbranch.resolve(''t'', ''%s'', ''{"id": {"letter": "a"}}'', ''mine'')', 'main', 'SELECT columns FROM rowbranch.decided_from(''t'')'),
+    (10, 'SELECT rowbranch.resolve(''t'', ''%s'', ''{"id": {"letter": "a"}}'', ''mine'')', 'main', 'SELECT ''merged'' FROM rowbranch.merge(''t'')'),
+    (11, 'UPDATE %1$s SET note = ''main'' WHERE who = ''boss''; SET LOCAL rowbranch.branch = ''t''; SELECT rowbranch.resolve(''main'', ''%1$s'', ''{"id": {"letter": "b"}}'', ''mine'')', 't', 'SELECT ''merged'' FROM rowbranch.merge_from(''main'')');
 SELECT format(call, tbl) AS call, asking, split_part(tried(format('UPDATE %s SET note = ''branch'' WHERE who = ''ann''', tbl), format(change_of_main, tbl), session, format(call, tbl), NULL, asking), ' / ', 1) AS answer
   FROM calls_on_codes CROSS JOIN (VALUES (1, 'coded_open', 'regress_rb_ann'), (2, 'coded_under_a_policy', 'regress_rb_ann'), (3, 'coded_under_a_policy', 'regress_rb_auditor'), (4, 'coded_under_a_policy', 'none')) AS roles(place, tbl, asking)
  ORDER BY nth, place;
@@ -1517,7 +1520,19 @@ SELECT format(call, tbl) AS call, asking, split_part(tried(format('UPDATE %s SET
  SELECT 'dropped' FROM rowbranch.drop_branch('t')                                                        | regress_rb_ann     | 0A000 the key of table "coded_under_a_policy" cannot be compared for this role
  SELECT 'dropped' FROM rowbranch.drop_branch('t')                                                        | regress_rb_auditor | dropped
  SELECT 'dropped' FROM rowbranch.drop_branch('t')                                                        | none               | dropped
-(32 rows)
+ SELECT columns FROM rowbranch.decided_from('t')                                                         | regress_rb_ann     | {note}
+ SELECT columns FROM rowbranch.decided_from('t')                                                         | regress_rb_ann     | 0A000 the key of table "coded_under_a_policy" cannot be compared for this role
+ SELECT columns FROM rowbranch.decided_from('t')                                                         | regress_rb_auditor | {note}
+ SELECT columns FROM rowbranch.decided_from('t')                                                         | none               | {note}
+ SELECT 'merged' FROM rowbranch.merge('t')                                                               | regress_rb_ann     | merged
+ SELECT 'merged' FROM rowbranch.merge('t')                                                               | regress_rb_ann     | 0A000 the key of table "coded_under_a_policy" cannot be compared for this role
+ SELECT 'merged' FROM rowbranch.merge('t')                                                               | regress_rb_auditor | merged
+ SELECT 'merged' FROM rowbranch.merge('t')                                                               | none               | merged
+ SELECT 'merged' FROM rowbranch.merge_from('main')                                                       | regress_rb_ann     | merged
+ SELECT 'merged' FROM rowbranch.merge_from('main')                                                       | regress_rb_ann     | 0A000 the key of table "coded_under_a_policy" cannot be compared for this role
+ SELECT 'merged' FROM rowbranch.merge_from('main')                                                       | regress_rb_auditor | merged
+ SELECT 'merged' FROM rowbranch.merge_from('main')                                                       | none               | merged
+(44 rows)
 
 SELECT call, lacked, split_part(tried('UPDATE coded_open SET note = ''branch'' WHERE who = ''ann''; REVOKE ' || lacked || ' ON coded_open FROM regress_rb_ann', format(change_of_main, 'coded_open'), session, format(call, 'coded_open')), ' ', 1) AS answer
   FROM calls_on_codes CROSS JOIN (VALUES (1, 'SELECT'), (2, 'INSERT'), (3, 'UPDATE'), (4, 'DELETE')) AS rights(place, lacked) ORDER BY nth, place;
@@ -1555,7 +1570,19 @@ SELECT call, lacked, split_part(tried('UPDATE coded_open SET note = ''branch'' W
  SELECT 'dropped' FROM rowbranch.drop_branch('t')                                      | INSERT | 0A000
  SELECT 'dropped' FROM rowbranch.drop_branch('t')                                      | UPDATE | 0A000
  SELECT 'dropped' FROM rowbranch.drop_branch('t')                                      | DELETE | 0A000
-(32 rows)
+ SELECT columns FROM rowbranch.decided_from('t')                                       | SELECT | 0A000
+ SELECT columns FROM rowbranch.decided_from('t')                                       | INSERT | 0A000
+ SELECT columns FROM rowbranch.decided_from('t')                                       | UPDATE | 0A000
+ SELECT columns FROM rowbranch.decided_from('t')                                       | DELETE | 0A000
+ SELECT 'merged' FROM rowbranch.merge('t')                                             | SELECT | 0A000
+ SELECT 'merged' FROM rowbranch.merge('t')                                             | INSERT | 0A000
+ SELECT 'merged' FROM rowbranch.merge('t')                                             | UPDATE | 0A000
+ SELECT 'merged' FROM rowbranch.merge('t')                                             | DELETE | 0A000
+ SELECT 'merged' FROM rowbranch.merge_from('main')                                     | SELECT | 0A000
+ SELECT 'merged' FROM rowbranch.merge_from('main')                                     | INSERT | 0A000
+ SELECT 'merged' FROM rowbranch.merge_from('main')                                     | UPDATE | 0A000
+ SELECT 'merged' FROM rowbranch.merge_from('main')                                     | DELETE | 0A000
+(44 rows)
 
 \echo == the types it holds for: any function that compares or hashes the type or a type inside it
 == the types it holds for: any function that compares or hashes the type or a type inside it
@@ -1698,6 +1725,7 @@ CREATE TABLE tables_in_a_chain (chain, tables) AS VALUES
     ('set null', 'CREATE TABLE top (id integer PRIMARY KEY, note text); INSERT INTO top VALUES (1); CREATE TABLE midway (id integer PRIMARY KEY, top integer UNIQUE REFERENCES top ON DELETE SET NULL); INSERT INTO midway VALUES (1, 1);'
                  ' CREATE TABLE held (id code PRIMARY KEY, top integer REFERENCES midway (top) ON UPDATE CASCADE)'),
     ('a reference', 'CREATE TABLE top (place code PRIMARY KEY, note text); INSERT INTO top VALUES (ROW(''a'')); CREATE TABLE held (id integer PRIMARY KEY, place code REFERENCES top (place)); INSERT INTO held VALUES (1, ROW(''a''))'),
+    ('a reference that follows', 'CREATE TABLE top (id integer PRIMARY KEY, place code UNIQUE); INSERT INTO top VALUES (1, ROW(''a'')); CREATE TABLE held (id integer PRIMARY KEY, place code REFERENCES top (place) ON UPDATE CASCADE); INSERT INTO held VALUES (1, ROW(''a''))'),
     ('a trigger', 'CREATE TABLE top (id integer PRIMARY KEY, name text UNIQUE, note text); INSERT INTO top VALUES (1, ''one'');'
                   ' CREATE TRIGGER names BEFORE UPDATE ON top FOR EACH ROW EXECUTE FUNCTION names(); CREATE TABLE held (id code PRIMARY KEY, name text REFERENCES top (name) ON UPDATE CASCADE)'),
     ('a trigger of a row that follows', 'CREATE TABLE top (id integer PRIMARY KEY, name text UNIQUE); INSERT INTO top VALUES (1, ''one''); CREATE TABLE midway (id integer PRIMARY KEY, top text REFERENCES top (name) ON UPDATE CASCADE, name text UNIQUE);'
@@ -1714,9 +1742,10 @@ SELECT chain, branch AS change_of_the_branch, call, answers.*
                (9, 'a trigger', 'ALTER TABLE top DISABLE TRIGGER names; UPDATE top SET note = ''branch''', 'UPDATE top SET note = ''main''; ALTER TABLE top ENABLE TRIGGER names', 'resolve(''t'', ''top'', ''{"id": 1}'', ''theirs'')'),
                (10, 'a trigger of a row that follows', 'UPDATE top SET name = ''uno''', NULL, 'merge(''t'')'),
                (11, 'delete', 'DELETE FROM top WHERE id = 1', 'UPDATE top SET note = ''main''; INSERT INTO held VALUES (ROW(''i''), 1)', 'resolve(''t'', ''top'', ''{"id": 1}'', ''theirs'')'),
-               (12, 'a reference', 'DELETE FROM held; DELETE FROM top', 'UPDATE top SET note = ''main''', 'resolve(''t'', ''top'', ''{"place": {"letter": "a"}}'', ''theirs'')')) AS made(nth, chain, branch, main, call)
+               (12, 'a reference', 'DELETE FROM held; DELETE FROM top', 'UPDATE top SET note = ''main''', 'resolve(''t'', ''top'', ''{"place": {"letter": "a"}}'', ''theirs'')'),
+               (13, 'a reference that follows', 'UPDATE top SET place = ROW(''b'')', 'SELECT rowbranch.resolve(''t'', ''held'', ''{"id": 1}'', ''mine'')', 'merge(''t'')')) AS made(nth, chain, branch, main, call)
   JOIN tables_in_a_chain USING (chain)
- CROSS JOIN LATERAL reached(tables, CASE WHEN chain IN ('a reference', 'a trigger') THEN '{top,held}' ELSE '{top,midway,held}' END::text[], branch, main, 'main', format('SELECT ''done'' FROM rowbranch.%s', call)) AS answers
+ CROSS JOIN LATERAL reached(tables, CASE WHEN chain IN ('a reference', 'a reference that follows', 'a trigger') THEN '{top,held}' ELSE '{top,midway,held}' END::text[], branch, main, 'main', format('SELECT ''done'' FROM rowbranch.%s', call)) AS answers
  ORDER BY nth;
               chain              |                                            change_of_the_branch                                             |                            call                             |                              ann                               |                                                   auditor                                                   
 ---------------------------------+-------------------------------------------------------------------------------------------------------------+-------------------------------------------------------------+----------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------
@@ -1732,7 +1761,8 @@ SELECT chain, branch AS change_of_the_branch, call, answers.*
  a trigger of a row that follows | UPDATE top SET name = 'uno'                                                                                 | merge('t')                                                  | 0A000 the key of table "held" cannot be compared for this role | done
  delete                          | DELETE FROM top WHERE id = 1                                                                                | resolve('t', 'top', '{"id": 1}', 'theirs')                  | 0A000 the key of table "held" cannot be compared for this role | 23503 update or delete on table "midway" violates foreign key constraint "held_midway_fkey" on table "held"
  a reference                     | DELETE FROM held; DELETE FROM top                                                                           | resolve('t', 'top', '{"place": {"letter": "a"}}', 'theirs') | 42883 function is_agreed(text, text) does not exist            | done
-(12 rows)
+ a reference that follows        | UPDATE top SET place = ROW('b')                                                                             | merge('t')                                                  | 42883 function is_agreed(text, text) does not exist            | 23503 update or delete on table "top" violates foreign key constraint "held_place_fkey" on table "held"
+(13 rows)
 
 SELECT left(ann, 5) AS ann_about_a_row_not_in_conflict_beside_held
   FROM tables_in_a_chain CROSS JOIN LATERAL reached(tables, '{top,midway,held}', 'INSERT INTO held VALUES (ROW(''b''))', NULL, 'main', 'SELECT rowbranch.resolve(''t'', ''midway'', ''{"id": 1}'', ''mine'')') WHERE chain = 'delete';

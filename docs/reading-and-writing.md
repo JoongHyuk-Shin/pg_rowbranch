@@ -89,7 +89,7 @@ Where a row on the other side of a `merge` or `merge_from` references the old ke
 - `UPDATE` of a key column that sets a column from a subquery that locks rows of an enabled table (`0A000`)
 - `UPDATE ... RETURNING` of a key column that its caller stops after a number of rows while more rows remain, as the row count of `SPI_execute` does. PL/pgSQL's `RETURNING ... INTO` gets this error, and not `too_many_rows`, when three rows or more match
 - `UPDATE` of a key column with `RETURNING old.*` on a table of more than about 800 columns (`54011`): the row is carried once with its new values and once with the old. `RETURNING old`, the row as one value, works
-- A statement that reads or writes a table's rows on a branch, the session's or another, from inside an `UPDATE` of that table's key columns on a branch. Such a statement can be in a function in its `SET`, `WHERE` or `RETURNING`, and `merge`, `merge_from`, `resolve`, `diff`, `conflicts` and `conflicts_from` called there are such statements too. A function there that sets `rowbranch.branch` to `main` reads and writes the table on `main`, one that sets it to a tag reads the tag, and `history` runs
+- A statement that reads or writes a table's rows on a branch, the session's or another, from inside an `UPDATE` of that table's key columns on a branch. Such a statement can be in a function in its `SET`, `WHERE` or `RETURNING`, and `merge`, `merge_from`, `resolve`, `diff`, `conflicts`, `conflicts_from` and `decided_from` called there are such statements too. A function there that sets `rowbranch.branch` to `main` reads and writes the table on `main`, one that sets it to a tag reads the tag, and `history` runs
 
 ### Other sessions wait for a key update
 
@@ -155,7 +155,7 @@ On a branch these are refused too:
 
 ### After a TRUNCATE on main
 
-A statement whose snapshot is older than a `TRUNCATE` on `main` raises a serialization failure (`40001`) where it reads the table on a branch or a tag, or through `diff`, `conflicts`, `conflicts_from`, `resolve` or `history`. In a `REPEATABLE READ` or `SERIALIZABLE` transaction it does so also where it empties the table itself. Run again in a new transaction it succeeds.
+A statement whose snapshot is older than a `TRUNCATE` on `main` raises a serialization failure (`40001`) where it reads the table on a branch or a tag, or through `diff`, `conflicts`, `conflicts_from`, `decided_from`, `resolve` or `history`. In a `REPEATABLE READ` or `SERIALIZABLE` transaction it does so also where it empties the table itself. Run again in a new transaction it succeeds.
 
 A statement that empties the table on `main` in one function and reads it on a branch in another, under the snapshot it began with, is refused (`55000`).
 
@@ -285,7 +285,7 @@ Above `READ COMMITTED`, `drop_branch` raises `40001` where another session has w
 
 `merge` and `merge_from` run under `READ COMMITTED` only. Above it they raise `0A000`.
 
-Above `READ COMMITTED`, `diff`, `conflicts`, `conflicts_from`, `history` and `resolve` raise `40001` where another session has added, dropped or renamed a column of a table they read since the transaction took its snapshot. Under `READ COMMITTED` a call that finds a table altered by another session since its statement began answers as of a moment after that, where the rest of the statement goes on reading as of its start.
+Above `READ COMMITTED`, `diff`, `conflicts`, `conflicts_from`, `decided_from`, `history` and `resolve` raise `40001` where another session has added, dropped or renamed a column of a table they read since the transaction took its snapshot. Under `READ COMMITTED` a call that finds a table altered by another session since its statement began answers as of a moment after that, where the rest of the statement goes on reading as of its start.
 
 What an `ALTER TABLE` does to a transaction with an older snapshot is under [After a rewrite](schema-changes.md#after-a-rewrite).
 

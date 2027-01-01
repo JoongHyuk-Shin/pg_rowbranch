@@ -8,6 +8,7 @@ How to see what a branch changed, which rows are in conflict, how to decide them
 - [What counts as the same value](#what-counts-as-the-same-value)
 - [Listing conflicts](#listing-conflicts)
 - [Deciding conflicts](#deciding-conflicts)
+- [Refusing a change](#refusing-a-change)
 - [How long a decision holds](#how-long-a-decision-holds)
 - [Deciding with the rows as they were shown](#deciding-with-the-rows-as-they-were-shown)
 - [Columns that never clash](#columns-that-never-clash)
@@ -23,9 +24,9 @@ The [walkthrough](../README.md#walkthrough) shows the calls one after the other.
 
 `diff('b')` lists the rows that `b` changed against the branch it was made from, before and after.
 
-`diff`, `conflicts` and `conflicts_from` write the dates in the rows in the ISO style, those in ranges too, whatever `DateStyle` is.
+`diff`, `conflicts`, `conflicts_from` and `decided_from` write the dates in the rows in the ISO style, those in ranges too, whatever `DateStyle` is.
 
-A `VIRTUAL` column can fail to be computed for a row, such as `amount / share` where `share` is 0. `diff`, `conflicts`, `conflicts_from` and `history` show such a row without that column (one that is NULL is there, as `null`), and every other column and row as usual. `merge`, `merge_from` and `resolve` take such a row like any other.
+A `VIRTUAL` column can fail to be computed for a row, such as `amount / share` where `share` is 0. `diff`, `conflicts`, `conflicts_from`, `decided_from` and `history` show such a row without that column (one that is NULL is there, as `null`), and every other column and row as usual. `merge`, `merge_from` and `resolve` take such a row like any other.
 
 ## The two directions: merge and merge_from
 
@@ -80,6 +81,8 @@ Two values of type `regproc` or `regoper`, or that contain such ones, are compar
 
 `conflicts_from('b')` leaves out a row that `'mine'` has decided. `conflicts('b')` goes on listing it.
 
+`decided_from('b')` lists those rows instead, with the same columns: what the next merge between the two leaves out. A row that `'theirs'` has decided is in neither, as it is written already.
+
 Rows of a table that is not enabled are in no conflict. When a `DELETE` on `main` takes such rows along and the deleted row is written back or kept by a decision, it stands without them.
 
 ## Deciding conflicts
@@ -92,7 +95,7 @@ Rows of a table that is not enabled are in no conflict. When a `DELETE` on `main
 
 `'theirs'` writes nothing where the session's branch already has what both sides changed as `b` has it, such as a child deleted along with the row it references, and takes back a `'mine'` said of that row before.
 
-For a row that only one side changed, or none, the call raises `RB400`.
+A row that `b` alone changed is in no conflict. `'mine'` [refuses it](#refusing-a-change). For a row that `b` did not change, and with `'theirs'` or `'undecided'` for one that was not refused, the call raises `RB400`.
 
 `merge('b')` uses the decisions made on the branch that `b` was made from.
 
@@ -105,6 +108,84 @@ The role needs the rights to write the row of `b` for `'mine'` and `'theirs'`.
 Where one of the rows cannot be decided that way, the call raises the error that the call for that row would raise and decides none. Decide that row by itself first.
 
 A conflict that the policies hide from the role is neither decided nor counted, and the merge still raises `RB409` for it.
+
+## Refusing a change
+
+A merge takes every row that `b` changed, but for the rows that a review refused. Here a branch lowers three prices, and `main` changed one of them meanwhile:
+
+```sql
+CREATE TABLE books (id integer PRIMARY KEY, title text, price integer);
+INSERT INTO books VALUES (1, 'Moby-Dick', 10), (2, 'Emma', 12), (3, 'Dracula', 8);
+SELECT rowbranch.enable('books');
+SELECT rowbranch.create_branch('sale');
+SET rowbranch.branch = 'sale';
+UPDATE books SET price = price - 3;
+RESET rowbranch.branch;
+UPDATE books SET price = 9 WHERE title = 'Dracula';
+SELECT pk, old_row ->> 'price', new_row ->> 'price' FROM rowbranch.diff('sale') ORDER BY pk;
+SELECT pk, session_row ->> 'price', branch_row ->> 'price' FROM rowbranch.conflicts_from('sale');
+```
+
+```text
+{"id": 1}|10|7
+{"id": 2}|12|9
+{"id": 3}|8|5
+{"id": 3}|9|5
+```
+
+The first price is taken as it is, which needs no call. The second is refused, and the third, which is in conflict, is decided for the branch:
+
+```sql
+SELECT rowbranch.resolve('sale', 'books', '{"id": 2}', 'mine');
+SELECT rowbranch.resolve('sale', 'books', '{"id": 3}', 'theirs');
+SELECT pk, session_row ->> 'price', branch_row ->> 'price' FROM rowbranch.decided_from('sale');
+SELECT rowbranch.merge_from('sale');
+SELECT * FROM books ORDER BY id;
+```
+
+```text
+{"id": 2}|12|9
+1
+1|Moby-Dick|7
+2|Emma|12
+3|Dracula|5
+```
+
+`'mine'` refuses a row that `b` inserted, changed or deleted, all of it, and writes nothing on `b`. The session's branch keeps the row it has, or none. `'undecided'` and `'theirs'` both take the refusal back, and the next merge takes the row.
+
+`diff('b')` goes on listing a refused row until the merge, and `decided_from('b')` lists it as refused.
+
+### When a refused row changes again
+
+Once `b` changes the row again, whichever column it is, `conflicts_from` lists it and the merge raises `RB409`, although only one side changed it. Decide it again. `resolve('b', 'mine')` and `resolve('b', 'theirs')` decide such rows with the others that are left. `conflicts('b')` lists it too.
+
+`merge('b')` ends the refusal, as it ends every decision: `b` then has the row of the branch it was merged into.
+
+A `merge_from('b')` leaves the refusal in place. A session on `b` still reads the row as `b` left it, `diff`, `conflicts_from` and `decided_from` do not list it, and later calls of `merge_from('b')` leave it alone until `b` changes it, whichever column that is. Then it is listed and decided again as above. `'theirs'` takes what `b` changed since the last merge and ends the refusal.
+
+- The next `merge_from` on `b` gives `b` the row that the refusal kept, and lists no conflict. A row that `b` had inserted is deleted there
+- The refusal lasts through that call too, so the next change of the row on `b` is asked about
+
+A row that is refused and then changed by the session as well stays refused, also after another `'mine'` once it clashes.
+
+### Refusing a change of the branch it was made from
+
+A session on `b` can refuse a row that `main` changed in the same way, for its next `merge_from('main')`. After that call the row that `b` kept is a change of `b`: `diff('b')` lists it, and a later `merge('b')` undoes on `main` what was refused. A value is the old one again, a row that `main` inserted is deleted, and one that `main` deleted is back.
+
+Where `merge('b')` comes before that `merge_from`, the refusal ends without effect and `b` has the row of `main`.
+
+### Refused rows and foreign keys
+
+A refusal is about one row. The rows that reference it are merged unless they are refused too, and those a deletion took along on `b` are deleted although the deleted row stays. The call raises `23503`, or `23001` for a key with `RESTRICT`, and changes nothing
+
+- where a row it takes references an inserted row that was refused
+- where it deletes a row, or gives it another key, and a refused row still references the one of before
+
+The same goes for `resolve` with `'theirs'` where an `ON UPDATE` action would change a refused row. Refuse the other row too, or take the refusal back.
+
+### What the role needs to refuse a row
+
+The rights are those for deciding a conflict. A row that the role's policies hide is not found, so the call raises `RB400`. A row that another role refused stays out of a merge by a role that cannot see it, and is not in what `decided_from` shows that role.
 
 ## How long a decision holds
 
@@ -119,7 +200,9 @@ A decision holds in every session, whatever its `TimeZone`, `DateStyle`, `Interv
 - a decision on a table with a key column of type `money` is found only in sessions with the same `lc_monetary`
 - one with a key column that holds the name of an object, such as `regclass`, is found only in those with the same `search_path` and `quote_all_identifiers`
 
-A decision holds through a change of a generated column or of one with a rule, and through `ADD COLUMN`, `DROP COLUMN` and an `ALTER TABLE` that gives a column another type or [rewrites the table](schema-changes.md#decisions-through-a-rewrite). Once a column was added with a default, a `VACUUM FULL` or `CLUSTER` of the table makes the row be listed again. After a key column is renamed it is listed again too.
+A decision holds through a change of a generated column or of one with a rule, and through `ADD COLUMN`, `DROP COLUMN` and an `ALTER TABLE` that gives a column another type or [rewrites the table](schema-changes.md#decisions-through-a-rewrite). Once a column was added with a default, a `VACUUM FULL` or `CLUSTER` of the table makes the row be listed again. After a key column is renamed it is listed again too, unless it was refused.
+
+[A refusal](#when-a-refused-row-changes-again) ends with a change of any column of the row of `b`, one with a rule too.
 
 ## Deciding with the rows as they were shown
 
@@ -192,11 +275,13 @@ DETAIL:  On "main", 12 row(s) of "bought" would reference a row of "buyers" that
 and 2 more
 On "main", 1 row(s) of "parcels" would reference a row of "bought" that is not there:
 {"id": 1}: (bought)=(50)
-HINT:  On "main" that row of "buyers" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "shop", delete the rows of "bought" that reference it or let them reference another row, and merge again.
-On "main" that row of "bought" was deleted or got another key, or a decision keeps it out. Write it there again, or, in a session on "shop", delete the rows of "parcels" that reference it or let them reference another row, and merge again.
+HINT:  On "main" that row of "buyers" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "shop", delete the rows of "bought" that reference it or let them reference another row, and merge again.
+On "main" that row of "bought" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "shop", delete the rows of "parcels" that reference it or let them reference another row, and merge again.
 ```
 
 Only rows that the calling role may read are counted and named. Where there are others, or the role lacks `SELECT` on the columns of either key, the detail says that rows this role may not see stop the call, and not how many.
+
+`resolve` with `'theirs'` says it in the same way for the rows that it writes.
 
 Some keys are told alone, without the others: one with `PERIOD`, with the first value found, and one whose value [another row took](#a-key-that-another-row-took), with its rows. `merge` tells a key that is `INITIALLY DEFERRED` only once no other key stops it.
 

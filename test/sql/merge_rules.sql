@@ -144,7 +144,7 @@ BEGIN;
 SELECT rowbranch.set_merge_rule('doc', 'updated_at', 'mine');
 \! sh -c "$ASIDE" - merge_from -c "BEGIN" -c "SELECT rowbranch.merge_from('b')" -c "ROLLBACK" &
 \! sh -c "$ASIDE" - merge -c "BEGIN" -c "SELECT rowbranch.merge('b')" -c "ROLLBACK" &
-\! sh -c "$ASIDE" - resolve -c "SET rowbranch.branch = 'b'" -c "SELECT rowbranch.resolve('main', 'doc', '{\"id\": 1}', 'mine')" &
+\! sh -c "$ASIDE" - resolve -c "SET rowbranch.branch = 'b'" -c "SELECT rowbranch.resolve('main', 'doc', '{\"id\": 1}', 'theirs')" &
 SELECT waiters(3);
 COMMIT;
 \! sh -c "$ANSWERS" - merge_from merge resolve

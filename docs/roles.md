@@ -55,7 +55,7 @@ A bound role needs no function to read and write its branch. To see its changes,
 ```sql
 GRANT USAGE ON SCHEMA rowbranch TO agent;
 GRANT EXECUTE ON FUNCTION rowbranch.diff(text), rowbranch.merge_from(text), rowbranch.conflicts_from(text),
-  rowbranch.resolve(text, regclass, jsonb, text) TO agent;
+  rowbranch.decided_from(text), rowbranch.resolve(text, regclass, jsonb, text) TO agent;
 ```
 
 `merge_from` asks for the right to write every table that `main` changed. A role that may only read one of them, such as a log that a `SECURITY DEFINER` trigger fills, gets `42501`, and another role has to call `merge_from` on that branch.
@@ -158,7 +158,7 @@ A role that is no superuser needs `USAGE` on schema `rowbranch`, which lets it c
 GRANT USAGE ON SCHEMA rowbranch TO dev;
 GRANT EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_branch(text), rowbranch.branches(),
   rowbranch.diff(text), rowbranch.conflicts(text), rowbranch.merge(text), rowbranch.conflicts_from(text), rowbranch.merge_from(text),
-  rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve(text, regclass, jsonb, text, jsonb, jsonb), rowbranch.resolve(text, text),
+  rowbranch.decided_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve(text, regclass, jsonb, text, jsonb, jsonb), rowbranch.resolve(text, text),
   rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(),
   rowbranch.history(regclass, jsonb), rowbranch.merge_rules() TO dev;
 ```
@@ -172,7 +172,7 @@ The functions ask for the role's own rights on the tables whose rows they read o
 - `merge` needs `SELECT` on a table besides the rights for what it writes there: it compares the branch's rows with the rows it merges into
 - `merge_from` of the branch the session's branch was made from needs the rights the same writes would need on the branch
 - An insert under a foreign key puts the row it references on the branch. So a role that merges such inserts needs `SELECT` on the referenced table too, and one that drops the branch needs `SELECT` or `DELETE` there
-- `conflicts_from` and `conflicts` need `SELECT` also on the tables whose rows reference a row in conflict that one side deleted, where they list those rows
+- `conflicts_from`, `decided_from` and `conflicts` need `SELECT` also on the tables whose rows reference a row in conflict that one side deleted, where they list those rows
 
 ### Rights that are not asked for
 
@@ -202,9 +202,9 @@ The rest of this section is about calls of a role that row-level security applie
 
 ### What the calls show
 
-`diff`, `conflicts` and `conflicts_from` leave out a row when the role's policies hide one of the versions they would show, and `history` shows such a version as NULL.
+`diff`, `conflicts`, `conflicts_from` and `decided_from` leave out a row when the role's policies hide one of the versions they would show, and `history` shows such a version as NULL.
 
-A policy that reads another enabled table reads it on the session's branch in `diff`, `conflicts`, `conflicts_from`, `history` and `resolve`, on the branch that is written, as it was before the call, in `merge` and `merge_from`, and on the dropped branch in `drop_branch`. So a permission that was withdrawn on `main` goes on counting for `diff` and `history` in a session on an older branch, also for rows written after that.
+A policy that reads another enabled table reads it on the session's branch in `diff`, `conflicts`, `conflicts_from`, `decided_from`, `history` and `resolve`, on the branch that is written, as it was before the call, in `merge` and `merge_from`, and on the dropped branch in `drop_branch`. So a permission that was withdrawn on `main` goes on counting for `diff` and `history` in a session on an older branch, also for rows written after that.
 
 `diff`, `conflicts`, `conflicts_from` and `history` do not say that they left rows out: that would tell the role about rows its policies hide. With `SET row_security = off` they raise `42501` instead, where a policy applies to the role on a table they would show rows of, so a call that answers has left out nothing.
 
@@ -249,13 +249,15 @@ A branch on which the role deleted a row that hidden rows reference cannot be me
 
 A row that both sides changed raises `RB409` when the policies hide one of its versions, also where the two sides are equal or could be combined, so that the answer says nothing about the hidden values. The row is not listed, and is no row in conflict for `resolve`, whatever rows it is given. The `HINT` says that there is such a row, and not which or how many. What another role decided about it does not count for this one. One that both sides deleted is no conflict, and is not counted.
 
+A row that one side alone changed and another role [refused](merging.md#refusing-a-change) stays out of this role's merges too, and is listed nowhere for it. Once it changed again, `merge` and `merge_from` raise `RB409`.
+
 In the same way a merge that keeps a row one side deleted raises `RB409` for a role that cannot see one of the rows that were deleted or changed with it: a role that sees them has to decide them and merge.
 
 ### Decisions
 
 `resolve` with `'mine'` writes nothing to the table, so it goes through for a row of `b` that only the `WITH CHECK` of an `UPDATE` policy would keep from the role, where `'theirs'` raises `42501`.
 
-`'undecided'` takes a decision back only while the row is in conflict: once the conflict has ended it raises `RB400`, where a role without policies can still take the decision back.
+`'undecided'` takes a decision back only while the row is in conflict, or changed where it was refused: once that has ended it raises `RB400`, where a role without policies can still take the decision back.
 
 ### drop_branch
 
@@ -263,11 +265,11 @@ In the same way a merge that keeps a row one side deleted raises `RB409` for a r
 
 ### Policies and key types that the calls refuse
 
-`history`, `diff`, `conflicts`, `conflicts_from`, `resolve`, `merge`, `merge_from` and `drop_branch` raise an error for a role whose policies on a table they read or write name a system column of it, such as `tableoid`.
+`history`, `diff`, `conflicts`, `conflicts_from`, `decided_from`, `resolve`, `merge`, `merge_from` and `drop_branch` raise an error for a role whose policies on a table they read or write name a system column of it, such as `tableoid`.
 
-`history`, `diff`, `conflicts`, `conflicts_from`, `resolve` and `drop_branch` raise an error for a role whose policies on a table they read have a subquery with `FOR UPDATE` or another row lock.
+`history`, `diff`, `conflicts`, `conflicts_from`, `decided_from`, `resolve` and `drop_branch` raise an error for a role whose policies on a table they read have a subquery with `FOR UPDATE` or another row lock.
 
-`history`, `diff`, `conflicts`, `conflicts_from`, `resolve`, `merge`, `merge_from` and `drop_branch` raise an error where both of these hold for a table they read or write:
+`history`, `diff`, `conflicts`, `conflicts_from`, `decided_from`, `resolve`, `merge`, `merge_from` and `drop_branch` raise an error where both of these hold for a table they read or write:
 
 - row-level security applies to the role on it, or the role lacks `SELECT`, `INSERT`, `UPDATE` or `DELETE` on it
 - its primary key has a type that is compared, ordered or hashed by a function in a language other than C and `internal`, such as SQL or PL/pgSQL, in any of its operator classes that share its `=`. So has an array, a composite type, a range or a domain with such a type inside

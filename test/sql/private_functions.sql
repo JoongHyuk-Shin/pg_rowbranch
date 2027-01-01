@@ -109,6 +109,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('copy_rows',                   'extension body only'),
   ('create_branch',               'documented call'),
   ('create_tag',                  'documented call'),
+  ('decided_from',                'documented call'),
   ('delete_rows_of',              'extension body only'),
   ('delete_versions_not_read',    'extension body only'),
   ('diff',                        'documented call'),

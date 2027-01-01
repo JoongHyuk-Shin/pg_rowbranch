@@ -164,6 +164,7 @@ SELECT listed.proname, listed.args, kind.kind
   ('copy_rows',                   'extension body only'),
   ('create_branch',               'documented call'),
   ('create_tag',                  'documented call'),
+  ('decided_from',                'documented call'),
   ('delete_rows_of',              'extension body only'),
   ('delete_versions_not_read',    'extension body only'),
   ('diff',                        'documented call'),
@@ -292,6 +293,7 @@ SELECT listed.proname, listed.args, kind.kind
  copy_rows                           | layer regclass, rows_kept tid[], newer_layer integer, caller oid, path text                                                                        | extension body only
  create_branch                       | branch text, source text                                                                                                                           | documented call
  create_tag                          | tag text                                                                                                                                           | documented call
+ decided_from                        | branch text                                                                                                                                        | documented call
  delete_rows_of                      | beside regclass, layer_id integer, but_those_that_died_now boolean                                                                                 | extension body only
  delete_versions_not_read            |                                                                                                                                                    | extension body only
  diff                                | branch text                                                                                                                                        | documented call
@@ -398,7 +400,7 @@ SELECT listed.proname, listed.args, kind.kind
  wait_for_a_validation               | tbl oid                                                                                                                                            | extension body only
  was_a_child_of_the_row              | table_and_key record                                                                                                                               | open to every role
  was_a_child_of_the_row              | tbl oid, place tid, written_by xid                                                                                                                 | open to every role
-(128 rows)
+(129 rows)
 
 SELECT rowbranch.disable('guard_probe');
  disable 
