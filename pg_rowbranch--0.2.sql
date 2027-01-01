@@ -474,7 +474,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     SELECT wanted.indexrelid::regclass, wanted.beside::regclass, wanted.named, NULL::regclass, wanted.unique_among_live_rows, wanted.excludes_by
       FROM wanted
      WHERE NOT EXISTS (SELECT 1 FROM made WHERE made.relname = wanted.named AND made.indisvalid)
-     ORDER BY 4 NULLS LAST
+     ORDER BY 4 NULLS LAST, 1
 $$;
 
 CREATE FUNCTION rowbranch.alter_as_the_owner(beside regclass, change text) RETURNS void

@@ -1277,14 +1277,15 @@ case "$mutation" in
     in_function copies_wanted "concat_ws('/', i.indkey, " "concat_ws('/', i.indexrelid, i.indkey, " ;;
   copies_wanted_for_an_index_that_is_not_valid)
     in_function copies_wanted ' AND i.indisvalid' '' ;;
+  copies_made_in_any_order)
+    in_function copies_out_of_step 'ORDER BY 4 NULLS LAST, 1' 'ORDER BY 4 NULLS LAST' ;;
   copy_that_is_not_valid_kept)
     in_function copies_out_of_step 'WHERE NOT made.indisvalid OR NOT EXISTS' 'WHERE NOT EXISTS' ;;
   copy_that_is_not_valid_counted_as_made)
     sed -i 's/ WHERE made.relname = wanted.named AND made.indisvalid)$/ WHERE made.relname = wanted.named)/' pg_rowbranch--0.2.sql
     grep -c ' WHERE made.relname = wanted.named)$' pg_rowbranch--0.2.sql ;;
   copies_made_ahead_of_the_drops)
-    sed -i 's/^     ORDER BY 4 NULLS LAST$/     ORDER BY 4 NULLS FIRST/' pg_rowbranch--0.2.sql
-    grep -c '^     ORDER BY 4 NULLS FIRST$' pg_rowbranch--0.2.sql ;;
+    in_function copies_out_of_step 'ORDER BY 4 NULLS LAST' 'ORDER BY 4 NULLS FIRST' ;;
   every_index_beside_a_table_but_its_key_taken_for_a_copy)
     sed -i "s/ AND starts_with(copy.relname, relation_beside.relname || '_copy_')\$/ AND NOT i.indisprimary AND right(copy.relname, 4) <> '_key'/" pg_rowbranch--0.2.sql
     grep -c " AND NOT i.indisprimary AND right(copy.relname, 4) <> '_key'\$" pg_rowbranch--0.2.sql ;;

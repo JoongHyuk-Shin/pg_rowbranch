@@ -225,9 +225,24 @@ RESET ROLE;
 INSERT INTO sealed (id, code) VALUES (1, 'one') ON CONFLICT (id) DO UPDATE SET note = excluded.secret RETURNING note;
 RESET rowbranch.branch;
 
+\echo == a value that two unique indexes refuse names the one made first
+CREATE TABLE pairs (id int PRIMARY KEY, a int UNIQUE, b int, UNIQUE (a, b));
+ALTER TABLE pairs CLUSTER ON pairs_a_key;
+BEGIN;
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_mergejoin = off;
+SET LOCAL enable_indexscan = off;
+SET LOCAL enable_bitmapscan = off;
+SELECT rowbranch.enable('pairs');
+COMMIT;
+SET rowbranch.branch = 'upserting';
+INSERT INTO pairs VALUES (1, 1, 1);
+INSERT INTO pairs VALUES (2, 1, 1);
+RESET rowbranch.branch;
+
 RESET search_path;
 SELECT rowbranch.drop_branch('under_upserting'), rowbranch.drop_branch('upserting');
-SELECT rowbranch.disable('held.sealed'), rowbranch.disable('held.account'), rowbranch.disable('held.named'), rowbranch.disable('held.later'), rowbranch.disable('held.strict');
+SELECT rowbranch.disable('held.pairs'), rowbranch.disable('held.sealed'), rowbranch.disable('held.account'), rowbranch.disable('held.named'), rowbranch.disable('held.later'), rowbranch.disable('held.strict');
 SET client_min_messages = warning;
 DROP TRIGGER seal ON held.sealed;
 DROP FUNCTION held.seal, held.say_low, held.answers_of, held.asked, held.scans_of_the_layer, held.cost_of;
