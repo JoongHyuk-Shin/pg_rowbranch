@@ -3713,6 +3713,7 @@ build_template(Oid table_oid, TemplateKind kind, int64 *built_for_pin)
 	pin_sql = LookupFuncName(list_make2(makeString("rowbranch"), makeString("branch_pin")), 1, &argument_types[1], false);
 	PushActiveSnapshot(snapshot_of_the_branch_list());
 	(void) set_config_option("search_path", "pg_catalog, pg_temp", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	rowbranch_read_catalogs_by_their_indexes();
 	template_text = TextDatumGetCString(OidFunctionCall2(template_sql, ObjectIdGetDatum(table_oid), branch));
 	*built_for_pin = DatumGetInt64(OidFunctionCall1(pin_sql, branch));
 	rewritten = pg_analyze_and_rewrite_fixedparams(linitial_node(RawStmt, pg_parse_query(template_text)),
@@ -3722,6 +3723,12 @@ build_template(Oid table_oid, TemplateKind kind, int64 *built_for_pin)
 	SetUserIdAndSecContext(caller, caller_security_context);
 	(void) own_text_walker(linitial(rewritten), built_for_pin);
 	return linitial_node(Query, rewritten);
+}
+
+void
+rowbranch_read_catalogs_by_their_indexes(void)
+{
+	(void) set_config_option("enable_indexscan", "on", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
 }
 
 Oid

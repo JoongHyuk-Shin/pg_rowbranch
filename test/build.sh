@@ -7690,6 +7690,18 @@ BEGIN
     in_function taken_value '    IF NOT FOUND THEN
         RAISE EXCEPTION '\''could not serialize' '    IF false THEN
         RAISE EXCEPTION '\''could not serialize' ;;
+  catalogs_read_from_end_to_end_for_the_statement_of_a_branch)
+    OLD='	rowbranch_read_catalogs_by_their_indexes();
+	template_text' NEW='	template_text' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  catalogs_read_from_end_to_end_for_a_value_at_the_end)
+    OLD='	rowbranch_read_catalogs_by_their_indexes();
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/deferred.c ;;
+  catalogs_read_from_end_to_end_for_the_rows_an_upsert_meets)
+    OLD='LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET enable_indexscan = on' NEW='LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
+  catalogs_read_from_end_to_end_for_the_values_of_a_branch)
+    OLD='layer_written integer DEFAULT NULL) RETURNS text
+LANGUAGE sql STABLE SET enable_indexscan = on' NEW='layer_written integer DEFAULT NULL) RETURNS text
+LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' pg_rowbranch--0.2.sql ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

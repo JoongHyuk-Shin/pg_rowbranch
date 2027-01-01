@@ -305,6 +305,7 @@ ask_for_the_question(QuestionAboutValues *question, Relation table)
 	GetUserIdAndSecContext(&running_role, &security_context);
 	SetUserIdAndSecContext(rowbranch_owner_of_the_extension_schema(), security_context | SECURITY_LOCAL_USERID_CHANGE);
 	(void) set_config_option("search_path", "pg_catalog, pg_temp", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	rowbranch_read_catalogs_by_their_indexes();
 	PG_TRY();
 	{
 		bool		is_null;

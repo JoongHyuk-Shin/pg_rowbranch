@@ -440,5 +440,6 @@ extern Oid	rowbranch_index_code_without_a_path(Oid table_oid, bool also_under_a_
 extern bool rowbranch_reads_every_row(Oid table_oid);
 extern bool rowbranch_reads_every_column(Oid table_oid);
 extern bool rowbranch_reads_the_columns_of(Relation copy, Oid table_oid, int columns_ahead);
+extern void rowbranch_read_catalogs_by_their_indexes(void);
 
 #endif

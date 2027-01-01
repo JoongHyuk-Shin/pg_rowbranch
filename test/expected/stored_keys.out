@@ -959,6 +959,47 @@ SELECT rowbranch.drop_branch('planned');
 (1 row)
 
 DROP PUBLICATION everything;
+\echo == a first write reads the catalogs by their indexes, whatever the session makes of index scans
+== a first write reads the catalogs by their indexes, whatever the session makes of index scans
+CREATE TABLE first_written (id integer PRIMARY KEY, word text UNIQUE, n integer UNIQUE DEFERRABLE);
+CREATE UNIQUE INDEX first_written_lower ON first_written (lower(word)) WHERE id > 0;
+INSERT INTO first_written VALUES (1, 'a', 1), (2, 'b', 2);
+SELECT rowbranch.enable('first_written'), rowbranch.create_branch('written'), rowbranch.create_branch('written_below', 'written');
+ enable | create_branch | create_branch 
+--------+---------------+---------------
+        |               | 
+(1 row)
+
+SET rowbranch.branch = 'written';
+INSERT INTO first_written VALUES (4, 'd', 4);
+SET rowbranch.branch = 'written_below';
+INSERT INTO first_written VALUES (5, 'e', 5);
+RESET rowbranch.branch;
+CREATE TRIGGER put_outside BEFORE INSERT ON first_written FOR EACH ROW EXECUTE FUNCTION put_outside();
+DO $$
+BEGIN
+    FOR nth IN 1..300 LOOP
+        EXECUTE format('CREATE TABLE beside_%s (id integer PRIMARY KEY, a text UNIQUE, b integer CHECK (b > 0), c integer)', nth);
+    END LOOP;
+END
+$$;
+\setenv PGOPTIONS '-c enable_indexscan=off -c enable_bitmapscan=off -c enable_indexonlyscan=off -c statement_timeout=10s'
+\! psql -X -q -A -t -c "BEGIN" -c "SET rowbranch.branch = 'written'" -c "INSERT INTO kept.first_written VALUES (3, 'c', 3)" -c "SELECT sum(seq_tup_read) < 20000 FROM pg_stat_xact_sys_tables"
+t
+\! psql -X -q -A -t -c "BEGIN" -c "SET rowbranch.branch = 'written'" -c "UPDATE kept.first_written SET n = 3 - n WHERE n < 3" -c "SET CONSTRAINTS ALL IMMEDIATE" -c "SELECT sum(seq_tup_read) < 20000 FROM pg_stat_xact_sys_tables"
+t
+\! psql -X -q -A -t -c "BEGIN" -c "SET rowbranch.branch = 'written'" -c "INSERT INTO kept.first_written VALUES (6, 'f', 6) ON CONFLICT (word) DO NOTHING" -c "SELECT sum(seq_tup_read) < 20000 FROM pg_stat_xact_sys_tables"
+t
+\! psql -X -q -A -t -c "BEGIN" -c "SET rowbranch.branch = 'written_below'" -c "SELECT rowbranch.merge_from('written')" -c "SELECT sum(seq_tup_read) < 2000000 FROM pg_stat_xact_sys_tables"
+1
+t
+\setenv PGOPTIONS
+SELECT rowbranch.drop_branch('written_below'), rowbranch.drop_branch('written');
+ drop_branch | drop_branch 
+-------------+-------------
+             | 
+(1 row)
+
 RESET search_path;
 SET client_min_messages = warning;
 DROP SCHEMA branched, plain, kept, of_the_writer CASCADE;

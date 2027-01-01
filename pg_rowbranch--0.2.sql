@@ -2967,7 +2967,7 @@ CREATE FUNCTION rowbranch.has_left_its_source(layer regclass, layer_number integ
 LANGUAGE c VOLATILE AS 'MODULE_PATHNAME', 'rowbranch_has_left_its_source';
 
 CREATE FUNCTION rowbranch.free_values_sql(tbl regclass, inherited_read text, layers_under integer[], read_for_deferrable_ones text DEFAULT NULL, layers_for_deferrable_ones integer[] DEFAULT NULL, layer_written integer DEFAULT NULL) RETURNS text
-LANGUAGE sql STABLE AS $$
+LANGUAGE sql STABLE SET enable_indexscan = on AS $$
     SELECT coalesce(string_agg(format(CASE WHEN i.indisexclusion
                                            THEN ', CASE WHEN (SELECT rowbranch.values_are_asked_about_later(%13$L::regclass) OR rowbranch.taken_value(%4$L::regclass, rb_met.given, rb_met.existing, rowbranch.key_names(%4$L::regclass, %7$s))'
                                                 ' FROM (%15$s OFFSET 0) AS rb_met(given, existing, has_left) WHERE NOT rb_met.has_left LIMIT 1) THEN true%14$s ELSE true END AS %6$I'
@@ -3228,7 +3228,7 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 CREATE FUNCTION rowbranch.rows_met_sql(tbl regclass, layer_index oid, asked_about oid) RETURNS text
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET enable_indexscan = on AS $$
     SELECT format(CASE WHEN asked_about = 0 THEN 'SELECT FROM %1$s AS "rb_only_inherited "%6$s WHERE %2$s%3$s FOR NO KEY UPDATE OF "rb_only_inherited "'
                        ELSE 'SELECT %4$s, false, %5$s FROM %1$s AS "rb_only_inherited "%6$s WHERE %2$s%3$s' END, tbl,
                   CASE WHEN found_by.what_is_stored THEN 'rb_new.rb_in AND ' || rowbranch.is_the_row_held_sql(i.indexrelid, '"rb_only_inherited "', 'rb_held') || CASE WHEN i.indisexclusion THEN ' AND ' ELSE '' END ELSE '' END
