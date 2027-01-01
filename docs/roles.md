@@ -255,7 +255,7 @@ In the same way a merge that keeps a row one side deleted raises `RB409` for a r
 
 ### Decisions
 
-`resolve` with `'mine'` writes nothing to the table, so it goes through for a row of `b` that only the `WITH CHECK` of an `UPDATE` policy would keep from the role, where `'theirs'` raises `42501`.
+`resolve` with `'mine'` or `'refused'` writes nothing to the table, so it goes through for a row of `b` that only the `WITH CHECK` of an `UPDATE` policy would keep from the role, where `'theirs'` raises `42501`.
 
 `'undecided'` takes a decision back only while the row is in conflict, or changed where it was refused: once that has ended it raises `RB400`, where a role without policies can still take the decision back.
 

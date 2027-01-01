@@ -281,8 +281,8 @@ All functions are in schema `rowbranch`.
 | `conflicts(branch text)` | `TABLE (tbl regclass, pk jsonb, base_row jsonb, branch_row jsonb, parent_row jsonb, columns text[])` | The rows that both sides of that merge changed differently |
 | `merge_from(branch text)` | `bigint` | Takes the changes of `branch` into the session's branch |
 | `conflicts_from(branch text)` | `TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[])` | The rows in conflict between the session's branch and `branch` |
-| `decided_from(branch text)` | the same | The rows that `'mine'` keeps out of the next merge |
-| `resolve(branch text, tbl regclass, pk jsonb, keep text)` | `void` | Decides a row in conflict: `'mine'`, `'theirs'` or `'undecided'`. `'mine'` also refuses a row that `branch` alone changed. See [Deciding conflicts](docs/merging.md#deciding-conflicts) and [Refusing a change](docs/merging.md#refusing-a-change) |
+| `decided_from(branch text)` | the same and `decision text` | The rows that `'mine'` or `'refused'` keeps out of the next merge, and which of the two |
+| `resolve(branch text, tbl regclass, pk jsonb, keep text)` | `void` | Decides a row in conflict: `'mine'`, `'theirs'`, `'refused'` or `'undecided'`. `'refused'` leaves the whole row out of the merge, also one that `branch` alone changed. See [Deciding conflicts](docs/merging.md#deciding-conflicts) and [Refusing a change](docs/merging.md#refusing-a-change) |
 | `resolve(branch text, tbl regclass, pk jsonb, keep text, session_row jsonb, branch_row jsonb)` | `void` | The same, if the two rows are still those that `conflicts_from` listed |
 | `resolve(branch text, keep text)` | `bigint` | Decides every row that `conflicts_from` still lists. See [Deciding all of them at once](docs/merging.md#deciding-all-of-them-at-once) |
 | `set_merge_rule(tbl regclass, column_name name, rule text)` | `void` | `'mine'` [takes a column out of conflicts](docs/merging.md#columns-that-never-clash), `'sum'` [adds up what both sides changed in it](docs/merging.md#columns-that-add-up), and NULL takes the rule back |

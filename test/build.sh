@@ -2319,9 +2319,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   updates_taken_without_the_privilege)
     in_function require_the_rights_to_write 'a.attname = ANY (updated)' false ;;
   rows_of_the_two_sides_exchanged_in_conflicts_from)
-    in_function conflicts_between 'CASE WHEN from_the_source THEN '"'"'rb_now'"'"' ELSE '"'"'rb_parent'"'"' END, CASE WHEN from_the_source THEN '"'"'rb_parent'"'"' ELSE '"'"'rb_now'"'"' END,
-' 'CASE WHEN from_the_source THEN '"'"'rb_parent'"'"' ELSE '"'"'rb_now'"'"' END, CASE WHEN from_the_source THEN '"'"'rb_now'"'"' ELSE '"'"'rb_parent'"'"' END,
-' ;;
+    in_function conflicts_between "', '), mine, theirs," "', '), theirs, mine," ;;
   newest_pin_not_loaded_by_a_write_after_a_restart)
     sed -i 's/^\tint64\t\tafter_the_newest_pin = newest_pin_seq(pins_of_this_database()) + 1;$/\tint64\t\tafter_the_newest_pin = (int64) pg_atomic_read_u64(\&pins_of_this_database()->newest_pin_seq) + 1;/' src/pins.c
     grep -c 'after_the_newest_pin = (int64) pg_atomic_read_u64' src/pins.c ;;
@@ -2346,7 +2344,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   decision_that_no_longer_counts_revived_by_a_rewrite)
     in_function renew_the_decisions 'CASE WHEN f.clashed <@ d.columns_decided THEN f.clashing END' 'f.clashing' ;;
   row_of_the_other_recorded_and_not_written)
-    in_function decide_rows 'IF keep = '"'"'mine'"'"' THEN' 'IF keep <> '"'"'undecided'"'"' THEN' ;;
+    in_function decide_rows "IF keep IN ('mine', 'refused') THEN" "IF keep <> 'undecided' THEN" ;;
   row_of_the_other_written_when_mine_is_kept)
     in_function decide_rows 'IF keep = '"'"'theirs'"'"' AND' 'IF keep <> '"'"'undecided'"'"' AND' ;;
   decision_left_when_made_undecided)
@@ -6263,9 +6261,9 @@ BEGIN
   reference_set_back_kept_by_an_old_decision)
     in_function rows_deleted_beside_a_conflict "OR NOT EXISTS (SELECT 1" "OR true OR NOT EXISTS (SELECT 1" ;;
   way_back_from_a_child_kept_not_told_by_merge)
-    in_function refuse_keys_broken_by_the_writes " Where such a row was decided ''mine'', rowbranch.resolve() with ''undecided'' takes that back." '' ;;
+    in_function refuse_keys_broken_by_the_writes " Where such a row was decided ''mine'' or ''refused'', rowbranch.resolve() with ''undecided'' takes that back." '' ;;
   way_back_from_a_child_kept_not_told_by_merge_from_the_source)
-    in_function refuse_keys_broken_by_taking " Where such a row was decided ''mine'', rowbranch.resolve() with ''undecided'' takes that back." '' ;;
+    in_function refuse_keys_broken_by_taking " Where such a row was decided ''mine'' or ''refused'', rowbranch.resolve() with ''undecided'' takes that back." '' ;;
   child_that_the_other_side_keeps_not_asked_about)
     in_function rows_taken_along 'asked, only_of, only_row) LOOP' 'asked, only_of, only_row) AS beside WHERE beside.kept_by IS NULL OR beside.kept_by = taker LOOP' ;;
   children_undecided_asked_about_beside_one_that_is_kept)
@@ -7615,7 +7613,9 @@ BEGIN
   rows_compared_with_every_decision)
     in_function is_decided_sql ' END OFFSET 0)' ' END)' ;;
   every_row_left_undecided_at_once)
-    in_function decide_every_row_between "keep NOT IN ('mine', 'theirs')" "keep NOT IN ('mine', 'theirs', 'undecided')" ;;
+    in_function decide_every_row_between "keep NOT IN ('mine', 'theirs', 'refused')" "keep NOT IN ('mine', 'theirs', 'refused', 'undecided')" ;;
+  every_listed_row_refused_in_no_call)
+    in_function decide_every_row_between "keep NOT IN ('mine', 'theirs', 'refused')" "keep NOT IN ('mine', 'theirs')" ;;
   row_looked_for_among_the_hidden_ones)
     in_function decide_between 'only_row => CASE WHEN NOT rowbranch.is_policed(tbl, caller) THEN pk END' 'only_row => pk' ;;
   one_of_the_rows_with_the_same_key_as_json_met_by_chance)
@@ -7655,7 +7655,7 @@ BEGIN
   refusals_in_force_listed_by_conflicts)
     in_function conflicts_body "CASE WHEN conflicting.is_refused THEN 'NOT '" "CASE WHEN false THEN 'NOT '" ;;
   refused_row_listed_beside_its_conflict)
-    in_function rows_in_conflict "CASE WHEN place IS NULL THEN ''" "CASE WHEN true THEN ''" ;;
+    in_function rows_in_conflict 'CASE WHEN place IS NULL THEN found' 'CASE WHEN true THEN found' ;;
   row_the_other_side_left_alone_refused)
     in_function changes_of_the_giver_sql 'WHERE NOT %8$s AND NOT %9$s' 'WHERE NOT %9$s' ;;
   row_both_sides_made_the_same_refused)
@@ -7681,7 +7681,35 @@ BEGIN
   refused_insert_left_out_of_the_rows_kept)
     in_function rows_kept_from_the_source_sql 'tbl, rowbranch.is_an_insert_refused_sql()' "tbl, 'false'" ;;
   row_never_refused_let_go)
-    in_function decide_between "CASE keep WHEN 'mine' THEN rowbranch.keys_the_giver_changed_sql" "CASE WHEN true THEN rowbranch.keys_the_giver_changed_sql" ;;
+    in_function decide_between "CASE keep WHEN 'refused' THEN rowbranch.keys_the_giver_changed_sql" "CASE WHEN true THEN rowbranch.keys_the_giver_changed_sql" ;;
+  row_in_no_conflict_kept_out_by_mine)
+    in_function decide_between "CASE keep WHEN 'refused' THEN rowbranch.keys_the_giver_changed_sql" "CASE WHEN keep IN ('mine', 'refused') THEN rowbranch.keys_the_giver_changed_sql" ;;
+  row_in_conflict_refused_as_mine)
+    in_function decide_rows "given.is_gone_here, keep = 'refused'" 'given.is_gone_here, are_refused' ;;
+  row_in_conflict_refused_by_mine)
+    in_function decide_rows "given.is_gone_here, keep = 'refused'" 'given.is_gone_here, true' ;;
+  refusal_in_conflict_asked_what_followed_it)
+    in_function decide_rows "IF keep IN ('mine', 'theirs') AND NOT are_refused AND cardinality(met.updated) > 0 THEN
+            PERFORM rowbranch.refuse_rows_that_followed_the_row(decided, compared, kept, CASE keep WHEN 'mine' THEN giver ELSE taker END," "IF keep <> 'undecided' AND NOT are_refused AND cardinality(met.updated) > 0 THEN
+            PERFORM rowbranch.refuse_rows_that_followed_the_row(decided, compared, kept, CASE keep WHEN 'theirs' THEN taker ELSE giver END," ;;
+  row_refused_with_the_rights_to_its_clash_alone)
+    in_function rows_to_decide_sql "CASE keep WHEN 'refused' THEN" 'CASE WHEN false THEN' ;;
+  refusal_listed_as_mine)
+    in_function word_of_the_decision_sql "CASE WHEN rb_d.is_refused THEN ''refused''" "CASE WHEN false THEN ''refused''" ;;
+  refusal_listed_with_its_clash_alone)
+    in_function conflicts_between "CASE said.word WHEN ''refused'' THEN" 'CASE WHEN false THEN' ;;
+  refused_rows_compared_with_all_in_conflict)
+    in_function rows_in_conflict "'SELECT %1\$s, z.rb_was, z.rb_now, z.rb_parent, z.rb_clash FROM (SELECT DISTINCT ON (%1\$s) z.* FROM (SELECT c.*, false AS rb_alone FROM %2\$I c UNION ALL SELECT x.*, true FROM (%3\$s) x) z ORDER BY %1\$s, z.rb_alone) z WHERE z.rb_alone'" "'SELECT z.* FROM (%3\$s) z WHERE NOT EXISTS (SELECT %1\$s FROM %2\$I z INTERSECT SELECT %1\$s)'" ;;
+  row_to_decide_again_listed_with_the_word_of_before)
+    in_function conflicts_between 'CASE WHEN are_decided THEN rowbranch.word_of_the_decision_sql' 'CASE WHEN true THEN rowbranch.word_of_the_decision_sql' ;;
+  way_on_from_mine_not_told)
+    in_function decide_between "ELSIF rows_shown IS NULL AND keep = 'mine' THEN" 'ELSIF false THEN' ;;
+  way_on_from_mine_not_told_with_the_rows_given)
+    in_function decide_rows "CASE keep WHEN 'mine' THEN ' ' ||" "CASE WHEN false THEN ' ' ||" ;;
+  nothing_to_refuse_called_a_row_in_no_conflict)
+    in_function decide_between "ELSIF rows_shown IS NULL AND keep = 'refused' THEN" 'ELSIF false THEN' ;;
+  refusal_of_another_row_called_a_row_in_no_conflict)
+    in_function decide_rows "            IF keep = 'refused' THEN" '            IF false THEN' ;;
   row_hidden_from_the_role_refused)
     in_function decide_between "rowbranch.are_seen_sql(tbl, caller, ARRAY['x.rb_was', 'x.rb_now', 'x.rb_parent']), rowbranch.is_the_row_sql(tbl, 'x', pk)" "'true', rowbranch.is_the_row_sql(tbl, 'x', pk)" ;;
   refused_row_asked_what_followed_it)

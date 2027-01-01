@@ -533,7 +533,7 @@ UPDATE till SET amount = amount - 10;
 RESET rowbranch.branch;
 UPDATE till SET amount = amount - 10 WHERE id = 2;
 UPDATE till SET amount = amount - 3 WHERE id = 3;
-SELECT count(rowbranch.resolve('w', 'till', jsonb_build_object('id', n), 'mine')) AS refused FROM generate_series(1, 4) n;
+SELECT count(rowbranch.resolve('w', 'till', jsonb_build_object('id', n), 'refused')) AS refused FROM generate_series(1, 4) n;
  refused 
 ---------
        4
@@ -572,7 +572,7 @@ SELECT pk, base_row ->> 'amount' AS was, session_row ->> 'amount' AS here, branc
 
 SELECT rowbranch.merge_from('w');
 ERROR:  "w" changed rows again that "main" had refused
-SELECT rowbranch.resolve('w', 'till', '{"id": 1}', 'mine');
+SELECT rowbranch.resolve('w', 'till', '{"id": 1}', 'refused');
  resolve 
 ---------
  
@@ -605,7 +605,7 @@ SELECT rowbranch.merge('w') AS rows_listed, tills();
 UPDATE till SET amount = amount - 20 WHERE id < 3;
 SET rowbranch.branch = 'w';
 UPDATE till SET amount = amount - 1 WHERE id = 2;
-SELECT count(rowbranch.resolve('main', 'till', jsonb_build_object('id', n), 'mine')) AS refused FROM generate_series(1, 2) n;
+SELECT count(rowbranch.resolve('main', 'till', jsonb_build_object('id', n), 'refused')) AS refused FROM generate_series(1, 2) n;
  refused 
 ---------
        2
@@ -620,7 +620,7 @@ SELECT rowbranch.create_branch('untouched');
 
 UPDATE till SET amount = amount - 1 WHERE id = 6;
 SET rowbranch.branch = 'untouched';
-SELECT rowbranch.resolve('main', 'till', '{"id": 6}', 'mine');
+SELECT rowbranch.resolve('main', 'till', '{"id": 6}', 'refused');
  resolve 
 ---------
  

@@ -457,9 +457,9 @@ ERROR:  row {"id": 1} of table public.decided is not in conflict between "b" and
 SELECT rowbranch.resolve('main', 'decided', NULL, 'mine');
 ERROR:  row <NULL> of table public.decided is not in conflict between "b" and "main"
 SELECT rowbranch.resolve('main', 'decided', '{"id": 1}', 'both');
-ERROR:  a row in conflict is kept as 'mine' or 'theirs', or left 'undecided'
+ERROR:  a row is decided as 'mine', 'theirs' or 'refused', or left 'undecided'
 SELECT rowbranch.resolve('main', 'decided', '{"id": 1}', NULL);
-ERROR:  a row in conflict is kept as 'mine' or 'theirs', or left 'undecided'
+ERROR:  a row is decided as 'mine', 'theirs' or 'refused', or left 'undecided'
 SELECT rowbranch.resolve('main', 'pg_class', '{"id": 1}', 'mine');
 ERROR:  table pg_class is not enabled for branching
 SELECT rowbranch.resolve('b', 'decided', '{"id": 1}', 'mine');

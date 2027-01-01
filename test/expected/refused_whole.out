@@ -1,0 +1,612 @@
+\set VERBOSITY terse
+\pset format unaligned
+\pset tuples_only on
+\setenv PGDATABASE :DBNAME
+CREATE SCHEMA shop;
+SET search_path = shop;
+CREATE TABLE customer (id integer PRIMARY KEY, city text, email text, visits integer DEFAULT 0, seen integer DEFAULT 0);
+INSERT INTO customer SELECT n, 'town', 'old' FROM generate_series(1, 6) AS n;
+SELECT rowbranch.enable('customer'), rowbranch.set_merge_rule('customer', 'visits', 'sum'), rowbranch.set_merge_rule('customer', 'seen', 'mine'), rowbranch.create_branch('b');
+|||
+CREATE FUNCTION rows_here() RETURNS text LANGUAGE sql AS $$
+    SELECT coalesce(string_agg(concat_ws(' ', id, city, email, nullif(visits, 0) || ' visits', 'seen ' || nullif(seen, 0)), ', ' ORDER BY id), 'none') FROM customer WHERE id IN (1, 2, 10)
+$$;
+CREATE FUNCTION said(giver text, word text, VARIADIC ids integer[]) RETURNS text LANGUAGE sql AS $$
+    SELECT concat(word, count(rowbranch.resolve(giver, 'customer', jsonb_build_object('id', id), word))) FROM unnest(ids) AS id
+$$;
+CREATE FUNCTION decided(giver text) RETURNS text LANGUAGE sql AS $$
+    SELECT concat('asks ', (SELECT string_agg(concat_ws(' ', tbl, pk ->> 'id', columns), ', ' ORDER BY tbl::text, pk) FROM rowbranch.conflicts_from(giver)),
+                  '; decided ', (SELECT string_agg(concat_ws(' ', tbl, pk ->> 'id', decision, columns), ', ' ORDER BY tbl::text, pk) FROM rowbranch.decided_from(giver)))
+$$;
+CREATE FUNCTION steps(giver text, taker text, VARIADIC steps text[]) RETURNS SETOF text LANGUAGE plpgsql AS $$
+DECLARE
+    step text;
+    answer text;
+    way_on text;
+BEGIN
+    BEGIN
+        FOREACH step IN ARRAY steps LOOP
+            PERFORM set_config('rowbranch.branch', CASE WHEN step LIKE 'there: %' THEN giver ELSE taker END, true);
+            step := replace(regexp_replace(step, '^(there|here): ', ''), 'THERE', quote_literal(giver));
+            BEGIN
+                IF step LIKE 'SELECT %' THEN
+                    FOR answer IN EXECUTE step LOOP
+                        RETURN NEXT answer;
+                    END LOOP;
+                ELSE
+                    EXECUTE step;
+                END IF;
+            EXCEPTION WHEN OTHERS THEN
+                GET STACKED DIAGNOSTICS way_on = PG_EXCEPTION_HINT;
+                RETURN NEXT concat_ws(' / ', SQLSTATE || ' ' || SQLERRM, nullif(way_on, ''));
+            END;
+        END LOOP;
+        RAISE EXCEPTION USING ERRCODE = 'RB000';
+    EXCEPTION WHEN SQLSTATE 'RB000' THEN
+        NULL;
+    END;
+END
+$$;
+CREATE FUNCTION in_both_ways(VARIADIC calls text[]) RETURNS SETOF text LANGUAGE sql AS $$
+    SELECT told FROM (VALUES ('b', 'main'), ('main', 'b')) AS sides(giver, taker)
+     CROSS JOIN LATERAL (SELECT format('-- from %s', giver) UNION ALL SELECT steps(giver, taker, VARIADIC calls)) AS listed(told)
+$$;
+\echo == a row is refused whole, before the other side changes it and after
+== a row is refused whole, before the other side changes it and after
+CREATE FUNCTION before_and_after(there text, here text, refuses text DEFAULT $$SELECT said(THERE, 'refused', 1)$$, VARIADIC reads text[] DEFAULT ARRAY['SELECT decided(THERE)']) RETURNS SETOF text LANGUAGE sql AS $$
+    SELECT concat(call, ' of ', giver, CASE WHEN orders.before = orders.after THEN ': ' || orders.before ELSE concat(' before: ', orders.before, ' / after: ', orders.after) END)
+      FROM (VALUES ('merge', 'b', 'main'), ('merge_from', 'main', 'b')) AS calls(call, giver, taker)
+     CROSS JOIN LATERAL (SELECT reads || ARRAY[format('SELECT ''takes '' || rowbranch.%s(THERE)', call), 'SELECT rows_here()']) AS at_last(steps)
+     CROSS JOIN LATERAL (SELECT (SELECT string_agg(told, ' | ') FROM steps(giver, taker, VARIADIC ARRAY['there: ' || there, refuses, 'here: ' || here] || at_last.steps) AS told),
+                                (SELECT string_agg(told, ' | ') FROM steps(giver, taker, VARIADIC ARRAY['there: ' || there, 'here: ' || here, refuses] || at_last.steps) AS told)) AS orders(before, after)
+$$;
+\echo one column clashes and the other does not
+one column clashes and the other does not
+SELECT before_and_after($$UPDATE customer SET city = 'there', email = 'BAD' WHERE id = 1$$, $$UPDATE customer SET city = 'here' WHERE id = 1$$);
+merge of b: refused1 | asks ; decided customer 1 refused {city,email} | takes 1 | 1 here old, 2 town old
+merge_from of main: refused1 | asks ; decided customer 1 refused {city,email} | takes 0 | 1 here old, 2 town old
+\echo no column clashes
+no column clashes
+SELECT before_and_after($$UPDATE customer SET email = 'BAD' WHERE id = 1$$, $$UPDATE customer SET city = 'here' WHERE id = 1$$);
+merge of b: refused1 | asks ; decided customer 1 refused {email} | takes 1 | 1 here old, 2 town old
+merge_from of main: refused1 | asks ; decided customer 1 refused {email} | takes 0 | 1 here old, 2 town old
+\echo one side deletes it
+one side deletes it
+SELECT before_and_after($$UPDATE customer SET email = 'BAD' WHERE id = 1$$, $$DELETE FROM customer WHERE id = 1$$);
+merge of b: refused1 | asks ; decided customer 1 refused | takes 1 | 2 town old
+merge_from of main: refused1 | asks ; decided customer 1 refused | takes 0 | 2 town old
+SELECT before_and_after($$DELETE FROM customer WHERE id = 1$$, $$UPDATE customer SET city = 'here' WHERE id = 1$$);
+merge of b: refused1 | asks ; decided customer 1 refused | takes 1 | 1 here old, 2 town old
+merge_from of main: refused1 | asks ; decided customer 1 refused | takes 0 | 1 here old, 2 town old
+\echo both insert it
+both insert it
+SELECT before_and_after($$INSERT INTO customer VALUES (10, 'there', 'BAD')$$, $$INSERT INTO customer VALUES (10, 'here', 'old')$$, $$SELECT said(THERE, 'refused', 10)$$);
+merge of b: refused1 | asks ; decided customer 10 refused | takes 1 | 1 town old, 2 town old, 10 here old
+merge_from of main: refused1 | asks ; decided customer 10 refused | takes 0 | 1 town old, 2 town old, 10 here old
+\echo a column that adds up, alone and beside a clash
+a column that adds up, alone and beside a clash
+SELECT before_and_after($$UPDATE customer SET visits = visits + 5 WHERE id = 1$$, $$UPDATE customer SET visits = visits + 3 WHERE id = 1$$);
+merge of b: refused1 | asks ; decided customer 1 refused {visits} | takes 1 | 1 town old 3 visits, 2 town old
+merge_from of main: refused1 | asks ; decided customer 1 refused {visits} | takes 0 | 1 town old 3 visits, 2 town old
+SELECT before_and_after($$UPDATE customer SET city = 'there', visits = visits + 5 WHERE id = 1$$, $$UPDATE customer SET city = 'here', visits = visits + 5 WHERE id = 1$$);
+merge of b: refused1 | asks ; decided customer 1 refused {city,visits} | takes 1 | 1 here old 5 visits, 2 town old
+merge_from of main: refused1 | asks ; decided customer 1 refused {city,visits} | takes 0 | 1 here old 5 visits, 2 town old
+\echo a column that the side which takes keeps
+a column that the side which takes keeps
+SELECT before_and_after($$UPDATE customer SET email = 'BAD', seen = 5 WHERE id = 1$$, $$UPDATE customer SET city = 'here' WHERE id = 1$$);
+merge of b: refused1 | asks ; decided customer 1 refused {email,seen} | takes 1 | 1 here old, 2 town old
+merge_from of main: refused1 | asks ; decided customer 1 refused {email,seen} | takes 0 | 1 here old, 2 town old
+SELECT before_and_after($$UPDATE customer SET city = 'there', seen = 5 WHERE id = 1$$, $$UPDATE customer SET city = 'here', seen = 3 WHERE id = 1$$);
+merge of b: refused1 | asks ; decided customer 1 refused {city,seen} | takes 1 | 1 here old seen 3, 2 town old
+merge_from of main: refused1 | asks ; decided customer 1 refused {city,seen} | takes 0 | 1 here old seen 3, 2 town old
+\echo with 'mine' the column that does not clash is taken
+with mine the column that does not clash is taken
+SELECT in_both_ways($$there: UPDATE customer SET city = 'there', email = 'taken', visits = 5 WHERE id = 1$$, $$here: UPDATE customer SET city = 'here', visits = 3 WHERE id = 1$$, $$SELECT said(THERE, 'mine', 1)$$, 'SELECT decided(THERE)', 'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()');
+-- from b
+mine1
+asks ; decided customer 1 mine {city}
+1
+1 here taken 8 visits, 2 town old
+-- from main
+mine1
+asks ; decided customer 1 mine {city}
+1
+1 here taken 8 visits, 2 town old
+\echo == a refused row that changes again is listed again
+== a refused row that changes again is listed again
+CREATE FUNCTION after_another_change(here text, again text) RETURNS SETOF text LANGUAGE sql AS $$
+    SELECT concat(giver, CASE WHEN is_merged THEN ', merged before: ' ELSE ': ' END, (SELECT string_agg(told, ' | ') FROM steps(giver, taker, VARIADIC ARRAY[$a$there: UPDATE customer SET city = 'there', email = 'BAD', visits = 5 WHERE id = 1$a$,
+               here, $a$SELECT said(THERE, 'refused', 1)$a$] || CASE WHEN is_merged THEN ARRAY['SELECT rowbranch.merge_from(THERE)'] ELSE '{}' END || ARRAY['there: ' || again, 'SELECT decided(THERE)', format('SELECT said(THERE, %L, 1)', word), 'SELECT decided(THERE)',
+               'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()']) AS told))
+      FROM (VALUES ('b', 'main'), ('main', 'b')) AS sides(giver, taker), (VALUES (false), (true)) AS earlier(is_merged), unnest('{mine,theirs,refused,undecided}'::text[]) WITH ORDINALITY AS words(word, nth)
+     ORDER BY giver, is_merged, nth
+$$;
+\echo in no conflict
+in no conflict
+SELECT after_another_change('here: SELECT rows_here()', $$UPDATE customer SET email = 'BAD again', visits = 6 WHERE id = 1$$);
+b: 1 town old, 2 town old | refused1 | asks customer 1 {city,email,visits}; decided  | mine1 | asks ; decided customer 1 refused {city,email,visits} | 0 | 1 town old, 2 town old
+b: 1 town old, 2 town old | refused1 | asks customer 1 {city,email,visits}; decided  | theirs1 | asks ; decided  | 1 | 1 there BAD again 6 visits, 2 town old
+b: 1 town old, 2 town old | refused1 | asks customer 1 {city,email,visits}; decided  | refused1 | asks ; decided customer 1 refused {city,email,visits} | 0 | 1 town old, 2 town old
+b: 1 town old, 2 town old | refused1 | asks customer 1 {city,email,visits}; decided  | undecided1 | asks ; decided  | 1 | 1 there BAD again 6 visits, 2 town old
+b, merged before: 1 town old, 2 town old | refused1 | 0 | asks customer 1 {email}; decided  | mine1 | asks ; decided customer 1 refused {email,visits} | 0 | 1 town old, 2 town old
+b, merged before: 1 town old, 2 town old | refused1 | 0 | asks customer 1 {email}; decided  | theirs1 | asks ; decided  | 1 | 1 town BAD again 1 visits, 2 town old
+b, merged before: 1 town old, 2 town old | refused1 | 0 | asks customer 1 {email}; decided  | refused1 | asks ; decided customer 1 refused {email,visits} | 0 | 1 town old, 2 town old
+b, merged before: 1 town old, 2 town old | refused1 | 0 | asks customer 1 {email}; decided  | undecided1 | asks customer 1 {email}; decided  | RB409 branch "b" changed rows that its parent changed differently / rowbranch.conflicts_from('b') lists them in a session on "main". | 1 town old, 2 town old
+main: 1 town old, 2 town old | refused1 | asks customer 1 {city,email,visits}; decided  | mine1 | asks ; decided customer 1 refused {city,email,visits} | 0 | 1 town old, 2 town old
+main: 1 town old, 2 town old | refused1 | asks customer 1 {city,email,visits}; decided  | theirs1 | asks ; decided  | 1 | 1 there BAD again 6 visits, 2 town old
+main: 1 town old, 2 town old | refused1 | asks customer 1 {city,email,visits}; decided  | refused1 | asks ; decided customer 1 refused {city,email,visits} | 0 | 1 town old, 2 town old
+main: 1 town old, 2 town old | refused1 | asks customer 1 {city,email,visits}; decided  | undecided1 | asks ; decided  | 1 | 1 there BAD again 6 visits, 2 town old
+main, merged before: 1 town old, 2 town old | refused1 | 0 | asks customer 1 {email}; decided  | mine1 | asks ; decided customer 1 refused {email,visits} | 0 | 1 town old, 2 town old
+main, merged before: 1 town old, 2 town old | refused1 | 0 | asks customer 1 {email}; decided  | theirs1 | asks ; decided  | 1 | 1 town BAD again 1 visits, 2 town old
+main, merged before: 1 town old, 2 town old | refused1 | 0 | asks customer 1 {email}; decided  | refused1 | asks ; decided customer 1 refused {email,visits} | 0 | 1 town old, 2 town old
+main, merged before: 1 town old, 2 town old | refused1 | 0 | asks customer 1 {email}; decided  | undecided1 | asks customer 1 {email}; decided  | RB409 branch "b" changed rows that its parent changed differently / rowbranch.conflicts_from('main') lists them. | 1 town old, 2 town old
+\echo in conflict
+in conflict
+SELECT after_another_change($$here: UPDATE customer SET city = 'here', visits = 2 WHERE id = 1$$, $$UPDATE customer SET email = 'BAD again', city = 'there again' WHERE id = 1$$);
+b: refused1 | asks customer 1 {city}; decided  | mine1 | asks ; decided customer 1 refused {city,email,visits} | 0 | 1 here old 2 visits, 2 town old
+b: refused1 | asks customer 1 {city}; decided  | theirs1 | asks ; decided  | 1 | 1 there again BAD again 7 visits, 2 town old
+b: refused1 | asks customer 1 {city}; decided  | refused1 | asks ; decided customer 1 refused {city,email,visits} | 0 | 1 here old 2 visits, 2 town old
+b: refused1 | asks customer 1 {city}; decided  | undecided1 | asks customer 1 {city}; decided  | RB409 branch "b" changed rows that its parent changed differently / rowbranch.conflicts_from('b') lists them in a session on "main". | 1 here old 2 visits, 2 town old
+b, merged before: refused1 | 0 | asks customer 1 {city,email}; decided  | mine1 | asks ; decided customer 1 refused {city,email} | 0 | 1 here old 2 visits, 2 town old
+b, merged before: refused1 | 0 | asks customer 1 {city,email}; decided  | theirs1 | asks ; decided  | 0 | 1 there again BAD again 2 visits, 2 town old
+b, merged before: refused1 | 0 | asks customer 1 {city,email}; decided  | refused1 | asks ; decided customer 1 refused {city,email} | 0 | 1 here old 2 visits, 2 town old
+b, merged before: refused1 | 0 | asks customer 1 {city,email}; decided  | undecided1 | asks customer 1 {city,email}; decided  | RB409 branch "b" changed rows that its parent changed differently / rowbranch.conflicts_from('b') lists them in a session on "main". | 1 here old 2 visits, 2 town old
+main: refused1 | asks customer 1 {city}; decided  | mine1 | asks ; decided customer 1 refused {city,email,visits} | 0 | 1 here old 2 visits, 2 town old
+main: refused1 | asks customer 1 {city}; decided  | theirs1 | asks ; decided  | 1 | 1 there again BAD again 7 visits, 2 town old
+main: refused1 | asks customer 1 {city}; decided  | refused1 | asks ; decided customer 1 refused {city,email,visits} | 0 | 1 here old 2 visits, 2 town old
+main: refused1 | asks customer 1 {city}; decided  | undecided1 | asks customer 1 {city}; decided  | RB409 branch "b" changed rows that its parent changed differently / rowbranch.conflicts_from('main') lists them. | 1 here old 2 visits, 2 town old
+main, merged before: refused1 | 0 | asks customer 1 {city,email}; decided  | mine1 | asks ; decided customer 1 refused {city,email} | 0 | 1 here old 2 visits, 2 town old
+main, merged before: refused1 | 0 | asks customer 1 {city,email}; decided  | theirs1 | asks ; decided  | 0 | 1 there again BAD again 2 visits, 2 town old
+main, merged before: refused1 | 0 | asks customer 1 {city,email}; decided  | refused1 | asks ; decided customer 1 refused {city,email} | 0 | 1 here old 2 visits, 2 town old
+main, merged before: refused1 | 0 | asks customer 1 {city,email}; decided  | undecided1 | asks customer 1 {city,email}; decided  | RB409 branch "b" changed rows that its parent changed differently / rowbranch.conflicts_from('main') lists them. | 1 here old 2 visits, 2 town old
+\echo == from one word to another
+== from one word to another
+SELECT in_both_ways($$there: UPDATE customer SET city = 'there', email = 'taken' WHERE id = 1$$, $$here: UPDATE customer SET city = 'here' WHERE id = 1$$, $$SELECT said(THERE, 'mine', 1)$$, $$SELECT said(THERE, 'refused', 1)$$, 'SELECT decided(THERE)',
+                    $$SELECT said(THERE, 'mine', 1)$$, 'SELECT decided(THERE)', $$SELECT said(THERE, 'undecided', 1)$$, $$SELECT said(THERE, 'mine', 1)$$, 'SELECT decided(THERE)', 'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()');
+-- from b
+mine1
+refused1
+asks ; decided customer 1 refused {city,email}
+mine1
+asks ; decided customer 1 refused {city,email}
+undecided1
+mine1
+asks ; decided customer 1 mine {city}
+1
+1 here taken, 2 town old
+-- from main
+mine1
+refused1
+asks ; decided customer 1 refused {city,email}
+mine1
+asks ; decided customer 1 refused {city,email}
+undecided1
+mine1
+asks ; decided customer 1 mine {city}
+1
+1 here taken, 2 town old
+SELECT in_both_ways($$there: UPDATE customer SET city = 'there', email = 'taken' WHERE id = 1$$, $$here: UPDATE customer SET city = 'here' WHERE id = 1$$, $$SELECT said(THERE, 'refused', 1)$$, $$SELECT said(THERE, 'theirs', 1)$$, 'SELECT decided(THERE)', 'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()');
+-- from b
+refused1
+theirs1
+asks ; decided 
+1
+1 there taken, 2 town old
+-- from main
+refused1
+theirs1
+asks ; decided 
+1
+1 there taken, 2 town old
+\echo for a row in no conflict
+for a row in no conflict
+SELECT in_both_ways($$there: UPDATE customer SET email = 'BAD' WHERE id IN (1, 2)$$, $$here: UPDATE customer SET city = 'here' WHERE id = 2$$, $$SELECT said(THERE, 'mine', 1)$$, $$SELECT said(THERE, 'mine', 2)$$, $$SELECT said(THERE, 'refused', 1, 2)$$, $$SELECT said(THERE, 'mine', 1, 2)$$, 'SELECT decided(THERE)',
+                    'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()');
+-- from b
+RB400 row {"id": 1} of table shop.customer is not in conflict between "main" and "b" / 'mine' decides the columns that clash. Where "b" changed a row that is in no conflict, 'refused' leaves that change out of a merge.
+RB400 row {"id": 2} of table shop.customer is not in conflict between "main" and "b" / 'mine' decides the columns that clash. Where "b" changed a row that is in no conflict, 'refused' leaves that change out of a merge.
+refused2
+mine2
+asks ; decided customer 1 refused {email}, customer 2 refused {email}
+0
+1 town old, 2 here old
+-- from main
+RB400 row {"id": 1} of table shop.customer is not in conflict between "b" and "main" / 'mine' decides the columns that clash. Where "main" changed a row that is in no conflict, 'refused' leaves that change out of a merge.
+RB400 row {"id": 2} of table shop.customer is not in conflict between "b" and "main" / 'mine' decides the columns that clash. Where "main" changed a row that is in no conflict, 'refused' leaves that change out of a merge.
+refused2
+mine2
+asks ; decided customer 1 refused {email}, customer 2 refused {email}
+0
+1 town old, 2 here old
+\echo for a row that the other side did not change, or as this side did, and for none
+for a row that the other side did not change, or as this side did, and for none
+SELECT in_both_ways($$there: UPDATE customer SET email = 'new' WHERE id = 1$$, $$here: UPDATE customer SET email = 'new' WHERE id = 1$$, $$SELECT said(THERE, 'refused', 1)$$, $$SELECT said(THERE, 'refused', 2)$$, $$SELECT said(THERE, 'refused', 77)$$, $$SELECT said(THERE, 'reject', 1)$$);
+-- from b
+RB400 there is no change of row {"id": 1} of table shop.customer on "b" to refuse on "main"
+RB400 there is no change of row {"id": 2} of table shop.customer on "b" to refuse on "main"
+RB400 there is no change of row {"id": 77} of table shop.customer on "b" to refuse on "main"
+RB400 a row is decided as 'mine', 'theirs' or 'refused', or left 'undecided'
+-- from main
+RB400 there is no change of row {"id": 1} of table shop.customer on "main" to refuse on "b"
+RB400 there is no change of row {"id": 2} of table shop.customer on "main" to refuse on "b"
+RB400 there is no change of row {"id": 77} of table shop.customer on "main" to refuse on "b"
+RB400 a row is decided as 'mine', 'theirs' or 'refused', or left 'undecided'
+\echo == a refusal goes on through the merges that follow
+== a refusal goes on through the merges that follow
+SELECT in_both_ways($$there: UPDATE customer SET city = 'there', email = 'BAD', visits = 5 WHERE id = 1$$, $$here: UPDATE customer SET city = 'here', visits = 3 WHERE id = 1$$, $$SELECT said(THERE, 'refused', 1)$$, 'SELECT rowbranch.merge_from(THERE)', 'SELECT rowbranch.merge_from(THERE)',
+                    $$there: UPDATE customer SET email = 'new' WHERE id = 2$$, 'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()', 'SELECT decided(THERE)');
+-- from b
+refused1
+0
+0
+1
+1 here old 3 visits, 2 town new
+asks ; decided 
+-- from main
+refused1
+0
+0
+1
+1 here old 3 visits, 2 town new
+asks ; decided 
+\echo what a branch refused of main is undone there by its merge
+what a branch refused of main is undone there by its merge
+SELECT steps('main', 'b', $$there: UPDATE customer SET city = 'there', email = 'BAD', visits = 5 WHERE id = 1$$, $$here: UPDATE customer SET city = 'here', visits = 3 WHERE id = 1$$, $$SELECT said(THERE, 'refused', 1)$$, 'SELECT rowbranch.merge_from(THERE)', $$there: UPDATE customer SET visits = visits + 10 WHERE id = 1$$,
+             $$there: SELECT decided('b')$$, $$there: SELECT rowbranch.merge('b')$$, 'there: SELECT rows_here()');
+refused1
+0
+asks ; decided 
+1
+1 here old 13 visits, 2 town old
+\echo == every listed row in one call
+== every listed row in one call
+CREATE FUNCTION after_three_changes(VARIADIC calls text[]) RETURNS SETOF text LANGUAGE sql AS $$
+    SELECT in_both_ways(VARIADIC ARRAY[$a$there: UPDATE customer SET city = 'there', email = 'BAD' WHERE id IN (1, 2, 3)$a$, $a$there: INSERT INTO customer VALUES (10, 'there', 'taken')$a$, $a$here: UPDATE customer SET city = 'here' WHERE id IN (1, 2)$a$] || calls)
+$$;
+SELECT after_three_changes($$SELECT 'decides ' || rowbranch.resolve(THERE, 'refused')$$, 'SELECT decided(THERE)', 'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()');
+-- from b
+decides 2
+asks ; decided customer 1 refused {city,email}, customer 2 refused {city,email}
+2
+1 here old, 2 here old, 10 there taken
+-- from main
+decides 2
+asks ; decided customer 1 refused {city,email}, customer 2 refused {city,email}
+2
+1 here old, 2 here old, 10 there taken
+SELECT after_three_changes($$SELECT said(THERE, 'refused', 2, 3)$$, $$there: UPDATE customer SET seen = 1 WHERE id IN (2, 3)$$, 'SELECT decided(THERE)', $$SELECT 'decides ' || rowbranch.resolve(THERE, 'mine')$$, 'SELECT decided(THERE)', 'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()');
+-- from b
+refused2
+asks customer 1 {city}, customer 2 {city}, customer 3 {city,email,seen}; decided 
+decides 3
+asks ; decided customer 1 mine {city}, customer 2 refused {city,email,seen}, customer 3 refused {city,email,seen}
+2
+1 here BAD, 2 here old, 10 there taken
+-- from main
+refused2
+asks customer 1 {city}, customer 2 {city}, customer 3 {city,email,seen}; decided 
+decides 3
+asks ; decided customer 1 mine {city}, customer 2 refused {city,email,seen}, customer 3 refused {city,email,seen}
+2
+1 here BAD, 2 here old, 10 there taken
+SELECT after_three_changes($$SELECT said(THERE, 'refused', 2, 3)$$, $$there: UPDATE customer SET seen = 1 WHERE id IN (2, 3)$$, $$SELECT 'decides ' || rowbranch.resolve(THERE, 'refused')$$, 'SELECT decided(THERE)', $$SELECT rowbranch.resolve(THERE, 'undecided')$$);
+-- from b
+refused2
+decides 3
+asks ; decided customer 1 refused {city,email}, customer 2 refused {city,email,seen}, customer 3 refused {city,email,seen}
+RB400 every row that is listed is decided as 'mine', 'theirs' or 'refused' / rowbranch.resolve() with a table and a key takes one decision back.
+-- from main
+refused2
+decides 3
+asks ; decided customer 1 refused {city,email}, customer 2 refused {city,email,seen}, customer 3 refused {city,email,seen}
+RB400 every row that is listed is decided as 'mine', 'theirs' or 'refused' / rowbranch.resolve() with a table and a key takes one decision back.
+\echo == with the two rows as they were shown
+== with the two rows as they were shown
+CREATE FUNCTION said_of_the_rows(giver text, word text, id_said integer, session_row jsonb, branch_row jsonb) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM rowbranch.resolve(giver, 'customer', jsonb_build_object('id', id_said), word, session_row, branch_row);
+    RETURN word;
+END
+$$;
+CREATE FUNCTION with_the_rows(there text, here text, id_said integer, later text, word text DEFAULT 'refused') RETURNS SETOF text LANGUAGE sql AS $$
+    SELECT in_both_ways('there: ' || there, 'here: ' || here,
+        format($a$here: CREATE TEMP TABLE shown ON COMMIT DROP AS SELECT to_jsonb(c) AS session_row, NULL::jsonb AS branch_row FROM (VALUES (1)) AS one LEFT JOIN shop.customer c ON c.id = %s$a$, id_said),
+        format('there: UPDATE shown SET branch_row = (SELECT to_jsonb(c) FROM shop.customer c WHERE c.id = %s)', id_said), later,
+        format('SELECT said_of_the_rows(THERE, %L, %s, session_row, branch_row) FROM shown', word, id_said), 'SELECT decided(THERE)', 'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()')
+$$;
+\echo of a row in no conflict, and where one of the two is another one now
+of a row in no conflict, and where one of the two is another one now
+SELECT with_the_rows($$UPDATE customer SET email = 'BAD' WHERE id = 1$$, 'SELECT rows_here()', 1, 'here: SELECT rows_here()');
+-- from b
+1 town old, 2 town old
+1 town old, 2 town old
+refused
+asks ; decided customer 1 refused {email}
+0
+1 town old, 2 town old
+-- from main
+1 town old, 2 town old
+1 town old, 2 town old
+refused
+asks ; decided customer 1 refused {email}
+0
+1 town old, 2 town old
+SELECT with_the_rows($$UPDATE customer SET email = 'BAD' WHERE id = 1$$, 'SELECT rows_here()', 1, $$there: UPDATE customer SET email = 'mended' WHERE id = 1$$);
+-- from b
+1 town old, 2 town old
+RB412 row {"id": 1} of table shop.customer is not changed on "b" with the rows given / Read the row on "main" and on "b" as it is now.
+asks ; decided 
+1
+1 town mended, 2 town old
+-- from main
+1 town old, 2 town old
+RB412 row {"id": 1} of table shop.customer is not changed on "main" with the rows given / Read the row on "b" and on "main" as it is now.
+asks ; decided 
+1
+1 town mended, 2 town old
+SELECT with_the_rows($$UPDATE customer SET email = 'BAD' WHERE id = 1$$, 'SELECT rows_here()', 1, $$here: UPDATE customer SET city = 'here' WHERE id = 1$$);
+-- from b
+1 town old, 2 town old
+RB412 row {"id": 1} of table shop.customer is not changed on "b" with the rows given / Read the row on "main" and on "b" as it is now.
+asks ; decided 
+1
+1 here BAD, 2 town old
+-- from main
+1 town old, 2 town old
+RB412 row {"id": 1} of table shop.customer is not changed on "main" with the rows given / Read the row on "b" and on "main" as it is now.
+asks ; decided 
+1
+1 here BAD, 2 town old
+SELECT with_the_rows($$UPDATE customer SET email = 'BAD' WHERE id = 1$$, 'SELECT rows_here()', 1, $$there: UPDATE customer SET email = 'old' WHERE id = 1$$);
+-- from b
+1 town old, 2 town old
+RB412 row {"id": 1} of table shop.customer is not changed on "b" with the rows given / Read the row on "main" and on "b" as it is now.
+asks ; decided 
+0
+1 town old, 2 town old
+-- from main
+1 town old, 2 town old
+RB412 row {"id": 1} of table shop.customer is not changed on "main" with the rows given / Read the row on "b" and on "main" as it is now.
+asks ; decided 
+0
+1 town old, 2 town old
+\echo of one that was inserted or deleted there
+of one that was inserted or deleted there
+SELECT with_the_rows($$INSERT INTO customer VALUES (10, 'there', 'BAD')$$, 'SELECT rows_here()', 10, 'here: SELECT rows_here()');
+-- from b
+1 town old, 2 town old
+1 town old, 2 town old
+refused
+asks ; decided customer 10 refused
+0
+1 town old, 2 town old
+-- from main
+1 town old, 2 town old
+1 town old, 2 town old
+refused
+asks ; decided customer 10 refused
+0
+1 town old, 2 town old
+SELECT with_the_rows($$DELETE FROM customer WHERE id = 1$$, 'SELECT rows_here()', 1, 'here: SELECT rows_here()');
+-- from b
+1 town old, 2 town old
+1 town old, 2 town old
+refused
+asks ; decided customer 1 refused
+0
+1 town old, 2 town old
+-- from main
+1 town old, 2 town old
+1 town old, 2 town old
+refused
+asks ; decided customer 1 refused
+0
+1 town old, 2 town old
+\echo of one in conflict
+of one in conflict
+SELECT with_the_rows($$UPDATE customer SET city = 'there', email = 'BAD' WHERE id = 1$$, $$UPDATE customer SET city = 'here' WHERE id = 1$$, 1, 'here: SELECT rows_here()');
+-- from b
+1 here old, 2 town old
+refused
+asks ; decided customer 1 refused {city,email}
+0
+1 here old, 2 town old
+-- from main
+1 here old, 2 town old
+refused
+asks ; decided customer 1 refused {city,email}
+0
+1 here old, 2 town old
+SELECT with_the_rows($$UPDATE customer SET city = 'there', email = 'BAD' WHERE id = 1$$, $$UPDATE customer SET city = 'here' WHERE id = 1$$, 1, $$here: UPDATE customer SET city = 'here again' WHERE id = 1$$);
+-- from b
+RB412 row {"id": 1} of table shop.customer is not changed on "b" with the rows given / Read the row on "main" and on "b" as it is now.
+asks customer 1 {city}; decided 
+RB409 branch "b" changed rows that its parent changed differently / rowbranch.conflicts_from('b') lists them in a session on "main".
+1 here again old, 2 town old
+-- from main
+RB412 row {"id": 1} of table shop.customer is not changed on "main" with the rows given / Read the row on "b" and on "main" as it is now.
+asks customer 1 {city}; decided 
+RB409 branch "b" changed rows that its parent changed differently / rowbranch.conflicts_from('main') lists them.
+1 here again old, 2 town old
+\echo 'mine' of a row in no conflict
+mine of a row in no conflict
+SELECT with_the_rows($$UPDATE customer SET email = 'BAD' WHERE id = 1$$, 'SELECT rows_here()', 1, 'here: SELECT rows_here()', 'mine');
+-- from b
+1 town old, 2 town old
+1 town old, 2 town old
+RB412 row {"id": 1} of table shop.customer is not in conflict between "main" and "b" with the rows given / rowbranch.conflicts_from('b') lists the rows in conflict as they are now. 'mine' decides the columns that clash. Where "b" changed a row that is in no conflict, 'refused' leaves that change out of a merge.
+asks ; decided 
+1
+1 town BAD, 2 town old
+-- from main
+1 town old, 2 town old
+1 town old, 2 town old
+RB412 row {"id": 1} of table shop.customer is not in conflict between "b" and "main" with the rows given / rowbranch.conflicts_from('main') lists the rows in conflict as they are now. 'mine' decides the columns that clash. Where "main" changed a row that is in no conflict, 'refused' leaves that change out of a merge.
+asks ; decided 
+1
+1 town BAD, 2 town old
+\echo == a row that others reference, and one that references another
+== a row that others reference, and one that references another
+CREATE TABLE orders (id integer PRIMARY KEY, customer integer REFERENCES customer ON DELETE CASCADE, note text);
+INSERT INTO orders VALUES (1, 1, 'old'), (2, 2, 'old');
+SELECT rowbranch.enable('orders');
+
+CREATE FUNCTION orders_here() RETURNS text LANGUAGE sql AS $$
+    SELECT 'orders ' || coalesce(string_agg(concat_ws(' ', id, 'of', customer, note), ', ' ORDER BY id), 'none') FROM orders
+$$;
+\set refuses_the_order 'SELECT ''refused'' FROM rowbranch.resolve(THERE, ''orders'', ''{"id": 1}'', ''refused'')'
+\echo the deletion of a row that others reference
+the deletion of a row that others reference
+SELECT before_and_after($$DELETE FROM customer WHERE id = 1$$, 'SELECT 1', $$SELECT said(THERE, 'refused', 1)$$, 'SELECT decided(THERE)', $$SELECT 'takes ' || rowbranch.merge_from(THERE)$$, 'SELECT orders_here()');
+merge of b before: refused1 | 1 | asks ; decided customer 1 refused | takes 1 | orders 2 of 2 old | takes 0 | 1 town old, 2 town old / after: 1 | refused1 | asks ; decided customer 1 refused | takes 1 | orders 2 of 2 old | takes 0 | 1 town old, 2 town old
+merge_from of main before: refused1 | 1 | asks ; decided customer 1 refused | takes 1 | orders 2 of 2 old | takes 0 | 1 town old, 2 town old / after: 1 | refused1 | asks ; decided customer 1 refused | takes 1 | orders 2 of 2 old | takes 0 | 1 town old, 2 town old
+SELECT before_and_after($$DELETE FROM customer WHERE id = 1$$, $$UPDATE customer SET city = 'here' WHERE id = 1$$, $$SELECT said(THERE, 'refused', 1)$$, 'SELECT decided(THERE)', $$SELECT 'refused' FROM rowbranch.resolve(THERE, 'orders', '{"id": 1}', 'refused')$$, 'SELECT decided(THERE)',
+                        $$SELECT 'takes ' || rowbranch.merge_from(THERE)$$, 'SELECT orders_here()');
+merge of b: refused1 | asks orders 1; decided customer 1 refused | refused | asks ; decided customer 1 refused, orders 1 refused | takes 0 | orders 1 of 1 old, 2 of 2 old | takes 0 | 1 here old, 2 town old
+merge_from of main: refused1 | asks orders 1; decided customer 1 refused | refused | asks ; decided customer 1 refused, orders 1 refused | takes 0 | orders 1 of 1 old, 2 of 2 old | takes 0 | 1 here old, 2 town old
+\echo an inserted row that others reference
+an inserted row that others reference
+SELECT before_and_after($$WITH c AS (INSERT INTO customer VALUES (10, 'there', 'BAD') RETURNING id) INSERT INTO orders SELECT 10, 10, 'there'$$, 'SELECT 1', $$SELECT said(THERE, 'refused', 10)$$, $$SELECT 'takes ' || rowbranch.merge_from(THERE)$$,
+                        $$SELECT 'refused' FROM rowbranch.resolve(THERE, 'orders', '{"id": 10}', 'refused')$$, 'SELECT orders_here()');
+merge of b before: refused1 | 1 | 23503 insert or update on table "orders" violates foreign key constraint "orders_customer_fkey" / On "main" that row of "customer" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "b", delete the rows of "orders" that reference it or let them reference another row, and merge again. | refused | orders 1 of 1 old, 2 of 2 old | takes 2 | 1 town old, 2 town old / after: 1 | refused1 | 23503 insert or update on table "orders" violates foreign key constraint "orders_customer_fkey" / On "main" that row of "customer" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "b", delete the rows of "orders" that reference it or let them reference another row, and merge again. | refused | orders 1 of 1 old, 2 of 2 old | takes 2 | 1 town old, 2 town old
+merge_from of main before: refused1 | 1 | 23503 insert or update on table "orders" violates foreign key constraint "orders_customer_fkey" / Branch "b" deleted that row of "customer", changed its key or decided to keep it out. Insert a row with that key there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "main", delete the rows of "orders" that reference it or let them reference another row, and merge again. | refused | orders 1 of 1 old, 2 of 2 old | takes 0 | 1 town old, 2 town old / after: 1 | refused1 | 23503 insert or update on table "orders" violates foreign key constraint "orders_customer_fkey" / Branch "b" deleted that row of "customer", changed its key or decided to keep it out. Insert a row with that key there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "main", delete the rows of "orders" that reference it or let them reference another row, and merge again. | refused | orders 1 of 1 old, 2 of 2 old | takes 0 | 1 town old, 2 town old
+\echo a row that references one the merge deletes
+a row that references one the merge deletes
+SELECT before_and_after($$DELETE FROM customer WHERE id = 1$$, 'SELECT 1', :'refuses_the_order', 'SELECT decided(THERE)', $$SELECT 'takes ' || rowbranch.merge_from(THERE)$$, $$SELECT said(THERE, 'refused', 1)$$, $$SELECT 'takes ' || rowbranch.merge_from(THERE)$$, 'SELECT orders_here()');
+merge of b before: refused | 1 | asks ; decided orders 1 refused | 23503 update or delete on table "customer" violates foreign key constraint "orders_customer_fkey" on table "orders" / Branch "b" deleted that row of "customer" or changed its key. In a session on "main", delete the rows of "orders" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back. | refused1 | takes 0 | orders 1 of 1 old, 2 of 2 old | takes 0 | 1 town old, 2 town old / after: 1 | refused | asks ; decided orders 1 refused | 23503 update or delete on table "customer" violates foreign key constraint "orders_customer_fkey" on table "orders" / Branch "b" deleted that row of "customer" or changed its key. In a session on "main", delete the rows of "orders" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back. | refused1 | takes 0 | orders 1 of 1 old, 2 of 2 old | takes 0 | 1 town old, 2 town old
+merge_from of main before: refused | 1 | asks ; decided orders 1 refused | 23503 insert or update on table "orders" violates foreign key constraint "orders_customer_fkey" / In a session on "b", delete those rows of "orders" or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back. | refused1 | takes 0 | orders 1 of 1 old, 2 of 2 old | takes 0 | 1 town old, 2 town old / after: 1 | refused | asks ; decided orders 1 refused | 23503 insert or update on table "orders" violates foreign key constraint "orders_customer_fkey" / In a session on "b", delete those rows of "orders" or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back. | refused1 | takes 0 | orders 1 of 1 old, 2 of 2 old | takes 0 | 1 town old, 2 town old
+\echo a row that references one in conflict, changed on one side and on both
+a row that references one in conflict, changed on one side and on both
+SELECT before_and_after($$WITH c AS (UPDATE customer SET city = 'there' WHERE id = 1 RETURNING id) UPDATE orders SET note = 'BAD', customer = 2 WHERE id = 1$$, $$UPDATE customer SET city = 'here' WHERE id = 1$$, :'refuses_the_order', $$SELECT said(THERE, 'mine', 1)$$, 'SELECT decided(THERE)',
+                        $$SELECT 'takes ' || rowbranch.merge_from(THERE)$$, 'SELECT orders_here()');
+merge of b: refused | mine1 | asks ; decided customer 1 mine {city}, orders 1 refused {customer,note} | takes 0 | orders 1 of 1 old, 2 of 2 old | takes 0 | 1 here old, 2 town old
+merge_from of main: refused | mine1 | asks ; decided customer 1 mine {city}, orders 1 refused {customer,note} | takes 0 | orders 1 of 1 old, 2 of 2 old | takes 0 | 1 here old, 2 town old
+SELECT before_and_after($$UPDATE orders SET note = 'BAD', customer = 2 WHERE id = 1$$, $$UPDATE orders SET note = 'here' WHERE id = 1$$, :'refuses_the_order', 'SELECT decided(THERE)', $$SELECT 'takes ' || rowbranch.merge_from(THERE)$$, 'SELECT orders_here()');
+merge of b: refused | asks ; decided orders 1 refused {customer,note} | takes 0 | orders 1 of 1 here, 2 of 2 old | takes 0 | 1 town old, 2 town old
+merge_from of main: refused | asks ; decided orders 1 refused {customer,note} | takes 0 | orders 1 of 1 here, 2 of 2 old | takes 0 | 1 town old, 2 town old
+\echo one that only the deletion here of the row it references took along
+one that only the deletion here of the row it references took along
+SELECT in_both_ways($$there: UPDATE customer SET email = 'BAD' WHERE id = 1$$, $$here: DELETE FROM customer WHERE id = 1$$, 'SELECT decided(THERE)', $$SELECT 'decides ' || rowbranch.resolve(THERE, 'refused')$$, 'SELECT decided(THERE)', 'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()', 'SELECT orders_here()');
+-- from b
+asks customer 1, orders 1; decided 
+decides 2
+asks ; decided customer 1 refused
+0
+2 town old
+orders 2 of 2 old
+-- from main
+asks customer 1, orders 1; decided 
+decides 2
+asks ; decided customer 1 refused
+0
+2 town old
+orders 2 of 2 old
+\echo one that got another key there, with the rows that follow it
+one that got another key there, with the rows that follow it
+CREATE TABLE shelf (id integer PRIMARY KEY, number integer UNIQUE, note text);
+CREATE TABLE book (id integer PRIMARY KEY, shelf integer REFERENCES shelf (number) ON UPDATE CASCADE);
+INSERT INTO shelf VALUES (1, 1, 'old');
+INSERT INTO book VALUES (1, 1);
+SELECT rowbranch.enable('shelf'), rowbranch.enable('book');
+|
+SELECT before_and_after($$UPDATE shelf SET number = 10, note = 'BAD' WHERE id = 1$$, $$UPDATE shelf SET note = 'here' WHERE id = 1$$, $$SELECT 'refused' FROM rowbranch.resolve(THERE, 'shelf', '{"id": 1}', 'refused')$$, 'SELECT decided(THERE)',
+                        $$SELECT 'takes ' || rowbranch.merge_from(THERE)$$, $$SELECT 'refused' FROM rowbranch.resolve(THERE, 'book', '{"id": 1}', 'refused')$$, $$SELECT concat('shelf ', s.number, ' ', s.note, ', book in ', b.shelf) FROM shelf s, book b$$);
+merge of b: refused | asks ; decided shelf 1 refused {number,note} | 23503 insert or update on table "book" violates foreign key constraint "book_shelf_fkey" / On "main" that row of "shelf" was deleted, got another key, was not merged yet or is kept out by a decision. Write it there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "b", delete the rows of "book" that reference it or let them reference another row, and merge again. | refused | shelf 1 here, book in 1 | takes 2 | 1 town old, 2 town old
+merge_from of main: refused | asks ; decided shelf 1 refused {number,note} | 23503 insert or update on table "book" violates foreign key constraint "book_shelf_fkey" / Branch "b" deleted that row of "shelf", changed its key or decided to keep it out. Insert a row with that key there, take that decision back with rowbranch.resolve() and 'undecided', or, in a session on "main", delete the rows of "book" that reference it or let them reference another row, and merge again. | refused | shelf 1 here, book in 1 | takes 0 | 1 town old, 2 town old
+SELECT in_both_ways('there: UPDATE shelf SET number = 10 WHERE id = 1', $$SELECT 'refused' FROM rowbranch.resolve(THERE, 'shelf', '{"id": 1}', 'refused')$$, $$there: UPDATE shelf SET note = 'again' WHERE id = 1$$, $$SELECT 'mine' FROM rowbranch.resolve(THERE, 'shelf', '{"id": 1}', 'mine')$$, 'SELECT decided(THERE)');
+-- from b
+refused
+mine
+asks ; decided shelf 1 refused {number,note}
+-- from main
+refused
+mine
+asks ; decided shelf 1 refused {number,note}
+\echo == a role refuses what it may write
+== a role refuses what it may write
+CREATE ROLE regress_rb_clerk;
+GRANT USAGE ON SCHEMA shop, rowbranch TO regress_rb_clerk;
+GRANT SELECT, UPDATE (city) ON customer TO regress_rb_clerk;
+GRANT SELECT ON orders TO regress_rb_clerk;
+GRANT EXECUTE ON FUNCTION rowbranch.conflicts_from(text), rowbranch.decided_from(text), rowbranch.resolve(text, regclass, jsonb, text), rowbranch.resolve(text, text) TO regress_rb_clerk;
+SELECT in_both_ways($$there: UPDATE customer SET city = 'there' WHERE id <= 2$$, $$there: UPDATE customer SET email = 'BAD' WHERE id = 1$$, 'SET LOCAL ROLE regress_rb_clerk', $$SELECT said(THERE, 'refused', 1)$$, $$SELECT said(THERE, 'refused', 2)$$, 'RESET ROLE', $$here: UPDATE customer SET city = 'here' WHERE id = 1$$,
+                    'SET LOCAL ROLE regress_rb_clerk', $$SELECT said(THERE, 'refused', 1)$$, $$SELECT rowbranch.resolve(THERE, 'refused')$$, $$SELECT said(THERE, 'mine', 1)$$, 'SELECT decided(THERE)', 'RESET ROLE');
+-- from b
+42501 permission denied for table customer
+refused1
+42501 permission denied for table customer
+42501 permission denied for table customer
+mine1
+asks ; decided customer 1 mine {city}, customer 2 refused {city}
+-- from main
+42501 permission denied for table customer
+refused1
+42501 permission denied for table customer
+42501 permission denied for table customer
+mine1
+asks ; decided customer 1 mine {city}, customer 2 refused {city}
+DROP OWNED BY regress_rb_clerk;
+DROP ROLE regress_rb_clerk;
+\echo == beside a write of another session
+== beside a write of another session
+SELECT '/tmp/rowbranch_refused_' || pg_backend_pid() AS scratch \gset
+\setenv ROWBRANCH_SCRATCH :scratch
+\setenv ASIDE 'answer=$ROWBRANCH_SCRATCH.$1; shift; psql -X -q -At -v VERBOSITY=terse "$@" > $answer.part 2>&1; mv $answer.part $answer'
+\setenv ANSWER 'for i in $(seq 200); do test -e $ROWBRANCH_SCRATCH.$1 && break; sleep 0.1; done; echo "$1: $(cat $ROWBRANCH_SCRATCH.$1)"; rm -f $ROWBRANCH_SCRATCH.$1'
+CREATE FUNCTION is_waited_for() RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+    FOR attempt IN 1..200 LOOP
+        IF EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'relation')) THEN
+            RETURN true;
+        END IF;
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+    RETURN false;
+END
+$$;
+SET rowbranch.branch = 'b';
+UPDATE customer SET city = 'there', email = 'BAD' WHERE id <= 4;
+RESET rowbranch.branch;
+SELECT old_row AS good, new_row AS bad FROM rowbranch.diff('b') WHERE pk = '{"id": 4}' \gset
+\echo committed between the look and the refusal
+committed between the look and the refusal
+\! psql -X -q -c "UPDATE shop.customer SET city = 'here' WHERE id IN (1, 4)"
+SELECT said('b', 'refused', 1);
+refused1
+SELECT rowbranch.resolve('b', 'customer', '{"id": 4}', 'refused', :'good', :'bad');
+ERROR:  row {"id": 4} of table shop.customer is not changed on "b" with the rows given
+SELECT rowbranch.resolve('b', 'customer', '{"id": 4}', 'refused', jsonb_set(:'good', '{city}', '"here"'), :'bad');
+
+\echo open while the row is refused, and committed after
+open while the row is refused, and committed after
+BEGIN;
+UPDATE customer SET city = 'here' WHERE id = 2;
+\! psql -X -q -At -v VERBOSITY=terse -c "SELECT 'refused' FROM rowbranch.resolve('b', 'shop.customer', '{\"id\": 2}', 'refused')"
+refused
+COMMIT;
+\echo committed while the call waits
+committed while the call waits
+BEGIN;
+SELECT said('b', 'refused', 3);
+refused1
+UPDATE customer SET city = 'here' WHERE id = 3;
+\! sh -c "$ASIDE" - refuses -c "SELECT 'refused' FROM rowbranch.resolve('b', 'shop.customer', '{\"id\": 3}', 'refused')" &
+SELECT is_waited_for();
+t
+COMMIT;
+\! sh -c "$ANSWER" - refuses
+refuses: refused
+SELECT decided('b');
+asks ; decided customer 1 refused {city,email}, customer 2 refused {city,email}, customer 3 refused {city,email}, customer 4 refused {city,email}
+SELECT rowbranch.merge('b');
+4
+SELECT id, city, email FROM customer WHERE id <= 4 ORDER BY id;
+1|here|old
+2|here|old
+3|here|old
+4|here|old
+SELECT rowbranch.drop_branch('b'), count(*) FROM rowbranch.decisions;
+|0
+RESET search_path;
+SET client_min_messages = warning;
+DROP SCHEMA shop CASCADE;

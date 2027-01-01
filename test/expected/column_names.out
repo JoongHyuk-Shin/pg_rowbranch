@@ -146,7 +146,7 @@ INSERT INTO "old" VALUES (3, 1, 1), (2, 7, 1);
 SELECT rowbranch.resolve('m', 'gone', '{"x": 1}', 'theirs');
 ERROR:  update or delete on table "gone" violates foreign key constraint "old_shown_fkey" on table "old"
 DETAIL:  "m" deleted a row of "gone" that rows of "old" on "main" reference: {"place": 2, "is_told": 7}, {"place": 3, "is_told": 1}.
-HINT:  In a session on "main", delete them or let them reference another row, and decide this row again. One that is in conflict itself can be decided first, and 'undecided' takes a 'mine' about one back. With 'mine' the row of "gone" stays.
+HINT:  In a session on "main", delete them or let them reference another row, and decide this row again. One that is in conflict itself can be decided first, and 'undecided' takes a 'mine' or 'refused' about one back. With 'mine' the row of "gone" stays.
 DELETE FROM "old";
 SELECT rowbranch.resolve('m', 'gone', '{"x": 1}', 'theirs');
  resolve 
@@ -166,7 +166,7 @@ SELECT rowbranch.merge('m');
 ERROR:  update or delete on table "x" violates foreign key constraint "fk_x_l_fkey" on table "fk"
 DETAIL:  On "main", 1 row(s) of "fk" reference a row of "x" that "m" deleted or whose key it changed:
 {"pk": 6}: (x, l)=(6, l6)
-HINT:  Branch "m" deleted that row of "x" or changed its key. In a session on "main", delete the rows of "fk" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+HINT:  Branch "m" deleted that row of "x" or changed its key. In a session on "main", delete the rows of "fk" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back.
 DELETE FROM fk WHERE pk = 6;
 INSERT INTO x VALUES (7, 'l7', '{70}', '(7,t)', 'r7', 7, true);
 SELECT rowbranch.merge('m');

@@ -700,9 +700,9 @@ CREATE TEMP TABLE calls_on_codes (nth, change_of_main, session, call) AS VALUES
     (6, 'UPDATE %s SET who = ''main'' WHERE who = ''boss''', 't', 'SELECT rowbranch.merge_from(''main'')'),
     (7, 'UPDATE %s SET note = ''main'' WHERE who = ''ann''', 'main', 'SELECT ''decided'' FROM rowbranch.resolve(''t'', ''%s'', ''{"id": {"letter": "a"}}'', ''mine'')'),
     (8, NULL, 'main', 'SELECT ''dropped'' FROM rowbranch.drop_branch(''t'')'),
-    (9, 'SELECT rowbranch.resolve(''t'', ''%s'', ''{"id": {"letter": "a"}}'', ''mine'')', 'main', 'SELECT columns FROM rowbranch.decided_from(''t'')'),
-    (10, 'SELECT rowbranch.resolve(''t'', ''%s'', ''{"id": {"letter": "a"}}'', ''mine'')', 'main', 'SELECT ''merged'' FROM rowbranch.merge(''t'')'),
-    (11, 'UPDATE %1$s SET note = ''main'' WHERE who = ''boss''; SET LOCAL rowbranch.branch = ''t''; SELECT rowbranch.resolve(''main'', ''%1$s'', ''{"id": {"letter": "b"}}'', ''mine'')', 't', 'SELECT ''merged'' FROM rowbranch.merge_from(''main'')');
+    (9, 'SELECT rowbranch.resolve(''t'', ''%s'', ''{"id": {"letter": "a"}}'', ''refused'')', 'main', 'SELECT columns FROM rowbranch.decided_from(''t'')'),
+    (10, 'SELECT rowbranch.resolve(''t'', ''%s'', ''{"id": {"letter": "a"}}'', ''refused'')', 'main', 'SELECT ''merged'' FROM rowbranch.merge(''t'')'),
+    (11, 'UPDATE %1$s SET note = ''main'' WHERE who = ''boss''; SET LOCAL rowbranch.branch = ''t''; SELECT rowbranch.resolve(''main'', ''%1$s'', ''{"id": {"letter": "b"}}'', ''refused'')', 't', 'SELECT ''merged'' FROM rowbranch.merge_from(''main'')');
 SELECT format(call, tbl) AS call, asking, split_part(tried(format('UPDATE %s SET note = ''branch'' WHERE who = ''ann''', tbl), format(change_of_main, tbl), session, format(call, tbl), NULL, asking), ' / ', 1) AS answer
   FROM calls_on_codes CROSS JOIN (VALUES (1, 'coded_open', 'regress_rb_ann'), (2, 'coded_under_a_policy', 'regress_rb_ann'), (3, 'coded_under_a_policy', 'regress_rb_auditor'), (4, 'coded_under_a_policy', 'none')) AS roles(place, tbl, asking)
  ORDER BY nth, place;
@@ -805,7 +805,7 @@ SELECT chain, branch AS change_of_the_branch, call, answers.*
                (10, 'a trigger of a row that follows', 'UPDATE top SET name = ''uno''', NULL, 'merge(''t'')'),
                (11, 'delete', 'DELETE FROM top WHERE id = 1', 'UPDATE top SET note = ''main''; INSERT INTO held VALUES (ROW(''i''), 1)', 'resolve(''t'', ''top'', ''{"id": 1}'', ''theirs'')'),
                (12, 'a reference', 'DELETE FROM held; DELETE FROM top', 'UPDATE top SET note = ''main''', 'resolve(''t'', ''top'', ''{"place": {"letter": "a"}}'', ''theirs'')'),
-               (13, 'a reference that follows', 'UPDATE top SET place = ROW(''b'')', 'SELECT rowbranch.resolve(''t'', ''held'', ''{"id": 1}'', ''mine'')', 'merge(''t'')')) AS made(nth, chain, branch, main, call)
+               (13, 'a reference that follows', 'UPDATE top SET place = ROW(''b'')', 'SELECT rowbranch.resolve(''t'', ''held'', ''{"id": 1}'', ''refused'')', 'merge(''t'')')) AS made(nth, chain, branch, main, call)
   JOIN tables_in_a_chain USING (chain)
  CROSS JOIN LATERAL reached(tables, CASE WHEN chain IN ('a reference', 'a reference that follows', 'a trigger') THEN '{top,held}' ELSE '{top,midway,held}' END::text[], branch, main, 'main', format('SELECT ''done'' FROM rowbranch.%s', call)) AS answers
  ORDER BY nth;

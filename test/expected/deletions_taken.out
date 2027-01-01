@@ -109,7 +109,7 @@ theirs owner "town": 1, "id": 1 -> owners 1/3 cy, 1/5 eve, 2/1 bob; boats 1 of 1
 \echo == a row that the other side did not delete stops it
 == a row that the other side did not delete stops it
 SELECT * FROM both_ways(:'renames_ann' || 'INSERT INTO boat VALUES (2, 1, 1, ''here''), (3, 1, 1, ''here'')', :'ann_leaves', :'take_ann', 'DELETE FROM boat WHERE id IN (2, 3)', :'take_ann');
-theirs owner "town": 1, "id": 1 -> 23503 update or delete on table "owner" violates foreign key constraint "boat_town_owner_fkey" on table "boat" | THERE deleted a row of "owner" that rows of "boat" on HERE reference: {"id": 2}, {"id": 3}. | In a session on HERE, delete them or let them reference another row, and decide this row again. One that is in conflict itself can be decided first, and 'undecided' takes a 'mine' about one back. With 'mine' the row of "owner" stays.
+theirs owner "town": 1, "id": 1 -> 23503 update or delete on table "owner" violates foreign key constraint "boat_town_owner_fkey" on table "boat" | THERE deleted a row of "owner" that rows of "boat" on HERE reference: {"id": 2}, {"id": 3}. | In a session on HERE, delete them or let them reference another row, and decide this row again. One that is in conflict itself can be decided first, and 'undecided' takes a 'mine' or 'refused' about one back. With 'mine' the row of "owner" stays.
 DELETE FROM boat WHERE id IN (2, 3) -> owners 1/1 anna, 1/3 cy, 2/1 bob; boats 1 of 1/1 made; sails 1 2 3; notes 1 of 1/1; fees 1 to 1
 theirs owner "town": 1, "id": 1 -> owners 1/3 cy, 2/1 bob; notes 1 of 1/-; fees 1 to 0
 RESET shown.hints;

@@ -3456,10 +3456,11 @@ BEGIN
             PERFORM rowbranch.refuse_a_sum_that_cannot_be_made(storage.relid);
             place := array_position(tables, storage.relid);
             refused_in := refused_in || storage.relid;
-            refused := refused || rowbranch.keep_rows(caller, format(
-                'SELECT x.* FROM (%s) x', rowbranch.changes_of_the_giver_sql(storage.relid, compared, coalesce(giver, compared.name),
-                                                                             rowbranch.keys_decided_sql(storage.relid, coalesce(taker, compared.source), coalesce(giver, compared.name), false, are_refused => true)))
-                || CASE WHEN place IS NULL THEN '' ELSE format(' WHERE NOT EXISTS (SELECT 1 FROM %I c WHERE %s)', clashing[place], rowbranch.key_list(storage.relid, 'rowbranch.same_key(c.%1$I, x.%1$I)', ' AND ')) END,
+            found := rowbranch.changes_of_the_giver_sql(storage.relid, compared, coalesce(giver, compared.name),
+                                                        rowbranch.keys_decided_sql(storage.relid, coalesce(taker, compared.source), coalesce(giver, compared.name), false, are_refused => true));
+            refused := refused || rowbranch.keep_rows(caller, CASE WHEN place IS NULL THEN found ELSE format(
+                'SELECT %1$s, z.rb_was, z.rb_now, z.rb_parent, z.rb_clash FROM (SELECT DISTINCT ON (%1$s) z.* FROM (SELECT c.*, false AS rb_alone FROM %2$I c UNION ALL SELECT x.*, true FROM (%3$s) x) z ORDER BY %1$s, z.rb_alone) z WHERE z.rb_alone',
+                rowbranch.key_list(storage.relid, 'z.%I', ', '), clashing[place], found) END,
                 caller_path, past_policies => true, read_only => true);
         END LOOP;
     END IF;
@@ -3475,15 +3476,19 @@ $$;
 
 CREATE FUNCTION rowbranch.changes_of_the_giver_sql(tbl regclass, compared rowbranch.branch_list, giver text, keys text, source_pin bigint DEFAULT NULL, with_the_recorded_key boolean DEFAULT false) RETURNS text
 LANGUAGE sql STABLE AS $$
-    SELECT format('SELECT y.*, CASE WHEN y.rb_was IS DISTINCT FROM NULL AND y.rb_now IS DISTINCT FROM NULL AND y.rb_parent IS DISTINCT FROM NULL'
-                  ' THEN coalesce((SELECT rowbranch.changed_columns(o.one, o.other) FROM (VALUES (y.%s, y.rb_was)) AS o(one, other)), ''{}'') END AS rb_clash'
-                  ' FROM (SELECT %s, CASE WHEN rb_was.rb_there THEN ROW(%s)::%s END AS rb_was, CASE WHEN rb_mine.rb_there THEN ROW(%5$s)::%4$s END AS rb_now, CASE WHEN rb_source.rb_there THEN ROW(%6$s)::%4$s END AS rb_parent'
+    SELECT format('SELECT y.*, %s AS rb_clash FROM (SELECT %s, CASE WHEN rb_was.rb_there THEN ROW(%s)::%s END AS rb_was, CASE WHEN rb_mine.rb_there THEN ROW(%5$s)::%4$s END AS rb_now, CASE WHEN rb_source.rb_there THEN ROW(%6$s)::%4$s END AS rb_parent'
                   ' FROM %7$s WHERE NOT %8$s AND NOT %9$s OFFSET 0) y',
-                  CASE giver WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END, rowbranch.key_list(tbl, 'k.%I', ', ') || CASE WHEN with_the_recorded_key THEN ', k.rb_pk' ELSE '' END, rowbranch.column_list(tbl, 'rb_was.%I', 'carried'), tbl,
+                  rowbranch.columns_the_giver_changed_sql('y', CASE giver WHEN compared.name THEN 'rb_now' ELSE 'rb_parent' END), rowbranch.key_list(tbl, 'k.%I', ', ') || CASE WHEN with_the_recorded_key THEN ', k.rb_pk' ELSE '' END, rowbranch.column_list(tbl, 'rb_was.%I', 'carried'), tbl,
                   rowbranch.column_list(tbl, 'rb_mine.%I', 'carried'), rowbranch.column_list(tbl, 'rb_source.%I', 'carried'),
                   rowbranch.sides_of_a_key_sql(tbl, keys, compared, NULL, NULL, NULL, rowbranch.rows_of_the_source_sql(tbl, compared, source_pin)),
                   rowbranch.is_same_side_sql(tbl, CASE giver WHEN compared.name THEN 'rb_mine' ELSE 'rb_source' END, 'rb_was'),
                   '(' || rowbranch.is_same_side_sql(tbl, 'rb_mine', 'rb_source') || rowbranch.but_for_sums_sql(tbl, 'rb_mine.%I', 'rb_was.%I', 'rb_source.%I') || ')')
+$$;
+
+CREATE FUNCTION rowbranch.columns_the_giver_changed_sql(read_as text, row_of_the_giver text) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT format('CASE WHEN %1$s.rb_was IS DISTINCT FROM NULL AND %1$s.rb_now IS DISTINCT FROM NULL AND %1$s.rb_parent IS DISTINCT FROM NULL'
+                  ' THEN coalesce((SELECT rowbranch.changed_columns(o.one, o.other) FROM (VALUES (%1$s.%2$s, %1$s.rb_was)) AS o(one, other)), ''{}'') END', read_as, row_of_the_giver)
 $$;
 
 CREATE FUNCTION rowbranch.keys_the_giver_changed_sql(tbl regclass, compared rowbranch.branch_list, giver text) RETURNS text
@@ -3980,7 +3985,7 @@ BEGIN
                      format('update or delete on table "%s" violates %sforeign key constraint "%s" on table "%s"', parent, CASE WHEN broken.is_restricted THEN 'RESTRICT setting of ' ELSE '' END, held.conname, child),
                      rowbranch.rows_told(held, broken.children, caller, taker, rowbranch.reference_a_row_gone(held, giver)),
                      format('Branch "%s" deleted that row of "%s" or changed its key. In a session on "%s", delete the rows of "%s" that reference it, or let them reference another row, and %s.'
-                            ' Where such a row was decided ''mine'', rowbranch.resolve() with ''undecided'' takes that back.', giver, parent, taker, child, at_last))::rowbranch.broken_key END;
+                            ' Where such a row was decided ''mine'' or ''refused'', rowbranch.resolve() with ''undecided'' takes that back.', giver, parent, taker, child, at_last))::rowbranch.broken_key END;
     END LOOP;
     PERFORM rowbranch.refuse_broken_keys(VARIADIC broken_keys);
 END
@@ -4003,7 +4008,7 @@ BEGIN
     IF FOUND THEN
         RAISE EXCEPTION 'update or delete on table "%" violates foreign key constraint "%" on table "%"', parent, held.conname, child
             USING ERRCODE = '23503', DETAIL = format('A row of "%s" would get another key, and the foreign key would change rows of "%s" with it that a decision on "%s" keeps as they are.', parent, child, taker),
-                  HINT = format('Refuse that row of "%s" too, if it is in no conflict, or take the decisions about those rows of "%s" back with rowbranch.resolve() and ''undecided''.', parent, child);
+                  HINT = format('Decide that row of "%s" as ''refused'' too, or take the decisions about those rows of "%s" back with rowbranch.resolve() and ''undecided''.', parent, child);
     END IF;
 END
 $$;
@@ -4409,7 +4414,7 @@ BEGIN
                 own_rows := format('SELECT fk.* FROM (%s) fk WHERE NOT EXISTS (%s%s)', own_rows, parents_gone, one_by_one);
             END IF;
             broken_keys := broken_keys || rowbranch.find_broken_key(held, taker.name, own_rows, referenced_rows, looks_up_each_key => has_index_beside, told_to => caller, what_they_do => rowbranch.reference_no_row(held),
-                way_on => format('In a session on "%s", delete those rows of "%s" or let them reference another row, and merge again. Where such a row was decided ''mine'', rowbranch.resolve() with ''undecided'' takes that back.',
+                way_on => format('In a session on "%s", delete those rows of "%s" or let them reference another row, and merge again. Where such a row was decided ''mine'' or ''refused'', rowbranch.resolve() with ''undecided'' takes that back.',
                                  taker.name, (SELECT c.relname FROM pg_class c WHERE c.oid = held.conrelid)));
         END IF;
         broken_keys := broken_keys || left_behind;
@@ -4812,16 +4817,16 @@ CREATE FUNCTION rowbranch.conflicts_from_body(branch text, caller oid, caller_pa
 RETURNS TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[])
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    RETURN QUERY SELECT * FROM rowbranch.conflicts_between(rowbranch.session_branch(),
-                                                           conflicts_from_body.branch, caller, caller_path);
+    RETURN QUERY SELECT c.tbl, c.pk, c.base_row, c.session_row, c.branch_row, c.columns
+                   FROM rowbranch.conflicts_between(rowbranch.session_branch(), conflicts_from_body.branch, caller, caller_path) c;
 END
 $$;
 
-CREATE FUNCTION rowbranch.decided_from(branch text) RETURNS TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[])
+CREATE FUNCTION rowbranch.decided_from(branch text) RETURNS TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[], decision text)
 LANGUAGE c STABLE AS 'MODULE_PATHNAME', 'rowbranch_rows_of_body';
 
 CREATE FUNCTION rowbranch.decided_from_body(branch text, caller oid, caller_path text)
-RETURNS TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[])
+RETURNS TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[], decision text)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
     RETURN QUERY SELECT * FROM rowbranch.conflicts_between(rowbranch.session_branch(),
@@ -4830,24 +4835,32 @@ END
 $$;
 
 CREATE FUNCTION rowbranch.conflicts_between(taker text, giver text, caller oid, caller_path text, are_decided boolean DEFAULT false)
-RETURNS TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[])
+RETURNS TABLE (tbl regclass, pk jsonb, base_row jsonb, session_row jsonb, branch_row jsonb, columns text[], decision text)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     from_the_source boolean := rowbranch.direction_between(taker, giver) = 'from the source';
     compared rowbranch.branch_list := rowbranch.branch_under_a_parent(CASE WHEN from_the_source THEN taker ELSE giver END);
+    mine text := CASE WHEN from_the_source THEN 'rb_now' ELSE 'rb_parent' END;
+    theirs text := CASE WHEN from_the_source THEN 'rb_parent' ELSE 'rb_now' END;
     conflicting record;
 BEGIN
     FOR conflicting IN SELECT * FROM rowbranch.rows_in_conflict(compared, taker, giver, caller, caller_path, 'conflicts_from') LOOP
         RETURN QUERY SELECT * FROM rowbranch.rows_as(caller, format(
-            'SELECT %L::regclass, jsonb_build_object(%s), rowbranch.row_as_listed(x.rb_was), rowbranch.row_as_listed(x.%I), rowbranch.row_as_listed(x.%I), x.rb_clash'
-            ' FROM (SELECT y.*, %s AS rb_seen FROM %I y OFFSET 0) x WHERE CASE WHEN x.rb_seen THEN %s = %L ELSE false END',
-            conflicting.relid::oid, rowbranch.key_list(conflicting.relid, '%1$L, x.%1$I', ', '),
-            CASE WHEN from_the_source THEN 'rb_now' ELSE 'rb_parent' END, CASE WHEN from_the_source THEN 'rb_parent' ELSE 'rb_now' END,
+            'SELECT %L::regclass, jsonb_build_object(%s), rowbranch.row_as_listed(x.rb_was), rowbranch.row_as_listed(x.%I), rowbranch.row_as_listed(x.%I), CASE said.word WHEN ''refused'' THEN %s ELSE x.rb_clash END, said.word'
+            ' FROM (SELECT y.*, %s AS rb_seen FROM %I y OFFSET 0) x CROSS JOIN LATERAL (SELECT %s AS word) said WHERE CASE WHEN x.rb_seen THEN %s = %L ELSE false END',
+            conflicting.relid::oid, rowbranch.key_list(conflicting.relid, '%1$L, x.%1$I', ', '), mine, theirs, rowbranch.columns_the_giver_changed_sql('x', theirs),
             rowbranch.are_seen_sql(conflicting.relid, caller, ARRAY['y.rb_was', 'y.rb_now', 'y.rb_parent']), conflicting.kept,
-            rowbranch.is_decided_sql(taker, giver, conflicting.relid, 'x', CASE WHEN from_the_source THEN 'rb_parent' ELSE 'rb_now' END), are_decided), caller_path, true, past_policies => true)
-            AS listed(c1 regclass, c2 jsonb, c3 jsonb, c4 jsonb, c5 jsonb, c6 text[]);
+            CASE WHEN are_decided THEN rowbranch.word_of_the_decision_sql(taker, giver, conflicting.relid, 'x') ELSE 'NULL::text' END,
+            rowbranch.is_decided_sql(taker, giver, conflicting.relid, 'x', theirs), are_decided), caller_path, true, past_policies => true)
+            AS listed(c1 regclass, c2 jsonb, c3 jsonb, c4 jsonb, c5 jsonb, c6 text[], c7 text);
     END LOOP;
 END
+$$;
+
+CREATE FUNCTION rowbranch.word_of_the_decision_sql(taker text, giver text, tbl regclass, read_as text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT format('(SELECT CASE WHEN rb_d.is_refused THEN ''refused'' ELSE ''mine'' END FROM rowbranch.decisions rb_d WHERE NOT rb_d.is_written_back AND rb_d.taker = %L AND rb_d.giver = %L AND rb_d.tbl = %s AND rb_d.pk = %s)',
+                  taker, giver, tbl::oid, rowbranch.recorded_key_sql(tbl, read_as))
 $$;
 
 CREATE FUNCTION rowbranch.resolve(branch text, tbl regclass, pk jsonb, keep text) RETURNS void
@@ -4903,8 +4916,8 @@ DECLARE
     taken record;
     key_given jsonb;
 BEGIN
-    IF keep IS NULL OR keep NOT IN ('mine', 'theirs', 'undecided') THEN
-        RAISE EXCEPTION 'a row in conflict is kept as ''mine'' or ''theirs'', or left ''undecided''' USING ERRCODE = 'RB400';
+    IF keep IS NULL OR keep NOT IN ('mine', 'theirs', 'refused', 'undecided') THEN
+        RAISE EXCEPTION 'a row is decided as ''mine'', ''theirs'' or ''refused'', or left ''undecided''' USING ERRCODE = 'RB400';
     END IF;
     compared := rowbranch.branch_held_to_decide(CASE WHEN from_the_source THEN taker ELSE giver END, keep);
     IF NOT EXISTS (SELECT 1 FROM rowbranch.enabled e WHERE e.relid = tbl) THEN
@@ -4943,16 +4956,16 @@ BEGIN
         kept := rowbranch.keep_rows(caller, rowbranch.rows_to_decide_sql(tbl, format('SELECT x.* FROM (%s) x WHERE CASE WHEN %s THEN jsonb_build_object(%s) = %L::jsonb ELSE false END ORDER BY %5$s LIMIT 1',
                                                    coalesce(conflicting, format('SELECT y.* FROM (%s) y WHERE NOT y.rb_parent_is_base AND NOT y.rb_parent_is_branch AND cardinality(y.rb_clash) IS DISTINCT FROM 0',
                                                                                 rowbranch.changes_sql(tbl, compared, true, only_row => CASE WHEN NOT rowbranch.is_policed(tbl, caller) THEN pk END))), rowbranch.are_seen_sql(tbl, caller, ARRAY['x.rb_was', 'x.rb_now', 'x.rb_parent']),
-                                                   rowbranch.key_list(tbl, '%1$L, x.%1$I', ', '), pk, rowbranch.key_list(tbl, 'x.%I', ', '))), caller_path, past_policies => true);
+                                                   rowbranch.key_list(tbl, '%1$L, x.%1$I', ', '), pk, rowbranch.key_list(tbl, 'x.%I', ', ')), keep, theirs), caller_path, past_policies => true);
         is_met := rowbranch.has_kept_rows(caller, kept);
         EXIT WHEN is_met;
     END LOOP;
     IF NOT is_met THEN
-        keys_changed := CASE keep WHEN 'mine' THEN rowbranch.keys_the_giver_changed_sql(tbl, compared, giver) ELSE rowbranch.keys_decided_sql(tbl, taker, giver, false, are_refused => true) END;
+        keys_changed := CASE keep WHEN 'refused' THEN rowbranch.keys_the_giver_changed_sql(tbl, compared, giver) ELSE rowbranch.keys_decided_sql(tbl, taker, giver, false, are_refused => true) END;
         IF keys_changed IS NOT NULL THEN
             changed := rowbranch.keep_rows(caller, rowbranch.rows_to_decide_sql(tbl, format('SELECT x.* FROM (%s) x WHERE CASE WHEN %s THEN true%s ELSE false END ORDER BY %s LIMIT 1',
                            rowbranch.changes_of_the_giver_sql(tbl, compared, giver, format('SELECT * FROM (%s) k WHERE true%s', keys_changed, rowbranch.is_the_row_sql(tbl, 'k', CASE WHEN NOT rowbranch.is_policed(tbl, caller) THEN pk END))),
-                           rowbranch.are_seen_sql(tbl, caller, ARRAY['x.rb_was', 'x.rb_now', 'x.rb_parent']), rowbranch.is_the_row_sql(tbl, 'x', pk), rowbranch.key_list(tbl, 'x.%I', ', '))), caller_path, past_policies => true);
+                           rowbranch.are_seen_sql(tbl, caller, ARRAY['x.rb_was', 'x.rb_now', 'x.rb_parent']), rowbranch.is_the_row_sql(tbl, 'x', pk), rowbranch.key_list(tbl, 'x.%I', ', ')), keep, theirs), caller_path, past_policies => true);
             IF rowbranch.has_kept_rows(caller, changed) THEN
                 PERFORM rowbranch.decide_rows(compared, taker, giver, ARRAY[tbl], ARRAY[changed], keep, caller, caller_path, mine, theirs, pk, rows_shown, are_refused => true);
                 RETURN;
@@ -4964,12 +4977,21 @@ BEGIN
         ELSIF taken.recorded_key IS NOT NULL THEN
             DELETE FROM rowbranch.decisions d WHERE d.taker = decide_between.taker AND d.giver = decide_between.giver AND d.tbl = decide_between.tbl::oid AND d.pk = taken.recorded_key AND NOT d.is_written_back;
             RETURN;
+        ELSIF rows_shown IS NULL AND keep = 'refused' THEN
+            RAISE EXCEPTION 'there is no change of row % of table % on "%" to refuse on "%"', pk, tbl, giver, taker USING ERRCODE = 'RB400';
+        ELSIF rows_shown IS NULL AND keep = 'mine' THEN
+            RAISE EXCEPTION 'row % of table % is not in conflict between "%" and "%"', pk, tbl, taker, giver USING ERRCODE = 'RB400', HINT = rowbranch.way_on_from_mine(giver);
         ELSIF rows_shown IS NULL THEN
             RAISE EXCEPTION 'row % of table % is not in conflict between "%" and "%"', pk, tbl, taker, giver USING ERRCODE = 'RB400';
         END IF;
     END IF;
     PERFORM rowbranch.decide_rows(compared, taker, giver, ARRAY[tbl], ARRAY[kept], keep, caller, caller_path, mine, theirs, pk, rows_shown);
 END
+$$;
+
+CREATE FUNCTION rowbranch.way_on_from_mine(giver text) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$
+    SELECT format('''mine'' decides the columns that clash. Where "%s" changed a row that is in no conflict, ''refused'' leaves that change out of a merge.', giver)
 $$;
 
 CREATE FUNCTION rowbranch.branch_held_to_decide(branch text, keep text) RETURNS rowbranch.branch_list
@@ -4999,8 +5021,8 @@ DECLARE
     rows_of text[] := '{}';
     number bigint := 0;
 BEGIN
-    IF keep IS NULL OR keep NOT IN ('mine', 'theirs') THEN
-        RAISE EXCEPTION 'every row in conflict is kept as ''mine'' or ''theirs''' USING ERRCODE = 'RB400', HINT = 'rowbranch.resolve() with a table and a key takes one decision back.';
+    IF keep IS NULL OR keep NOT IN ('mine', 'theirs', 'refused') THEN
+        RAISE EXCEPTION 'every row that is listed is decided as ''mine'', ''theirs'' or ''refused''' USING ERRCODE = 'RB400', HINT = 'rowbranch.resolve() with a table and a key takes one decision back.';
     END IF;
     compared := rowbranch.branch_held_to_decide(CASE WHEN from_the_source THEN taker ELSE giver END, keep);
     PERFORM rowbranch.hold_changed_tables(compared.name, false, keep = 'theirs');
@@ -5009,7 +5031,7 @@ BEGIN
         kept := rowbranch.keep_rows(caller, rowbranch.rows_to_decide_sql(conflicting.relid, format(
             'SELECT y.* FROM (SELECT z.*, %s AS rb_seen FROM %I z OFFSET 0) y WHERE CASE WHEN y.rb_seen THEN NOT %s ELSE false END',
             rowbranch.are_seen_sql(conflicting.relid, caller, ARRAY['z.rb_was', 'z.rb_now', 'z.rb_parent']), conflicting.kept,
-            rowbranch.is_decided_sql(taker, giver, conflicting.relid, 'y', theirs))), caller_path, past_policies => true);
+            rowbranch.is_decided_sql(taker, giver, conflicting.relid, 'y', theirs)), keep, theirs), caller_path, past_policies => true);
         of_the_table := (SELECT found.number FROM rowbranch.rows_as(caller, format('SELECT count(*) FROM %I', kept), 'pg_catalog, pg_temp', true) AS found(number bigint));
         CONTINUE WHEN of_the_table = 0;
         number := number + of_the_table;
@@ -5027,11 +5049,11 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION rowbranch.rows_to_decide_sql(tbl regclass, rows_in_conflict text) RETURNS text
+CREATE FUNCTION rowbranch.rows_to_decide_sql(tbl regclass, rows_in_conflict text, keep text, theirs text) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT format('SELECT %s, x.rb_was, x.rb_now, x.rb_parent, x.rb_clash, CASE WHEN x.rb_now IS DISTINCT FROM NULL AND x.rb_parent IS DISTINCT FROM NULL'
-                  ' THEN coalesce(x.rb_clash, (SELECT rowbranch.changed_columns(y.one, y.other) FROM (VALUES (x.rb_now, x.rb_parent)) AS y(one, other))) END AS rb_takes, row_number() OVER () AS rb_nth FROM (%s) x',
-                  rowbranch.key_list(tbl, 'x.%I', ', '), rows_in_conflict)
+                  ' THEN coalesce(x.rb_clash, (SELECT rowbranch.changed_columns(y.one, y.other) FROM (VALUES (x.rb_now, x.rb_parent)) AS y(one, other)))%s END AS rb_takes, row_number() OVER () AS rb_nth FROM (%s) x',
+                  rowbranch.key_list(tbl, 'x.%I', ', '), CASE keep WHEN 'refused' THEN ' || ' || rowbranch.columns_the_giver_changed_sql('x', theirs) END, rows_in_conflict)
 $$;
 
 CREATE FUNCTION rowbranch.decide_rows(compared rowbranch.branch_list, taker text, giver text, tables regclass[], rows_of text[], keep text, caller oid, caller_path text, mine text, theirs text,
@@ -5060,16 +5082,20 @@ BEGIN
             PERFORM rowbranch.refuse_rows_kept_from_the_role(decided, format('resolve(%L) decides about', giver));
         END IF;
         IF rows_shown IS NOT NULL AND met.is_as_shown IS NOT TRUE THEN
+            IF keep = 'refused' THEN
+                RAISE EXCEPTION 'row % of table % is not changed on "%" with the rows given', pk, decided, giver
+                    USING ERRCODE = 'RB412', HINT = format('Read the row on "%s" and on "%s" as it is now.', taker, giver);
+            END IF;
             RAISE EXCEPTION 'row % of table % is not in conflict between "%" and "%" with the rows given', pk, decided, taker, giver
-                USING ERRCODE = 'RB412', HINT = format('rowbranch.conflicts_from(%L) lists the rows in conflict as they are now.', giver);
+                USING ERRCODE = 'RB412', HINT = format('rowbranch.conflicts_from(%L) lists the rows in conflict as they are now.', giver) || CASE keep WHEN 'mine' THEN ' ' || rowbranch.way_on_from_mine(giver) ELSE '' END;
         END IF;
-        IF keep <> 'undecided' AND NOT are_refused AND cardinality(met.updated) > 0 THEN
+        IF keep IN ('mine', 'theirs') AND NOT are_refused AND cardinality(met.updated) > 0 THEN
             PERFORM rowbranch.refuse_rows_that_followed_the_row(decided, compared, kept, CASE keep WHEN 'mine' THEN giver ELSE taker END, keep, met.updated, caller);
         END IF;
-        IF keep = 'mine' THEN
+        IF keep IN ('mine', 'refused') THEN
             INSERT INTO rowbranch.decisions AS rb_before (taker, giver, tbl, pk, seen, seen_image, columns_decided, was_gone_here, is_refused)
             SELECT decide_rows.taker, decide_rows.giver, decided::oid, given.recorded_key, given.seen, shown.image,
-                   (SELECT array_agg(a.attnum) FROM pg_attribute a WHERE a.attrelid = decided AND a.attname = ANY (given.clashing)), given.is_gone_here, are_refused
+                   (SELECT array_agg(a.attnum) FROM pg_attribute a WHERE a.attrelid = decided AND a.attname = ANY (given.clashing)), given.is_gone_here, keep = 'refused'
               FROM rowbranch.rows_as(caller, format('SELECT rb_one.rb_nth, %s, to_jsonb(rb_one.%I), rb_one.rb_clash, rb_one.%I IS NULL FROM %I rb_one', rowbranch.recorded_key_sql(decided, 'rb_one'), theirs, mine, kept),
                                      caller_path, true) AS given(nth bigint, recorded_key jsonb, seen jsonb, clashing text[], is_gone_here boolean)
               JOIN rowbranch.rows_as(current_user::regrole, format('SELECT rb_one.rb_nth, rowbranch.image_of(rb_one.%I) FROM %I rb_one', theirs, kept), caller_path, true) AS shown(nth bigint, image rowbranch.row_image)
@@ -5320,7 +5346,7 @@ BEGIN
         RAISE EXCEPTION 'update or delete on table "%" violates foreign key constraint "%" on table "%"', parent, held.conname, child
             USING ERRCODE = '23503', SCHEMA = child_schema, TABLE = child, CONSTRAINT = held.conname,
                   DETAIL = format('"%s" deleted a row of "%s" that rows of "%s" on "%s" reference%s.%s', giver, parent, child, taker, refused.told, refused.not_shown),
-                  HINT = format('In a session on "%s", delete them or let them reference another row, and decide this row again. One that is in conflict itself can be decided first, and ''undecided'' takes a ''mine'' about one back. With ''mine'' the row of "%s" stays.',
+                  HINT = format('In a session on "%s", delete them or let them reference another row, and decide this row again. One that is in conflict itself can be decided first, and ''undecided'' takes a ''mine'' or ''refused'' about one back. With ''mine'' the row of "%s" stays.',
                                 taker, parent);
     ELSIF refused.why = 'without a parent' THEN
         RAISE EXCEPTION 'insert or update on table "%" violates foreign key constraint "%"', child, held.conname

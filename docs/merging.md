@@ -44,7 +44,7 @@ When a branch takes rows of the branch it was made from, it takes the ones commi
 
 ### What the calls return
 
-`merge_from('b')` returns how many rows it took of those that `b` changed since the two last had them in common. A row that both sides had made the same, or that was decided with `'mine'` and takes nothing else, is not among them.
+`merge_from('b')` returns how many rows it took of those that `b` changed since the two last had them in common. A row that both sides had made the same, that was refused, or that was decided with `'mine'` and takes nothing else, is not among them.
 
 `merge('b')` returns the number of rows that `b` changed, those already equal in both included.
 
@@ -80,9 +80,9 @@ Two values of type `regproc` or `regoper`, or that contain such ones, are compar
 
 `conflicts('b')` lists the rows that both sides of `merge('b')` changed differently. Its `parent_row` is the `session_row` of a session on the branch that `b` was made from.
 
-`conflicts_from('b')` leaves out a row that `'mine'` has decided. `conflicts('b')` goes on listing it.
+`conflicts_from('b')` leaves out a row that was decided with `'mine'` or `'refused'`. `conflicts('b')` goes on listing one that both sides changed differently.
 
-`decided_from('b')` lists those rows instead, with the same columns: what the next merge between the two leaves out. A row that `'theirs'` has decided is in neither, as it is written already.
+`decided_from('b')` lists those rows instead, with the same columns and one more: what the next merge between the two leaves out. `decision` is `'mine'` or `'refused'`. `columns` has the columns that clash for `'mine'`, and every column that `b` changed for `'refused'`. A row that `'theirs'` has decided is in neither list, as it is written already.
 
 Rows of a table that is not enabled are in no conflict. When a `DELETE` on `main` takes such rows along and the deleted row is written back or kept by a decision, it stands without them.
 
@@ -92,19 +92,20 @@ Rows of a table that is not enabled are in no conflict. When a `DELETE` on `main
 
 - `'theirs'` writes what `b` has in the clashing columns, or its whole row where that is in conflict, on the session's branch at once and without firing the table's triggers
 - `'mine'` keeps the session's side of them at the next merge between the two, which still takes the other columns `b` changed
-- `'undecided'` takes `'mine'` back
+- `'refused'` keeps the session's whole row: the merge takes nothing that `b` changed in it. It [refuses a row in no conflict](#refusing-a-change) as well
+- `'undecided'` takes `'mine'` or `'refused'` back
 
 `'theirs'` writes nothing where the session's branch already has what both sides changed as `b` has it, such as a child deleted along with the row it references, and takes back a `'mine'` said of that row before.
 
-A row that `b` alone changed is in no conflict. `'mine'` [refuses it](#refusing-a-change). For a row that `b` did not change, and with `'theirs'` or `'undecided'` for one that was not refused, the call raises `RB400`.
+A row that `b` alone changed is in no conflict. Only `'refused'` decides it, and the other three raise `RB400` unless it was refused before. For a row that `b` did not change, or that both sides changed in the same way, every one of them raises `RB400`.
 
 `merge('b')` uses the decisions made on the branch that `b` was made from.
 
-The role needs the rights to write the row of `b` for `'mine'` and `'theirs'`.
+The role needs the rights to write the row of `b` for `'mine'`, `'theirs'` and `'refused'`.
 
 ### Deciding all of them at once
 
-`resolve('b', 'mine')` and `resolve('b', 'theirs')` decide every row that `conflicts_from('b')` still lists, in all tables, and return how many. Rows that reference each other are decided together, so the order does not matter, and a call for many rows takes far less time than one call for each.
+`resolve('b', 'mine')`, `resolve('b', 'theirs')` and `resolve('b', 'refused')` decide every row that `conflicts_from('b')` still lists, in all tables, and return how many. None of them decides a row in no conflict. Rows that reference each other are decided together, so the order does not matter, and a call for many rows takes far less time than one call for each.
 
 Where one of the rows cannot be decided that way, the call raises the error that the call for that row would raise and decides none. Decide that row by itself first.
 
@@ -137,28 +138,37 @@ SELECT pk, session_row ->> 'price', branch_row ->> 'price' FROM rowbranch.confli
 The first price is taken as it is, which needs no call. The second is refused, and the third, which is in conflict, is decided for the branch:
 
 ```sql
-SELECT rowbranch.resolve('sale', 'books', '{"id": 2}', 'mine');
+SELECT rowbranch.resolve('sale', 'books', '{"id": 2}', 'refused');
 SELECT rowbranch.resolve('sale', 'books', '{"id": 3}', 'theirs');
-SELECT pk, session_row ->> 'price', branch_row ->> 'price' FROM rowbranch.decided_from('sale');
+SELECT pk, decision, session_row ->> 'price', branch_row ->> 'price' FROM rowbranch.decided_from('sale');
 SELECT rowbranch.merge_from('sale');
 SELECT * FROM books ORDER BY id;
 ```
 
 ```text
-{"id": 2}|12|9
+{"id": 2}|refused|12|9
 1
 1|Moby-Dick|7
 2|Emma|12
 3|Dracula|5
 ```
 
-`'mine'` refuses a row that `b` inserted, changed or deleted, all of it, and writes nothing on `b`. The session's branch keeps the row it has, or none. `'undecided'` and `'theirs'` both take the refusal back, and the next merge takes the row.
+`'refused'` refuses a row that `b` inserted, changed or deleted, all of it, and writes nothing on `b`. The session's branch keeps the row it has, or none.
 
-`diff('b')` goes on listing a refused row until the merge, and `decided_from('b')` lists it as refused.
+It means the same whatever the session's branch did with the row, before the call or after it. A row that both sides changed keeps every value of the session's branch, also in the columns that do not clash. Where the merge should take those, decide the row with `'mine'`.
+
+For a row in no conflict, `'undecided'` and `'theirs'` both take the refusal back, and the next merge takes the row. `'mine'` does not: a refused row stays refused.
+
+`diff('b')` goes on listing a refused row until the merge, and `decided_from('b')` lists it with the decision `refused`.
 
 ### When a refused row changes again
 
-Once `b` changes the row again, whichever column it is, `conflicts_from` lists it and the merge raises `RB409`, although only one side changed it. Decide it again. `resolve('b', 'mine')` and `resolve('b', 'theirs')` decide such rows with the others that are left. `conflicts('b')` lists it too.
+Once `b` changes the row again, whichever column it is, `conflicts_from` lists it and the merge raises `RB409`, although only one side changed it. `conflicts('b')` lists it too. Decide it again:
+
+- `'refused'` or `'mine'` refuses it as it is now
+- `'theirs'` or `'undecided'` ends the refusal. A row that only `b` changed is taken by the next merge, and for one that is in conflict `'undecided'` leaves the conflict to decide
+
+The calls for every row that is listed decide such rows with the others.
 
 `merge('b')` ends the refusal, as it ends every decision: `b` then has the row of the branch it was merged into.
 
@@ -166,8 +176,9 @@ A `merge_from('b')` leaves the refusal in place. A session on `b` still reads th
 
 - The next `merge_from` on `b` gives `b` the row that the refusal kept, and lists no conflict. A row that `b` had inserted is deleted there
 - The refusal lasts through that call too, so the next change of the row on `b` is asked about
+- After the `merge_from('b')` the kept values count as the session's own change. So a new value of `b` in a refused column is in conflict with them, and `'undecided'` leaves that conflict to decide
 
-A row that is refused and then changed by the session as well stays refused, also after another `'mine'` once it clashes.
+A row that is refused and then changed by the session as well stays refused.
 
 ### Refusing a change of the branch it was made from
 
@@ -208,6 +219,8 @@ A decision holds through a change of a generated column or of one with the rule 
 ## Deciding with the rows as they were shown
 
 `resolve('b', 'accounts', '{"id": 1}', 'mine', session_row, branch_row)` decides with the two rows as `conflicts_from('b')` listed them, NULL for a side without a row. It raises `RB412` and changes nothing where one of them is another row now, or the row is no longer in conflict.
+
+With `'refused'` the row need not be in conflict. `conflicts_from` does not list it then. On the branch that `b` was made from, `old_row` and `new_row` of `diff('b')` are the two rows where `b` alone changed the row. Elsewhere pass `to_jsonb` of the row as each branch reads it.
 
 A program that shows conflicts to someone and passes back what it showed so never decides about values nobody saw, also when another session wrote the row in between. Without the two rows, `resolve` decides about the rows of the moment. `'undecided'` takes them too.
 
@@ -296,7 +309,7 @@ Where `'theirs'` writes the column too, as in a row that the session's branch de
 
 When `b` changes such a column after a `'mine'`, the row is listed again.
 
-[Refusing a change](#refusing-a-change) leaves such a column out with the rest of the row, also where the session's branch changed it by the same amount.
+`'refused'` [leaves such a column out](#refusing-a-change) with the rest of the row, also where the session's branch changed it by the same amount.
 
 - Where `b` changes a refused row again after a `merge_from('b')`, `'theirs'` lets the next one add what `b` changed since, without what was refused
 - Where `b` refused what `main` changed and took the rest, a later `merge('b')` takes that amount back on `main` and keeps what `main` changed since
@@ -422,7 +435,7 @@ Where the other side alone handed the value over, the child is written and belon
 
 ### Children of a row that stays deleted
 
-Where `'mine'` leaves the referenced row deleted, `conflicts_from` lists the children no more, but for those that the other side decided to keep with `'mine'`, and the merge deletes or changes them with it.
+Where `'mine'` or `'refused'` leaves the referenced row deleted, `conflicts_from` lists the children no more, but for those that the other side decided to keep with `'mine'`, and the merge deletes or changes them with it.
 
 Where `'theirs'` deletes it, [its children go along](#taking-a-deleted-row), and one whose value another row has taken over stays in conflict until it is decided.
 
@@ -432,9 +445,9 @@ Where `'theirs'` deletes it, [its children go along](#taking-a-deleted-row), and
 
 - A child that the other side deleted, and the session's side did not change, is deleted too, and so are its own children
 - A child that the other side gave to another row, or to none, gets that reference and keeps what the session's side changed in its other columns
-- Any other child stops the call: one that the session's side inserted or gave to the row, one that both sides changed, and one that a `'mine'` keeps
+- Any other child stops the call: one that the session's side inserted or gave to the row, one that both sides changed, and one that a `'mine'` or `'refused'` keeps
 
-The call then raises `23503`, changes nothing, and names the first ten such children in the detail. Where the policies hide some from the role, or it may not read the key of their table, the detail says that there are such rows, without their keys or how many. Delete them or let them reference another row, decide those that are in conflict, or keep the row with `'mine'`.
+The call then raises `23503`, changes nothing, and names the first ten such children in the detail. Where the policies hide some from the role, or it may not read the key of their table, the detail says that there are such rows, without their keys or how many. Delete them or let them reference another row, decide those that are in conflict, or keep the row with `'mine'` or `'refused'`.
 
 It raises `23503` too where a child would go to a row that the session's branch does not have: insert that row there first.
 

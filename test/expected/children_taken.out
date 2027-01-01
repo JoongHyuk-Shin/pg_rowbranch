@@ -416,9 +416,9 @@ CONTEXT:  PL/pgSQL function rowbranch.refuse_a_reference_with_a_period(regclass,
 SQL statement "SELECT rowbranch.refuse_a_reference_with_a_period(tbl, met.inserts, met.updated)"
 PL/pgSQL function rowbranch.take_rows_of_the_other(rowbranch.branch_list,text,text,regclass[],text[],oid,text,text,text) line 43 at PERFORM
 SQL statement "SELECT rowbranch.take_rows_of_the_other(compared, taker, giver, tables, rows_of, caller, caller_path, mine, theirs)"
-PL/pgSQL function rowbranch.decide_rows(rowbranch.branch_list,text,text,regclass[],text[],text,oid,text,text,text,jsonb,jsonb[],boolean) line 51 at PERFORM
+PL/pgSQL function rowbranch.decide_rows(rowbranch.branch_list,text,text,regclass[],text[],text,oid,text,text,text,jsonb,jsonb[],boolean) line 55 at PERFORM
 SQL statement "SELECT rowbranch.decide_rows(compared, taker, giver, ARRAY[tbl], ARRAY[kept], keep, caller, caller_path, mine, theirs, pk, rows_shown)"
-PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 82 at PERFORM
+PL/pgSQL function rowbranch.decide_between(text,text,regclass,jsonb,text,oid,text,jsonb[]) line 86 at PERFORM
 SQL statement "SELECT rowbranch.decide_between(rowbranch.session_branch(), branch, tbl, pk, keep, caller, caller_path)"
 PL/pgSQL function rowbranch.resolve_body(text,regclass,jsonb,text,oid,text) line 3 at PERFORM
 \set VERBOSITY terse
@@ -956,14 +956,14 @@ SELECT * FROM tried(:'cy_takes_10', :'ann_leaves', 'main', :'keep_sailor', :'kee
 resolve('port', 'sailor', '{"id": 1}', 'mine')|1 of cy, 2 of bob, 3 of cy; bags 1 3; pass of cy; asked about berth 1, sailor 3, bag 1, bag 3, pass 1
 resolve('port', 'bag', '{"id": 1}', 'mine')|1 of cy, 2 of bob, 3 of cy; bags 1 3; pass of cy; asked about berth 1, sailor 3, bag 3, pass 1
 UPDATE berth SET number = 12 WHERE id = 3; UPDATE berth SET number = 10 WHERE id = 1; UPDATE sailor SET berth = 10 WHERE berth = 12; UPDATE pass SET berth = 10|1 of ann, 2 of bob, 3 of ann; bags 1 3; pass of ann
-merge('port')|23503 update or delete on table "berth" violates foreign key constraint "sailor_berth_fkey" on table "sailor" Branch "port" deleted that row of "berth" or changed its key. In a session on "main", delete the rows of "sailor" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+merge('port')|23503 update or delete on table "berth" violates foreign key constraint "sailor_berth_fkey" on table "sailor" Branch "port" deleted that row of "berth" or changed its key. In a session on "main", delete the rows of "sailor" that reference it, or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back.
 SELECT rowbranch.resolve('port', 'sailor', '{"id": 1}', 'undecided'), rowbranch.resolve('port', 'bag', '{"id": 1}', 'undecided')|1 of ann, 2 of bob, 3 of ann; bags 1 3; pass of ann
 merge('port')|2 of bob; pass of none
 SELECT * FROM tried(:'ann_leaves', :'cy_takes_10', 'port', replace(:'keep_sailor', 'port', 'main'), replace(:'keep_bag', 'port', 'main'), :'ann_has_10_again', 'merge_from(''main'')', replace(:'give_both_up', 'port', 'main'), 'merge_from(''main'')');
 resolve('main', 'sailor', '{"id": 1}', 'mine')|1 of cy, 2 of bob, 3 of cy; bags 1 3; pass of cy; asked about berth 1, sailor 3, bag 1, bag 3, pass 1
 resolve('main', 'bag', '{"id": 1}', 'mine')|1 of cy, 2 of bob, 3 of cy; bags 1 3; pass of cy; asked about berth 1, sailor 3, bag 3, pass 1
 UPDATE berth SET number = 12 WHERE id = 3; UPDATE berth SET number = 10 WHERE id = 1; UPDATE sailor SET berth = 10 WHERE berth = 12; UPDATE pass SET berth = 10|1 of ann, 2 of bob, 3 of ann; bags 1 3; pass of ann
-merge_from('main')|23503 insert or update on table "sailor" violates foreign key constraint "sailor_berth_fkey" In a session on "port", delete those rows of "sailor" or let them reference another row, and merge again. Where such a row was decided 'mine', rowbranch.resolve() with 'undecided' takes that back.
+merge_from('main')|23503 insert or update on table "sailor" violates foreign key constraint "sailor_berth_fkey" In a session on "port", delete those rows of "sailor" or let them reference another row, and merge again. Where such a row was decided 'mine' or 'refused', rowbranch.resolve() with 'undecided' takes that back.
 SELECT rowbranch.resolve('main', 'sailor', '{"id": 1}', 'undecided'), rowbranch.resolve('main', 'bag', '{"id": 1}', 'undecided')|1 of ann, 2 of bob, 3 of ann; bags 1 3; pass of ann
 merge_from('main')|2 of bob; pass of none
 RESET shown.hints;
