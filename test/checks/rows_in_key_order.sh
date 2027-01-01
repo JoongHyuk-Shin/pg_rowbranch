@@ -25,7 +25,9 @@ create trigger take_the_code before insert on t for each row when (new.n = -1) e
 create trigger lower_code before insert on t for each row when (new.n = -2) execute function lower_code();
 create table parent (id int primary key, code text unique, children int not null default 0);
 insert into parent select g, 'p' || g from generate_series(1, 9) g;
-create table child (id int primary key, parent int references parent, code text references parent (code));
+create table child (id int primary key, parent int references parent, code text references parent (code),
+  label text unique, note text, note_key text generated always as (lower(note)) stored unique);
+insert into child select g from generate_series(11, 19) g;
 create trigger set_code before update on parent for each row when (new.children < 0) execute function set_code();
 SQL
 done
@@ -37,6 +39,7 @@ update held.t set n = 0 where id % 10 = 4;
 update held.t set n = 0 where id % 10 in (1, 3);
 delete from held.t where id = 71;
 update held.parent set children = 0;
+update held.child set parent = null;
 SQL
 q -c "delete from plain.t where id = 71"
 
@@ -106,6 +109,15 @@ beside "select id from child where id = 1 for key share" "select 1" \
   "merge into child using (values (1)) v (id) on child.id = v.id when matched and random() >= 0 then delete when not matched then insert (id) values (v.id) returning child.id"
 beside "select id from child where id = 3 for key share" "select 1" \
   "merge into child using (values (4)) v (id) on child.id = v.id when not matched by source and child.id = 3 and random() >= 0 then delete returning child.id"
+merge_beside_a_shared_key() {
+  beside "select id from child where id = $1 for key share" "select 1" \
+    "merge into child using (values ($1, false), ($2, true)) v (id, goes) on child.id = v.id when matched and v.goes then delete when matched then update set $3 = 7 returning child.id"
+}
+merge_beside_a_shared_key 11 12 parent
+merge_beside_a_shared_key 13 14 label
+merge_beside_a_shared_key 15 16 note
+beside "select id from child where id = 17 for key share" "update child set parent = 7 where id = 18" \
+  "merge into child using (values (17), (18), (19)) v (id) on child.id = v.id when matched and v.id = 19 then do nothing when matched then delete returning child.id"
 export PGOPTIONS="-c rowbranch.branch=b"
 apart=0
 for table in t parent child; do

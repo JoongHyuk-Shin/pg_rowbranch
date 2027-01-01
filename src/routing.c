@@ -517,13 +517,15 @@ static void ask_no_exclusion_again(ResultRelInfo *written, Bitmapset *changed);
 static void take_keys_from_those_who_share_them(ModifyTableState *writer, EState *estate);
 static void ask_for_the_key_after_the_constraints(ResultRelInfo *written, EState *estate);
 static void compile_the_constraints(ResultRelInfo *written, EState *estate);
-static void take_keys_as_actions_are_chosen(List *actions, ResultRelInfo *written, EState *estate);
+static bool take_keys_as_actions_are_chosen(List *actions, ResultRelInfo *written, EState *estate);
+static bool may_take_a_row_off_its_key(MergeAction *action, ResultRelInfo *written, EState *estate);
 static Datum choose_the_action_and_take_the_key(ExprState *asked, ExprContext *row_read, bool *is_null);
 static ExprState *answered_by(ExprStateEvalFunc function, void *asked_about, uint8 flags, EState *estate);
 static Datum refuse_a_null_and_then_ask_for_the_key(ExprState *asked, ExprContext *row_read, bool *is_null);
 static Datum put_the_key_question_off(ExprState *asked, ExprContext *row_read, bool *is_null);
 static Datum ask_the_constraint_and_then_the_key(ExprState *asked, ExprContext *row_read, bool *is_null);
 static bool may_change_a_key(ModifyTableState *writer, EState *estate);
+static bool has_a_column_of_a_key(const Bitmapset *assigned, ResultRelInfo *written);
 static bool takes_keys(ResultRelInfo *written);
 static bool takes_keys_of_the_rows_of(ModifyTableState *claim, EState *estate);
 static void take_the_key_of(TupleTableSlot *row, PlanState *rows);
@@ -5298,34 +5300,54 @@ take_keys_from_those_who_share_them(ModifyTableState *writer, EState *estate)
 {
 	ResultRelInfo *written = writer->resultRelInfo;
 	PlanState  *rows = outerPlanState(writer);
+	bool		is_for_every_row = true;
 
 	if (!may_change_a_key(writer, estate))
 		return;
-	written->ri_extraUpdatedCols = bms_add_member(written->ri_extraUpdatedCols, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber);
 	if (writer->operation == CMD_MERGE)
 	{
-		take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_MATCHED], written, estate);
-		take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_NOT_MATCHED_BY_SOURCE], written, estate);
+		is_for_every_row &= take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_MATCHED], written, estate);
+		is_for_every_row &= take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_NOT_MATCHED_BY_SOURCE], written, estate);
 	}
 	else if (writer->operation != CMD_INSERT)
 		rows->ExecProcNode = each_row_once_its_key_is_taken;
+	if (is_for_every_row)
+		written->ri_extraUpdatedCols = bms_add_member(written->ri_extraUpdatedCols, LAYER_NUMBER_ATTNO - FirstLowInvalidHeapAttributeNumber);
 }
 
-static void
+static bool
 take_keys_as_actions_are_chosen(List *actions, ResultRelInfo *written, EState *estate)
 {
+	bool		is_for_every_row = true;
+
 	foreach_node(MergeActionState, action, actions)
 	{
 		KeyOfAnAction *key;
 
 		if (action->mas_action->commandType == CMD_NOTHING)
 			continue;
+		if (!may_take_a_row_off_its_key(action->mas_action, written, estate))
+		{
+			is_for_every_row = false;
+			continue;
+		}
 		key = MemoryContextAlloc(estate->es_query_cxt, sizeof(KeyOfAnAction));
 		key->condition = action->mas_whenqual;
 		key->written = written;
 		key->estate = estate;
 		action->mas_whenqual = answered_by(choose_the_action_and_take_the_key, key, EEO_FLAG_IS_QUAL, estate);
 	}
+	return is_for_every_row;
+}
+
+static bool
+may_take_a_row_off_its_key(MergeAction *action, ResultRelInfo *written, EState *estate)
+{
+	Bitmapset  *assigned = bms_copy(ExecGetExtraUpdatedCols(written, estate));
+
+	foreach_int(attno, action->updateColnos)
+		assigned = bms_add_member(assigned, attno - FirstLowInvalidHeapAttributeNumber);
+	return bms_is_member(LAYER_DEAD_ATTNO - FirstLowInvalidHeapAttributeNumber, assigned) || has_a_column_of_a_key(assigned, written);
 }
 
 static Datum
@@ -5433,17 +5455,20 @@ static bool
 may_change_a_key(ModifyTableState *writer, EState *estate)
 {
 	int			commands = rowbranch_commands_stated(writer);
-	Bitmapset  *assigned;
-	Relation	table;
-	bool		is_of_a_key;
 
 	if (commands & 1 << CMD_DELETE || is_write_marked(&writer->ps, estate, CMD_UPDATE, MOVED_MARK))
 		return true;
 	if (!(commands & 1 << CMD_UPDATE))
 		return false;
-	assigned = rowbranch_columns_of_the_table(ExecGetAllUpdatedCols(writer->resultRelInfo, estate));
-	table = table_open(rowbranch_table_of_the_layer(writer->resultRelInfo->ri_RelationDesc), NoLock);
-	is_of_a_key = bms_overlap(assigned, RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_KEY));
+	return has_a_column_of_a_key(ExecGetAllUpdatedCols(writer->resultRelInfo, estate), writer->resultRelInfo);
+}
+
+static bool
+has_a_column_of_a_key(const Bitmapset *assigned, ResultRelInfo *written)
+{
+	Relation	table = table_open(rowbranch_table_of_the_layer(written->ri_RelationDesc), NoLock);
+	bool		is_of_a_key = bms_overlap(rowbranch_columns_of_the_table(assigned), RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_KEY));
+
 	table_close(table, NoLock);
 	return is_of_a_key;
 }

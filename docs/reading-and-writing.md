@@ -261,6 +261,7 @@ In these cases the rows are not locked in that order, and two transactions that 
 - where the statement copies every inherited row of the table, as [above](#rows-that-a-statement-copies-to-the-branch)
 - where a lock has `NOWAIT`, `SKIP LOCKED` or a `LIMIT` or is a `FOR SHARE` or `FOR KEY SHARE`
 - where a `MERGE` changes rows both with and without a match in the source, or has a volatile function or a subquery that locks rows in the condition of a `WHEN MATCHED`
+- where a `MERGE` deletes some rows, or sets a column of a unique index in them, and updates others without that, and another transaction holds a `FOR KEY SHARE` lock, as the check of a foreign key takes it
 - where a trigger gives a row of an `INSERT ... ON CONFLICT` another key or value
 - where an upsert adds new keys beside keys that another transaction added after the statement began
 

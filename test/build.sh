@@ -4832,7 +4832,7 @@ BEGIN
   keys_a_trigger_changes_not_taken)
     OLD='event.old_row != NULL && changes_a_key(&event, returned)' NEW='false && changes_a_key(&event, returned)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/relay.c ;;
   columns_that_are_not_of_a_key_taken_as_keys)
-    OLD='bms_overlap(assigned, RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_KEY))' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='bms_overlap(rowbranch_columns_of_the_table(assigned), RelationGetIndexAttrBitmap(table, INDEX_ATTR_BITMAP_KEY))' NEW='true' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   one_row_claimed_with_the_own_rows)
     OLD='locks_own_rows && reach_is_read && !is_one_row;' NEW='locks_own_rows && reach_is_read;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   one_given_row_claimed_with_the_own_rows)
@@ -4969,13 +4969,36 @@ BEGIN
   keys_taken_to_do_nothing)
     OLD='		if (action->mas_action->commandType == CMD_NOTHING)
 			continue;
-		key = ' NEW='		key = ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+		if (!may' NEW='		if (action->mas_action->commandType != CMD_NOTHING && !may' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_of_matched_rows_not_taken_by_a_merge)
-    OLD='		take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_MATCHED], written, estate);
+    OLD='		is_for_every_row &= take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_MATCHED], written, estate);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   keys_of_rows_without_a_source_not_taken_by_a_merge)
-    OLD='		take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_NOT_MATCHED_BY_SOURCE], written, estate);
+    OLD='		is_for_every_row &= take_keys_as_actions_are_chosen(written->ri_MergeActions[MERGE_WHEN_NOT_MATCHED_BY_SOURCE], written, estate);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_of_every_row_a_merge_changes_taken)
+    OLD='		if (!may_take_a_row_off_its_key(action->mas_action, written, estate))' NEW='		if (false && !may_take_a_row_off_its_key(action->mas_action, written, estate))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_a_merge_held_as_if_each_gave_up_its_key)
+    OLD='	if (is_for_every_row)
+' NEW='	if (true)
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_of_a_merge_held_as_if_one_was_left_alone)
+    OLD='		if (action->mas_action->commandType == CMD_NOTHING)
+			continue;
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_an_action_of_a_merge_assigns_not_taken)
+    OLD='	foreach_int(attno, action->updateColnos)
+		assigned = bms_add_member(assigned, attno - FirstLowInvalidHeapAttributeNumber);
+' NEW='	foreach_int(attno, action->updateColnos)
+	{
+		if (attno == LAYER_DEAD_ATTNO)
+			assigned = bms_add_member(assigned, attno - FirstLowInvalidHeapAttributeNumber);
+	}
+' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  generated_keys_a_merge_changes_not_taken)
+    OLD='bms_copy(ExecGetExtraUpdatedCols(written, estate))' NEW='NULL' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  keys_of_rows_a_merge_deletes_not_taken)
+    OLD='	return bms_is_member(LAYER_DEAD_ATTNO - FirstLowInvalidHeapAttributeNumber, assigned) || has_a_column_of_a_key(assigned, written);' NEW='	return has_a_column_of_a_key(assigned, written);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_with_a_source_locked_as_without_one)
     OLD='	leave_own_rows_with_a_source(given_rows_of(castNode(Query, claim->ctequery)), is_without_source);' NEW='	(void) leave_own_rows_with_a_source;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_with_a_source_left_to_the_first_claim)
@@ -4984,11 +5007,11 @@ BEGIN
   keys_not_taken_by_a_merge_that_adds)
     OLD='	if (writer->operation == CMD_MERGE)
 	{
-		take_keys_as' NEW='	if (writer->operation == CMD_MERGE && rows->ExecProcNode == each_added_row_under_its_own_command)
+		is_for_every_row' NEW='	if (writer->operation == CMD_MERGE && rows->ExecProcNode == each_added_row_under_its_own_command)
 		return;
 	if (writer->operation == CMD_MERGE)
 	{
-		take_keys_as' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+		is_for_every_row' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   own_rows_of_a_cursor_locked_as_they_are_fetched)
     perl -0pi -e 's/(\n\} RouteContext;.*?RouteContext context = \{)NIL(\};.*?bool\t\tlocks_every_row = )/$places++; "\n\tbool\t\tis_of_a_cursor;$1.is_of_a_cursor = (cursor_options & CURSOR_OPT_FAST_PLAN) != 0$2!context->is_of_a_cursor && "/gse; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   source_read_again_for_every_row_that_waited)
