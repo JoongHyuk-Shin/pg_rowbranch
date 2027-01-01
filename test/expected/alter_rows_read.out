@@ -125,5 +125,37 @@ SELECT count(*) AS still_decided FROM rowbranch.decided_from('main');
 (1 row)
 
 RESET rowbranch.branch;
+\echo == a new column with one value in every row
+== a new column with one value in every row
+BEGIN;
+SELECT * FROM rows_read() \gset
+ALTER TABLE stock ADD COLUMN shelf varchar(10) NOT NULL DEFAULT 'top';
+SELECT of_the_table - :of_the_table AS of_the_table, of_versions - :of_versions AS of_versions FROM rows_read();
+ of_the_table | of_versions 
+--------------+-------------
+            0 |           0
+(1 row)
+
+SET LOCAL rowbranch.branch = 'counted';
+SELECT shelf, count(*) FROM stock GROUP BY shelf;
+ shelf | count 
+-------+-------
+ top   |  3000
+(1 row)
+
+UPDATE stock SET shelf = NULL WHERE id = 1;
+ERROR:  null value in column "shelf" of relation "stock" violates not-null constraint
+ROLLBACK;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE stock ADD COLUMN shelf varchar(10) NOT NULL DEFAULT 'top';
+ROLLBACK;
+BEGIN;
+ALTER TABLE stock ADD COLUMN shelf varchar(10) DEFAULT 'top';
+SET LOCAL rowbranch.branch = 'counted';
+UPDATE stock SET shelf = NULL WHERE id = 1;
+SET LOCAL rowbranch.branch = 'main';
+ALTER TABLE stock ALTER COLUMN shelf TYPE varchar(20), ALTER COLUMN shelf SET NOT NULL;
+ERROR:  column "shelf" of table public.stock is null in a row that branch "counted" reads or changed
+ROLLBACK;
 \c :home :boot
 DROP DATABASE regress_rb_alter_rows_read;

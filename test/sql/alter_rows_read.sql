@@ -74,5 +74,25 @@ SET rowbranch.branch = 'counted';
 SELECT count(*) AS still_decided FROM rowbranch.decided_from('main');
 RESET rowbranch.branch;
 
+\echo == a new column with one value in every row
+BEGIN;
+SELECT * FROM rows_read() \gset
+ALTER TABLE stock ADD COLUMN shelf varchar(10) NOT NULL DEFAULT 'top';
+SELECT of_the_table - :of_the_table AS of_the_table, of_versions - :of_versions AS of_versions FROM rows_read();
+SET LOCAL rowbranch.branch = 'counted';
+SELECT shelf, count(*) FROM stock GROUP BY shelf;
+UPDATE stock SET shelf = NULL WHERE id = 1;
+ROLLBACK;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+ALTER TABLE stock ADD COLUMN shelf varchar(10) NOT NULL DEFAULT 'top';
+ROLLBACK;
+BEGIN;
+ALTER TABLE stock ADD COLUMN shelf varchar(10) DEFAULT 'top';
+SET LOCAL rowbranch.branch = 'counted';
+UPDATE stock SET shelf = NULL WHERE id = 1;
+SET LOCAL rowbranch.branch = 'main';
+ALTER TABLE stock ALTER COLUMN shelf TYPE varchar(20), ALTER COLUMN shelf SET NOT NULL;
+ROLLBACK;
+
 \c :home :boot
 DROP DATABASE regress_rb_alter_rows_read;

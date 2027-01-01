@@ -1010,8 +1010,13 @@ case "$mutation" in
   not_null_of_a_new_expression_not_asked)
     in_function checks_out_of_step "l.attgenerated = '' OR" 'true OR' ;;
   not_null_set_beside_a_null_at_a_pin)
-    sed -i 's/^        PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name);$/        NULL;/' pg_rowbranch--0.2.sql
-    grep -c '^        NULL;$' pg_rowbranch--0.2.sql ;;
+    in_function follow_not_null 'PERFORM rowbranch.refuse_null_at_a_pin(storage.relid, change.layer_name);' 'NULL;' ;;
+  one_value_of_a_new_column_asked_of_every_row)
+    in_function follow_not_null 'change.layer_name <> ALL (filled_in_every_row)' 'true' ;;
+  column_filled_before_taken_for_a_new_one)
+    in_function bring_in_step "WHERE o.kind = 'added' AND a.atthasmissing" 'WHERE a.atthasmissing' ;;
+  new_column_without_a_value_taken_for_filled)
+    in_function bring_in_step "WHERE o.kind = 'added' AND a.atthasmissing" "WHERE o.kind = 'added'" ;;
   not_null_set_above_read_committed)
     sed -i "/^CREATE FUNCTION rowbranch.refuse_null_at_a_pin(/,/^\\\$\\\$;/s/^    IF current_setting('transaction_isolation') NOT IN ('read committed', 'read uncommitted') THEN\$/    IF false THEN/" pg_rowbranch--0.2.sql
     grep -c '^    IF false THEN$' pg_rowbranch--0.2.sql ;;
@@ -4413,7 +4418,7 @@ BEGIN
   checks_of_a_remade_layer_left_to_the_next_command)
     in_function bring_in_step 'PERFORM rowbranch.follow_checks(storage);' 'PERFORM rowbranch.follow_checks(storage) WHERE storage = ANY (out_of_step);' ;;
   not_null_of_a_remade_layer_left_to_the_next_command)
-    in_function bring_in_step 'PERFORM rowbranch.follow_not_null(storage);' 'PERFORM rowbranch.follow_not_null(storage) WHERE storage = ANY (out_of_step);' ;;
+    in_function bring_in_step 'PERFORM rowbranch.follow_not_null(storage, filled_in_every_row);' 'PERFORM rowbranch.follow_not_null(storage, filled_in_every_row) WHERE storage = ANY (out_of_step);' ;;
   branches_held_behind_the_storage_for_not_null)
     in_function is_asked_of_the_branches 'OR EXISTS (SELECT 1 FROM rowbranch.not_null_out_of_step(storage.relid, storage.layer) o WHERE o.table_holds)' '' ;;
   branches_held_behind_the_storage_for_another_key)
