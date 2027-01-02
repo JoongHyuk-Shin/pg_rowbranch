@@ -126,7 +126,7 @@ How many branches and tags there are adds little to that, except where many were
 
 On a server with 12 CPUs, PostgreSQL 18.7 and `shared_buffers = 1GB`, a history of 1,000,000 versions that a branch or a tag still reads adds about 30 ms to a drop and to a `merge_from` that `main` takes, and 64 to 88 ms to one that a branch takes from `main`. A call that deletes 1,000,000 versions takes 0.2 to 1.1 seconds.
 
-A `merge_from` that a branch takes from `main` takes longer the more rows the branch itself has changed, also where `main` changed only a few since the last one.
+A `merge_from` that a branch takes from `main` takes longer the more rows the branch itself has changed, also where `main` changed only a few since the last one. On the same server, where a branch had changed 300,000 of 900,000 rows, taking one row took 1.8 seconds and taking 100,000 took 3.1. Where another branch had been made from that branch since its last `merge_from`, taking one row took about 4 seconds, as all rows the branch has changed are then copied.
 
 The first of these calls after rows were loaded into `main`, or passed through it, with no branch and no tag deletes a version for each row of it, and writes WAL for each. `prune()` right after the load takes that on instead.
 
