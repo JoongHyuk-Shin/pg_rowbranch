@@ -1444,7 +1444,7 @@ sort_a_layer_told_by_distance(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry 
 	foreach_ptr(Path, path, distances)
 		path->startup_cost += (path->total_cost - path->startup_cost) / Max(1, path->rows * share_there);
 	foreach_ptr(List, order, orders)
-		add_path(rel, (Path *) create_sort_path(root, rel, cheapest, order, -1));
+		rel->pathlist = lappend(rel->pathlist, create_sort_path(root, rel, cheapest, order, -1));
 }
 
 static void
@@ -1490,8 +1490,7 @@ sort_an_arm_without_rows(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *entr
 		rows = cheapest_shared->rows * cheapest_shared->parallel_workers;
 		made = lappend(made, create_gather_merge_path(root, rel, (Path *) create_sort_path(root, rel, cheapest_shared, order, -1), rel->reltarget, order, NULL, &rows));
 	}
-	foreach_ptr(Path, path, made)
-		add_path(rel, path);
+	rel->pathlist = list_concat(rel->pathlist, made);
 }
 
 static bool
