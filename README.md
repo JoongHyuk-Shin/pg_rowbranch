@@ -1,5 +1,7 @@
 # pg_rowbranch
 
+![An agent's UPDATE, INSERT and DELETE go to its own branch, then are reviewed and merged into main](docs/images/branch.png)
+
 pg_rowbranch adds branches to the rows of ordinary PostgreSQL 18 tables. After `rowbranch.enable('accounts')`, a session picks a branch with `SET rowbranch.branch = 'feature'`, and plain SQL on `accounts` reads and writes that branch's rows only.
 
 ## A short example
