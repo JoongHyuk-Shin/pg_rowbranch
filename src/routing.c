@@ -404,6 +404,7 @@ static void take_rows_in_key_order(Query *claimed_rows, Relation table, Index ta
 static void keep_one_row_per_key(Query *claimed_rows);
 static void prefer_a_row_that_changes(Query *claimed_rows);
 static ConflictTarget conflict_target_of(Query *write, Relation table);
+static List *valid_ones_of(List *indexes);
 static bool is_over_periods(Oid key_index);
 static void refuse_index_not_held(ConflictTarget *met, Query *layer_write, Relation table);
 static Oid index_of_the_check(Query *layer_write, int nth, const char **copy_name);
@@ -2919,12 +2920,29 @@ conflict_target_of(Query *write, Relation table)
 	root->parse = makeNode(Query);
 	memcpy(root->parse, write, sizeof(Query));
 	root->parse->onConflict = conflict;
+	SINCE_19(get_relation_notnullatts(root, table);)
 	conflict->arbiterElems = (List *) eval_const_expressions(root, (Node *) conflict->arbiterElems);
 	conflict->arbiterWhere = (Node *) make_ands_implicit(canonicalize_qual((Expr *) eval_const_expressions(root, conflict->arbiterWhere), false));
-	indexes = infer_arbiter_indexes(root);
+	indexes = valid_ones_of(infer_arbiter_indexes(root));
 	met.is_the_key = list_member_oid(indexes, key_index);
 	met.other_indexes = met.is_the_key && is_over_periods(key_index) ? indexes : list_delete_oid(indexes, key_index);
 	return met;
+}
+
+static List *
+valid_ones_of(List *indexes)
+{
+	List	   *valid = NIL;
+
+	foreach_oid(index_oid, indexes)
+	{
+		Relation	index = index_open(index_oid, AccessShareLock);
+
+		if (index->rd_index->indisvalid)
+			valid = lappend_oid(valid, index_oid);
+		index_close(index, NoLock);
+	}
+	return valid;
 }
 
 static bool

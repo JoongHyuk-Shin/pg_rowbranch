@@ -125,6 +125,27 @@ SQL
 export PGOPTIONS="-c rowbranch.branch=c"
 beside "select pg_advisory_xact_lock(7)" "update TABLE set email = 'moved away', n = 1 where id = 204; commit" "set role regress_rb_writer; set slowly.calls_left = 2; $written values (304, 'h204', 1) on conflict (slowly(email)) do update set n = 7 returning id, n"
 unset PGOPTIONS
+for table in plain held; do
+  q <<SQL > /dev/null
+alter table $table add kept int not null default 0;
+create unique index on $table (id, n) where kept is not null;
+begin isolation level repeatable read;
+select count(*) from second_seen;
+\! psql -X -q -d $db -c "set lock_timeout = '200ms'" -c "reindex table concurrently $table" 2> /dev/null
+commit;
+SQL
+done
+left=$(q -c "select count(*) from pg_index where indrelid = 'held'::regclass and indisready and not indisvalid")
+[ "$left" -gt 0 ] || { echo "conflict_targets: no index was left half made"; wrong=$((wrong + 1)); }
+for target in '(id, n)' '(id)' '(email)' 'on constraint TABLE_pkey' 'on constraint TABLE_email_key'; do
+  for table in plain held; do
+    answers=$(q -v VERBOSITY=sqlstate -c "$([ "$table" = plain ] || echo "set rowbranch.branch = 'c'")" \
+      -c "insert into $table (id, email, n) values (5, 'u5', 5) on conflict ${target//TABLE/$table} do update set n = -1 returning id, n" 2>&1 || true)
+    [ "$table" = held ] || on_a_plain_table=$answers
+  done
+  [ "$answers" = "$on_a_plain_table" ] || { echo "conflict_targets: on conflict $target answered '$answers' on the branch and '$on_a_plain_table' on a plain table"; wrong=$((wrong + 1)); }
+  q -c "update plain set n = 5 where id = 5" -c "set rowbranch.branch = 'c'" -c "update held set n = 5 where id = 5"
+done
 dropdb "$db"
 psql -X -q -d postgres -c "drop role regress_rb_writer"
 echo "conflict_targets: ON CONFLICT on a unique column beside another session of the branch: wrong=$wrong rows_apart=$apart"
