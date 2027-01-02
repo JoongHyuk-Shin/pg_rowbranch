@@ -79,6 +79,16 @@ docker exec -it rowbranch psql -U postgres
 
 This is the [official PostgreSQL image](https://hub.docker.com/_/postgres), for amd64 and arm64, with the extension installed and its library loaded at start. `CREATE EXTENSION pg_rowbranch` then makes the calls in a database. `pg18` and `pg19` follow the newest release of pg_rowbranch, and a tag such as `0.3.0-pg18` names one release. A data directory that another image made needs the `shared_preload_libraries` line below.
 
+### Homebrew
+
+On macOS, for the PostgreSQL 18 of Homebrew:
+
+```sh
+brew install postgresql@18 JoongHyuk-Shin/tap/pg_rowbranch
+```
+
+Then add the `shared_preload_libraries` line below and restart the server.
+
 ### From source
 
 pg_rowbranch needs PostgreSQL 18 or 19 with its server headers (on Debian and Ubuntu, the `postgresql-server-dev-18` or `postgresql-server-dev-19` package) and a C compiler. `make` uses the `pg_config` found on `PATH`, or the one that `PG_CONFIG` names:
