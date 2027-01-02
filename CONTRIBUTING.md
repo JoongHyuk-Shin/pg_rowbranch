@@ -2,8 +2,6 @@
 
 Bug reports and pull requests are welcome on [GitHub](https://github.com/JoongHyuk-Shin/pg_rowbranch). Please report security problems privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
 
-This is the `v0.2` development branch. Fixes for the released version go to `main`.
-
 ## Building
 
 You need PostgreSQL 18 with its server headers (on Debian and Ubuntu, `postgresql-server-dev-18`) and a C compiler.
@@ -24,7 +22,7 @@ The C sources are in `src/`, and the install script is `pg_rowbranch--0.2.sql`.
 | `PART=2/5 bash test/run.sh` | Runs one part of that, a share of the SQL tests and of the checks. Every part starts a server of its own, so they can run side by side. |
 | `PROBE=<file> bash test/run.sh` | Runs one SQL file on such a server and prints its output. |
 | `bash test/run-mutations.sh <name>...` | Breaks one place in a copy of the code, as `test/build.sh` lists them by name, and runs the tests on it. The tests should fail. |
-| `bash test/run-released-tests.sh [name]...` | Runs the SQL tests of the released version (`origin/main`) on this code and prints which still give the same output. |
+| `bash test/run-released-tests.sh [name]...` | Runs the SQL tests of 0.1.2, or of the release that `RELEASED` names, on this code and prints which still give the same output. |
 
 Run one of these at a time: some tests write to fixed paths under `/tmp`.
 

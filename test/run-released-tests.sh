@@ -1,7 +1,7 @@
 #!/bin/bash
 set -uo pipefail
 tree=$(cd "$(dirname "$0")/.." && pwd)
-released=${RELEASED:-origin/main}
+released=${RELEASED:-v0.1.2}
 pg_config=${PG_CONFIG:-pg_config}
 bin=$("$pg_config" --bindir)
 share=$("$pg_config" --sharedir)
