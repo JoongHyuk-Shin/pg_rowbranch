@@ -650,27 +650,6 @@ rowbranch_statistics_in_the_table(Oid storage_oid, AttrNumber attnum)
 	return SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(table_oid), Int16GetDatum(get_attnum(table_oid, get_attname(storage_oid, attnum, false))), BoolGetDatum(false));
 }
 
-bool
-rowbranch_is_the_key_beside(Oid relation_oid, AttrNumber attnum)
-{
-	Relation	index = index_open(key_index_of(relation_oid), NoLock);
-	bool		is_in_the_key = false;
-	int			key_columns = 0;
-
-	for (int i = 0; i < index->rd_index->indnkeyatts; i++)
-	{
-		AttrNumber	column = index->rd_index->indkey.values[i];
-		char	   *column_name = get_attname(relation_oid, column, false);
-
-		if (strcmp(column_name, "rb_layer") == 0 || strcmp(column_name, "rb_died_seq") == 0)
-			continue;
-		key_columns++;
-		is_in_the_key |= column == attnum;
-	}
-	index_close(index, NoLock);
-	return is_in_the_key && key_columns == 1;
-}
-
 static void
 describe_keys(Inherited *state, FmgrInfo *called)
 {

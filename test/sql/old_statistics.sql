@@ -3,6 +3,9 @@
 SELECT current_user AS boot, current_database() AS home \gset
 CREATE DATABASE regress_rb_old_statistics;
 \c regress_rb_old_statistics :boot
+\echo == statistics are read in a database without the extension
+CREATE TABLE layer_cake (id integer PRIMARY KEY);
+SELECT count(*) FROM layer_cake WHERE id = 3;
 CREATE EXTENSION pg_rowbranch;
 CREATE FUNCTION entries_read() RETURNS numeric LANGUAGE sql AS $$
     SELECT sum(pg_stat_get_xact_tuples_returned(oid) + pg_stat_get_xact_tuples_fetched(oid)) FROM pg_class WHERE relnamespace = 'rowbranch_storage'::regnamespace
@@ -117,7 +120,7 @@ BEGIN
 END
 $$;
 SELECT layer AS stall_layer FROM rowbranch.enabled WHERE relid = 'stall'::regclass \gset
-SELECT * FROM rowbranch.rows_as(current_user::regrole, format('WITH written AS (INSERT INTO %1$s SELECT * FROM %1$s WHERE false RETURNING rb_layer) SELECT count(*) FROM written WHERE rb_layer = 7', :'stall_layer'), 'public', false)
+SELECT * FROM rowbranch.rows_as(current_user::regrole, format('WITH written AS (INSERT INTO %1$s SELECT * FROM %1$s WHERE false RETURNING rb_layer, id) SELECT count(*) FROM written WHERE rb_layer = 7 AND id = 3', :'stall_layer'), 'public', false)
     AS of_the_rows_a_call_writes(number bigint);
 SELECT count(rowbranch.drop_branch('stall ' || n)) AS dropped FROM generate_series(1, 30) n;
 SELECT rowbranch.disable('stall');
@@ -172,7 +175,7 @@ END
 $$;
 
 \echo == one column of a key of two is not expected to tell a row
-CREATE TABLE pallet (bay integer, place integer, weight integer, PRIMARY KEY (bay, place));
+CREATE TABLE pallet (bay integer, place integer, weight integer, PRIMARY KEY (place, bay));
 INSERT INTO pallet SELECT n % 2, n, 0 FROM generate_series(1, 9000) n;
 SELECT rowbranch.enable('pallet');
 SET rowbranch.branch = 'night';
@@ -205,17 +208,17 @@ CREATE INDEX ON visit (guest);
 CREATE TABLE door (id integer PRIMARY KEY, weight integer);
 INSERT INTO guest SELECT n, true FROM generate_series(0, 999) n;
 INSERT INTO visit SELECT n, n % 3000, 0 FROM generate_series(1, 9000) n;
-INSERT INTO door SELECT n, 0 FROM generate_series(1, 100) n;
+INSERT INTO door SELECT n, 0 FROM generate_series(1, 10) n;
 CREATE FUNCTION visits_of(asked integer) RETURNS bigint LANGUAGE plpgsql AS $$
 BEGIN
     RETURN (SELECT count(*) FROM public.visit v JOIN public.guest g ON g.id = v.id % 1000 WHERE v.guest = asked AND g.is_known);
 END
 $$;
-ALTER TABLE door ADD CHECK (weight = 0 OR visits_of(id) > 0);
+ALTER TABLE door ADD CHECK (weight = 0 OR visits_of(7) > 0);
 SELECT rowbranch.enable('guest'), rowbranch.enable('visit'), rowbranch.enable('door');
 SET rowbranch.branch = 'night';
 UPDATE guest SET is_known = true;
-UPDATE visit SET weight = 1;
+UPDATE visit SET guest = 7;
 SELECT rowbranch.create_branch('later', 'night');
 SET rowbranch.branch = 'later';
 UPDATE door SET weight = 1;
@@ -226,9 +229,81 @@ DECLARE
     read_before numeric := entries_read();
 BEGIN
     PERFORM rowbranch.merge('later');
-    RAISE NOTICE '%', CASE WHEN entries_read() - read_before < 50000 THEN 'reads a few entries for each door' ELSE 'reads every guest for each door' END;
+    RAISE NOTICE '%', CASE WHEN entries_read() - read_before < 200000 THEN 'reads the guests once for each door' ELSE 'looks up a guest for each visit' END;
 END
 $$;
+
+\echo == a branch writes after the one row that every branch and main have changed is all that the statistics know
+RESET rowbranch.branch;
+CREATE TABLE tally (id integer PRIMARY KEY, route integer, weight integer);
+CREATE INDEX ON tally USING brin (weight, route);
+INSERT INTO tally SELECT n, n % 10, 0 FROM generate_series(1, 3000) n;
+SELECT rowbranch.enable('tally');
+DO $$
+BEGIN
+    FOR n IN 1..40 LOOP
+        PERFORM rowbranch.create_branch('desk ' || n), set_config('rowbranch.branch', 'desk ' || n, true);
+        UPDATE tally SET weight = n WHERE id = 3;
+        PERFORM set_config('rowbranch.branch', 'main', true);
+        UPDATE tally SET weight = n WHERE id = 3;
+    END LOOP;
+END
+$$;
+VACUUM ANALYZE;
+CALL change_many_and('tally', 'UPDATE tally SET weight = weight + 1', 'night');
+CALL change_many_and('tally', 'INSERT INTO tally SELECT id + 3000, route, 0 FROM tally', 'night');
+CALL change_many_and('tally', 'INSERT INTO tally SELECT id, route, 0 FROM tally ON CONFLICT (id) DO UPDATE SET weight = 5', 'night');
+CALL change_many_and('tally', 'SELECT sum((SELECT weight FROM tally t WHERE t.id = n)) FROM generate_series(1, 3000) n', 'night');
+
+\echo == a branch names a row by its key and by a column that says the same of every row of the branch
+CREATE TABLE letter (id integer PRIMARY KEY, state text, weight integer);
+CREATE INDEX ON letter (state);
+INSERT INTO letter SELECT n, 'new', 0 FROM generate_series(1, 3000) n;
+SELECT rowbranch.enable('letter');
+DO $$
+BEGIN
+    FOR n IN 1..40 LOOP
+        PERFORM set_config('rowbranch.branch', 'desk ' || n, true);
+        UPDATE letter SET state = 'at desk ' || n WHERE id = 3;
+    END LOOP;
+END
+$$;
+VACUUM ANALYZE;
+SET rowbranch.branch = 'night';
+UPDATE letter SET state = 'sent';
+RESET rowbranch.branch;
+CALL change_many_and('letter', $$SELECT sum((SELECT weight FROM letter p WHERE p.id = n AND state = 'sent')) FROM generate_series(1, 3000) n$$, 'night');
+
+SET rowbranch.branch = 'night';
+UPDATE tally SET weight = 7;
+CREATE FUNCTION planned_inside() RETURNS integer IMMUTABLE LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT 3); END';
+SELECT layer AS tally_layer FROM rowbranch.enabled WHERE relid = 'tally'::regclass \gset
+SELECT format('SELECT count(*) FROM %s l JOIN (VALUES (public.planned_inside()), (6), (9)) asked(id) ON asked.id = l.id WHERE l.rb_layer = %s', :'tally_layer', rb_layer) AS three_tallies FROM :tally_layer WHERE id = 6 \gset
+SELECT pg_stat_force_next_flush();
+BEGIN;
+SELECT * FROM rowbranch.rows_as(current_user::regrole, :'three_tallies', 'public', false) AS tallies(number bigint);
+SELECT entries_read() < 100 AS a_call_looks_up_what_it_joins_by_the_key;
+COMMIT;
+
+\echo == a read of a branch is still planned with what the statistics know of the other columns
+ANALYZE;
+CREATE FUNCTION rows_expected_of(statement text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+    plan json;
+BEGIN
+    EXECUTE 'EXPLAIN (FORMAT JSON) ' || statement INTO plan;
+    RETURN plan -> 0 -> 'Plan' ->> 'Plan Rows';
+END
+$$;
+SELECT rows_expected_of('SELECT FROM tally WHERE weight = 7') > 1500 AS most_have_the_weight_of_all, rows_expected_of('SELECT FROM tally WHERE weight = 8') > 1500 AS most_have_a_weight_of_none;
+SELECT pg_clear_attribute_stats('public', 'tally', 'id', false);
+SELECT rows_expected_of(format('SELECT FROM %s WHERE rb_layer = %s AND id = 6', :'tally_layer', rb_layer)) AS rows_of_a_key_without_statistics FROM :tally_layer WHERE id = 6;
+RESET rowbranch.branch;
+
+\echo == a table that somebody made in the schema of the layers is planned by its own statistics
+CREATE TABLE rowbranch_storage.saved AS SELECT * FROM tally;
+ALTER TABLE rowbranch_storage.saved ADD PRIMARY KEY (id);
+SELECT * FROM rowbranch_storage.saved WHERE id = 6;
 
 \c :home :boot
 DROP DATABASE regress_rb_old_statistics;

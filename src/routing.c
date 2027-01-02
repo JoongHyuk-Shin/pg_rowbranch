@@ -265,9 +265,11 @@ static bool is_the_read(Node *node);
 static bool note_expected_calls(Node *node, void *calls);
 static double rows_asked_about(Scan *scan, int processes);
 static bool give_a_branch_read_the_statistics_of_its_table(PlannerInfo *root, RangeTblEntry *entry, AttrNumber attnum, VariableStatData *found);
-static bool leave_the_statistics_out(RangeTblEntry *entry, AttrNumber attnum, VariableStatData *found);
+static bool leave_the_statistics_out(PlannerInfo *root, RangeTblEntry *entry, AttrNumber attnum, VariableStatData *found);
 static void tell_the_share_of_one_layer(PlannerInfo *root, RangeTblEntry *entry, VariableStatData *found);
-static bool names_one_key_of_a_layer(RelOptInfo *rel);
+static bool names_one_key(PlannerInfo *root, RelOptInfo *rel, AttrNumber by_column);
+static bool is_the_key_of_one_branch(PlannerInfo *root, RelOptInfo *rel, AttrNumber attnum);
+static int	columns_of_the_key(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *index);
 static RangeTblEntry *read_of_the_arm(PlannerInfo *root, RangeTblEntry *entry);
 static Index index_of_entry(PlannerInfo *root, RangeTblEntry *entry);
 static void use_every_index_of_an_arm(PlannerInfo *root, RelOptInfo *rel, Index index, RangeTblEntry *entry);
@@ -973,7 +975,7 @@ give_a_branch_read_the_statistics_of_its_table(PlannerInfo *root, RangeTblEntry 
 
 	if (previous_get_relation_stats_hook && previous_get_relation_stats_hook(root, entry, attnum, found))
 		return true;
-	if (plans_for_a_call && leave_the_statistics_out(entry, attnum, found))
+	if (leave_the_statistics_out(root, entry, attnum, found))
 		return true;
 	if (plans_for_a_call && entry->rtekind == RTE_RELATION && attnum == LAYER_NUMBER_ATTNO && rowbranch_is_layer(entry->relid))
 	{
@@ -999,14 +1001,21 @@ give_a_branch_read_the_statistics_of_its_table(PlannerInfo *root, RangeTblEntry 
 }
 
 static bool
-leave_the_statistics_out(RangeTblEntry *entry, AttrNumber attnum, VariableStatData *found)
+leave_the_statistics_out(PlannerInfo *root, RangeTblEntry *entry, AttrNumber attnum, VariableStatData *found)
 {
-	if (entry->rtekind != RTE_RELATION || attnum <= 0 || get_rel_namespace(entry->relid) != get_namespace_oid("rowbranch_storage", false) ||
-		strcmp(get_attname(entry->relid, attnum, false), "rb_layer") == 0)
+	RelOptInfo *rel;
+
+	if (entry->rtekind != RTE_RELATION || attnum <= 0 || !rowbranch_is_kept_beside_a_table(entry->relid))
 		return false;
-	found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);
+	rel = find_base_rel_noerr(root, index_of_entry(root, entry));
+	if (!plans_for_a_call && (rel == NULL || !names_one_key(root, rel, InvalidAttrNumber)))
+		return false;
+	if (strcmp(get_attname(entry->relid, attnum, false), "rb_layer") == 0)
+		return false;
+	if (plans_for_a_call || names_one_key(root, rel, attnum))
+		found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);
 	found->freefunc = ReleaseSysCache;
-	found->isunique = rowbranch_is_the_key_beside(entry->relid, attnum);
+	found->isunique = rel != NULL && is_the_key_of_one_branch(root, rel, attnum);
 	return true;
 }
 
@@ -1018,7 +1027,7 @@ tell_the_share_of_one_layer(PlannerInfo *root, RangeTblEntry *entry, VariableSta
 	double		rows;
 	HeapTuple	counted;
 
-	if (of_the_layer == NULL || names_one_key_of_a_layer(rel))
+	if (of_the_layer == NULL || names_one_key(root, rel, InvalidAttrNumber))
 		return;
 	rows = rowbranch_entries_counted_for_the_plan(entry->relid, DatumGetInt32(lsecond_node(Const, castNode(OpExpr, of_the_layer->clause)->args)->constvalue));
 	rows = Max(rows, rel->tuples * PAGES_PLANNED_AT_LEAST / rel->pages);
@@ -1030,18 +1039,48 @@ tell_the_share_of_one_layer(PlannerInfo *root, RangeTblEntry *entry, VariableSta
 }
 
 static bool
-names_one_key_of_a_layer(RelOptInfo *rel)
+names_one_key(PlannerInfo *root, RelOptInfo *rel, AttrNumber by_column)
 {
 	foreach_node(IndexOptInfo, index, rel->indexlist)
 	{
-		bool		is_given = index->unique && index->indpred == NIL;
+		int			key_columns = columns_of_the_key(root, rel, index);
+		bool		is_of_the_key = key_columns > 0 && by_column == InvalidAttrNumber;
+		bool		is_given = true;
 
-		for (int column = 0; column < index->nkeycolumns && is_given; column++)
+		for (int column = 0; column < key_columns; column++)
+			is_of_the_key |= index->indexkeys[column] == by_column;
+		for (int column = 0; column < key_columns && is_of_the_key && is_given; column++)
 			is_given = rowbranch_is_column_given(rel, index->indexkeys[column]);
-		if (is_given)
+		if (is_of_the_key && is_given)
 			return true;
 	}
 	return false;
+}
+
+static bool
+is_the_key_of_one_branch(PlannerInfo *root, RelOptInfo *rel, AttrNumber attnum)
+{
+	Oid			storage_oid = planner_rt_fetch(rel->relid, root)->relid;
+
+	foreach_node(IndexOptInfo, index, rel->indexlist)
+	{
+		int			key_columns = columns_of_the_key(root, rel, index);
+
+		if (key_columns > 0 && index->indexkeys[key_columns - 1] == attnum &&
+			(key_columns == 1 || (key_columns == 2 && strcmp(get_attname(storage_oid, index->indexkeys[0], false), "rb_layer") == 0)))
+			return true;
+	}
+	return false;
+}
+
+static int
+columns_of_the_key(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *index)
+{
+	if (index->indpred != NIL)
+		return 0;
+	if (index->unique)
+		return index->nkeycolumns;
+	return index->indexkeys[index->nkeycolumns - 1] == RECORD_DIED_SEQ && !rowbranch_is_layer(planner_rt_fetch(rel->relid, root)->relid) ? index->nkeycolumns - 1 : 0;
 }
 
 static RangeTblEntry *
@@ -1114,7 +1153,7 @@ expect_the_rows_claimed(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *entry
 {
 	double		claimed = 0;
 
-	if (!rowbranch_is_layer(entry->relid) || names_one_key_of_a_layer(rel) || is_asked_for_each_outer_row(root, rel))
+	if (!rowbranch_is_layer(entry->relid) || names_one_key(root, rel, InvalidAttrNumber) || is_asked_for_each_outer_row(root, rel))
 		return;
 	for (PlannerInfo *statement = root; statement != NULL; statement = statement->parent_root)
 	{

@@ -35,7 +35,6 @@ static bool takes_a_partition_off(Node *statement);
 static void run_the_gate(bool ahead_of_a_branch, bool may_add_a_key);
 static void bring_in_step(bool ahead_of_a_branch, bool may_add_a_key);
 static void run_past_the_gate(char *statement);
-static bool is_kept_beside_a_table(Oid relation_oid);
 
 Datum
 rowbranch_keep_in_step(PG_FUNCTION_ARGS)
@@ -106,7 +105,7 @@ rowbranch_keep_a_rewrite_from_branches(Oid table_oid)
 {
 	if (rowbranch_rewrite.is_beside_the_table)
 		return;
-	if (is_kept_beside_a_table(table_oid))
+	if (rowbranch_is_kept_beside_a_table(table_oid))
 		ereport(ERROR,
 				(errcode(MAKE_SQLSTATE('R', 'B', '0', '0', '1')),
 				 errmsg("relation \"%s\", which pg_rowbranch keeps beside a table, cannot be rewritten", get_rel_name(table_oid))));
@@ -240,14 +239,13 @@ run_past_the_gate(char *statement)
 	PG_END_TRY();
 }
 
-static bool
-is_kept_beside_a_table(Oid relation_oid)
+bool
+rowbranch_is_kept_beside_a_table(Oid relation_oid)
 {
 	char	   *name = get_rel_name(relation_oid);
 
-	if (name == NULL || get_rel_namespace(relation_oid) != get_namespace_oid("rowbranch_storage", true))
-		return false;
-	return strncmp(name, "hist_", 5) == 0 || strncmp(name, "layer_", 6) == 0 || strncmp(name, "lhist_", 6) == 0;
+	return name != NULL && (strncmp(name, "hist_", 5) == 0 || strncmp(name, "layer_", 6) == 0 || strncmp(name, "lhist_", 6) == 0) &&
+		get_rel_namespace(relation_oid) == get_namespace_oid("rowbranch_storage", true);
 }
 
 Datum

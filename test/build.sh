@@ -1135,7 +1135,7 @@ case "$mutation" in
     sed -i "s/^            EXCEPTION WHEN SQLSTATE 'RB001' THEN\$/            EXCEPTION WHEN SQLSTATE 'RB002' THEN/" pg_rowbranch--0.2.sql
     grep -c "^            EXCEPTION WHEN SQLSTATE 'RB002' THEN\$" pg_rowbranch--0.2.sql ;;
   relations_beside_a_table_rewritten)
-    sed -i 's/^\tif (is_kept_beside_a_table(table_oid))$/\tif (false)/' src/columns.c
+    sed -i 's/^\tif (rowbranch_is_kept_beside_a_table(table_oid))$/\tif (false)/' src/columns.c
     grep -c 'if (false)' src/columns.c ;;
   table_without_a_key_in_step)
     sed -i '/^CREATE FUNCTION rowbranch.keys_out_of_step(/,/^\$\$;/s/^           =$/           IS NOT DISTINCT FROM/' pg_rowbranch--0.2.sql
@@ -2456,28 +2456,48 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   index_beside_a_table_planned_with_pages_that_hold_nothing)
     OLD='		index->tuples = Max(index->tuples, index->pages);' NEW='		(void) index;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   call_planned_by_old_statistics)
-    OLD='	if (plans_for_a_call && leave_the_statistics_out(' NEW='	if (false && leave_the_statistics_out(' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	if (!plans_for_a_call && (rel == NULL || !names_one_key(root, rel, InvalidAttrNumber)))' NEW='	if (rel == NULL || !names_one_key(root, rel, InvalidAttrNumber))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  row_looked_up_by_old_statistics)
+    OLD='	if (!plans_for_a_call && (rel == NULL || !names_one_key(root, rel, InvalidAttrNumber)))' NEW='	if (!plans_for_a_call)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  other_columns_of_a_row_looked_up_by_old_statistics)
+    OLD='	if (!plans_for_a_call && (rel == NULL || !names_one_key(root, rel, InvalidAttrNumber)))' NEW='	if (!plans_for_a_call && (rel == NULL || !names_one_key(root, rel, attnum)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  other_columns_of_a_row_looked_up_by_the_statistics_of_the_table)
+    OLD='	if (plans_for_a_call || names_one_key(root, rel, attnum))' NEW='	if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_a_statement_writes_taken_for_rows_it_reads)
+    OLD='	rel = find_base_rel_noerr(root, index_of_entry(root, entry));' NEW='	rel = find_base_rel(root, index_of_entry(root, entry));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  versions_looked_up_by_old_statistics)
+    OLD=' ? index->nkeycolumns - 1 : 0;' NEW=' ? 0 : 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  index_of_another_column_taken_for_the_key)
+    OLD=' == RECORD_DIED_SEQ && !rowbranch_is_layer(planner_rt_fetch(rel->relid, root)->relid) ?' NEW=' == RECORD_DIED_SEQ ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  statistics_asked_for_where_the_extension_is_not)
+    OLD='		get_rel_namespace(relation_oid) == get_namespace_oid("rowbranch_storage", true);' NEW='		get_rel_namespace(relation_oid) == get_namespace_oid("rowbranch_storage", false);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/columns.c ;;
+  statistics_left_out_of_a_table_that_is_only_in_the_schema)
+    OLD=' || !rowbranch_is_kept_beside_a_table(entry->relid))' NEW=' || get_rel_namespace(entry->relid) != get_namespace_oid("rowbranch_storage", true))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   functions_planned_as_the_call_that_runs_them)
     OLD='	next_plan_is_for_a_call = false;
 	rowbranch_begin_plan();' NEW='	rowbranch_begin_plan();' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   call_planned_by_old_statistics_after_a_plan_inside_it)
     OLD='	plans_for_a_call = caller_plans_for_a_call;' NEW='	(void) caller_plans_for_a_call;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_of_a_layer_not_counted_as_all_in_a_call)
-    OLD=' ||
-		strcmp(get_attname(entry->relid, attnum, false), "rb_layer") == 0)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	if (strcmp(get_attname(entry->relid, attnum, false), "rb_layer") == 0)' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   statistics_left_out_without_saying_so)
-    OLD='	found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);
+    OLD='	if (plans_for_a_call || names_one_key(root, rel, attnum))
+		found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_a_call_writes_taken_for_rows_it_reads)
     OLD='	RelOptInfo *rel = find_base_rel_noerr(root, index_of_entry(root, entry));' NEW='	RelOptInfo *rel = find_base_rel(root, index_of_entry(root, entry));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   call_planned_with_the_rows_of_every_branch)
     OLD='	if (plans_for_a_call && entry->rtekind == RTE_RELATION && attnum == LAYER_NUMBER_ATTNO && ' NEW='	if (false && plans_for_a_call && entry->rtekind == RTE_RELATION && attnum == LAYER_NUMBER_ATTNO && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   statistics_of_the_table_not_given_for_what_is_beside_it)
-    OLD='	found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);' NEW='	found->statsTuple = NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='		found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);' NEW='		found->statsTuple = NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_beside_a_table_not_told_as_unique)
-    OLD='	found->isunique = rowbranch_is_the_key_beside(entry->relid, attnum);' NEW='	found->isunique = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	found->isunique = rel != NULL && is_the_key_of_one_branch(root, rel, attnum);' NEW='	found->isunique = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_asked_of_rows_a_call_writes)
+    OLD='	found->isunique = rel != NULL && is_the_key_of_one_branch(root, rel, attnum);' NEW='	found->isunique = is_the_key_of_one_branch(root, rel, attnum);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_of_a_layer_not_told_as_unique)
+    OLD='(key_columns == 1 || (key_columns == 2 && strcmp(get_attname(storage_oid, index->indexkeys[0], false), "rb_layer") == 0))' NEW='key_columns == 1' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   each_column_of_a_key_told_as_unique)
-    OLD='	return is_in_the_key && key_columns == 1;' NEW='	return is_in_the_key && key_columns > 0;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+    OLD='(key_columns == 1 || (key_columns == 2 && strcmp(get_attname(storage_oid, index->indexkeys[0], false), "rb_layer") == 0))' NEW='key_columns > 0' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   clashing_rows_passed_over_when_the_branch_takes)
     in_function take_from_source '            changed_differently := changed_differently + given.clashing;
 ' '' ;;
@@ -8222,7 +8242,7 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 	{
 		Node	   *key' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   rows_of_a_layer_told_for_one_key)
-    OLD='	if (of_the_layer == NULL || names_one_key_of_a_layer(rel))' NEW='	if (of_the_layer == NULL || (names_one_key_of_a_layer(rel) && false))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='	if (of_the_layer == NULL || names_one_key(root, rel, InvalidAttrNumber))' NEW='	if (of_the_layer == NULL || (names_one_key(root, rel, InvalidAttrNumber) && false))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   small_branch_not_planned_as_ten_pages)
     OLD='	rows = Max(rows, rel->tuples * PAGES_PLANNED_AT_LEAST / rel->pages);' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   small_table_planned_at_its_size)
@@ -8241,7 +8261,7 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_claimed_not_expected)
     OLD='		expect_the_rows_claimed(root, rel, entry);' NEW='		(void) expect_the_rows_claimed;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_claimed_expected_of_one_key)
-    OLD='!rowbranch_is_layer(entry->relid) || names_one_key_of_a_layer(rel) || ' NEW='!rowbranch_is_layer(entry->relid) || ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='!rowbranch_is_layer(entry->relid) || names_one_key(root, rel, InvalidAttrNumber) || ' NEW='!rowbranch_is_layer(entry->relid) || ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_claimed_expected_for_each_outer_row)
     OLD=' || is_asked_for_each_outer_row(root, rel))' NEW=' || (false && is_asked_for_each_outer_row(root, rel)))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_claimed_expected_of_each_lookup)
