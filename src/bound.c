@@ -60,6 +60,7 @@ static const char *const calls_kept_from_bound_roles[] = {"merge", "drop_branch"
 static const char *const calls_that_write_the_session_branch[] = {"merge_from", "resolve", "resolve_rows"};
 
 static bool ask_the_bindings(List *range_table, List *permissions, bool raises);
+static bool is_lookup_of_a_key(List *range_table);
 static bool is_any_role_bound(void);
 static bool is_the_extension_at_work(Oid user, Oid written_oid);
 static const RoleBinding *binding_broken_by(RangeTblEntry *reference, RTEPermissionInfo *permission, Oid asked_role, Oid *written_oid);
@@ -96,7 +97,7 @@ ask_the_bindings(List *range_table, List *permissions, bool raises)
 	key_statement = NO_KEY_STATEMENT;
 	if (previous_check_permissions_hook && !previous_check_permissions_hook(range_table, permissions, raises))
 		return false;
-	if (asked_about == STATEMENT_OF_THE_KEY || rowbranch_rows_are_truncated)
+	if (asked_about == STATEMENT_OF_THE_KEY || is_lookup_of_a_key(range_table) || rowbranch_rows_are_truncated)
 		return true;
 	foreach_node(RangeTblEntry, reference, range_table)
 	{
@@ -128,6 +129,12 @@ ask_the_bindings(List *range_table, List *permissions, bool raises)
 		}
 	}
 	return true;
+}
+
+static bool
+is_lookup_of_a_key(List *range_table)
+{
+	return InNoForceRLSOperation() && list_length(range_table) == 1 && linitial_node(RangeTblEntry, range_table)->eref == NULL;
 }
 
 static bool

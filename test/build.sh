@@ -6873,9 +6873,9 @@ BEGIN
   bound_role_truncates_what_the_extension_keeps)
     OLD='binding = binding_broken_on(asked_role, table_oid, branch);' NEW='binding = rowbranch_is_enabled_table(table_oid) ? binding_that_keeps(asked_role, branch) : NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   truncate_asked_as_the_bound_owner)
-    OLD='if (asked_about == STATEMENT_OF_THE_KEY || rowbranch_rows_are_truncated)' NEW='if (asked_about == STATEMENT_OF_THE_KEY)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+    OLD='is_lookup_of_a_key(range_table) || rowbranch_rows_are_truncated)' NEW='is_lookup_of_a_key(range_table))' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   foreign_key_asked_as_the_bound_owner)
-    OLD='if (asked_about == STATEMENT_OF_THE_KEY || rowbranch_rows_are_truncated)' NEW='if (rowbranch_rows_are_truncated)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+    OLD='if (asked_about == STATEMENT_OF_THE_KEY || is_lookup' NEW='if (is_lookup' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   row_locked_under_a_key_action_not_asked)
     OLD='starting = is_started_by_a_key(query_desc, eflags) ?' NEW='starting = is_started_by_a_key(query_desc, eflags) || (InNoForceRLSOperation() && only_reads) ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   trigger_under_a_foreign_key_not_asked)
