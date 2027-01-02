@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2027-01-02
+
 ### Added
 
 - A [Docker image](https://github.com/JoongHyuk-Shin/pg_rowbranch/blob/v0.2.1/README.md#docker) with PostgreSQL 18, for amd64 and arm64.
@@ -13,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - A statement on a branch that names a row by its key and compares or joins another column that has a BRIN index no longer ends the server.
+- A read on a branch no longer fails with `XX000` or `54001` where the planner let go of a path that one of its sorts still read.
 - A statement on a branch that reads an enabled table inside a `LATERAL` no longer ends a server built with assertions.
 - The hint of the error that a database of 0.1 raises says that every branch has to be dropped before `disable`, a merged one too.
 
