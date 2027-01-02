@@ -8319,6 +8319,12 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='		if (attno < 0)
 			ereport(ERROR,' NEW='		if (false)
 			ereport(ERROR,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  conflict_met_by_an_index_not_valid_yet)
+    OLD='		if (index->rd_index->indisvalid)
+			valid = lappend_oid(valid, index_oid);' NEW='		valid = lappend_oid(valid, index_oid);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  conflict_target_without_the_not_null_of_the_table)
+    OLD='	SINCE_19(get_relation_notnullatts(root, table);)
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   storage_repacked_concurrently)
     OLD='	if (repacks_concurrently(statement->utilityStmt))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
