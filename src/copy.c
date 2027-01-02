@@ -81,6 +81,7 @@ static Oid	table_named_by_a_concurrent_index_statement(Node *utility);
 static RowbranchIndexStatement index_statement_of(Node *utility);
 static bool is_concurrent(ReindexStmt *reindex);
 static void refuse_while_checks_wait(Node *utility);
+static void refuse_to_repack_while_checks_wait(RangeVar *table, const char *statement);
 static void refuse_to_drop_while_checks_wait(Oid table_oid, const char *constraint_name);
 static bool route_truncate(TruncateStmt *truncate, const char *branch);
 static void refuse_to_freeze(CopyStmt *copy);
@@ -479,13 +480,13 @@ may_reach_enabled_table(Oid relation_oid)
 static void
 refuse_while_checks_wait(Node *utility)
 {
+#if PG_VERSION_NUM >= 190000
+	if (IsA(utility, RepackStmt) && ((RepackStmt *) utility)->relation != NULL)
+		refuse_to_repack_while_checks_wait(((RepackStmt *) utility)->relation->relation, ((RepackStmt *) utility)->command == REPACK_COMMAND_CLUSTER ? "CLUSTER" : "REPACK");
+#else
 	if (IsA(utility, ClusterStmt) && ((ClusterStmt *) utility)->relation != NULL)
-	{
-		Oid			table_oid = RangeVarGetRelid(((ClusterStmt *) utility)->relation, NoLock, true);
-
-		if (OidIsValid(table_oid) && pg_class_aclcheck(table_oid, GetUserId(), ACL_MAINTAIN) == ACLCHECK_OK)
-			rowbranch_refuse_while_checks_wait(table_oid, "CLUSTER");
-	}
+		refuse_to_repack_while_checks_wait(((ClusterStmt *) utility)->relation, "CLUSTER");
+#endif
 	if (XactReadOnly || !IsA(utility, AlterTableStmt))
 		return;
 	foreach_node(AlterTableCmd, command, ((AlterTableStmt *) utility)->cmds)
@@ -493,6 +494,15 @@ refuse_while_checks_wait(Node *utility)
 		if (command->subtype == AT_DropConstraint)
 			refuse_to_drop_while_checks_wait(RangeVarGetRelid(((AlterTableStmt *) utility)->relation, NoLock, true), command->name);
 	}
+}
+
+static void
+refuse_to_repack_while_checks_wait(RangeVar *table, const char *statement)
+{
+	Oid			table_oid = RangeVarGetRelid(table, NoLock, true);
+
+	if (OidIsValid(table_oid) && pg_class_aclcheck(table_oid, GetUserId(), ACL_MAINTAIN) == ACLCHECK_OK)
+		rowbranch_refuse_while_checks_wait(table_oid, statement);
 }
 
 static void

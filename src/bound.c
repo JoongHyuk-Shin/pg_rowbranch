@@ -245,7 +245,7 @@ rowbranch_ask_the_bindings_about_a_key_action(PlannedStmt *action, RowbranchKeyS
 
 		if (binding_that_keeps(asked_role, NULL) != NULL)
 			rowbranch_note_who_is_asked(asked_role);
-		foreach_int(written_index, action->resultRelations)
+		foreach_int(written_index, rowbranch_relations_written_by(action))
 		{
 			Oid			written_oid = rt_fetch(written_index, action->rtable)->relid;
 
@@ -253,7 +253,7 @@ rowbranch_ask_the_bindings_about_a_key_action(PlannedStmt *action, RowbranchKeyS
 				refuse_the_write(binding, asked_role, written_oid, "main", true);
 		}
 	}
-	foreach_int(written_index, action->resultRelations)
+	foreach_int(written_index, rowbranch_relations_written_by(action))
 	{
 		if (kind == STATEMENT_OF_A_RULE && is_referenced_by_a_key(rt_fetch(written_index, action->rtable)->relid))
 			rowbranch_note_who_writes_by_a_rule(action);

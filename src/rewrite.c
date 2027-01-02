@@ -35,6 +35,7 @@
 #include "parser/parse_relation.h"
 #include "parser/parse_type.h"
 #include "storage/lmgr.h"
+#include "storage/lock.h"
 #include "storage/procarray.h"
 #include "tcop/utility.h"
 #include "utils/array.h"

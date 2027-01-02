@@ -28,7 +28,7 @@ struct UniqueIndexesAskedLate
 typedef struct LateIndex
 {
 	IndexAmRoutine methods;
-	struct IndexAmRoutine *methods_of_the_index;
+	SINCE_19(const) struct IndexAmRoutine *methods_of_the_index;
 	Relation	index;
 	Relation	table;
 	TupleDesc	columns_given;
@@ -257,6 +257,7 @@ columns_given_to(IndexInfo *index_info, Relation table)
 			expression = lnext(index_info->ii_Expressions, expression);
 		}
 	}
+	TupleDescFinalize(columns);
 	return columns;
 }
 

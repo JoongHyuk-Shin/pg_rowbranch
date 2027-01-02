@@ -2161,8 +2161,8 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     sed -i '/^\t\trefuse_reads_of_key_statement(query_desc->plannedstmt);$/d; /^\telse if (is_on_branch() \&\& query_desc->operation != CMD_SELECT)$/d' src/routing.c
     echo $((1 - $(grep -c 'refuse_reads_of_key_statement(query_desc->plannedstmt);$' src/routing.c))) ;;
   key_statement_refused_for_its_own_table)
-    sed -i 's/^\t\t\t!list_member_int(key_statement->resultRelations, range_table_index))$/\t\t\ttrue)/' src/routing.c
-    echo $((1 - $(grep -c '!list_member_int(key_statement->resultRelations, range_table_index))$' src/routing.c))) ;;
+    sed -i 's/^\t\t\t!list_member_int(rowbranch_relations_written_by(key_statement), range_table_index))$/\t\t\ttrue)/' src/routing.c
+    echo $((1 - $(grep -c '!list_member_int(rowbranch_relations_written_by(key_statement), range_table_index))$' src/routing.c))) ;;
   truncate_on_main_restarts_identity)
     sed -i 's/^\tif (rowbranch_truncate_restarts_identity() \&\& getOwnedSequences(RelationGetRelid(source)) != NIL)$/\tif (false)/' src/history.c
     echo $((1 - $(grep -c 'if (rowbranch_truncate_restarts_identity() && ' src/history.c))) ;;
@@ -3121,7 +3121,7 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   rows_written_twice_not_checked_at_the_statement)
     OLD='rowbranch_is_written_by_this_transaction(old_layer_tuple) ? GetCurrentTransactionId() :' NEW='rowbranch_is_written_by_this_transaction(old_layer_tuple) && followed->trigger->tgdeferrable ? GetCurrentTransactionId() :' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/triggers.c ;;
   cluster_beside_checks_left_to_the_commit)
-    OLD='			rowbranch_refuse_while_checks_wait(table_oid, "CLUSTER");' NEW='			(void) table_oid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+    OLD='		rowbranch_refuse_while_checks_wait(table_oid, statement);' NEW='		(void) table_oid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   cluster_refused_ahead_of_the_rights)
     OLD=' && pg_class_aclcheck(table_oid, GetUserId(), ACL_MAINTAIN) == ACLCHECK_OK)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   truncate_beside_checks_left_to_the_commit)

@@ -33,6 +33,7 @@
 #include "utils/resowner.h"
 #include "utils/rangetypes.h"
 #include "utils/snapmgr.h"
+#include "utils/tuplestore.h"
 #include "utils/typcache.h"
 
 #include "rowbranch.h"

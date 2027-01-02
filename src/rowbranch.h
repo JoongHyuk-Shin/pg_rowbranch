@@ -16,6 +16,8 @@
 #include "utils/resowner.h"
 #include "utils/snapshot.h"
 
+#include "versions.h"
+
 #define LAYER_NUMBER_ATTNO 1
 #define LAYER_DEAD_ATTNO 2
 #define LAYER_FIXED_COLUMNS 2

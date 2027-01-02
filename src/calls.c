@@ -594,6 +594,7 @@ rowbranch_keep_children(Oid table_oid)
 
 	children->columns = CreateTemplateTupleDesc(1);
 	TupleDescInitEntry(children->columns, 1, "rb_child", get_rel_type_id(table_oid), -1, 0);
+	TupleDescFinalize(children->columns);
 	MemoryContextSwitchTo(caller_context);
 	remember_kept_rows(children);
 	return children;

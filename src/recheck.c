@@ -231,7 +231,7 @@ is_written_or_locked(Index relation, PlannedStmt *statement)
 		if (mark->rti == relation)
 			return RowMarkRequiresRowShareLock(mark->markType);
 	}
-	return list_member_int(statement->resultRelations, relation);
+	return list_member_int(rowbranch_relations_written_by(statement), relation);
 }
 
 static bool

@@ -27,6 +27,7 @@
 #include "catalog/pg_type.h"
 #include "commands/trigger.h"
 #include "executor/executor.h"
+#include "executor/instrument.h"
 #include "executor/nodeModifyTable.h"
 #include "executor/tuptable.h"
 #include "fmgr.h"
@@ -76,6 +77,7 @@
 #include "utils/selfuncs.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
+#include "utils/tuplestore.h"
 #include "utils/typcache.h"
 
 #include "rowbranch.h"
@@ -313,7 +315,11 @@ typedef struct BranchSetting
 
 static post_parse_analyze_hook_type previous_post_parse_analyze_hook = NULL;
 static planner_hook_type previous_planner_hook = NULL;
+#if PG_VERSION_NUM >= 190000
+static build_simple_rel_hook_type previous_build_simple_rel_hook = NULL;
+#else
 static get_relation_info_hook_type previous_get_relation_info_hook = NULL;
+#endif
 static set_rel_pathlist_hook_type previous_set_rel_pathlist_hook = NULL;
 static needs_fmgr_hook_type previous_needs_fmgr_hook = NULL;
 static ExecutorStart_hook_type previous_executor_start_hook = NULL;
@@ -345,8 +351,8 @@ static bool note_the_extension(char **new_value, void **extra, GucSource source)
 static void note_the_storage(Oid storage_namespace);
 static void branch_changed(const char *new_value, void *extra);
 static const char *branch_named(const char *setting);
-static void end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState *jstate);
-static PlannedStmt *route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params);
+static void end_analysis_of_own_statement(ParseState *pstate, Query *statement, SINCE_19(const) JumbleState *jstate);
+static PlannedStmt *route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params ALSO_SINCE_19(ExplainState *explained));
 static void add_arbiters(PlannedStmt *plan, Plan *node);
 static List *every_index_that_holds(Oid layer_oid);
 static const char *copies_met_by(RangeTblEntry *target, bool *rows_meet_each_other);
@@ -512,7 +518,12 @@ static void refuse_writes_of_a_branch_inside_a_rewrite(PlannedStmt *statement);
 static void refuse_writes_of_a_branch_given(PlannedStmt *statement);
 static void refuse_write_on_a_tag(void);
 static bool asks_for_a_key_to_write(PlannerInfo *root);
+#if PG_VERSION_NUM >= 190000
+static void plan_small_relation_as_ten_pages(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *reference);
+#else
 static void plan_small_relation_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel);
+#endif
+static void plan_as_ten_pages(PlannerInfo *root, Oid relation_oid, RelOptInfo *rel);
 static void run_with_the_statement_noted(QueryDesc *query_desc, ScanDirection direction, uint64 count);
 static void finish_with_the_statement_noted(QueryDesc *query_desc);
 static RowbranchStatement statement_of(QueryDesc *query_desc, RowbranchStatement *caller);
@@ -612,8 +623,13 @@ rowbranch_install_routing(void)
 	post_parse_analyze_hook = end_analysis_of_own_statement;
 	previous_planner_hook = planner_hook;
 	planner_hook = route_planner;
+#if PG_VERSION_NUM >= 190000
+	previous_build_simple_rel_hook = build_simple_rel_hook;
+	build_simple_rel_hook = plan_small_relation_as_ten_pages;
+#else
 	previous_get_relation_info_hook = get_relation_info_hook;
 	get_relation_info_hook = plan_small_relation_as_ten_pages;
+#endif
 	previous_set_rel_pathlist_hook = set_rel_pathlist_hook;
 	set_rel_pathlist_hook = use_every_index_of_an_arm;
 	previous_needs_fmgr_hook = needs_fmgr_hook;
@@ -748,7 +764,7 @@ rowbranch_ask_the_policies_about(Oid role)
 }
 
 static void
-end_analysis_of_own_statement(ParseState *pstate, Query *statement, JumbleState *jstate)
+end_analysis_of_own_statement(ParseState *pstate, Query *statement, SINCE_19(const) JumbleState *jstate)
 {
 	bool		is_own = next_statement_is_own;
 	const char *path_to_run_under = path_the_next_own_statement_runs_under;
@@ -1746,7 +1762,7 @@ put_conditions_of_the_branch_first(RangeTblEntry *branch_read)
 }
 
 static PlannedStmt *
-route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params)
+route_planner(Query *parse, const char *query_string, int cursor_options, ParamListInfo bound_params ALSO_SINCE_19(ExplainState *explained))
 {
 	CmdType		reported_command = CMD_UNKNOWN;
 	PlannedStmt *plan;
@@ -1778,9 +1794,9 @@ route_planner(Query *parse, const char *query_string, int cursor_options, ParamL
 	if (is_a_branch_named() && !is_on_branch())
 		cursor_options &= ~CURSOR_OPT_PARALLEL_OK;
 	if (previous_planner_hook)
-		plan = previous_planner_hook(parse, query_string, cursor_options, bound_params);
+		plan = previous_planner_hook(parse, query_string, cursor_options, bound_params ALSO_SINCE_19(explained));
 	else
-		plan = standard_planner(parse, query_string, cursor_options, bound_params);
+		plan = standard_planner(parse, query_string, cursor_options, bound_params ALSO_SINCE_19(explained));
 	plans_for_a_call = caller_plans_for_a_call;
 	if (is_on_branch())
 	{
@@ -2893,12 +2909,13 @@ conflict_target_of(Query *write, Relation table)
 		met.is_the_key = met.is_every_index = true;
 		return met;
 	}
-	conflict->arbiterElems = (List *) eval_const_expressions(NULL, (Node *) conflict->arbiterElems);
-	conflict->arbiterWhere = (Node *) make_ands_implicit(canonicalize_qual((Expr *) eval_const_expressions(NULL, conflict->arbiterWhere), false));
 	root = makeNode(PlannerInfo);
+	root->glob = makeNode(PlannerGlobal);
 	root->parse = makeNode(Query);
 	memcpy(root->parse, write, sizeof(Query));
 	root->parse->onConflict = conflict;
+	conflict->arbiterElems = (List *) eval_const_expressions(root, (Node *) conflict->arbiterElems);
+	conflict->arbiterWhere = (Node *) make_ands_implicit(canonicalize_qual((Expr *) eval_const_expressions(root, conflict->arbiterWhere), false));
 	indexes = infer_arbiter_indexes(root);
 	met.is_the_key = list_member_oid(indexes, key_index);
 	met.other_indexes = met.is_the_key && is_over_periods(key_index) ? indexes : list_delete_oid(indexes, key_index);
@@ -4849,7 +4866,7 @@ static void
 refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 {
 	bool		only_reads = query_desc->operation == CMD_SELECT && !query_desc->plannedstmt->hasModifyingCTE;
-	bool		claims_as_it_starts = only_reads && query_desc->plannedstmt->resultRelations != NIL && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0;
+	bool		claims_as_it_starts = only_reads && rowbranch_relations_written_by(query_desc->plannedstmt) != NIL && (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0;
 	bool		is_asked_as_of_now = rowbranch_follows_what_is_there_now && IsolationUsesXactSnapshot() && !IsInParallelMode();
 	RowbranchKeyStatement starting = is_started_by_a_key(query_desc, eflags) ? rowbranch_kind_of_key_statement(query_desc->plannedstmt) : NO_KEY_STATEMENT;
 
@@ -4865,6 +4882,7 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 	if (is_on_branch() && !is_key_statement_of_postgres(query_desc, eflags))
 	{
 		PlannedStmt *statement = query_desc->plannedstmt;
+		List	   *written = rowbranch_relations_written_by(statement);
 		ListCell   *cell;
 		int			range_table_index = 0;
 		int64		planned_pin;
@@ -4883,11 +4901,11 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 				continue;
 			if (is_marked(reference, PERMISSION_HOLDER_MARK) || is_marked(reference, GIVER_ARM_MARK))
 				continue;
-			if (list_member_int(statement->resultRelations, range_table_index) && !IsParallelWorker() &&
+			if (list_member_int(written, range_table_index) && !IsParallelWorker() &&
 				read_listed_branch(query_desc->snapshot, &listed_pin, &listed_layer, &is_tag) && is_tag)
 				refuse_write_on_a_tag();
-			if (list_member_int(statement->resultRelations, range_table_index) || !is_table_arm(reference, &planned_pin))
-				refuse_reference_left_on_main(reference, list_member_int(statement->resultRelations, range_table_index));
+			if (list_member_int(written, range_table_index) || !is_table_arm(reference, &planned_pin))
+				refuse_reference_left_on_main(reference, list_member_int(written, range_table_index));
 			if (planned_pin != shown_pin && !IsParallelWorker() && !snapshot_shows_pin(query_desc->snapshot, planned_pin))
 			{
 				AcceptInvalidationMessages();
@@ -4943,7 +4961,7 @@ refuse_what_is_not_routed(QueryDesc *query_desc, int eflags)
 static void
 refuse_writes_on_main_for_a_statement(PlannedStmt *statement)
 {
-	foreach_int(written, statement->resultRelations)
+	foreach_int(written, rowbranch_relations_written_by(statement))
 	{
 		Oid			table_oid = rt_fetch(written, statement->rtable)->relid;
 
@@ -4955,7 +4973,7 @@ refuse_writes_on_main_for_a_statement(PlannedStmt *statement)
 static void
 refuse_writes_of_a_branch_inside_a_rewrite(PlannedStmt *statement)
 {
-	foreach_int(written, statement->resultRelations)
+	foreach_int(written, rowbranch_relations_written_by(statement))
 	{
 		Oid			relation_oid = rt_fetch(written, statement->rtable)->relid;
 
@@ -4969,7 +4987,7 @@ refuse_writes_of_a_branch_given(PlannedStmt *statement)
 {
 	ListCell   *cell;
 
-	foreach(cell, statement->resultRelations)
+	foreach(cell, rowbranch_relations_written_by(statement))
 	{
 		Oid			written_oid = rt_fetch(lfirst_int(cell), statement->rtable)->relid;
 
@@ -5010,7 +5028,7 @@ note_writes_of_key_statement(PlannedStmt *key_statement)
 {
 	ListCell   *cell;
 
-	foreach(cell, key_statement->resultRelations)
+	foreach(cell, rowbranch_relations_written_by(key_statement))
 	{
 		if (rowbranch_is_enabled_table(rt_fetch(lfirst_int(cell), key_statement->rtable)->relid))
 			rowbranch_note_key_statement_of_the_table();
@@ -5029,7 +5047,7 @@ refuse_reads_of_key_statement(PlannedStmt *key_statement)
 
 		range_table_index++;
 		if (reference->rtekind == RTE_RELATION && rowbranch_is_enabled_table(reference->relid) &&
-			!list_member_int(key_statement->resultRelations, range_table_index))
+			!list_member_int(rowbranch_relations_written_by(key_statement), range_table_index))
 			refuse_reference_left_on_main(reference, false);
 	}
 }
@@ -5167,13 +5185,30 @@ asks_for_a_key_to_write(PlannerInfo *root)
 	return false;
 }
 
+#if PG_VERSION_NUM >= 190000
+static void
+plan_small_relation_as_ten_pages(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *reference)
+{
+	if (previous_build_simple_rel_hook)
+		previous_build_simple_rel_hook(root, rel, reference);
+	if (reference->rtekind == RTE_RELATION)
+		plan_as_ten_pages(root, reference->relid, rel);
+}
+#else
 static void
 plan_small_relation_as_ten_pages(PlannerInfo *root, Oid relation_oid, bool inhparent, RelOptInfo *rel)
 {
-	int64		planned_pin;
-
 	if (previous_get_relation_info_hook)
 		previous_get_relation_info_hook(root, relation_oid, inhparent, rel);
+	plan_as_ten_pages(root, relation_oid, rel);
+}
+#endif
+
+static void
+plan_as_ten_pages(PlannerInfo *root, Oid relation_oid, RelOptInfo *rel)
+{
+	int64		planned_pin;
+
 	if (get_rel_namespace(relation_oid) == get_namespace_oid("rowbranch_storage", true))
 	{
 		rowbranch_leave_copies_for_writes_out(rel, relation_oid);
@@ -5310,7 +5345,7 @@ writes_a_layer(PlannedStmt *statement)
 {
 	ListCell   *cell;
 
-	foreach(cell, statement->resultRelations)
+	foreach(cell, rowbranch_relations_written_by(statement))
 	{
 		if (rowbranch_is_layer(rt_fetch(lfirst_int(cell), statement->rtable)->relid))
 			return true;

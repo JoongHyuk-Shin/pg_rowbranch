@@ -8,7 +8,6 @@
 #include "access/xact.h"
 #include "catalog/pg_operator.h"
 #include "catalog/pg_type.h"
-#include "commands/cluster.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
 #include "parser/parse_coerce.h"
@@ -75,6 +74,7 @@ rowbranch_give_what_was_drawn(RowbranchDrawing *noted, const RowbranchBesides *b
 	TupleDescInitEntry(drawing.drawn, drawing.place_attnum, "place", TIDOID, -1, 0);
 	for (int nth = 0; nth < drawing.new_columns; nth++)
 		TupleDescCopyEntry(drawing.drawn, drawing.first_value_attnum + nth, columns, columns_before + 1 + nth);
+	TupleDescFinalize(drawing.drawn);
 	drawn_by_place = draw_for_the_other_keys(&drawing);
 	drawing.next_drawn = MakeSingleTupleTableSlot(drawing.drawn, &TTSOpsMinimalTuple);
 	(void) tuplesort_gettupleslot(drawn_by_place, true, true, drawing.next_drawn, NULL);

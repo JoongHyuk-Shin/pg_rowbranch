@@ -5,6 +5,7 @@
 #include "access/xact.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
+#include "executor/instrument.h"
 #include "fmgr.h"
 #include "lib/ilist.h"
 #include "miscadmin.h"
