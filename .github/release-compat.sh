@@ -13,6 +13,14 @@ version_of() {
 old=$(git show "$last:pg_rowbranch.control" | version_of)
 new=$(version_of < pg_rowbranch.control)
 
+if [ "$old" != "$new" ] && [ ! -e "pg_rowbranch--$old.sql" ] && ! ls pg_rowbranch--"$old"--*.sql > /dev/null 2>&1; then
+  grep -q "^$new .*A database that uses $old cannot be upgraded to it" CHANGELOG.md || {
+    echo "nothing upgrades $old (release $last), and CHANGELOG.md does not say so"
+    exit 1
+  }
+  echo "$new does not upgrade $old (release $last), as CHANGELOG.md says"
+  exit 0
+fi
 if ! git diff --quiet "$last" HEAD -- "pg_rowbranch--$old.sql"; then
   echo "pg_rowbranch--$old.sql changed since $last: raise default_version and put the change in pg_rowbranch--$old--<new version>.sql"
   exit 1
