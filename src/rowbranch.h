@@ -318,6 +318,7 @@ extern RowbranchKeyStatement rowbranch_kind_of_key_statement(PlannedStmt *statem
 extern void rowbranch_ask_the_bindings_about_a_key_action(PlannedStmt *action, RowbranchKeyStatement kind);
 extern void rowbranch_note_start_of_a_key_statement(RowbranchKeyStatement starting);
 extern bool rowbranch_is_kept_by_the_extension(Oid relation_oid);
+extern Oid	rowbranch_enabled_table_under(Oid table_oid);
 extern void rowbranch_install_asking(void);
 extern void rowbranch_begin_asking(RowbranchAsked *asked, RowbranchAskedKind kind, PlannedStmt *statement);
 extern void rowbranch_end_asking(RowbranchAsked *asked);

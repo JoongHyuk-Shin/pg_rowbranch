@@ -1800,6 +1800,7 @@ INSERT INTO divided VALUES (102, 12) ON CONFLICT (id) DO UPDATE SET v = excluded
 COPY divided FROM stdin;
 103	13
 \.
+COPY divided TO stdout;
 RESET rowbranch.branch;
 INSERT INTO divided VALUES (1, 14), (3, 14) ON CONFLICT (id) DO UPDATE SET v = excluded.v;
 COPY divided FROM stdin;

@@ -101,6 +101,7 @@ static void check_role_may_insert(ParseState *parse_state, ParseNamespaceItem *t
 static List *condition_of(ParseState *parse_state, ParseNamespaceItem *table_item, Relation table, Node *stated_condition);
 static Tuplestorestate *read_rows(CopyFromState reader, Relation table, List *condition);
 static uint64 insert_rows(Relation table, Tuplestorestate *copied_rows);
+static bool holds_an_enabled_partition(Oid table_oid);
 static CopyStmt *copy_of_the_branch_read(CopyStmt *copy, Oid table_oid);
 
 void
@@ -158,7 +159,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		}
 		if (rowbranch_is_on_main_for_a_statement() && copy->is_from && OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid))
 			rowbranch_refuse_a_write_on_main_for_a_statement(table_oid);
-		if (branch != NULL && OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid))
+		if (branch != NULL && OidIsValid(table_oid) && (rowbranch_is_enabled_table(table_oid) || (!copy->is_from && holds_an_enabled_partition(table_oid))))
 		{
 			if (copy->is_from)
 			{
@@ -927,6 +928,12 @@ insert_rows(Relation table, Tuplestorestate *copied_rows)
 	return rows_inserted;
 }
 
+static bool
+holds_an_enabled_partition(Oid table_oid)
+{
+	return get_rel_relkind(table_oid) == RELKIND_PARTITIONED_TABLE && rowbranch_is_enabled_table(rowbranch_enabled_table_under(table_oid));
+}
+
 static CopyStmt *
 copy_of_the_branch_read(CopyStmt *copy, Oid table_oid)
 {
@@ -949,7 +956,7 @@ copy_of_the_branch_read(CopyStmt *copy, Oid table_oid)
 		target->location = -1;
 		read->targetList = lappend(read->targetList, target);
 	}
-	read_from->inh = false;
+	read_from->inh = table->rd_rel->relkind == RELKIND_PARTITIONED_TABLE;
 	read->fromClause = list_make1(read_from);
 	table_close(table, NoLock);
 	copy_of_read->relation = NULL;

@@ -64,7 +64,6 @@ static bool is_lookup_of_a_key(List *range_table);
 static bool is_any_role_bound(void);
 static bool is_the_extension_at_work(Oid user, Oid written_oid);
 static const RoleBinding *binding_broken_by(RangeTblEntry *reference, RTEPermissionInfo *permission, Oid asked_role, Oid *written_oid);
-static Oid	enabled_table_under(Oid table_oid);
 static const RoleBinding *binding_broken_on(Oid asked_role, Oid written_oid, const char *branch);
 static bool is_referenced_by_a_key(Oid table_oid);
 static const RoleBinding *binding_that_keeps(Oid asked_role, const char *branch);
@@ -158,12 +157,12 @@ binding_broken_by(RangeTblEntry *reference, RTEPermissionInfo *permission, Oid a
 
 	if (binding_that_keeps(asked_role, NULL) == NULL)
 		return NULL;
-	*written_oid = reaches_heirs ? enabled_table_under(permission->relid) : permission->relid;
+	*written_oid = reaches_heirs ? rowbranch_enabled_table_under(permission->relid) : permission->relid;
 	return binding_broken_on(asked_role, *written_oid, rowbranch_branch_planned_for(reference));
 }
 
-static Oid
-enabled_table_under(Oid table_oid)
+Oid
+rowbranch_enabled_table_under(Oid table_oid)
 {
 	if (!has_subclass(table_oid))
 		return table_oid;

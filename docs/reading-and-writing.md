@@ -56,6 +56,7 @@ The limits of each are in the sections below.
 - `COPY FROM` into a table with an `INSERT` rule, where the rule would run for the session
 - An `UPDATE` or `DELETE` of a row that a `WITH` query of the same statement updated or deleted, where it reads that query (`21000`). A plain table leaves the row to the `WITH` query
 - A read, an `UPDATE` or a `DELETE` of a table through its inheritance parent, where the child is enabled
+- A `COPY TO` of a partitioned table, which PostgreSQL 19 adds, where a partition is enabled
 - An `INSERT` or a `COPY` through a partitioned table that gives a row to an enabled partition
 
 `COPY ... (FREEZE)` into an enabled table raises an error on `main` and on a branch.

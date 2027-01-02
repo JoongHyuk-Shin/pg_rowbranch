@@ -4479,6 +4479,8 @@ UPDATE divided SET id = 2 WHERE id = 100;
 ERROR:  this way of writing "divided_low" from a session on branch "dividing" is not supported yet
 INSERT INTO divided VALUES (102, 12) ON CONFLICT (id) DO UPDATE SET v = excluded.v;
 COPY divided FROM stdin;
+COPY divided TO stdout;
+ERROR:  statement would read "divided_low" of main from a session on branch "dividing"
 RESET rowbranch.branch;
 INSERT INTO divided VALUES (1, 14), (3, 14) ON CONFLICT (id) DO UPDATE SET v = excluded.v;
 COPY divided FROM stdin;

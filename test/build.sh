@@ -488,8 +488,7 @@ case "$mutation" in
     sed -i 's/^\t*!rowbranch_is_enabled_table(reference->relid))$/true)/' src/routing.c
     grep -c '^true)$' src/routing.c ;;
   copy_not_routed)
-    sed -i 's/^\t\tif (branch != NULL \&\& OidIsValid(table_oid) \&\& rowbranch_is_enabled_table(table_oid))$/\t\tif (false)/' src/copy.c
-    grep -c 'if (false)' src/copy.c ;;
+    OLD='if (branch != NULL && OidIsValid(table_oid) && (rowbranch_is_enabled_table(table_oid) ||' NEW='if (false && OidIsValid(table_oid) && (rowbranch_is_enabled_table(table_oid) ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   rows_copied_without_their_condition)
     sed -i 's/if (keeps_row == NULL || ExecQual(keeps_row, row_context))/if (true)/' src/copy.c
     grep -c 'if (true)' src/copy.c ;;
@@ -6846,7 +6845,7 @@ BEGIN
   bound_role_writes_what_the_extension_keeps)
     OLD='	if (rowbranch_is_kept_by_the_extension(written_oid))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   bound_role_writes_an_enabled_table_through_its_parent)
-    OLD='reaches_heirs ? enabled_table_under(permission->relid) : permission->relid;' NEW='reaches_heirs ? permission->relid : permission->relid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+    OLD='reaches_heirs ? rowbranch_enabled_table_under(permission->relid) : permission->relid;' NEW='reaches_heirs ? permission->relid : permission->relid;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   bound_role_writes_an_enabled_table_through_the_parent_of_its_parent)
     OLD='find_all_inheritors(table_oid, NoLock, NULL)' NEW='find_inheritance_children(table_oid, NoLock)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   bound_role_kept_from_the_rows_of_a_parent_alone)
