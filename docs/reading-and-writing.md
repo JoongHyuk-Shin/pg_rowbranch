@@ -168,7 +168,7 @@ A statement that empties the table on `main` in one function and reads it on a b
 
 ### After a REPACK (CONCURRENTLY)
 
-`REPACK (CONCURRENTLY)` of PostgreSQL 19 works on an enabled table, and every branch and tag reads on as before. A statement whose snapshot is older raises `40001` as after a `TRUNCATE`, where a plain table reads as empty. In `READ COMMITTED` the calls, such as `diff` and `merge`, read again instead.
+`REPACK (CONCURRENTLY)` of PostgreSQL 19 works on an enabled table, and every branch and tag reads on as before. A statement on a branch or a tag whose snapshot is older raises `40001` as after a `TRUNCATE`. On `main` such a statement reads the table as empty, as it does a plain table. In `READ COMMITTED` the calls, such as `diff` and `merge`, read again instead.
 
 `REPACK (CONCURRENTLY)` of a relation in schema `rowbranch_storage` or `rowbranch` raises an error. `REPACK` without `CONCURRENTLY` and `VACUUM FULL` take them.
 
