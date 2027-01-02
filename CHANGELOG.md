@@ -46,7 +46,7 @@ Where 0.2 was installed without that, every read and write of an enabled table r
 - On a branch, a `DELETE` of several rows can take the rows of a foreign key's `ON DELETE CASCADE` in another order, and an `UPDATE` of a row's own key checks what the row references again. Either can raise `23503` where 0.1 did not.
 - While a check or a trigger waits for the commit on a branch, [some `ALTER TABLE` and `CREATE INDEX` statements](docs/constraints-and-triggers.md#what-goes-through-where-a-plain-table-refuses-it) go through that 0.1 refused with `55006`. What waits is still checked.
 - Another type for a column fails also on a value that cannot be converted in a row that a branch wrote and deleted.
-- A read or a write on a branch raises `42883` where the equality function of a key's type calls a function that the session's `search_path` does not find.
+- A read or a write on a branch raises `42883` where the equality function of a key's type calls a function that the session's `search_path` does not find. So does a read by a role that may not read the whole table where that function is not in `pg_catalog`, see [Key types with functions in SQL or PL/pgSQL](docs/enabling-tables.md#key-types-with-functions-in-sql-or-plpgsql).
 - The rows of a branch do not take the `STORAGE` and `COMPRESSION` settings of the table's columns.
 - `ALTER TABLE ... DISABLE TRIGGER ALL` on an enabled table needs a superuser.
 

@@ -505,6 +505,8 @@ extern void rowbranch_refuse_to_tell_rows_not_read(Oid table_oid, List *rights_a
 extern bool rowbranch_may_reach_rows_not_read(Oid table_oid, List *rights_asked_for);
 extern Oid	rowbranch_index_code_without_a_path(Oid table_oid, bool also_under_a_path_of_the_role);
 extern bool rowbranch_reads_every_row(Oid table_oid);
+extern bool rowbranch_compares_keys_by_fixed_names(Oid table_oid);
+extern int	rowbranch_begin_fixed_names(void);
 extern bool rowbranch_reads_every_column(Oid table_oid);
 extern bool rowbranch_reads_the_columns_of(Relation copy, Oid table_oid, int columns_ahead);
 extern void rowbranch_read_catalogs_by_their_indexes(void);

@@ -1,7 +1,9 @@
 #include "postgres.h"
 
+#include "access/genam.h"
 #include "access/htup_details.h"
 #include "access/stratnum.h"
+#include "access/table.h"
 #include "access/tupdesc.h"
 #include "catalog/pg_am.h"
 #include "catalog/pg_amop.h"
@@ -19,7 +21,9 @@
 #include "parser/parse_coerce.h"
 #include "utils/builtins.h"
 #include "utils/catcache.h"
+#include "utils/guc.h"
 #include "utils/lsyscache.h"
+#include "utils/rel.h"
 #include "utils/syscache.h"
 #include "utils/typcache.h"
 
@@ -152,6 +156,33 @@ rowbranch_is_given_to_names_by(PG_FUNCTION_ARGS)
 			PG_RETURN_BOOL(true);
 	}
 	PG_RETURN_BOOL(is_operator_run_by_names(operator_oid));
+}
+
+bool
+rowbranch_compares_keys_by_fixed_names(Oid table_oid)
+{
+	Relation	table;
+	Relation	key;
+	bool		is_by_names = false;
+
+	if (rowbranch_reads_every_row(table_oid))
+		return false;
+	table = table_open(table_oid, AccessShareLock);
+	key = index_open(RelationGetPrimaryKeyIndex(table, false), AccessShareLock);
+	for (int position = 0; position < IndexRelationGetNumberOfKeyAttributes(key) && !is_by_names; position++)
+		is_by_names = is_compared_by_names(get_atttype(table_oid, key->rd_index->indkey.values[position]));
+	index_close(key, NoLock);
+	table_close(table, NoLock);
+	return is_by_names;
+}
+
+int
+rowbranch_begin_fixed_names(void)
+{
+	int			settings_level = NewGUCNestLevel();
+
+	RestrictSearchPath();
+	return settings_level;
 }
 
 static bool

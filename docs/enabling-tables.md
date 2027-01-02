@@ -81,7 +81,9 @@ A key type whose equality function calls another function without naming its sch
 - `diff`, `conflicts`, `merge`, `resolve` and the three calls ending in `_from`
 - on `main`, an `UPDATE` of a row that has history
 
-A read or a write on a branch by a role under row-level security can hand a key that the policies hide to a function the role made and put first in its `search_path`. The calls are refused to such a role, see [Policies and key types that the calls refuse](roles.md#policies-and-key-types-that-the-calls-refuse).
+A read on a branch looks up keys with the `search_path` `pg_catalog, pg_temp` for a role that lacks `SELECT` on the table or a column of it, or is under row-level security. So it raises `42883` for such a role where the function has no `search_path` of its own and calls one outside `pg_catalog` without naming its schema. For any other role it uses the `search_path` of the session.
+
+A write uses the `search_path` of the session for every role, on `main` too. One by a role that may not read every row and column can hand a key it may not read to a function the role made and put first in its `search_path`. A function that sets a `search_path` of its own is kept from that. The calls are refused to such a role, see [Policies and key types that the calls refuse](roles.md#policies-and-key-types-that-the-calls-refuse).
 
 The same function can run with the rights of the table's owner, on `main` too, see [Functions that this does not cover](roles.md#functions-that-this-does-not-cover).
 

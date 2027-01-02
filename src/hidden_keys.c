@@ -266,6 +266,7 @@ typedef struct Inherited
 	CompactAttribute columns[INDEX_MAX_KEYS];
 	bool		nothing_hidden;
 	bool		has_every_set;
+	bool		compares_by_fixed_names;
 	bool		asks_no_row;
 	double		expected;
 	bool		expects_repeated_scans;
@@ -435,6 +436,7 @@ rowbranch_is_inherited(PG_FUNCTION_ARGS)
 	Datum		number;
 	Datum	   *key = columns;
 	bool		is_hidden;
+	int			settings_level = 0;
 	MemoryContext caller;
 
 	if (state == NULL)
@@ -451,12 +453,16 @@ rowbranch_is_inherited(PG_FUNCTION_ARGS)
 		if (state->asks_no_row)
 			PG_RETURN_BOOL(ask_sets(state, key) != HIDDEN);
 	}
+	if (state->compares_by_fixed_names)
+		settings_level = rowbranch_begin_fixed_names();
 	caller = MemoryContextSwitchTo(state->scratch);
 	if (state->has_every_set)
 		is_hidden = ask_sets(state, key) == HIDDEN;
 	else
 		is_hidden = is_hidden_by_looking(state, columns, key);
 	MemoryContextSwitchTo(caller);
+	if (state->compares_by_fixed_names)
+		AtEOXact_GUC(false, settings_level);
 	if (++state->calls_since_reset >= 256)
 	{
 		state->calls_since_reset = 0;
@@ -533,7 +539,10 @@ begin_inherited(FunctionCallInfo fcinfo)
 		begin_side(state, LAYER, PG_GETARG_OID(LAYER_ARGUMENT), true, PG_GETARG_INT32(LAYER_ID_ARGUMENT));
 	state->nothing_hidden = !state->sides[RECORDS].is_there && !state->sides[LAYER].is_there;
 	if (!state->nothing_hidden)
+	{
 		describe_keys(state, fcinfo->flinfo);
+		state->compares_by_fixed_names = rowbranch_compares_keys_by_fixed_names(table_beside(state->sides[state->sides[LAYER].is_there ? LAYER : RECORDS].relation_oid));
+	}
 	if (!is_registered)
 	{
 		RegisterResourceReleaseCallback(note_released, NULL);
@@ -2685,6 +2694,8 @@ share_of_layer_keys_in(Oid table_oid, Oid index_oid, Oid layer_oid, int32 layer_
 	ScanKeyData conditions[INDEX_MAX_KEYS];
 	double		start = end_of_layer(index_of_layer, layer_id, false).place;
 	double		end = end_of_layer(index_of_layer, layer_id, true).place;
+	bool		compares_by_fixed_names = rowbranch_compares_keys_by_fixed_names(table_beside(layer_oid));
+	int			settings_level = compares_by_fixed_names ? rowbranch_begin_fixed_names() : 0;
 	int			asked = 0;
 	int			found = 0;
 
@@ -2711,6 +2722,8 @@ share_of_layer_keys_in(Oid table_oid, Oid index_oid, Oid layer_oid, int32 layer_
 			found++;
 	}
 	index_endscan(scan);
+	if (compares_by_fixed_names)
+		AtEOXact_GUC(false, settings_level);
 	index_close(index, NoLock);
 	table_close(table, NoLock);
 	index_close(index_of_layer, NoLock);

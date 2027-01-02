@@ -343,6 +343,7 @@ CREATE POLICY first_hundred ON ledger USING (id <= 100);
 SET ROLE regress_rb_reader;
 SET rowbranch.branch = 'b';
 SET rowbranch_test.probes_before_hash = 0;
+SELECT count(*) FROM ledger;
 SET client_min_messages = debug1;
 SELECT count(*) FROM ledger;
 RESET client_min_messages;
@@ -382,6 +383,38 @@ UPDATE marked SET amount = 1 WHERE (id).place % 10 = 0;
 SET rowbranch_test.probes_before_hash = -3;
 SELECT count(*), sum(amount) FROM marked;
 RESET rowbranch_test.probes_before_hash;
+RESET rowbranch.branch;
+
+\echo functions in PL/pgSQL that compare keys find names in pg_catalog for a role that may not read the whole table, and by its search_path for one that may
+CREATE TYPE stamp AS (place int);
+CREATE FUNCTION is_stamp(a stamp, b stamp) RETURNS boolean LANGUAGE plpgsql IMMUTABLE STRICT AS $$ BEGIN RETURN a.place = b.place; END $$;
+CREATE FUNCTION is_stamp_before(a stamp, b stamp) RETURNS boolean LANGUAGE plpgsql IMMUTABLE STRICT AS $$ BEGIN RETURN a.place < b.place; END $$;
+CREATE FUNCTION order_of_stamps(a stamp, b stamp) RETURNS int LANGUAGE plpgsql IMMUTABLE STRICT AS $$ BEGIN RETURN CASE WHEN a.place = b.place THEN 0 WHEN a.place < b.place THEN -1 ELSE 1 END; END $$;
+CREATE OPERATOR = (LEFTARG = stamp, RIGHTARG = stamp, FUNCTION = is_stamp, COMMUTATOR = =);
+CREATE OPERATOR < (LEFTARG = stamp, RIGHTARG = stamp, FUNCTION = is_stamp_before);
+CREATE OPERATOR CLASS stamps DEFAULT FOR TYPE stamp USING btree AS OPERATOR 1 <, OPERATOR 3 =, FUNCTION 1 order_of_stamps(stamp, stamp);
+CREATE TABLE stamped (id stamp PRIMARY KEY, amount int NOT NULL);
+INSERT INTO stamped SELECT ROW(g)::stamp, 0 FROM generate_series(1, 100) g;
+ANALYZE stamped;
+SELECT rowbranch.enable('stamped');
+SET rowbranch.branch = 'b';
+UPDATE stamped SET amount = 1 WHERE (id).place % 2 = 0;
+CREATE SCHEMA found_first;
+CREATE FUNCTION found_first.is_same(integer, integer) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE 'found by the search_path of the session'; END $$;
+CREATE OPERATOR found_first.= (LEFTARG = integer, RIGHTARG = integer, FUNCTION = found_first.is_same);
+GRANT USAGE ON SCHEMA found_first TO regress_rb_reader;
+GRANT SELECT (amount) ON stamped TO regress_rb_reader;
+SET ROLE regress_rb_reader;
+SET search_path = found_first, pg_catalog, public;
+EXPLAIN (COSTS OFF) SELECT id FROM stamped;
+SELECT count(*), sum(amount) FROM stamped;
+SHOW search_path;
+RESET ROLE;
+GRANT SELECT ON stamped TO regress_rb_reader;
+SET ROLE regress_rb_reader;
+SELECT count(*), sum(amount) FROM stamped;
+RESET search_path;
+RESET ROLE;
 RESET rowbranch.branch;
 
 \echo a condition of the reader is looked for by an index, and not ahead of a policy that hides rows

@@ -8234,6 +8234,14 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='	plans_begun++;' NEW='	plans_begun = 1;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
   keys_of_a_layer_looked_up_for_every_read)
     OLD='		if (counted->share_in_the_table < 0)' NEW='		if (true)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_compared_in_a_plan_by_the_names_of_the_session)
+    OLD='	bool		compares_by_fixed_names = rowbranch_compares_keys_by_fixed_names(table_beside(layer_oid));' NEW='	bool		compares_by_fixed_names = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_compared_in_a_read_by_the_names_of_the_session)
+    OLD='		state->compares_by_fixed_names = rowbranch_compares_keys_by_fixed_names(table_beside(state->sides[state->sides[LAYER].is_there ? LAYER : RECORDS].relation_oid));' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/hidden_keys.c ;;
+  keys_compared_by_fixed_names_for_every_role)
+    OLD='	if (rowbranch_reads_every_row(table_oid))
+		return false;
+	table =' NEW='	table =' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/keys.c ;;
   rows_of_a_layer_counted_for_one_key)
     OLD='	for (int argument = FIRST_KEY_ARGUMENT; argument < list_length(arguments); argument++)
 	{
