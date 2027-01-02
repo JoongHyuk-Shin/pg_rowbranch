@@ -879,6 +879,14 @@ condition_of(ParseState *parse_state, ParseNamespaceItem *table_item, Relation t
 	{
 		AttrNumber	attno = column + FirstLowInvalidHeapAttributeNumber;
 
+#if PG_VERSION_NUM >= 190000
+		if (attno < 0)
+			ereport(ERROR,
+					(errcode(ERRCODE_INVALID_COLUMN_REFERENCE),
+					 errmsg("system columns are not supported in COPY FROM WHERE conditions"),
+					 errdetail("Column \"%s\" is a system column.",
+							   get_attname(RelationGetRelid(table), attno, false))));
+#endif
 		if (attno > 0 && TupleDescAttr(RelationGetDescr(table), attno - 1)->attgenerated)
 			ereport(ERROR,
 					(errcode(ERRCODE_INVALID_COLUMN_REFERENCE),
@@ -949,8 +957,12 @@ read_rows(CopyFromState reader, Relation table, List *condition)
 	if (reader->opts.on_error != COPY_ON_ERROR_STOP && reader->num_errors > 0 &&
 		reader->opts.log_verbosity >= COPY_LOG_VERBOSITY_DEFAULT)
 		ereport(NOTICE,
+				reader->opts.on_error == COPY_ON_ERROR_IGNORE ?
 				errmsg_plural("%" PRIu64 " row was skipped due to data type incompatibility",
 							  "%" PRIu64 " rows were skipped due to data type incompatibility",
+							  reader->num_errors, reader->num_errors) :
+				errmsg_plural("in %" PRIu64 " row, columns were set to null due to data type incompatibility",
+							  "in %" PRIu64 " rows, columns were set to null due to data type incompatibility",
 							  reader->num_errors, reader->num_errors));
 	ExecDropSingleTupleTableSlot(row);
 	FreeExecutorState(estate);

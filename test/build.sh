@@ -8313,6 +8313,12 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='sub_id == 0 && rowbranch_is_repacking_concurrently)' NEW='sub_id == 0 && false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
   call_not_read_again_after_a_repack)
     OLD='		return is_repacked_since(GetActiveSnapshot(), relation_oid);' NEW='		return false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/calls.c ;;
+  rows_of_copy_kept_with_null_told_as_skipped)
+    OLD='				reader->opts.on_error == COPY_ON_ERROR_IGNORE ?' NEW='				true ?' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  system_column_let_into_the_condition_of_copy)
+    OLD='		if (attno < 0)
+			ereport(ERROR,' NEW='		if (false)
+			ereport(ERROR,' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   storage_repacked_concurrently)
     OLD='	if (repacks_concurrently(statement->utilityStmt))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
