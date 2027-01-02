@@ -8294,6 +8294,16 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
 		context->claims_ahead_of_with_queries' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   values_of_every_branch_told_of_one)
     OLD='			read->tuples -= rel->tuples * ' NEW='			read->tuples -= 0 * ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  copy_reads_an_enabled_partition_of_main)
+    OLD='(!copy->is_from && holds_an_enabled_partition(table_oid))' NEW='false' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
+  lookup_of_a_key_asked_as_a_write)
+    OLD='asked_about == STATEMENT_OF_THE_KEY || is_lookup_of_a_key(range_table) ||' NEW='asked_about == STATEMENT_OF_THE_KEY ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
+  row_in_the_way_updated_by_do_select)
+    OLD='write->onConflict->action != ONCONFLICT_NOTHING && ' NEW='false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  page_of_the_history_held_between_rows)
+    OLD='	table_index_fetch_end(recording->lookup->xs_heapfetch);
+	recording->lookup->xs_heapfetch = table_index_fetch_begin(recording->history);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }
