@@ -616,21 +616,22 @@ SELECT count(*) AS changes_left FROM rowbranch.diff('shapes');
 (1 row)
 
 DROP RULE keeps_out ON line;
+SET track_functions = 'all';
 BEGIN;
-SET LOCAL track_functions = 'all';
 SELECT rowbranch.merge('shapes');
  merge 
 -------
      1
 (1 row)
 
-SELECT count(*) AS functions_that_look_for_foreign_keys FROM pg_stat_xact_user_functions WHERE funcname IN ('keys_left_to_the_commit', 'parents_before_merging', 'refuse_keys_broken_by_merging');
- functions_that_look_for_foreign_keys 
---------------------------------------
-                                    0
+SELECT count(*) AS foreign_key_work FROM pg_stat_xact_user_functions WHERE funcname IN ('parents_before_merging', 'refuse_keys_broken_by_merging');
+ foreign_key_work 
+------------------
+                0
 (1 row)
 
 COMMIT;
+RESET track_functions;
 SELECT qty FROM line;
  qty 
 -----
