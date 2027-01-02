@@ -1,7 +1,7 @@
 {
    "name": "pg_rowbranch",
    "abstract": "Git-style branches for table rows inside PostgreSQL",
-   "description": "pg_rowbranch keeps branches of an enabled table's rows inside the database: the table keeps its name, the session's branch decides which rows it reads and writes, rowbranch.diff lists the rows a branch changed, rowbranch.conflicts the rows that would make its merge fail, and rowbranch.merge applies it to the branch it came from.",
+   "description": "pg_rowbranch keeps branches of an enabled table's rows inside the database. The table keeps its name, and the session's branch decides which rows plain SQL reads and writes. diff lists the rows a branch changed, conflicts and resolve deal with the rows that both sides changed, merge and merge_from take the changes over in either direction, a tag keeps an old state of main readable, and bind_role holds a role to one branch.",
    "version": "0.2.1",
    "maintainer": [
       "JoongHyuk Shin <sjh910805@gmail.com>"
@@ -18,7 +18,7 @@
    "prereqs": {
       "runtime": {
          "requires": {
-            "PostgreSQL": ">= 18.0.0, < 19.0.0"
+            "PostgreSQL": ">= 18.0.0, < 20.0.0"
          }
       }
    },

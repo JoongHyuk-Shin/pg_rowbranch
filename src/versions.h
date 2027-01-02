@@ -3,6 +3,10 @@
 
 #include "postgres.h"
 
+#if PG_VERSION_NUM < 180000 || PG_VERSION_NUM >= 200000
+#error "pg_rowbranch needs PostgreSQL 18 or 19"
+#endif
+
 #include "access/genam.h"
 #include "access/tableam.h"
 #include "catalog/index.h"

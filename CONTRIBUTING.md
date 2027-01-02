@@ -4,7 +4,7 @@ Bug reports and pull requests are welcome on [GitHub](https://github.com/JoongHy
 
 ## Building
 
-You need PostgreSQL 18 with its server headers (on Debian and Ubuntu, `postgresql-server-dev-18`) and a C compiler.
+You need PostgreSQL 18 or 19 with its server headers (on Debian and Ubuntu, `postgresql-server-dev-18` or `postgresql-server-dev-19`) and a C compiler.
 
 ```sh
 make PG_CONFIG=/path/to/postgresql-18/bin/pg_config
@@ -14,7 +14,7 @@ The C sources are in `src/`, and the install script is `pg_rowbranch--0.2.sql`.
 
 ## Running the tests
 
-`PG_CONFIG` names the PostgreSQL 18 to test against (default: `pg_config` on `PATH`). The scripts build into a temporary folder and start their own server, so nothing is installed. A PostgreSQL built with `--enable-cassert` catches more.
+`PG_CONFIG` names the PostgreSQL to test against (default: `pg_config` on `PATH`). The scripts build into a temporary folder and start their own server, so nothing is installed. A PostgreSQL built with `--enable-cassert` catches more. A change has to pass on 18 and on 19, as CI runs it.
 
 | Command | What it does |
 |---|---|

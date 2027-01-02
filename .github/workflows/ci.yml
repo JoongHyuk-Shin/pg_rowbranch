@@ -6,9 +6,16 @@ on:
 
 jobs:
   test:
+    name: PostgreSQL ${{ matrix.postgres.version }}
     runs-on: ubuntu-latest
-    env:
-      PG_COMMIT: 94641eda4c6293fa43b44ff8c7433b510f4bcfa5
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres:
+          - version: 18
+            commit: 94641eda4c6293fa43b44ff8c7433b510f4bcfa5
+          - version: 19
+            commit: 5c839a2a08b9b87a349be97371fac6c5a2873b10
     steps:
       - uses: actions/checkout@v4
 
@@ -16,14 +23,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bison flex pkg-config libicu-dev libreadline-dev zlib1g-dev
-          echo "PG_PREFIX=$HOME/pg18" >> "$GITHUB_ENV"
-          echo "PG_CONFIG=$HOME/pg18/bin/pg_config" >> "$GITHUB_ENV"
+          echo "PG_PREFIX=$HOME/postgres" >> "$GITHUB_ENV"
+          echo "PG_CONFIG=$HOME/postgres/bin/pg_config" >> "$GITHUB_ENV"
 
-      - name: Build PostgreSQL 18 with assertions
+      - name: Build PostgreSQL ${{ matrix.postgres.version }} with assertions
         run: |
-          git init -q "$HOME/pg18-src"
-          cd "$HOME/pg18-src"
-          git fetch -q --depth 1 https://github.com/postgres/postgres.git "$PG_COMMIT"
+          git init -q "$HOME/postgres-src"
+          cd "$HOME/postgres-src"
+          git fetch -q --depth 1 https://github.com/postgres/postgres.git ${{ matrix.postgres.commit }}
           git checkout -q FETCH_HEAD
           ./configure -q --prefix="$PG_PREFIX" --enable-debug --enable-cassert
           make -s -j"$(nproc)"

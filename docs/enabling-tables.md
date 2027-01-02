@@ -52,6 +52,7 @@ A superuser can read the view. Another role needs `USAGE` on schema `rowbranch` 
 - It cannot be given a generated column that reads `tableoid`
 - It cannot be given a key `WITHOUT OVERLAPS` of the kind that `enable` refuses (`0A000`)
 - It cannot be given a constraint of the kinds named above on a column of an enum that has an implicit cast of yours to another type (`42725`)
+- An `INSERT` on a branch into a table with a foreign key on a column of such an enum raises `42725`, as on every table of PostgreSQL 18. PostgreSQL 19 takes it on `main` and on a plain table
 
 [Schema changes and migrations](schema-changes.md) lists the changes that are refused only while a branch or a tag exists.
 

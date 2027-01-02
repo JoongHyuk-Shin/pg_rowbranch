@@ -2,7 +2,7 @@
 
 ![An agent's UPDATE, INSERT and DELETE go to its own branch, then are reviewed and merged into main](docs/images/branch.png)
 
-pg_rowbranch adds branches to the rows of ordinary PostgreSQL 18 tables. After `rowbranch.enable('accounts')`, a session picks a branch with `SET rowbranch.branch = 'feature'`, and plain SQL on `accounts` reads and writes that branch's rows only.
+pg_rowbranch adds branches to the rows of ordinary PostgreSQL tables. After `rowbranch.enable('accounts')`, a session picks a branch with `SET rowbranch.branch = 'feature'`, and plain SQL on `accounts` reads and writes that branch's rows only.
 
 ## A short example
 
@@ -38,7 +38,7 @@ What you get: branches of rows inside one database, to any depth. Making one cop
 
 What decides against it:
 
-- It needs PostgreSQL 18, a library in `shared_preload_libraries`, and a superuser to create the extension. See [Installation](#installation)
+- It needs PostgreSQL 18 or 19, a library in `shared_preload_libraries`, and a superuser to create the extension. See [Installation](#installation)
 - A table needs a primary key. A partitioned table, a partition and a table with inheritance children cannot have branches. See [Tables that enable refuses](docs/enabling-tables.md#tables-that-enable-refuses)
 - Rows have branches, the schema has none: an `ALTER TABLE` reaches every branch and tag. See [Schema changes and migrations](docs/schema-changes.md)
 - A sequence and a table that is not enabled are the same for every branch. See [What every branch shares](docs/reading-and-writing.md#what-every-branch-shares)
@@ -70,7 +70,7 @@ An error code in backticks, such as `40001`, is the SQLSTATE of the error. Searc
 
 ## Installation
 
-pg_rowbranch needs PostgreSQL 18 with its server headers (on Debian and Ubuntu, the `postgresql-server-dev-18` package) and a C compiler. `make` uses the `pg_config` found on `PATH`, or the one that `PG_CONFIG` names:
+pg_rowbranch needs PostgreSQL 18 or 19 with its server headers (on Debian and Ubuntu, the `postgresql-server-dev-18` or `postgresql-server-dev-19` package) and a C compiler. `make` uses the `pg_config` found on `PATH`, or the one that `PG_CONFIG` names:
 
 ```sh
 git clone https://github.com/JoongHyuk-Shin/pg_rowbranch.git

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- PostgreSQL 19. On a branch `INSERT ... ON CONFLICT DO SELECT` raises `0A000`, `COPY ... TO` of a partitioned table with an enabled partition raises `55000`, and a statement whose snapshot is older than a `REPACK (CONCURRENTLY)` of the table raises `40001`.
+
 ## [0.2.1] - 2027-01-02
 
 ### Fixed
