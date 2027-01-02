@@ -1960,6 +1960,11 @@ route_write(Query *write, RouteContext *context, CmdType *reported_command)
 		table_close(table, NoLock);
 		return write;
 	}
+	if (write->onConflict != NULL && write->onConflict->action != ONCONFLICT_NOTHING && write->onConflict->action != ONCONFLICT_UPDATE)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("INSERT ... ON CONFLICT DO SELECT on \"%s\" is not supported from a session on branch \"%s\"",
+						RelationGetRelationName(table), session_branch)));
 	moves_keys = write->commandType == CMD_UPDATE && assigns_key(write->targetList, write->resultRelation, table);
 	if (moves_keys && (branch_row_lock_walker((Node *) write->targetList, NULL) ||
 					   (rowbranch_with_query_walker((Node *) write->targetList, NULL) &&

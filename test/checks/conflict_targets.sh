@@ -47,6 +47,12 @@ beside() {
     wrong=$((wrong + 1))
   fi
 }
+if [ "$(q -c "show server_version_num")" -ge 190000 ]; then
+  for locks in '' 'for update'; do
+    answered=$(q -v VERBOSITY=sqlstate -c "insert into held values (1, 'given', 0) on conflict (id) do select $locks returning *" 2>&1 || true)
+    [ "$answered" = 'ERROR:  0A000' ] || { echo "conflict_targets: DO SELECT $locks answered '$answered'"; wrong=$((wrong + 1)); }
+  done
+fi
 upsert="on conflict (email) do update set n = TABLE.n + excluded.n"
 beside "insert into TABLE values (20, 'n', 20) $upsert" commit "insert into TABLE values (21, 'n', 100) $upsert returning old.id, new.*"
 beside "insert into TABLE values (22, 'm', 22) $upsert" rollback "insert into TABLE values (23, 'm', 100) $upsert returning old.id, new.*"

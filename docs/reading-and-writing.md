@@ -110,6 +110,8 @@ A `DO UPDATE` that changes a key raises an error. `DO UPDATE SET id = excluded.i
 
 Without a conflict target, `DO NOTHING` takes no notice of the constraints [a branch does not hold](constraints-and-triggers.md#constraints-that-a-branch-does-not-hold). A constraint or index that a branch does not hold as the target is refused with `0A000`.
 
+`DO SELECT`, which PostgreSQL 19 adds, is refused with `0A000`.
+
 A deferrable constraint as the target is refused with `55000`, as on a plain table, and so is `DO NOTHING` without a target on a table that has one.
 
 `DO UPDATE` raises `21000` for a row whose key a trigger or a `WITH` query of the same statement deleted, where a plain table inserts the row. Three more statements can raise it, where a plain table inserts the row too:
