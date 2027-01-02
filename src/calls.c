@@ -85,6 +85,7 @@ static bool merges(const char *body_name);
 static int	run_without_compiling(void);
 static bool shows_the_columns(Snapshot snapshot, Relation table);
 static bool wait_for_the_lock(Oid relation_oid, LOCKMODE mode);
+static bool is_repacked_since(Snapshot snapshot, Oid relation_oid);
 static bool is_altered_since(Snapshot snapshot, Oid relation_oid);
 static bool has_rows(Oid relation_oid, int32 layer_id, const RowbranchPin *died_after);
 static bool finds_a_row(Relation relation, Snapshot snapshot, Oid index_by_layer, ScanKey in_the_layer, const RowbranchPin *died_after);
@@ -452,9 +453,19 @@ static bool
 wait_for_the_lock(Oid relation_oid, LOCKMODE mode)
 {
 	if (ConditionalLockRelationOid(relation_oid, mode))
-		return false;
+		return is_repacked_since(GetActiveSnapshot(), relation_oid);
 	LockRelationOid(relation_oid, mode);
 	return !reads_for_a_statement || is_altered_since(GetActiveSnapshot(), relation_oid);
+}
+
+static bool
+is_repacked_since(Snapshot snapshot, Oid relation_oid)
+{
+#if PG_VERSION_NUM >= 190000
+	return !IsolationUsesXactSnapshot() && is_altered_since(snapshot, relation_oid);
+#else
+	return false;
+#endif
 }
 
 static bool

@@ -1,6 +1,8 @@
 #!/bin/bash
 set -uo pipefail
 db=rowbranch_repack
+w=$(mktemp -d /tmp/rowbranch-repack.XXXXXX)
+trap 'rm -rf "$w"' EXIT
 q() { psql -X -q -v VERBOSITY=sqlstate -At -d "$db" "$@" 2>&1 | paste -sd ' '; }
 
 dropdb --if-exists "$db" 2>/dev/null
@@ -39,6 +41,14 @@ else
   is "a branch under an old snapshot" "$(with_an_old_snapshot b 'select * from t order by id')" "ERROR:  40001"
   is "a tag under an old snapshot" "$(with_an_old_snapshot g 'select * from t order by id')" "ERROR:  40001"
   is "a value taken twice under an old snapshot" "$(with_an_old_snapshot b 'insert into t values (4, 3)')" "ERROR:  40001"
+  q -c "with slept as materialized (select pg_sleep(2)) select op, new_row from slept, lateral rowbranch.diff('b')" > "$w/late" &
+  for _ in $(seq 100); do
+    [ "$(q -c "select count(*) from pg_stat_activity where datname = current_database() and wait_event = 'PgSleep'")" = 1 ] && break
+    sleep 0.05
+  done
+  is "the move beside a call" "$(q -c "$move t")" ""
+  wait
+  is "a call that began before it" "$(cat "$w/late")" 'update|{"n": 20, "id": 2}'
   for kept in $(q -c "select layer from rowbranch.enabled") rowbranch.branch_list rowbranch.pins; do
     is "$kept" "$(q -c "$move $kept")" "ERROR:  $refused"
     is "$kept without concurrently" "$(q -c "repack $kept")" ""
