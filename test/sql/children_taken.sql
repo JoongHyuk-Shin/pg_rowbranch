@@ -19,13 +19,14 @@ SELECT rowbranch.merge('bay');
 ROLLBACK;
 SELECT rowbranch.merge('bay');
 
+SET track_functions = 'all';
 BEGIN;
-SET LOCAL track_functions = 'all';
 SET LOCAL rowbranch.branch = 'bay';
 UPDATE buoy SET note = 'bay';
 SELECT rowbranch.merge_from('main');
-SELECT count(*) AS functions_that_look_for_foreign_keys FROM pg_stat_xact_user_functions WHERE funcname IN ('keys_a_parent_can_hand_over', 'refuse_keys_broken_by_taking');
+SELECT count(*) AS foreign_key_work FROM pg_stat_xact_user_functions WHERE funcname IN ('keys_a_parent_can_hand_over', 'refuse_keys_broken_by_taking');
 ROLLBACK;
+RESET track_functions;
 BEGIN;
 SET CONSTRAINTS ALL DEFERRED;
 SET LOCAL rowbranch.branch = 'bay';
