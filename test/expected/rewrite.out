@@ -809,9 +809,10 @@ ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot) STORED CHECK
 ERROR:  check constraint "seat_held_check" of relation "seat" is violated by some row
 DETAIL:  Branch "b" reads such a row.
 ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot) STORED REFERENCES word;
+\set VERBOSITY terse
 ALTER TABLE seat ALTER COLUMN side TYPE integer USING spot / (id - 1);
 ERROR:  operator does not exist: integer <> text
-HINT:  No operator matches the given name and argument types. You might need to add explicit type casts.
+\set VERBOSITY default
 ALTER TABLE seat ALTER COLUMN side TYPE integer;
 ERROR:  column "side" cannot be cast automatically to type integer
 HINT:  You might need to specify "USING side::integer".

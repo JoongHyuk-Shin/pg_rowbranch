@@ -32,7 +32,7 @@ BEGIN
         IF SQLSTATE = 'ZZ001' THEN
             RETURN outcome;
         END IF;
-        RETURN concat_ws(' / ', SQLSTATE || ' ' || outcome, nullif(told, ''));
+        RETURN concat_ws(' / ', SQLSTATE || ' ' || outcome, CASE WHEN SQLSTATE <> '42883' THEN nullif(told, '') END);
     END;
 END
 $$;

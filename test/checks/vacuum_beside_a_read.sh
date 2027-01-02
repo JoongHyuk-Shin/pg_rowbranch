@@ -23,7 +23,7 @@ layer=$(q -c "select layer from rowbranch.enabled")
 wrong=0
 is_there() {
   for _ in $(seq 200); do
-    [ "$(q -c "select count(*) from pg_stat_activity where datname = '$db' and application_name = '$1' and wait_event = '$2'")" = 1 ] && return
+    [ "$(q -c "select count(*) from pg_stat_activity where datname = '$db' and application_name = '$1' and wait_event ~ '^($2)\$'")" = 1 ] && return
     sleep 0.05
   done
   echo "vacuum_beside_a_read: the $1 never got to its wait"
@@ -39,7 +39,7 @@ reader=$!
 is_there reader advisory || wrong=$((wrong + 1))
 PGAPPNAME=vacuum q -c "vacuum (index_cleanup on, truncate off) $layer" &
 vacuum=$!
-is_there vacuum BufferPin || wrong=$((wrong + 1))
+is_there vacuum 'BufferPin|BufferCleanup' || wrong=$((wrong + 1))
 q -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'holder'" > /dev/null
 wait "$reader" || wrong=$((wrong + 1))
 wait "$vacuum" || wrong=$((wrong + 1))

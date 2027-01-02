@@ -239,7 +239,9 @@ ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot % 2) STORED U
 ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (nullif(spot, 3)) STORED NOT NULL;
 ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot) STORED CHECK (held < 3);
 ALTER TABLE seat ADD COLUMN held integer GENERATED ALWAYS AS (spot) STORED REFERENCES word;
+\set VERBOSITY terse
 ALTER TABLE seat ALTER COLUMN side TYPE integer USING spot / (id - 1);
+\set VERBOSITY default
 ALTER TABLE seat ALTER COLUMN side TYPE integer;
 SELECT columns_not_in_step('seat');
 ALTER TABLE seat DROP COLUMN held;

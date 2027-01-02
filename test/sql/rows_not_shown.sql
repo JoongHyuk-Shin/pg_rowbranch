@@ -242,7 +242,7 @@ BEGIN
     PERFORM set_config('search_path', place, true);
     CREATE TABLE bare (id integer PRIMARY KEY, n integer NOT NULL, part integer GENERATED ALWAYS AS (nullif(n, 0)) VIRTUAL NOT NULL);
     INSERT INTO bare VALUES (1, 1), (2, 2);
-    CREATE POLICY small ON bare TO regress_rb_writer USING (id = (SELECT max(id) FROM pg_catalog.generate_series(1, 2) id)) WITH CHECK (n < 5 OR n IS NULL);
+    CREATE POLICY small ON bare TO regress_rb_writer USING (id = (SELECT max(id) FROM pg_catalog.generate_series(1, 2) id)) WITH CHECK (n < 5 OR num_nulls(n) = 1);
     ALTER TABLE bare ENABLE ROW LEVEL SECURITY;
     GRANT ALL ON bare TO regress_rb_writer;
 END
