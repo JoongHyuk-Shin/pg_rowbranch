@@ -8300,6 +8300,11 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='asked_about == STATEMENT_OF_THE_KEY || is_lookup_of_a_key(range_table) ||' NEW='asked_about == STATEMENT_OF_THE_KEY ||' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/bound.c ;;
   row_in_the_way_updated_by_do_select)
     OLD='write->onConflict->action != ONCONFLICT_NOTHING && ' NEW='false && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  check_not_asked_about_a_new_expression)
+    OLD='	drop_checks_that_read(beside, table_attnum + fixed);
+' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  numbers_of_the_extension_copied_by_a_subscription)
+    OLD='			RemoveSubscriptionRel(InvalidOid, sequence);' NEW='			(void) sequence;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   page_of_the_history_held_between_rows)
     OLD='	table_index_fetch_end(recording->lookup->xs_heapfetch);
 	recording->lookup->xs_heapfetch = table_index_fetch_begin(recording->history);
