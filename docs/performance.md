@@ -71,7 +71,7 @@ A read of an enabled table on a branch or a tag uses the table's indexes as a re
 
 An index that is partial or on an expression, and not unique, is used only for the rows the branch has not changed. Those it has changed are all read each time, which is soon done for a few. Where one had changed 100,000 of 200,000 rows, `WHERE state = 'todo' ORDER BY id LIMIT 1` under an index `WHERE state = 'todo'` took 6 milliseconds on a laptop, and 0.1 on `main`. A plain index on the column serves the rows of the branch too.
 
-Milliseconds for a statement on a table of 1,000,000 rows, on a server with 12 CPUs, PostgreSQL 18.7 and `shared_buffers = 2GB`, everything in memory. The table has an `integer` key, and since the branch was made 10,000 rows were changed on `main` and 10,000 others on the branch:
+Milliseconds for a statement on a table of 1,000,000 rows, on a server with 12 CPUs, PostgreSQL 18.7 and `shared_buffers = 2GB`, everything in memory. The table has an `integer` key, and since the branch was made 10,000 rows were changed on `main` and 10,000 others on the branch, both spread over the whole table:
 
 | Statement | Plain table | On a branch |
 |---|---|---|
@@ -87,6 +87,8 @@ Milliseconds for a statement on a table of 1,000,000 rows, on a server with 12 C
 | `INSERT` of one row | 0.02 | 0.17 |
 
 Each time is the median of 15 runs and holds the planning of the statement. With a `uuid` key the statements that read few rows took as long on the branch, `count(*)` 38 and the sum 3.5 milliseconds.
+
+Where the changed rows lie together at the start of an order, the first rows in that order take longer: with the first 10,000 keys changed on the branch the first 20 took about a millisecond, and three where they were changed on `main`.
 
 A table that was never analyzed is planned badly on a branch as it is anywhere: the newest 10 rows of one customer took 54 milliseconds there and 47 on the plain table.
 

@@ -6,9 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-0.2 stores branches in a new way. A database that uses 0.1 cannot be upgraded to it: merge or drop its branches, `disable` its tables and drop the extension before installing 0.2. `disable` wants a foreign key between enabled tables dropped first. Make it again afterwards.
+0.2 stores branches in a new way. A database that uses 0.1 cannot be upgraded to it: merge what you want to keep, drop every branch, `disable` the tables and drop the extension before installing 0.2. `disable` wants a foreign key between enabled tables dropped first. Make it again afterwards.
 
-Where 0.2 was installed without that, every read and write of an enabled table raises `55000`. Nothing is lost: install 0.1.2 again, restart the server and take these steps. `DROP EXTENSION ... CASCADE` would drop the enabled tables, which are views in 0.1, and leave their rows in tables named `rowbranch.data_<number>`. The rows of `main` are those `WHERE rb_branch = 1 AND NOT rb_dead`, and `CREATE TABLE ... AS` can take them from there.
+Where 0.2 was installed without that, every read and write of an enabled table raises `55000`. Nothing is lost: install 0.1.2 again, restart the server and take these steps. `DROP EXTENSION ... CASCADE` would drop the enabled tables, which are views in 0.1, and leave their rows in tables named `rowbranch.data_<number>`. The rows of `main` are those `WHERE rb_branch = 1 AND NOT rb_dead`, and `CREATE TABLE ... AS` can take them from there. A dump of a database that uses 0.1 restores with errors where 0.2 is installed and leaves the rows in such tables too, so take the steps before the dump.
 
 ### Added
 

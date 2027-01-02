@@ -24,7 +24,7 @@ The C sources are in `src/`, and the install script is `pg_rowbranch--0.2.sql`.
 | `bash test/run-mutations.sh <name>...` | Breaks one place in a copy of the code, as `test/build.sh` lists them by name, and runs the tests on it. The tests should fail. |
 | `bash test/run-released-tests.sh [name]...` | Runs the SQL tests of 0.1.2, or of the release that `RELEASED` names, on this code and prints which still give the same output. |
 
-Run one of these at a time: some tests write to fixed paths under `/tmp`.
+Run one of these at a time: some tests write to fixed paths under `/tmp`. `make installcheck` is not enough: some tests need the helper module and the settings that `test/run.sh` makes.
 
 `test/bench` holds the timing scripts and `test/checks` the longer checks. Each runs with `bash` against a running server that has the extension installed and preloaded. `not_preloaded.sh` wants a server that does not preload it.
 

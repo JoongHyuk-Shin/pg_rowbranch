@@ -109,5 +109,5 @@ rowbranch_refuse_a_database_of_0_1(void)
 	ereport(ERROR,
 			(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
 			 errmsg("this database uses pg_rowbranch 0.1 and the server has the library of 0.2, which cannot read its branches"),
-			 errhint("Install 0.1.2 again and restart the server. Then merge or drop every branch, call rowbranch.disable() for every enabled table and run DROP EXTENSION, before 0.2 is installed. With CASCADE it drops the enabled tables.")));
+			 errhint("Install 0.1.2 again and restart the server. Then merge what is to be kept, drop every branch, call rowbranch.disable() for every enabled table and run DROP EXTENSION, before 0.2 is installed. With CASCADE it drops the enabled tables.")));
 }

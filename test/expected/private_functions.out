@@ -448,11 +448,11 @@ CREATE FUNCTION same_in_0_1(anycompatible, anycompatible) RETURNS boolean LANGUA
 CREATE FUNCTION same_support_in_0_1(internal) RETURNS internal LANGUAGE c AS 'pg_rowbranch', 'rowbranch_same_support';
 SELECT same_in_0_1(1, 1);
 ERROR:  this database uses pg_rowbranch 0.1 and the server has the library of 0.2, which cannot read its branches
-HINT:  Install 0.1.2 again and restart the server. Then merge or drop every branch, call rowbranch.disable() for every enabled table and run DROP EXTENSION, before 0.2 is installed. With CASCADE it drops the enabled tables.
+HINT:  Install 0.1.2 again and restart the server. Then merge what is to be kept, drop every branch, call rowbranch.disable() for every enabled table and run DROP EXTENSION, before 0.2 is installed. With CASCADE it drops the enabled tables.
 ALTER FUNCTION same_in_0_1(anycompatible, anycompatible) SUPPORT same_support_in_0_1;
 SELECT same_in_0_1(n, 1) FROM guard_probe;
 ERROR:  this database uses pg_rowbranch 0.1 and the server has the library of 0.2, which cannot read its branches
-HINT:  Install 0.1.2 again and restart the server. Then merge or drop every branch, call rowbranch.disable() for every enabled table and run DROP EXTENSION, before 0.2 is installed. With CASCADE it drops the enabled tables.
+HINT:  Install 0.1.2 again and restart the server. Then merge what is to be kept, drop every branch, call rowbranch.disable() for every enabled table and run DROP EXTENSION, before 0.2 is installed. With CASCADE it drops the enabled tables.
 \set VERBOSITY terse
 BEGIN;
 ALTER FUNCTION rowbranch.disable_and_follow(regclass, text) RENAME TO not_in_0_1;
