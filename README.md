@@ -70,6 +70,17 @@ An error code in backticks, such as `40001`, is the SQLSTATE of the error. Searc
 
 ## Installation
 
+### Docker
+
+```sh
+docker run -d --name rowbranch -e POSTGRES_PASSWORD=test joonghyuk/pg_rowbranch:pg18
+docker exec -it rowbranch psql -U postgres
+```
+
+This is the [official PostgreSQL 18 image](https://hub.docker.com/_/postgres), for amd64 and arm64, with the extension installed and its library loaded at start. `CREATE EXTENSION pg_rowbranch` then makes the calls in a database. `pg18` follows the newest release of pg_rowbranch, and a tag such as `0.2.1-pg18` names one release. A data directory that another image made needs the `shared_preload_libraries` line below.
+
+### From source
+
 pg_rowbranch needs PostgreSQL 18 with its server headers (on Debian and Ubuntu, the `postgresql-server-dev-18` package) and a C compiler. `make` uses the `pg_config` found on `PATH`, or the one that `PG_CONFIG` names:
 
 ```sh

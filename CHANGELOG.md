@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A [Docker image](https://github.com/JoongHyuk-Shin/pg_rowbranch/blob/v0.2.1/README.md#docker) with PostgreSQL 18, for amd64 and arm64.
+
 ### Fixed
 
 - A statement on a branch that names a row by its key and compares or joins another column that has a BRIN index no longer ends the server.
