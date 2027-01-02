@@ -20,7 +20,8 @@ trap stop EXIT
 cp -r "$tree" "$run/src"
 rm -rf "$run/src/test/results"
 find "$run/src" -name '*.o' -delete -o -name '*.so' -delete -o -name '*.bc' -delete
-make -s -C "$run/src" install DESTDIR="$run/ext" PG_CONFIG="$pg_config" 2>&1 | grep -E ': (warning|error): ' || true
+make -s -C "$run/src" install DESTDIR="$run/ext" PG_CONFIG="$pg_config" > "$run/build.log" 2>&1 || cat "$run/build.log"
+grep -E ': warning: ' "$run/build.log" || true
 make -s -C "$run/src/test/helper" install DESTDIR="$run/ext" PG_CONFIG="$pg_config" 2>&1 | grep -E ': (warning|error): ' || true
 compgen -G "$run/ext$lib/pg_rowbranch.*" > /dev/null || { echo "build failed, nothing was checked"; echo "status=1"; exit 1; }
 "$bin/initdb" -D "$run/data" -E UTF8 --no-locale -A trust --no-sync > /dev/null

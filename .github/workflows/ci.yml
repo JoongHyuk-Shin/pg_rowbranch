@@ -17,7 +17,7 @@ jobs:
           - version: 19
             commit: 5c839a2a08b9b87a349be97371fac6c5a2873b10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build tools
         run: |
@@ -51,7 +51,7 @@ jobs:
       matrix:
         postgres: [18, 19]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install PostgreSQL and the tools that the tests use
         run: |
