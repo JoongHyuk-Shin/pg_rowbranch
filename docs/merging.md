@@ -256,8 +256,10 @@ The calls for many rows decide such rows with the others.
 A `merge_from('b')` leaves the refusal in place. A session on `b` still reads the row as `b` left it, `diff`, `conflicts_from` and `decided_from` do not list it, and later calls of `merge_from('b')` leave it alone until `b` changes it, whichever column that is. Then it is listed and decided again as above. `'theirs'` takes what `b` changed since the last merge and ends the refusal.
 
 - The next `merge_from` on `b` gives `b` the row that the refusal kept, and lists no conflict. A row that `b` had inserted is deleted there
-- The refusal lasts through that call too, so the next change of the row on `b` is asked about
+- The refusal lasts through that call too, so the next change of the row on `b` is asked about, also where it makes the refused change again
 - After the `merge_from('b')` the kept values count as the session's own change. So a new value of `b` in a refused column is in conflict with them, and `'undecided'` leaves that conflict to decide
+
+Where `b` sets the row back and makes the refused change again before the next `merge_from` between the two, it is still refused.
 
 A row that is refused and then changed by the session as well stays refused.
 

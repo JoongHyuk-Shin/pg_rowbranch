@@ -1186,6 +1186,100 @@ SELECT rowbranch.drop_branch('afar');
 (1 row)
 
 DROP TABLE crate, quay;
+\echo and those with a row that was refused, where neither side changed them since
+and those with a row that was refused, where neither side changed them since
+CREATE TABLE lamp (id integer PRIMARY KEY, colour text);
+SELECT rowbranch.enable('lamp');
+ enable 
+--------
+ 
+(1 row)
+
+SELECT rowbranch.create_branch('afar');
+ create_branch 
+---------------
+ 
+(1 row)
+
+\! psql -X -q -c "SET rowbranch.branch = 'afar'" -c "INSERT INTO lamp VALUES (1, 'red')"
+SELECT rowbranch.resolve('afar', 'refused'), rowbranch.merge_from('afar');
+ resolve | merge_from 
+---------+------------
+       1 |          0
+(1 row)
+
+INSERT INTO lamp VALUES (1, 'red');
+\! psql -X -q -At -c "SET rowbranch.branch = 'afar'" -c "SELECT 'taken ' || rowbranch.merge_from('main')"
+taken 0
+BEGIN;
+LOCK TABLE lamp;
+\! sh -c "$ASIDE" - merge_from -c "SET rowbranch.branch = 'afar'" -c "SELECT 'taken ' || rowbranch.merge_from('main')" &
+SELECT waiters('relation', 1) AS merges_waiting;
+ merges_waiting 
+----------------
+              1
+(1 row)
+
+ALTER TABLE lamp RENAME COLUMN colour TO shade;
+COMMIT;
+\! sh -c "$ANSWERS" - merge_from
+merge_from:
+taken 0
+SELECT taker, giver, seen FROM rowbranch.decisions WHERE is_refused;
+ taker | giver |            seen            
+-------+-------+----------------------------
+ main  | afar  | {"id": 1, "colour": "red"}
+(1 row)
+
+\echo and wait for it before they hold the branch, where the other side refused a row and where the session did
+and wait for it before they hold the branch, where the other side refused a row and where the session did
+BEGIN;
+LOCK TABLE lamp;
+\! sh -c "$ASIDE" - merge_from -c "SET rowbranch.branch = 'afar'" -c "SELECT 'taken ' || rowbranch.merge_from('main')" &
+SELECT waiters('relation', 1) AS merges_waiting;
+ merges_waiting 
+----------------
+              1
+(1 row)
+
+SET LOCAL rowbranch.branch = 'afar';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          0
+(1 row)
+
+COMMIT;
+\! sh -c "$ANSWERS" - merge_from
+merge_from:
+taken 0
+BEGIN;
+LOCK TABLE lamp;
+\! sh -c "$ASIDE" - merge_from -c "SELECT 'taken ' || rowbranch.merge_from('afar')" &
+SELECT waiters('relation', 1) AS merges_waiting;
+ merges_waiting 
+----------------
+              1
+(1 row)
+
+SET LOCAL rowbranch.branch = 'afar';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          0
+(1 row)
+
+COMMIT;
+\! sh -c "$ANSWERS" - merge_from
+merge_from:
+taken 0
+SELECT rowbranch.drop_branch('afar');
+ drop_branch 
+-------------
+ 
+(1 row)
+
+DROP TABLE lamp;
 SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['c', 'b', 'other', 'own', 'next', 'late']) AS name;
  drop_branch 
 -------------

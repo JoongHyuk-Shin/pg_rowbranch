@@ -862,6 +862,22 @@ RESET rowbranch.branch;
 SELECT rowbranch.drop_branch('t');
 DROP TABLE kept_from_ann, let_in, seen_by_those_let_in;
 
+\echo == nor for a row that was refused, in a table that neither branch changed since
+SELECT rowbranch.create_branch('t');
+SET rowbranch.branch = 't';
+INSERT INTO coded_under_a_policy VALUES (ROW('c'), 'boss', 'note');
+RESET rowbranch.branch;
+SELECT rowbranch.resolve('t', 'refused'), rowbranch.merge_from('t');
+INSERT INTO coded_under_a_policy VALUES (ROW('c'), 'boss', 'note');
+SET rowbranch.branch = 't';
+SELECT rowbranch.merge_from('main');
+SET ROLE regress_rb_ann;
+SELECT rowbranch.merge_from('main');
+RESET ROLE;
+SELECT rowbranch.merge_from('main');
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('t');
+
 DROP TABLE coded_open, coded_under_a_policy, calls_on_codes, tables_in_a_chain;
 SET client_min_messages = warning;
 DROP TYPE number_none, number_eq, number_lt, number_gt, number_cmp, number_hash, number_rehash, number_cast, code CASCADE;

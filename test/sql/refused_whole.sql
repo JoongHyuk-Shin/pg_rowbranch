@@ -26,7 +26,7 @@ BEGIN
     BEGIN
         FOREACH step IN ARRAY steps LOOP
             PERFORM set_config('rowbranch.branch', CASE WHEN step LIKE 'there: %' THEN giver ELSE taker END, true);
-            step := replace(regexp_replace(step, '^(there|here): ', ''), 'THERE', quote_literal(giver));
+            step := replace(replace(regexp_replace(step, '^(there|here): ', ''), 'THERE', quote_literal(giver)), 'TAKER', quote_literal(taker));
             BEGIN
                 IF step LIKE 'SELECT %' THEN
                     FOR answer IN EXECUTE step LOOP
@@ -107,6 +107,52 @@ SELECT in_both_ways($$there: UPDATE customer SET city = 'there', email = 'BAD', 
 SELECT steps('main', 'b', $$there: UPDATE customer SET city = 'there', email = 'BAD', visits = 5 WHERE id = 1$$, $$here: UPDATE customer SET city = 'here', visits = 3 WHERE id = 1$$, $$SELECT said(THERE, 'refused', 1)$$, 'SELECT rowbranch.merge_from(THERE)', $$there: UPDATE customer SET visits = visits + 10 WHERE id = 1$$,
              $$there: SELECT decided('b')$$, $$there: SELECT rowbranch.merge('b')$$, 'there: SELECT rows_here()');
 
+\echo == the change that was refused is made again
+CREATE FUNCTION made_again(VARIADIC steps_between text[]) RETURNS SETOF text LANGUAGE sql AS $$
+    SELECT concat(change.kind, ' by ', giver, ': ', (SELECT string_agg(told, ' | ') FROM steps(giver, taker, VARIADIC array_replace(array_replace(
+               ARRAY['there: ' || change.made, format('SELECT said(THERE, ''refused'', %s)', change.id)] || steps_between, 'MADE', 'there: ' || change.made), 'SET BACK', 'there: ' || change.set_back)
+               || ARRAY['SELECT decided(THERE)', 'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()']) AS told))
+      FROM (VALUES ('b', 'main'), ('main', 'b')) AS sides(giver, taker),
+           (VALUES (1, 'changed', 1, $a$UPDATE customer SET email = 'BAD' WHERE id = 1$a$, $a$UPDATE customer SET email = 'old' WHERE id = 1$a$),
+                   (2, 'added up', 1, 'UPDATE customer SET visits = visits + 5 WHERE id = 1', 'UPDATE customer SET visits = visits - 5 WHERE id = 1'),
+                   (3, 'deleted', 1, 'DELETE FROM customer WHERE id = 1', $a$INSERT INTO customer VALUES (1, 'town', 'old')$a$),
+                   (4, 'inserted', 10, $a$INSERT INTO customer VALUES (10, 'there', 'BAD')$a$, 'DELETE FROM customer WHERE id = 10')) AS change(nth, kind, id, made, set_back)
+     ORDER BY giver, change.nth
+$$;
+\echo after both sides took the row that the refusal kept
+SELECT made_again('SELECT rowbranch.merge_from(THERE)', 'there: SELECT rowbranch.merge_from(TAKER)', 'MADE');
+\echo after the row that was kept went on, and came over as well
+SELECT made_again('SELECT rowbranch.merge_from(THERE)', 'there: SELECT rowbranch.merge_from(TAKER)', $$here: UPDATE customer SET city = 'here' WHERE id = 1$$, 'there: SELECT rowbranch.merge_from(TAKER)', 'MADE');
+\echo after it was set back there and merged
+SELECT made_again('SET BACK', 'SELECT rowbranch.merge_from(THERE)', 'MADE');
+\echo after it was set back there, with no merge between
+SELECT made_again('SET BACK', 'MADE');
+\echo a refusal stands while the other side keeps the row
+SELECT made_again($$here: UPDATE customer SET city = 'here' WHERE id = 2$$, 'there: SELECT rowbranch.merge_from(TAKER)');
+\echo and is written once where the row is gone
+SELECT in_both_ways($$there: UPDATE customer SET email = 'BAD' WHERE id = 1$$, $$SELECT said(THERE, 'refused', 1)$$, 'SELECT rowbranch.merge_from(THERE)', 'there: SELECT rowbranch.merge_from(TAKER)',
+                    'CREATE TEMP TABLE placed ON COMMIT DROP AS SELECT ctid AS place FROM rowbranch.decisions', 'there: SELECT rowbranch.merge_from(TAKER)', 'SELECT count(*) FROM rowbranch.decisions d JOIN placed ON d.ctid = place');
+\echo and left as it is where the type of the key does not take the key any more
+CREATE TYPE size AS ENUM ('small', 'large');
+CREATE TABLE shirt (size size PRIMARY KEY, price integer);
+SELECT rowbranch.enable('shirt');
+SELECT in_both_ways($$there: INSERT INTO shirt VALUES ('small', 1), ('large', 5)$$, $$SELECT 'refuses ' || rowbranch.resolve(THERE, 'refused')$$, 'SELECT rowbranch.merge_from(THERE)', $$ALTER TYPE size RENAME VALUE 'large' TO 'big'$$,
+                    'there: SELECT rowbranch.merge_from(TAKER)', 'there: SELECT count(*) FROM shirt', 'SELECT concat_ws('' '', pk, CASE WHEN seen IS NULL THEN ''matches no row'' ELSE ''as it was'' END) FROM rowbranch.decisions ORDER BY pk');
+DROP TABLE shirt;
+DROP TYPE size;
+\echo a role that does not see the row merges
+CREATE ROLE regress_rb_teller;
+GRANT USAGE ON SCHEMA shop, rowbranch TO regress_rb_teller;
+GRANT SELECT, INSERT, UPDATE, DELETE ON customer TO regress_rb_teller;
+GRANT EXECUTE ON FUNCTION rowbranch.merge_from(text) TO regress_rb_teller;
+CREATE POLICY but_the_first ON customer TO regress_rb_teller USING (id <> 1);
+ALTER TABLE customer ENABLE ROW LEVEL SECURITY;
+SELECT made_again($$here: UPDATE customer SET city = 'here' WHERE id = 2$$, 'there: SET LOCAL ROLE regress_rb_teller', 'there: SELECT rowbranch.merge_from(TAKER)', 'RESET ROLE');
+ALTER TABLE customer DISABLE ROW LEVEL SECURITY;
+DROP POLICY but_the_first ON customer;
+DROP OWNED BY regress_rb_teller;
+DROP ROLE regress_rb_teller;
+
 \echo == every listed row in one call
 CREATE FUNCTION after_three_changes(VARIADIC calls text[]) RETURNS SETOF text LANGUAGE sql AS $$
     SELECT in_both_ways(VARIADIC ARRAY[$a$there: UPDATE customer SET city = 'there', email = 'BAD' WHERE id IN (1, 2, 3)$a$, $a$there: INSERT INTO customer VALUES (10, 'there', 'taken')$a$, $a$here: UPDATE customer SET city = 'here' WHERE id IN (1, 2)$a$] || calls)
@@ -165,6 +211,10 @@ SELECT before_and_after($$WITH c AS (UPDATE customer SET city = 'there' WHERE id
 SELECT before_and_after($$UPDATE orders SET note = 'BAD', customer = 2 WHERE id = 1$$, $$UPDATE orders SET note = 'here' WHERE id = 1$$, :'refuses_the_order', 'SELECT decided(THERE)', $$SELECT 'takes ' || rowbranch.merge_from(THERE)$$, 'SELECT orders_here()');
 \echo one that only the deletion here of the row it references took along
 SELECT in_both_ways($$there: UPDATE customer SET email = 'BAD' WHERE id = 1$$, $$here: DELETE FROM customer WHERE id = 1$$, 'SELECT decided(THERE)', $$SELECT 'decides ' || rowbranch.resolve(THERE, 'refused')$$, 'SELECT decided(THERE)', 'SELECT rowbranch.merge_from(THERE)', 'SELECT rows_here()', 'SELECT orders_here()');
+\echo a row taken from there is left as it is where a refused one is gone
+SELECT in_both_ways($$there: UPDATE orders SET customer = 3, note = 'BAD' WHERE id IN (1, 2)$$, 'here: UPDATE orders SET customer = 4 WHERE id = 1', $$SELECT 'taken' FROM rowbranch.resolve(THERE, 'orders', '{"id": 1}', 'theirs')$$,
+                    $$SELECT 'refused' FROM rowbranch.resolve(THERE, 'orders', '{"id": 2}', 'refused')$$, $$there: UPDATE orders SET customer = 2, note = 'old' WHERE id = 2$$, 'there: SELECT rowbranch.merge_from(TAKER)',
+                    'SELECT concat_ws('' '', pk, CASE WHEN is_written_back THEN ''taken'' ELSE ''refused'' END, CASE WHEN seen_image IS NULL THEN ''as it was'' ELSE ''matches no row'' END) FROM rowbranch.decisions ORDER BY pk');
 \echo one that got another key there, with the rows that follow it
 CREATE TABLE shelf (id integer PRIMARY KEY, number integer UNIQUE, note text);
 CREATE TABLE book (id integer PRIMARY KEY, shelf integer REFERENCES shelf (number) ON UPDATE CASCADE);

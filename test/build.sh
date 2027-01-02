@@ -7722,6 +7722,44 @@ BEGIN
     in_function refuse_rows_changed_since_they_were_refused 'rb_d.tbl, rb_d.pk) = (%L, %L, %s, x.rb_pk)' 'rb_d.tbl, rb_d.pk IS DISTINCT FROM x.rb_pk) = (%L, %L, %s, false)' ;;
   refusal_ended_by_a_merge_from)
     in_function leave_the_decisions_behind 'NOT d.is_refused AND' '(NOT d.is_refused OR d.taker = leave_the_decisions_behind.taker) AND' ;;
+  refused_change_made_again_after_the_branch_gave_left_out)
+    in_function merge_between '    PERFORM rowbranch.let_go_of_the_rows_refused(taker, giver, caller, caller_path);
+' '' ;;
+  refused_change_made_again_after_the_branch_took_left_out)
+    in_function take_from_source '    PERFORM rowbranch.let_go_of_the_rows_refused(taker.name, taker.source, caller, caller_path);
+' '' ;;
+  refused_change_made_again_by_the_side_that_gave_left_out)
+    in_function let_go_of_the_rows_refused '(VALUES (one, other), (other, one))' '(VALUES (other, one))' ;;
+  refused_change_made_again_by_the_side_that_took_left_out)
+    in_function let_go_of_the_rows_refused '(VALUES (one, other), (other, one))' '(VALUES (one, other))' ;;
+  refused_row_gone_let_go_in_a_table_renamed_meanwhile)
+    in_function merge_between '    PERFORM rowbranch.hold(e.relid, false) FROM rowbranch.enabled_tables() e WHERE rowbranch.has_refused_rows(e.relid, taker, giver) OR rowbranch.has_refused_rows(e.relid, giver, taker);
+' '' ;;
+  table_of_a_row_that_was_refused_waited_for_under_the_lock_of_the_branch)
+    FUNCTION=merge_between perl -0pi -e 's{(^CREATE FUNCTION rowbranch\.\Q$ENV{FUNCTION}\E\(.*?\n\$\$;)}{my $body = $1; my $places = $body =~ s/(    PERFORM rowbranch\.hold\(e\.relid, false\)[^\n]*\n)(    PERFORM rowbranch\.lock_branches[^\n]*\n)/$2$1/; print STDOUT $places + 0, "\n"; $body}mse' pg_rowbranch--0.2.sql ;;
+  row_refused_by_the_session_merged_without_a_lock_on_its_table)
+    in_function merge_between 'rowbranch.has_refused_rows(e.relid, taker, giver) OR ' '' ;;
+  row_refused_from_the_session_merged_without_a_lock_on_its_table)
+    in_function merge_between ' OR rowbranch.has_refused_rows(e.relid, giver, taker)' '' ;;
+  refused_row_gone_looked_for_without_a_check_of_its_key)
+    in_function let_go_of_the_rows_refused '        PERFORM rowbranch.refuse_a_key_compared_by_names(refusals.relid, caller);
+' '' ;;
+  refused_row_gone_looked_for_without_the_path_of_the_session)
+    in_function let_go_of_the_rows_refused 'rowbranch.path_where_keys_are_compared(ARRAY[refusals.relid], caller, caller_path)' "'pg_catalog, pg_temp'" ;;
+  hidden_row_that_was_refused_taken_for_gone)
+    in_function let_go_of_the_rows_refused ', past_rights => true)' ')' ;;
+  refused_row_let_go_while_it_is_there)
+    in_function rows_refused_and_gone_sql 'AND (%s) IS NOT TRUE' 'AND (%s) IS NOT NULL' ;;
+  refused_insert_made_again_left_out)
+    in_function rows_refused_and_gone_sql 'AND (%s) IS NOT TRUE' 'AND NOT (%s)' ;;
+  refused_deletion_made_again_left_out)
+    in_function rows_refused_and_gone_sql '(rb_d.seen IS NOT NULL OR rb_d.seen_image IS NULL)' 'rb_d.seen IS NOT NULL' ;;
+  refused_row_let_go_at_every_merge)
+    in_function rows_refused_and_gone_sql ' AND (rb_d.seen IS NOT NULL OR rb_d.seen_image IS NULL)' '' ;;
+  key_that_its_type_does_not_take_read_among_the_refused)
+    in_function rows_refused_and_gone_sql 'NULL ON ERROR) IS NOT NULL ELSE' 'NULL ON ERROR) IS NOT NULL OR true ELSE' ;;
+  row_taken_looked_for_among_the_refused)
+    in_function rows_refused_and_gone_sql ' AND rb_d.is_refused' '' ;;
   refusal_not_kept_under_the_key_of_a_rewrite)
     in_function keep_the_rows_written_back "%s AND (d.is_written_back OR d.is_refused)'" "%s AND d.is_written_back'" ;;
   refusal_left_under_the_key_of_before_a_rewrite)

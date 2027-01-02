@@ -4153,6 +4153,32 @@ LANGUAGE sql VOLATILE AS $$
      WHERE (d.taker, d.giver) = (leave_the_decisions_behind.giver, leave_the_decisions_behind.taker) AND d.was_changed_by_the_giver IS NOT NULL;
 $$;
 
+CREATE FUNCTION rowbranch.let_go_of_the_rows_refused(one text, other text, caller oid, caller_path text) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    refusals record;
+BEGIN
+    FOR refusals IN SELECT e.relid, pair.taker, pair.giver FROM rowbranch.enabled_tables() e CROSS JOIN (VALUES (one, other), (other, one)) AS pair(taker, giver)
+                     WHERE rowbranch.has_refused_rows(e.relid, pair.taker, pair.giver) LOOP
+        PERFORM rowbranch.refuse_a_key_compared_by_names(refusals.relid, caller);
+        UPDATE rowbranch.decisions d SET seen = NULL, seen_image = rowbranch.image_of(ROW(NULL))
+         WHERE d.ctid = ANY (ARRAY(SELECT gone.place FROM rowbranch.rows_as(caller, rowbranch.rows_refused_and_gone_sql(refusals.relid, refusals.taker, refusals.giver),
+                                                                            rowbranch.path_where_keys_are_compared(ARRAY[refusals.relid], caller, caller_path), true, past_rights => true) AS gone(place tid)));
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION rowbranch.rows_refused_and_gone_sql(tbl regclass, taker text, giver text) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT format('SELECT rb_d.ctid FROM rowbranch.decisions rb_d CROSS JOIN LATERAL jsonb_to_record(rb_d.pk) AS k(%s) LEFT JOIN LATERAL (SELECT r.*, true AS rb_there FROM (%s) r WHERE %s OFFSET 0) rb_now ON true'
+                  ' WHERE rb_d.tbl = %s AND rb_d.taker = %L AND rb_d.giver = %L AND rb_d.is_refused AND (rb_d.seen IS NOT NULL OR rb_d.seen_image IS NULL) AND %s AND (%s) IS NOT TRUE',
+                  string_agg(format('%I %s', a.attname, format_type(a.atttypid, a.atttypmod)), ', '), rowbranch.rows_of_sql(tbl, giver), rowbranch.key_list(tbl, 'rowbranch.same_key(r.%1$I, k.%1$I)', ' AND '),
+                  tbl::oid, taker, giver,
+                  string_agg(format('CASE WHEN jsonb_typeof(rb_d.pk -> %1$L) IN (''string'', ''number'', ''boolean'') THEN JSON_VALUE(rb_d.pk -> %1$L, ''$'' RETURNING %2$s NULL ON ERROR) IS NOT NULL ELSE true END', a.attname, format_type(a.atttypid, a.atttypmod)), ' AND '),
+                  rowbranch.is_still_the_row_refused_sql(format('CASE WHEN rb_now.rb_there THEN ROW(%s)::%s END', rowbranch.column_list(tbl, 'rb_now.%I', 'carried'), tbl)))
+      FROM pg_attribute a WHERE a.attrelid = tbl AND a.attnum = ANY (rowbranch.columns_of_the_key(tbl))
+$$;
+
 CREATE FUNCTION rowbranch.keep_parents(held pg_constraint, statement text) RETURNS text
 LANGUAGE sql VOLATILE STRICT AS $$
     SELECT format('TABLE %I', found.kept) FROM pg_class c CROSS JOIN LATERAL rowbranch.keep_rows(c.relowner, statement, 'pg_catalog, pg_temp', past_rights => true) AS found(kept)
@@ -4368,6 +4394,7 @@ BEGIN
     ELSE
         PERFORM rowbranch.hold_changed_tables(giver, false, true);
     END IF;
+    PERFORM rowbranch.hold(e.relid, false) FROM rowbranch.enabled_tables() e WHERE rowbranch.has_refused_rows(e.relid, taker, giver) OR rowbranch.has_refused_rows(e.relid, giver, taker);
     PERFORM rowbranch.lock_branches_of_one_branch_of_main(CASE rowbranch.direction_between(taker, giver) WHEN 'from the source' THEN taker ELSE giver END);
     IF rowbranch.direction_between(taker, giver) = 'from the source' THEN
         RETURN rowbranch.take_from_source(taker, caller, caller_path);
@@ -4377,6 +4404,7 @@ BEGIN
     UPDATE rowbranch.branch_list b SET common_pin = rowbranch.take_pin() WHERE b.name = giver;
     PERFORM rowbranch.drop_what_no_branch_reads('{}', array_remove(ARRAY[given.common_pin], NULL));
     PERFORM rowbranch.leave_the_decisions_behind(taker, giver);
+    PERFORM rowbranch.let_go_of_the_rows_refused(taker, giver, caller, caller_path);
     RETURN taken;
 END
 $$;
@@ -4647,6 +4675,7 @@ BEGIN
     END IF;
     PERFORM rowbranch.refuse_values_left_to_the_commit(taker.name);
     PERFORM rowbranch.leave_the_decisions_behind(taker.name, taker.source);
+    PERFORM rowbranch.let_go_of_the_rows_refused(taker.name, taker.source, caller, caller_path);
     PERFORM rowbranch.drop_what_no_branch_reads(CASE WHEN new_layer <> taker.layer THEN taker.layer || taker.layers_under ELSE taker.layers_under END,
                                                 array_remove(taker.common_pin || (taker.pin || taker.pins_under), NULL));
     RETURN taken;
@@ -6040,7 +6069,7 @@ REVOKE EXECUTE ON FUNCTION rowbranch.create_branch(text, text), rowbranch.drop_b
 REVOKE EXECUTE ON FUNCTION rowbranch.bind_role(regrole, text), rowbranch.unbind_role(regrole), rowbranch.unbind_role_by_name(name), rowbranch.bound_roles(), rowbranch.forget_bindings(), rowbranch.as_bound_role(oid), rowbranch.role_of(rowbranch.bound_role), rowbranch.goes_by_name(rowbranch.bound_role), rowbranch.create_branch_body(text, text, oid, text), rowbranch.create_tag_body(text, oid, text), rowbranch.drop_tag_body(text, oid, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.create_tag(text), rowbranch.drop_tag(text), rowbranch.tags(), rowbranch.history(regclass, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.rows_as(oid, text, text, boolean, boolean, boolean, boolean, text) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_a_key_compared_by_names(regclass, oid), rowbranch.refuse_keys_compared_by_names_beside(regclass, oid, text, boolean, boolean, text[]), rowbranch.refuse_the_key(regclass), rowbranch.is_read_past(regclass, oid), rowbranch.path_where_keys_are_compared(regclass[], oid, text), rowbranch.columns_of_the_key(regclass), rowbranch.may_set_one_of(regclass, smallint[], smallint[], boolean), rowbranch.is_compared_by_names(oid), rowbranch.is_given_to_names_by(oid, oid), rowbranch.keys_broken(), rowbranch.refuse_keys_broken_by_the_writes(text, text, oid, text), rowbranch.parent_of_a_child_sql(pg_constraint, text), rowbranch.has_references_taken(regclass, text, text), rowbranch.columns_of_the_reference(pg_constraint), rowbranch.leave_the_decisions_behind(text, text), rowbranch.rows_whose_reference_was_taken_sql(pg_constraint, text, text, text), rowbranch.way_on_from_a_child_taken(regclass, text), rowbranch.refuse_a_reference_with_a_period(regclass, boolean, text[]), rowbranch.parents_before_resolving(regclass, text, text, text, text, boolean, text[]), rowbranch.refuse_children_that_lost_their_reference(pg_constraint, text, text, text, text, oid), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text, boolean), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.decide_rows(rowbranch.branch_list, text, text, regclass[], text[], text, oid, text, text, text, jsonb, jsonb[], boolean), rowbranch.take_rows_of_the_other(rowbranch.branch_list, text, text, regclass[], text[], oid, text, text, text, jsonb, jsonb[]), rowbranch.is_row_of_now(regclass, text, jsonb, jsonb, oid, text), rowbranch.remember_rows_taken(regclass, text, text, text, text, text, oid), rowbranch.children_that_go_along(rowbranch.branch_list, text, text, regclass[], text[], oid, text, text, text), rowbranch.refuse_children_of_rows_gone(pg_constraint, text, text, text, text, oid, text), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text), rowbranch.decided_from_body(text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, jsonb, jsonb, oid, text), rowbranch.decide_between(text, text, regclass, jsonb[], text, oid, text, jsonb[], text), rowbranch.resolve_rows_body(text, regclass, jsonb[], text, oid, text), rowbranch.resolve_body(text, text, oid, text), rowbranch.decide_every_row_between(text, text, text, oid, text), rowbranch.refuse_every_change(rowbranch.branch_list, text, text, oid, text, text, text), rowbranch.branch_held_to_decide(text, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[], text, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION rowbranch.give_from(text, boolean), rowbranch.refuse_a_key_compared_by_names(regclass, oid), rowbranch.refuse_keys_compared_by_names_beside(regclass, oid, text, boolean, boolean, text[]), rowbranch.refuse_the_key(regclass), rowbranch.is_read_past(regclass, oid), rowbranch.path_where_keys_are_compared(regclass[], oid, text), rowbranch.columns_of_the_key(regclass), rowbranch.may_set_one_of(regclass, smallint[], smallint[], boolean), rowbranch.is_compared_by_names(oid), rowbranch.is_given_to_names_by(oid, oid), rowbranch.keys_broken(), rowbranch.refuse_keys_broken_by_the_writes(text, text, oid, text), rowbranch.parent_of_a_child_sql(pg_constraint, text), rowbranch.has_references_taken(regclass, text, text), rowbranch.columns_of_the_reference(pg_constraint), rowbranch.leave_the_decisions_behind(text, text), rowbranch.let_go_of_the_rows_refused(text, text, oid, text), rowbranch.rows_whose_reference_was_taken_sql(pg_constraint, text, text, text), rowbranch.way_on_from_a_child_taken(regclass, text), rowbranch.refuse_a_reference_with_a_period(regclass, boolean, text[]), rowbranch.parents_before_resolving(regclass, text, text, text, text, boolean, text[]), rowbranch.refuse_children_that_lost_their_reference(pg_constraint, text, text, text, text, oid), rowbranch.take_from_branch(text, text, oid, text), rowbranch.take_from_source(text, oid, text), rowbranch.merge_between(text, text, oid, text), rowbranch.conflicts_between(text, text, oid, text, boolean), rowbranch.resolve_body(text, regclass, jsonb, text, oid, text), rowbranch.decide_rows(rowbranch.branch_list, text, text, regclass[], text[], text, oid, text, text, text, jsonb, jsonb[], boolean), rowbranch.take_rows_of_the_other(rowbranch.branch_list, text, text, regclass[], text[], oid, text, text, text, jsonb, jsonb[]), rowbranch.is_row_of_now(regclass, text, jsonb, jsonb, oid, text), rowbranch.remember_rows_taken(regclass, text, text, text, text, text, oid), rowbranch.children_that_go_along(rowbranch.branch_list, text, text, regclass[], text[], oid, text, text, text), rowbranch.refuse_children_of_rows_gone(pg_constraint, text, text, text, text, oid, text), rowbranch.merge_from_body(text, oid, text), rowbranch.conflicts_from_body(text, oid, text), rowbranch.decided_from_body(text, oid, text), rowbranch.resolve_body(text, regclass, jsonb, text, jsonb, jsonb, oid, text), rowbranch.decide_between(text, text, regclass, jsonb[], text, oid, text, jsonb[], text), rowbranch.resolve_rows_body(text, regclass, jsonb[], text, oid, text), rowbranch.resolve_body(text, text, oid, text), rowbranch.decide_every_row_between(text, text, text, oid, text), rowbranch.refuse_every_change(rowbranch.branch_list, text, text, oid, text, text, text), rowbranch.branch_held_to_decide(text, text), rowbranch.require_the_rights_to_write(regclass, oid, boolean, boolean, text[], text, text) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.refuse_rows_newer_than_the_snapshot(text, integer), rowbranch.hold(regclass, boolean), rowbranch.snapshot_is_outdated(), rowbranch.hold_changed_tables(text, boolean, boolean), rowbranch.hold_tables_below(regclass[]), rowbranch.tables_above(regclass), rowbranch.has_rows_of(regclass, integer), rowbranch.has_rows_died_after(regclass, integer, bigint, xid8, pg_snapshot), rowbranch.is_changed_under(rowbranch.enabled, rowbranch.branch_list, bigint, integer[], bigint[]) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.keep_rows(oid, text, text, boolean, boolean, boolean) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION rowbranch.is_to_be_asked_about(regclass), rowbranch.refuse_values_inherited_too(rowbranch.enabled, bigint, integer, integer[], bigint[], oid, text, text, boolean), rowbranch.way_on_where_values_meet(text, text), rowbranch.where_conflicts_are_listed(text, text, boolean) FROM PUBLIC;

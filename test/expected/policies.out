@@ -1869,6 +1869,50 @@ SELECT rowbranch.drop_branch('t');
 (1 row)
 
 DROP TABLE kept_from_ann, let_in, seen_by_those_let_in;
+\echo == nor for a row that was refused, in a table that neither branch changed since
+== nor for a row that was refused, in a table that neither branch changed since
+SELECT rowbranch.create_branch('t');
+ create_branch 
+---------------
+ 
+(1 row)
+
+SET rowbranch.branch = 't';
+INSERT INTO coded_under_a_policy VALUES (ROW('c'), 'boss', 'note');
+RESET rowbranch.branch;
+SELECT rowbranch.resolve('t', 'refused'), rowbranch.merge_from('t');
+ resolve | merge_from 
+---------+------------
+       1 |          0
+(1 row)
+
+INSERT INTO coded_under_a_policy VALUES (ROW('c'), 'boss', 'note');
+SET rowbranch.branch = 't';
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          0
+(1 row)
+
+SET ROLE regress_rb_ann;
+SELECT rowbranch.merge_from('main');
+ERROR:  the key of table "coded_under_a_policy" cannot be compared for this role
+DETAIL:  Row-level security applies to the role, or it lacks SELECT, INSERT, UPDATE or DELETE on the table, and the function that compares a type in the key is written neither in C nor internal: it could call one that the role made.
+HINT:  A superuser can make this call, or a role with SELECT, INSERT, UPDATE and DELETE on the table to which no policy applies.
+RESET ROLE;
+SELECT rowbranch.merge_from('main');
+ merge_from 
+------------
+          0
+(1 row)
+
+RESET rowbranch.branch;
+SELECT rowbranch.drop_branch('t');
+ drop_branch 
+-------------
+ 
+(1 row)
+
 DROP TABLE coded_open, coded_under_a_policy, calls_on_codes, tables_in_a_chain;
 SET client_min_messages = warning;
 DROP TYPE number_none, number_eq, number_lt, number_gt, number_cmp, number_hash, number_rehash, number_cast, code CASCADE;

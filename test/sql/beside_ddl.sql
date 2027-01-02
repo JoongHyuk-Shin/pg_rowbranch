@@ -550,6 +550,41 @@ COMMIT;
 \! sh -c "$ANSWERS" - refuse
 SELECT rowbranch.drop_branch('afar');
 DROP TABLE crate, quay;
+\echo and those with a row that was refused, where neither side changed them since
+CREATE TABLE lamp (id integer PRIMARY KEY, colour text);
+SELECT rowbranch.enable('lamp');
+SELECT rowbranch.create_branch('afar');
+\! psql -X -q -c "SET rowbranch.branch = 'afar'" -c "INSERT INTO lamp VALUES (1, 'red')"
+SELECT rowbranch.resolve('afar', 'refused'), rowbranch.merge_from('afar');
+INSERT INTO lamp VALUES (1, 'red');
+\! psql -X -q -At -c "SET rowbranch.branch = 'afar'" -c "SELECT 'taken ' || rowbranch.merge_from('main')"
+BEGIN;
+LOCK TABLE lamp;
+\! sh -c "$ASIDE" - merge_from -c "SET rowbranch.branch = 'afar'" -c "SELECT 'taken ' || rowbranch.merge_from('main')" &
+SELECT waiters('relation', 1) AS merges_waiting;
+ALTER TABLE lamp RENAME COLUMN colour TO shade;
+COMMIT;
+\! sh -c "$ANSWERS" - merge_from
+SELECT taker, giver, seen FROM rowbranch.decisions WHERE is_refused;
+\echo and wait for it before they hold the branch, where the other side refused a row and where the session did
+BEGIN;
+LOCK TABLE lamp;
+\! sh -c "$ASIDE" - merge_from -c "SET rowbranch.branch = 'afar'" -c "SELECT 'taken ' || rowbranch.merge_from('main')" &
+SELECT waiters('relation', 1) AS merges_waiting;
+SET LOCAL rowbranch.branch = 'afar';
+SELECT rowbranch.merge_from('main');
+COMMIT;
+\! sh -c "$ANSWERS" - merge_from
+BEGIN;
+LOCK TABLE lamp;
+\! sh -c "$ASIDE" - merge_from -c "SELECT 'taken ' || rowbranch.merge_from('afar')" &
+SELECT waiters('relation', 1) AS merges_waiting;
+SET LOCAL rowbranch.branch = 'afar';
+SELECT rowbranch.merge_from('main');
+COMMIT;
+\! sh -c "$ANSWERS" - merge_from
+SELECT rowbranch.drop_branch('afar');
+DROP TABLE lamp;
 
 SELECT rowbranch.drop_branch(name) FROM unnest(ARRAY['c', 'b', 'other', 'own', 'next', 'late']) AS name;
 SELECT rowbranch.drop_tag('after');
