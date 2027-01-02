@@ -69,6 +69,8 @@ Where a function in such an index has no `search_path` of its own, some statemen
 
 A read of an enabled table on a branch or a tag uses the table's indexes as a read of a plain table does: for a condition, for a join and for the order of the rows. For each row of `main` that it meets it looks up whether the branch reads that row, and it adds the rows the branch reads in place of those it does not.
 
+An index that is partial or on an expression, and not unique, is used only for the rows the branch has not changed. Those it has changed are all read each time, which is soon done for a few. Where one had changed 100,000 of 200,000 rows, `WHERE state = 'todo' ORDER BY id LIMIT 1` under an index `WHERE state = 'todo'` took 6 milliseconds on a laptop, and 0.1 on `main`. A plain index on the column serves the rows of the branch too.
+
 Milliseconds for a statement on a table of 1,000,000 rows, on a server with 12 CPUs, PostgreSQL 18.7 and `shared_buffers = 2GB`, everything in memory. The table has an `integer` key, and since the branch was made 10,000 rows were changed on `main` and 10,000 others on the branch:
 
 | Statement | Plain table | On a branch |
