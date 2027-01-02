@@ -209,6 +209,8 @@ A decision of `resolve` that held before the statement holds after it. Three kin
 
 Of these only the last concerns a row that was [refused](merging.md#refusing-a-change). The row is then listed as one that changed again.
 
+`ALTER TYPE ... RENAME VALUE` rewrites nothing. Where an enum is part of a primary key, decisions about rows with that value still name it as it was, and merges and `resolve` between those two branches raise `22P02`. Take such decisions back with `'undecided'` before the value is renamed. To do it afterwards, give the value its old name first.
+
 ## Changes that are refused while a branch or a tag exists
 
 These raise `0A000`:

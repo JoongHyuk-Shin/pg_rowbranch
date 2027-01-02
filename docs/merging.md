@@ -131,7 +131,7 @@ Rows of a table that is not enabled are in no conflict. When a `DELETE` on `main
 
 `'theirs'` writes nothing where the session's branch already has what both sides changed as `b` has it, such as a child deleted along with the row it references, and takes back a `'mine'` said of that row before.
 
-A row that `b` alone changed is in no conflict. Only `'refused'` decides it, and the other three raise `RB400` unless it was refused before. For a row that `b` did not change, or that both sides changed in the same way, every one of them raises `RB400`.
+A row that `b` alone changed is in no conflict. Only `'refused'` decides it, and as a whole: no word takes some of its columns and leaves the others. The other three raise `RB400` unless it was refused before. For a row that `b` did not change every one of them raises `RB400`, and for one that both sides changed in the same way each but `'theirs'`.
 
 `merge('b')` uses the decisions made on the branch that `b` was made from.
 
@@ -141,7 +141,7 @@ The role needs the rights to write the row of `b` for `'mine'`, `'theirs'` and `
 
 ### Deciding many rows of a table
 
-`resolve_rows('b', 'accounts', pks, 'mine')` decides the rows of a table whose keys are in the array `pks`, a `jsonb[]` of keys as `conflicts_from` and `diff` list them, and returns how many. Each of the four words does for a row what it does in a call for that row alone.
+`resolve_rows('b', 'accounts', pks, 'mine')` decides the rows of a table whose keys are in the array `pks`, a `jsonb[]` of keys as `conflicts_from` and `diff` list them, and returns how many. Keys written as strings need the cast, as in `ARRAY['{"id": 1}', '{"id": 2}']::jsonb[]`. Each of the four words does for a row what it does in a call for that row alone.
 
 ```sql
 SELECT rowbranch.resolve_rows('b', 'accounts', ARRAY(SELECT pk FROM rowbranch.conflicts_from('b') WHERE tbl = 'accounts'::regclass AND 'email' = ANY (columns)), 'theirs');
@@ -249,6 +249,8 @@ Once `b` changes the row again, whichever column it is, `conflicts_from` lists i
 - `'refused'` or `'mine'` refuses it as it is now
 - `'theirs'` or `'undecided'` ends the refusal. A row that only `b` changed is taken by the next merge, and for one that is in conflict `'undecided'` leaves the conflict to decide
 
+`columns` names those in which the row of `b` differs from `base_row`. Where no merge came after the refusal, the refused ones are among them. Where the session's branch changed the row as well and the two clash, it names the clashing ones only.
+
 The calls for many rows decide such rows with the others.
 
 `merge('b')` ends the refusal, as it ends every decision: `b` then has the row of the branch it was merged into.
@@ -260,6 +262,8 @@ A `merge_from('b')` leaves the refusal in place. A session on `b` still reads th
 - After the `merge_from('b')` the kept values count as the session's own change. So a new value of `b` in a refused column is in conflict with them, and `'undecided'` leaves that conflict to decide
 
 Where `b` sets the row back and makes the refused change again before the next `merge_from` between the two, it is still refused.
+
+After a `merge_from('b')` no call brings the refused change back: `'undecided'` ends the refusal, and the merges still leave that change out. Write it on the session's branch, or call `merge_from` on `b`, make the change there again and decide it with `'theirs'`. After an `'undecided'` it comes in without being asked about.
 
 A row that is refused and then changed by the session as well stays refused.
 
@@ -306,6 +310,8 @@ A decision holds through a change of a generated column or of one with the rule 
 With `'refused'` the row need not be in conflict. `conflicts_from` does not list it then. On the branch that `b` was made from, `old_row` and `new_row` of `diff('b')` are the two rows where `b` alone changed the row. Elsewhere pass `to_jsonb` of the row as each branch reads it.
 
 A program that shows conflicts to someone and passes back what it showed so never decides about values nobody saw, also when another session wrote the row in between. Without the two rows, `resolve` decides about the rows of the moment. `'undecided'` takes them too.
+
+A call decides one row in this way. `resolve_rows` takes the keys alone.
 
 `'theirs'` is no error where the session's branch has taken the row since, such as a child deleted along with the row it references. That is so as long as the row of `b` is still the one given and the session's row holds in every column what one of the two rows given holds.
 
@@ -394,7 +400,7 @@ When `b` changes such a column after a `'mine'`, the row is listed again.
 
 `'refused'` [leaves such a column out](#refusing-a-change) with the rest of the row, also where the session's branch changed it by the same amount.
 
-- Where `b` changes a refused row again after a `merge_from('b')`, `'theirs'` lets the next one add what `b` changed since, without what was refused
+- Where `b` changes a refused row again after a `merge_from('b')`, `'theirs'` lets the next one add what `b` changed since, without what was refused. So where `b` only takes the refused amount back, as -5 after +5, both rows show the same value, `'theirs'` takes 5 off the session's, and `'refused'` leaves it
 - Where `b` refused what `main` changed and took the rest, a later `merge('b')` takes that amount back on `main` and keeps what `main` changed since
 
 ### Which columns add up
@@ -556,7 +562,7 @@ A child that the session's branch keeps with `'mine'` and had not written itself
 
 ## Unique values in a merge
 
-A value that a row of the branch and a row it takes would share under a unique index raises `23505`, and values that an exclusion constraint or a key `WITHOUT OVERLAPS` does not let two rows have raise `23P01`.
+A value that a row of the branch and a row it takes would share under a unique index raises `23505`, and values that an exclusion constraint or a key `WITHOUT OVERLAPS` does not let two rows have raise `23P01`. Delete or change one of the two rows on the branch it is on, or [refuse](#refusing-a-change) the one of the branch, and merge again.
 
 Values under such an index that a branch exchanged between rows, gave from one row to another or moved one after another, go through in `merge` and `merge_from`. The call asks the index about the rows as they are at its end, so any order of the branch's writes goes through, and the error is raised, with nothing written, where two rows then hold values that clash. The exceptions are below.
 
@@ -591,11 +597,14 @@ A decision stays once it is committed, so a review needs no transaction around i
 1. List `conflicts_from('b')` and decide each row [with the two rows as they were shown](#deciding-with-the-rows-as-they-were-shown). Where somebody changed a row meanwhile the call raises `RB412`, also where the change came during the call, and the next list shows the row as it is by then
 2. Call `merge('b')`. Where it raises `RB409`, go back to the list, which holds only what is new or changed again. Where it raises `23503`, do what its `HINT` says and call it again
 
+A merge takes what `b` holds at that moment, not what `diff('b')` listed earlier. A row that `b` changed after you read the list comes in with the others and is in no list of conflicts, and so does a refused row that `b` gave another key. Where `b` goes on writing, as an agent does, stop it before you read. `bind_role` [binds its role to another branch](roles.md#a-role-that-writes-on-one-branch), and its writes to `b` fail from then on: read once the transactions that it has open, which `pg_stat_activity` shows, have ended. Or hold all writers back as below, and read `diff` in that transaction.
+
 Where rows change faster than they are decided, do the last round with the writers held back:
 
 ```sql
 BEGIN;
 LOCK TABLE customers, orders IN SHARE ROW EXCLUSIVE MODE;
+SELECT tbl, pk, old_row, new_row FROM rowbranch.diff('tidy');
 SELECT tbl, pk, session_row, branch_row FROM rowbranch.conflicts_from('tidy');
 SELECT rowbranch.resolve('tidy', 'customers', '{"id": 1}', 'theirs');
 SELECT rowbranch.merge('tidy');
