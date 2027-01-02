@@ -182,6 +182,7 @@ static bool is_known_object(Oid catalog, Oid object, bool of_an_extension_too);
 static void note_a_copy_dropped(Oid copy_oid);
 static AttrMap *places_beside(Relation table, Relation index, Oid beside_oid);
 static void add_columns_read_by(HeapTuple index, AttrNumber stored_as, Bitmapset **columns_read);
+static void drop_checks_that_read(Relation beside, AttrNumber attnum);
 static void require_columns_beside(Relation table, Bitmapset *columns_read, Relation beside, int fixed);
 static bool move_columns_walker(Node *node, void *places);
 static Node *stored_expression(Oid table_oid, int attnum);
@@ -918,10 +919,32 @@ rowbranch_copy_generation_expression(PG_FUNCTION_ARGS)
 	CommandCounterIncrement();
 	RemoveAttrDefault(beside_oid, table_attnum + fixed, DROP_RESTRICT, false, true);
 	(void) StoreAttrDefault(beside, table_attnum + fixed, expression, true);
+	drop_checks_that_read(beside, table_attnum + fixed);
 	CommandCounterIncrement();
 	table_close(beside, NoLock);
 	table_close(table, NoLock);
 	PG_RETURN_VOID();
+}
+
+static void
+drop_checks_that_read(Relation beside, AttrNumber attnum)
+{
+	TupleConstr *constraints = RelationGetDescr(beside)->constr;
+	ObjectAddresses *checks = new_object_addresses();
+
+	for (int nth = 0; constraints != NULL && nth < constraints->num_check; nth++)
+	{
+		Bitmapset  *columns_read = NULL;
+		ObjectAddress check;
+
+		pull_varattnos(stringToNode(constraints->check[nth].ccbin), 1, &columns_read);
+		if (!bms_is_member(attnum - FirstLowInvalidHeapAttributeNumber, columns_read))
+			continue;
+		ObjectAddressSet(check, ConstraintRelationId, get_relation_constraint_oid(RelationGetRelid(beside), constraints->check[nth].ccname, false));
+		add_exact_object_address(&check, checks);
+	}
+	performMultipleDeletions(checks, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
+	free_object_addresses(checks);
 }
 
 Datum

@@ -248,6 +248,22 @@ ALTER TABLE ended ALTER COLUMN tail SET EXPRESSION AS (nullif(label, 'w') || '!'
 SET rowbranch.branch = 'kept';
 SELECT id, label, tail FROM ended ORDER BY id;
 RESET rowbranch.branch;
+CREATE TABLE capped (id integer PRIMARY KEY, v integer, w integer GENERATED ALWAYS AS (v) VIRTUAL, CONSTRAINT w_limit CHECK (w < 100));
+INSERT INTO capped VALUES (1, 1);
+SELECT rowbranch.enable('capped');
+SET rowbranch.branch = 'kept';
+INSERT INTO capped VALUES (2, 60);
+RESET rowbranch.branch;
+DO $$
+BEGIN
+  ALTER TABLE capped ALTER COLUMN w SET EXPRESSION AS (v * 2);
+  RAISE NOTICE 'taken';
+EXCEPTION WHEN check_violation OR feature_not_supported THEN
+  RAISE NOTICE 'refused';
+END $$;
+SET rowbranch.branch = 'kept';
+SELECT * FROM capped ORDER BY id;
+RESET rowbranch.branch;
 CREATE TABLE passed (id integer PRIMARY KEY, v integer, q integer GENERATED ALWAYS AS (v + 1) VIRTUAL NOT NULL);
 INSERT INTO passed VALUES (1, 5);
 SELECT rowbranch.enable('passed');
