@@ -996,7 +996,8 @@ leave_the_statistics_out(RangeTblEntry *entry, AttrNumber attnum, VariableStatDa
 	if (entry->rtekind != RTE_RELATION || attnum <= 0 || get_rel_namespace(entry->relid) != get_namespace_oid("rowbranch_storage", false) ||
 		strcmp(get_attname(entry->relid, attnum, false), "rb_layer") == 0)
 		return false;
-	found->statsTuple = NULL;
+	found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);
+	found->freefunc = ReleaseSysCache;
 	found->isunique = rowbranch_is_the_key_beside(entry->relid, attnum);
 	return true;
 }

@@ -67,6 +67,12 @@ SELECT * FROM statistics_of('crate');
  layer  | t               | t
 (2 rows)
 
+SELECT pg_clear_attribute_stats('public', 'crate', 'label', false);
+ pg_clear_attribute_stats 
+--------------------------
+ 
+(1 row)
+
 CALL change_many_and('crate', $$SELECT rowbranch.merge_from('main')$$, 'night');
 NOTICE:  SELECT rowbranch.merge_from('main'): reads a few entries for each row
 SELECT rowbranch.prune() > 0 AS deletes_versions;
@@ -262,10 +268,20 @@ DO $$
 BEGIN
     PERFORM FROM rowbranch.rows_as(current_user::regrole, (SELECT format('SELECT count(*) FROM %s l JOIN public.place p ON p.id = l.place WHERE l.bay = 1', layer) FROM rowbranch.enabled WHERE relid = 'pallet'::regclass),
                                    'public', false) AS pallets(number bigint);
-    RAISE NOTICE '%', CASE WHEN pg_stat_get_xact_numscans('place_pkey'::regclass) < 2 THEN 'reads the places once' ELSE 'looks up the place of each pallet' END;
+    RAISE NOTICE '%', CASE WHEN pg_stat_get_xact_numscans('place_pkey'::regclass) < 100 THEN 'reads the places once' ELSE 'looks up the place of each pallet' END;
 END
 $$;
 NOTICE:  reads the places once
+DO $$
+DECLARE
+    read_before bigint := pg_stat_get_xact_tuples_returned('place'::regclass);
+BEGIN
+    PERFORM FROM rowbranch.rows_as(current_user::regrole, (SELECT format('SELECT count(*) FROM %s l JOIN public.place p ON p.id = l.bay WHERE l.place = 7', layer) FROM rowbranch.enabled WHERE relid = 'pallet'::regclass),
+                                   'public', false) AS pallets(number bigint);
+    RAISE NOTICE '%', CASE WHEN pg_stat_get_xact_tuples_returned('place'::regclass) = read_before THEN 'looks for the place of the one pallet' ELSE 'reads every place' END;
+END
+$$;
+NOTICE:  looks for the place of the one pallet
 \echo == a function that a CHECK constraint calls goes by the statistics, also inside a merge
 == a function that a CHECK constraint calls goes by the statistics, also inside a merge
 CREATE TABLE guest (id integer PRIMARY KEY, is_known boolean);

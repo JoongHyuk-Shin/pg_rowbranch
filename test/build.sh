@@ -2466,8 +2466,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD=' ||
 		strcmp(get_attname(entry->relid, attnum, false), "rb_layer") == 0)' NEW=')' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   statistics_left_out_without_saying_so)
-    OLD='	found->statsTuple = NULL;
+    OLD='	found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  statistics_of_the_table_not_given_for_what_is_beside_it)
+    OLD='	found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);' NEW='	found->statsTuple = NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_beside_a_table_not_told_as_unique)
     OLD='	found->isunique = rowbranch_is_the_key_beside(entry->relid, attnum);' NEW='	found->isunique = false;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   each_column_of_a_key_told_as_unique)

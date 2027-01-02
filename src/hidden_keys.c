@@ -642,6 +642,14 @@ key_index_of(Oid relation_oid)
 	return index_oid;
 }
 
+HeapTuple
+rowbranch_statistics_in_the_table(Oid storage_oid, AttrNumber attnum)
+{
+	Oid			table_oid = table_beside(storage_oid);
+
+	return SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(table_oid), Int16GetDatum(get_attnum(table_oid, get_attname(storage_oid, attnum, false))), BoolGetDatum(false));
+}
+
 bool
 rowbranch_is_the_key_beside(Oid relation_oid, AttrNumber attnum)
 {

@@ -277,6 +277,7 @@ extern RowsGiven *rowbranch_rows_given;
 extern bool rowbranch_ends_with_a_record_after(Oid records_oid, int64 pin_seq);
 extern void rowbranch_begin_plan(void);
 extern double rowbranch_entries_counted_for_the_plan(Oid relation_oid, int32 layer_id);
+extern HeapTuple rowbranch_statistics_in_the_table(Oid storage_oid, AttrNumber attnum);
 extern bool rowbranch_is_the_key_beside(Oid relation_oid, AttrNumber attnum);
 extern bool rowbranch_is_about_one_key(PlannerInfo *root, List *arguments);
 extern bool rowbranch_is_column_given(RelOptInfo *rel, AttrNumber attno);

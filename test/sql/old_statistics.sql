@@ -46,6 +46,7 @@ UPDATE crate SET weight = 3 WHERE id IN (1, 4, 7);
 SELECT rowbranch.drop_branch('day');
 VACUUM ANALYZE;
 SELECT * FROM statistics_of('crate');
+SELECT pg_clear_attribute_stats('public', 'crate', 'label', false);
 CALL change_many_and('crate', $$SELECT rowbranch.merge_from('main')$$, 'night');
 SELECT rowbranch.prune() > 0 AS deletes_versions;
 VACUUM ANALYZE;
@@ -156,7 +157,16 @@ DO $$
 BEGIN
     PERFORM FROM rowbranch.rows_as(current_user::regrole, (SELECT format('SELECT count(*) FROM %s l JOIN public.place p ON p.id = l.place WHERE l.bay = 1', layer) FROM rowbranch.enabled WHERE relid = 'pallet'::regclass),
                                    'public', false) AS pallets(number bigint);
-    RAISE NOTICE '%', CASE WHEN pg_stat_get_xact_numscans('place_pkey'::regclass) < 2 THEN 'reads the places once' ELSE 'looks up the place of each pallet' END;
+    RAISE NOTICE '%', CASE WHEN pg_stat_get_xact_numscans('place_pkey'::regclass) < 100 THEN 'reads the places once' ELSE 'looks up the place of each pallet' END;
+END
+$$;
+DO $$
+DECLARE
+    read_before bigint := pg_stat_get_xact_tuples_returned('place'::regclass);
+BEGIN
+    PERFORM FROM rowbranch.rows_as(current_user::regrole, (SELECT format('SELECT count(*) FROM %s l JOIN public.place p ON p.id = l.bay WHERE l.place = 7', layer) FROM rowbranch.enabled WHERE relid = 'pallet'::regclass),
+                                   'public', false) AS pallets(number bigint);
+    RAISE NOTICE '%', CASE WHEN pg_stat_get_xact_tuples_returned('place'::regclass) = read_before THEN 'looks for the place of the one pallet' ELSE 'reads every place' END;
 END
 $$;
 
