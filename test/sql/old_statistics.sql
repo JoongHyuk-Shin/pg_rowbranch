@@ -307,6 +307,22 @@ SELECT pg_clear_attribute_stats('public', 'tally', 'id', false);
 SELECT rows_expected_of(format('SELECT FROM %s WHERE rb_layer = %s AND id = 6', :'tally_layer', rb_layer)) AS rows_of_a_key_without_statistics FROM :tally_layer WHERE id = 6;
 RESET rowbranch.branch;
 
+\echo == a LATERAL that holds an enabled table is planned on a branch
+CREATE TABLE spread (id integer PRIMARY KEY, a integer, n integer);
+INSERT INTO spread SELECT n, n % 20, n FROM generate_series(1, 1500) AS n;
+CREATE INDEX ON spread (a);
+SELECT rowbranch.enable('spread');
+SELECT rowbranch.create_branch('spreading');
+SET rowbranch.branch = 'spreading';
+UPDATE spread SET a = 3 WHERE id < 100;
+ANALYZE;
+SELECT g, count(seen.a), max(held) FROM generate_series(2, 3) AS g LEFT JOIN LATERAL (SELECT s.a, (SELECT count(*) FROM spread o WHERE o.a = g AND o.id = s.id) AS held FROM spread s WHERE s.a = g) AS seen ON held > 0 GROUP BY g ORDER BY g;
+LOAD 'rowbranch_test';
+SET rowbranch_test.probes_before_hash = -2;
+SELECT g, count(seen.a), max(held) FROM generate_series(2, 3) AS g LEFT JOIN LATERAL (SELECT s.a, (SELECT count(*) FROM spread o WHERE o.a = g AND o.id = s.id) AS held FROM spread s WHERE s.a = g) AS seen ON held > 0 GROUP BY g ORDER BY g;
+RESET rowbranch_test.probes_before_hash;
+RESET rowbranch.branch;
+
 \echo == a table that somebody made in the schema of the layers is planned by its own statistics
 CREATE TABLE rowbranch_storage.saved AS SELECT * FROM tally;
 ALTER TABLE rowbranch_storage.saved ADD PRIMARY KEY (id);

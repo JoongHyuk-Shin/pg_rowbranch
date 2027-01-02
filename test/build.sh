@@ -2487,6 +2487,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   statistics_left_out_without_clearing_them)
     OLD='	found->statsTuple = NULL;
 	if (plans_for_a_call' NEW='	if (plans_for_a_call' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_order_of_main_read_without_what_a_lateral_gives)
+    OLD='ForwardScanDirection, false, rel->lateral_relids, 1, false)' NEW='ForwardScanDirection, false, NULL, 1, false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  key_order_of_a_layer_read_without_what_a_lateral_gives)
+    OLD='order, direction, false, rel->lateral_relids, 1.0, false)' NEW='order, direction, false, NULL, 1.0, false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_a_call_writes_taken_for_rows_it_reads)
     OLD='	RelOptInfo *rel = find_base_rel_noerr(root, index_of_entry(root, entry));' NEW='	RelOptInfo *rel = find_base_rel(root, index_of_entry(root, entry));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   call_planned_with_the_rows_of_every_branch)
@@ -8220,7 +8224,7 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   conditions_looked_for_ahead_of_a_policy)
     OLD='			level = Min(level, clause->security_level);' NEW='			level = Max(level, clause->security_level);' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   table_not_read_in_the_order_of_its_key_by_one_process)
-    OLD='		rel->pathlist = lappend(rel->pathlist, create_index_path(root, index, NIL, NIL, NIL, NIL, ForwardScanDirection, false, NULL, 1, false));' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+    OLD='		rel->pathlist = lappend(rel->pathlist, create_index_path(root, index, NIL, NIL, NIL, NIL, ForwardScanDirection, false, rel->lateral_relids, 1, false));' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   table_not_read_in_the_order_of_its_key_by_several_processes)
     OLD='		if (in_parallel->parallel_workers > 0)' NEW='		if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   pages_of_a_look_for_a_key_not_priced)

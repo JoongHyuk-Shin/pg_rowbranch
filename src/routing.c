@@ -1267,8 +1267,8 @@ read_main_in_the_order_of_its_key(PlannerInfo *root, RelOptInfo *rel, const Rowb
 
 		if (index->indexkeys[0] != price->first_key_column || !index->unique || index->sortopfamily == NULL || index->indpred != NIL)
 			continue;
-		rel->pathlist = lappend(rel->pathlist, create_index_path(root, index, NIL, NIL, NIL, NIL, ForwardScanDirection, false, NULL, 1, false));
-		if (!index->amcanparallel || !rel->consider_parallel)
+		rel->pathlist = lappend(rel->pathlist, create_index_path(root, index, NIL, NIL, NIL, NIL, ForwardScanDirection, false, rel->lateral_relids, 1, false));
+		if (!index->amcanparallel || !rel->consider_parallel || rel->lateral_relids != NULL)
 			continue;
 		in_parallel = (Path *) create_index_path(root, index, NIL, NIL, NIL, NIL, ForwardScanDirection, false, NULL, 1, true);
 		if (in_parallel->parallel_workers > 0)
@@ -1567,7 +1567,7 @@ read_a_layer_in_the_order_of_its_key(PlannerInfo *root, RelOptInfo *rel)
 			clause->rinfo = of_the_layer;
 			clause->indexquals = list_make1(of_the_layer);
 			clause->indexcol = 0;
-			made = lappend(made, create_index_path(root, index, list_make1(clause), NIL, NIL, order, direction, false, NULL, 1.0, false));
+			made = lappend(made, create_index_path(root, index, list_make1(clause), NIL, NIL, order, direction, false, rel->lateral_relids, 1.0, false));
 		}
 		foreach_ptr(Path, path, made)
 			add_path(rel, path);
