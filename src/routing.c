@@ -975,6 +975,14 @@ give_a_branch_read_the_statistics_of_its_table(PlannerInfo *root, RangeTblEntry 
 		return true;
 	if (plans_for_a_call && leave_the_statistics_out(entry, attnum, found))
 		return true;
+	if (plans_for_a_call && entry->rtekind == RTE_RELATION && attnum == LAYER_NUMBER_ATTNO && rowbranch_is_layer(entry->relid))
+	{
+		found->statsTuple = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(entry->relid), Int16GetDatum(attnum), BoolGetDatum(false));
+		found->freefunc = ReleaseSysCache;
+		if (HeapTupleIsValid(found->statsTuple))
+			tell_the_share_of_one_layer(root, entry, found);
+		return true;
+	}
 	if (!is_on_branch() || attnum <= 0)
 		return false;
 	is_read = entry->rtekind == RTE_SUBQUERY && OidIsValid(entry->relid) && entry->relkind == RELKIND_RELATION;
@@ -1005,8 +1013,8 @@ leave_the_statistics_out(RangeTblEntry *entry, AttrNumber attnum, VariableStatDa
 static void
 tell_the_share_of_one_layer(PlannerInfo *root, RangeTblEntry *entry, VariableStatData *found)
 {
-	RelOptInfo *rel = find_base_rel(root, index_of_entry(root, entry));
-	RestrictInfo *of_the_layer = condition_on_the_layer(entry, rel);
+	RelOptInfo *rel = find_base_rel_noerr(root, index_of_entry(root, entry));
+	RestrictInfo *of_the_layer = rel == NULL ? NULL : condition_on_the_layer(entry, rel);
 	double		rows;
 	HeapTuple	counted;
 

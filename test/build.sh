@@ -2468,6 +2468,10 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
   statistics_left_out_without_saying_so)
     OLD='	found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  rows_a_call_writes_taken_for_rows_it_reads)
+    OLD='	RelOptInfo *rel = find_base_rel_noerr(root, index_of_entry(root, entry));' NEW='	RelOptInfo *rel = find_base_rel(root, index_of_entry(root, entry));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  call_planned_with_the_rows_of_every_branch)
+    OLD='	if (plans_for_a_call && entry->rtekind == RTE_RELATION && attnum == LAYER_NUMBER_ATTNO && ' NEW='	if (false && plans_for_a_call && entry->rtekind == RTE_RELATION && attnum == LAYER_NUMBER_ATTNO && ' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   statistics_of_the_table_not_given_for_what_is_beside_it)
     OLD='	found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);' NEW='	found->statsTuple = NULL;' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   key_beside_a_table_not_told_as_unique)

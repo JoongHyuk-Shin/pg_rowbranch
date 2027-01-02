@@ -95,6 +95,34 @@ $$;
 SELECT rowbranch.drop_branch('night'), rowbranch.disable('slot');
 DROP TABLE slot;
 
+\echo == a branch of a few rows among many branches that have as many
+CREATE TABLE stall (id integer PRIMARY KEY, label text, weight integer);
+INSERT INTO stall SELECT n, repeat('x', 1000), 0 FROM generate_series(1, 10000) n;
+SELECT rowbranch.enable('stall');
+DO $$
+BEGIN
+    FOR n IN 1..30 LOOP
+        PERFORM rowbranch.create_branch('stall ' || n), set_config('rowbranch.branch', 'stall ' || n, true);
+        UPDATE stall SET weight = 1 WHERE id % 200 = n;
+    END LOOP;
+END
+$$;
+VACUUM ANALYZE;
+DO $$
+DECLARE
+    read_before bigint := pg_stat_get_xact_tuples_returned('stall'::regclass);
+BEGIN
+    PERFORM FROM rowbranch.conflicts('stall 7');
+    RAISE NOTICE '%', CASE WHEN pg_stat_get_xact_tuples_returned('stall'::regclass) - read_before < 1000 THEN 'reads a few rows of the table' ELSE 'reads the whole table' END;
+END
+$$;
+SELECT layer AS stall_layer FROM rowbranch.enabled WHERE relid = 'stall'::regclass \gset
+SELECT * FROM rowbranch.rows_as(current_user::regrole, format('WITH written AS (INSERT INTO %1$s SELECT * FROM %1$s WHERE false RETURNING rb_layer) SELECT count(*) FROM written WHERE rb_layer = 7', :'stall_layer'), 'public', false)
+    AS of_the_rows_a_call_writes(number bigint);
+SELECT count(rowbranch.drop_branch('stall ' || n)) AS dropped FROM generate_series(1, 30) n;
+SELECT rowbranch.disable('stall');
+DROP TABLE stall;
+
 \echo == branches that have all changed the one row as the statistics are made
 CREATE TABLE parcel (id integer PRIMARY KEY, route integer, weight integer);
 CREATE INDEX ON parcel (route);
