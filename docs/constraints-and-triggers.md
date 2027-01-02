@@ -148,7 +148,7 @@ A row that the transaction wrote once, with its foreign key columns left as they
 While such a check, one of a `DEFERRABLE` unique or exclusion constraint, or a deferred trigger waits, these are refused with the table named (`55006`), as on a plain table:
 
 - `CREATE INDEX` with `UNIQUE` or on columns alone
-- `CLUSTER`
+- `CLUSTER`, and `REPACK`, which PostgreSQL 19 adds
 - `TRUNCATE`
 - `DROP TABLE`
 - `ALTER TABLE ... DROP CONSTRAINT`

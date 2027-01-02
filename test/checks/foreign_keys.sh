@@ -115,6 +115,10 @@ update hook set place = 95 where id = 5;
 reset rowbranch.branch;
 insert into coat values (1, 10, null), (3, null, 50);
 SQL
+if [ "$(q -c "show server_version_num")" -ge 190000 ]; then
+  answered=$(q -v VERBOSITY=terse -c "set rowbranch.branch = cloakroom" -c "begin" -c "insert into coat values (9, null, 20)" -c "repack coat" 2>&1 || true)
+  [ "$answered" = 'ERROR:  cannot REPACK "coat" because it has pending trigger events' ] || { echo "foreign_keys: REPACK beside a check that waits answered '$answered'"; wrong=$((wrong + 1)); }
+fi
 beside "delete from coat where id = 1" rollback "select from rowbranch.merge('cloakroom')" "ERROR:  23503"
 beside "update coat set place = 80 where id = 1" commit "select from rowbranch.merge('cloakroom')" ""
 beside "delete from coat where id = 3" commit "select from rowbranch.merge('without_the_last')" ""
