@@ -1,0 +1,104 @@
+name: Docker image
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: joonghyuk/pg_rowbranch
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      is_latest: ${{ steps.release.outputs.is_latest }}
+      publish: ${{ steps.release.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Find the release to publish
+        id: release
+        env:
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          latest=$(git tag --list 'v*' --sort=-v:refname | grep -Ex -m 1 'v[0-9]+\.[0-9]+\.[0-9]+' || true)
+          case $GITHUB_EVENT_NAME in
+            schedule | workflow_dispatch) tag=$latest ;;
+            *) [ "$GITHUB_REF_TYPE" = tag ] && tag=$GITHUB_REF_NAME || tag= ;;
+          esac
+          [ "$tag" = "$latest" ] && is_latest=true || is_latest=false
+          publish=false
+          if [ -n "$tag" ] && [ -n "$USERNAME" ] && [ -n "$TOKEN" ]; then
+            publish=true
+          elif [ -n "$tag" ]; then
+            echo "::notice::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN are not set, so the image of $tag is tested and not published"
+          fi
+          printf '%s\n' "tag=$tag" "is_latest=$is_latest" "publish=$publish" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: PostgreSQL ${{ matrix.postgres }}, ${{ matrix.machine.arch }}
+    needs: plan
+    runs-on: ${{ matrix.machine.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [18, 19]
+        machine:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
+      - name: Build
+        run: docker build --pull --build-arg PG_MAJOR=${{ matrix.postgres }} -t "$IMAGE:candidate" .
+      - name: Run the examples of the README and docs in it
+        run: bash .github/test-image.sh "$IMAGE:candidate"
+      - name: Publish for ${{ matrix.machine.arch }}
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          docker login -u "$USERNAME" --password-stdin <<< "$TOKEN"
+          one_arch=$IMAGE:${TAG#v}-pg${{ matrix.postgres }}-${{ matrix.machine.arch }}
+          docker tag "$IMAGE:candidate" "$one_arch"
+          docker push "$one_arch"
+
+  publish:
+    name: Publish for PostgreSQL ${{ matrix.postgres }}
+    needs: [plan, build]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        postgres: [18, 19]
+    steps:
+      - name: Join the two architectures under one tag
+        env:
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          IS_LATEST: ${{ needs.plan.outputs.is_latest }}
+        run: |
+          docker login -u "$USERNAME" --password-stdin <<< "$TOKEN"
+          release=$IMAGE:${TAG#v}-pg${{ matrix.postgres }}
+          tags=(-t "$release")
+          if [ "$IS_LATEST" = true ]; then
+            tags+=(-t "$IMAGE:pg${{ matrix.postgres }}")
+          fi
+          docker buildx imagetools create "${tags[@]}" "$release-amd64" "$release-arm64"
