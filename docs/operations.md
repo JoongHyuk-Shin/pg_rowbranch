@@ -42,7 +42,7 @@ To keep branches, take such a backup beside the `pg_dump`.
 
 `pg_upgrade` does not carry branches or tags either: merge what is to be kept before it.
 
-Afterwards a table that was enabled holds the rows of `main`, and a session with `rowbranch.branch` set gets `55000` for it until it is enabled again, or given up with `disable`.
+Afterwards a table that was enabled holds the rows of `main`, and a session with `rowbranch.branch` set gets `55000` for it until it is enabled again, or given up with `disable`. That takes a new server that preloads the library: on one that does not, such a session reads and writes the rows of `main`. So set `shared_preload_libraries` there before anybody connects.
 
 `branches()` and `tags()` still list the names. `merge`, `diff`, `create_branch` from one of them and `enable` raise `55000` until `drop_branch`, on a branch made from another before that other, and `drop_tag` have taken all of them off the list.
 

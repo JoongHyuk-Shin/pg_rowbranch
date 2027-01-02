@@ -112,6 +112,7 @@ In these ways a bound role can still change what sessions on `main` read:
 - In a session on `main`, a view, a rule or a `SECURITY DEFINER` function of another role writes there with the rights of that role
 - In a restored database each table is an ordinary one [until `enable` is called for it again](#when-the-branch-is-dropped-or-the-database-restored): call it before the role connects
 - `TRIGGER` on a table lets a role run its code in the statements of other roles, and no binding holds it there: do not grant it to a bound role
+- `REFERENCES` on a table of another role does so too, where the bound role may create a table and a type. A foreign key that is `INITIALLY DEFERRED` runs a cast function of the bound role at the commit with the rights of the referenced table's owner, and what it writes goes to `main`
 - What a subscription applies is not asked: one with `run_as_owner = true` that a bound role owns writes to `main`
 - A role that owns an enabled table can alter or drop it
 - On a server that does not preload the library a bound role can still lock rows on `main` with `SELECT ... FOR UPDATE`, and a role that was granted `DELETE` or `TRUNCATE` on `rowbranch.role_bindings` can empty it
