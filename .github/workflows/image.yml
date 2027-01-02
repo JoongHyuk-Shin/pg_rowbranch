@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Find the release to publish
+      - name: Find the release to publish and log in to Docker Hub
         id: release
         env:
           USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -39,10 +39,11 @@ jobs:
           esac
           [ "$tag" = "$latest" ] && is_latest=true || is_latest=false
           publish=false
-          if [ -n "$tag" ] && [ -n "$USERNAME" ] && [ -n "$TOKEN" ]; then
-            publish=true
-          elif [ -n "$tag" ]; then
-            echo "::notice::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN are not set, so the image of $tag is tested and not published"
+          if [ -n "$USERNAME" ] && [ -n "$TOKEN" ]; then
+            docker login -u "$USERNAME" --password-stdin <<< "$TOKEN"
+            [ -z "$tag" ] || publish=true
+          else
+            echo "::notice::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN are not set, so the image is tested and never published"
           fi
           printf '%s\n' "tag=$tag" "is_latest=$is_latest" "publish=$publish" | tee -a "$GITHUB_OUTPUT"
 

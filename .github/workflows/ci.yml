@@ -41,3 +41,27 @@ jobs:
 
       - name: Test
         run: bash test/run.sh
+
+  macos:
+    name: PostgreSQL ${{ matrix.postgres }} of Homebrew on macOS
+    runs-on: macos-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [18, 19]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PostgreSQL and the tools that the tests use
+        run: |
+          brew install postgresql@${{ matrix.postgres }} bash coreutils findutils gawk gnu-sed grep
+          for tool in coreutils findutils gawk gnu-sed grep; do
+            echo "$(brew --prefix)/opt/$tool/libexec/gnubin" >> "$GITHUB_PATH"
+          done
+          echo "PG_CONFIG=$(brew --prefix)/opt/postgresql@${{ matrix.postgres }}/bin/pg_config" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: bash test/run.sh
+        env:
+          LC_ALL: C
