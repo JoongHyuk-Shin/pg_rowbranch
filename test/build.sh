@@ -8309,6 +8309,10 @@ LANGUAGE sql STABLE' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='	table_index_fetch_end(recording->lookup->xs_heapfetch);
 	recording->lookup->xs_heapfetch = table_index_fetch_begin(recording->history);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/history.c ;;
+  repacked_table_not_marked)
+    OLD='sub_id == 0 && rowbranch_is_repacking_concurrently)' NEW='sub_id == 0 && false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/storage.c ;;
+  storage_repacked_concurrently)
+    OLD='	if (repacks_concurrently(statement->utilityStmt))' NEW='	if (false)' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/copy.c ;;
   *) echo "unknown mutation $mutation" >&2; exit 2 ;;
 esac
 }

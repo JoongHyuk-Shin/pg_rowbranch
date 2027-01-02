@@ -271,6 +271,7 @@ extern RowbranchStatement rowbranch_statement;
 extern bool rowbranch_writes_are_copies;
 extern bool rowbranch_follows_what_is_there_now;
 extern bool rowbranch_rows_are_truncated;
+extern bool rowbranch_is_repacking_concurrently;
 extern PGDLLEXPORT int rowbranch_probes_before_hash;
 extern uint64 rowbranch_copies_made;
 extern DestReceiver *rowbranch_destination_of_a_merge;

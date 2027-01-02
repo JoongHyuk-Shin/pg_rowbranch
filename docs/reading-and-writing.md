@@ -166,6 +166,12 @@ A statement that empties the table on `main` in one function and reads it on a b
 
 `TRUNCATE` on `main` of a plain table that an enabled table references is PostgreSQL's own. With `CASCADE`, or with the enabled table named beside it, it empties the enabled table on `main`, and a branch goes on reading rows that reference what is gone.
 
+### After a REPACK (CONCURRENTLY)
+
+`REPACK (CONCURRENTLY)` of PostgreSQL 19 works on an enabled table, and every branch and tag reads on as before. A statement whose snapshot is older raises `40001` as after a `TRUNCATE`, where a plain table reads as empty.
+
+`REPACK (CONCURRENTLY)` of a relation in schema `rowbranch_storage` or `rowbranch` raises an error. `REPACK` without `CONCURRENTLY` and `VACUUM FULL` take them.
+
 ### Beside other sessions on the branch
 
 Until the transaction of a `TRUNCATE` on a branch ends no other transaction writes on that branch, and it waits itself for the transactions that have written on the branch.

@@ -512,6 +512,8 @@ rowbranch_add_system_triggers(PG_FUNCTION_ARGS)
 static object_access_hook_type previous_object_access_hook = NULL;
 static TimestampTz statement_that_loaded_the_library = 0;
 
+static void mark_as_repacked(Oid dropped_oid);
+
 static void
 follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, int sub_id, void *argument)
 {
@@ -528,6 +530,8 @@ follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, in
 		refuse_stored_expression_that_reads_tableoid(object_oid, sub_id);
 	if (access == OAT_DROP && class_oid == RelationRelationId && sub_id == 0)
 		rowbranch_refuse_while_checks_wait(object_oid, "DROP TABLE");
+	if (access == OAT_DROP && class_oid == RelationRelationId && sub_id == 0 && rowbranch_is_repacking_concurrently)
+		mark_as_repacked(object_oid);
 	if (access == OAT_DROP && class_oid == ConstraintRelationId)
 		rowbranch_ask_as_a_constraint_is_dropped(object_oid);
 	if (access == OAT_POST_ALTER && class_oid == TriggerRelationId)
@@ -536,6 +540,18 @@ follow_catalog_change(ObjectAccessType access, Oid class_oid, Oid object_oid, in
 		refuse_enabled_tables_joined(object_oid, ((ObjectAccessPostAlter *) argument)->auxiliary_id);
 	if (access == OAT_TRUNCATE && class_oid == RelationRelationId)
 		rowbranch_ask_the_bindings_about_a_truncate(object_oid, "main");
+}
+
+static void
+mark_as_repacked(Oid dropped_oid)
+{
+	HeapTuple	dropped = SearchSysCache1(RELOID, ObjectIdGetDatum(dropped_oid));
+	Oid			table_oid = HeapTupleIsValid(dropped) ? ((Form_pg_class) GETSTRUCT(dropped))->relrewrite : InvalidOid;
+
+	if (HeapTupleIsValid(dropped))
+		ReleaseSysCache(dropped);
+	if (OidIsValid(table_oid) && rowbranch_is_enabled_table(table_oid))
+		rowbranch_mark_as_replaced(table_oid, "REPACK");
 }
 
 static void

@@ -70,6 +70,7 @@ RowbranchIndexStatement rowbranch_index_statement = {InvalidTransactionId, false
 
 static bool truncate_restarts_identity = false;
 bool		rowbranch_rows_are_truncated = false;
+bool		rowbranch_is_repacking_concurrently = false;
 static BranchLeft left_ahead_of_the_library = {NULL};
 
 static void route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree,
@@ -83,6 +84,8 @@ static RowbranchIndexStatement index_statement_of(Node *utility);
 static bool is_concurrent(ReindexStmt *reindex);
 static void refuse_while_checks_wait(Node *utility);
 static void refuse_to_repack_while_checks_wait(RangeVar *table, const char *statement);
+static bool repacks_concurrently(Node *utility);
+static void refuse_to_repack_the_storage(Node *utility);
 static void refuse_to_drop_while_checks_wait(Oid table_oid, const char *constraint_name);
 static bool route_truncate(TruncateStmt *truncate, const char *branch);
 static void refuse_to_freeze(CopyStmt *copy);
@@ -132,6 +135,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	BranchLeft	left = {NULL};
 	RowbranchPartitionGainingKeys partition = {InvalidOid};
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
+	bool		repacks_in_the_caller = rowbranch_is_repacking_concurrently;
 	RowbranchRewrite rewrite_in_the_caller = rowbranch_rewrite;
 	RowbranchIndexStatement index_statement_in_the_caller = rowbranch_index_statement;
 	bool		followed_in_the_caller = rowbranch_follows_what_is_there_now;
@@ -149,6 +153,8 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		rowbranch_follow_what_is_drawn();
 	rowbranch_refuse_a_concurrent_detach_in_a_transaction(statement->utilityStmt, context == PROCESS_UTILITY_TOPLEVEL);
 	refuse_while_checks_wait(statement->utilityStmt);
+	if (repacks_concurrently(statement->utilityStmt))
+		refuse_to_repack_the_storage(statement->utilityStmt);
 	if (IsA(statement->utilityStmt, TruncateStmt) && route_truncate((TruncateStmt *) statement->utilityStmt, branch))
 	{
 		if (completion)
@@ -195,6 +201,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	rowbranch_follows_what_is_there_now = false;
 	rowbranch_partition_taken_off = InvalidOid;
 	rowbranch_recordings = &recordings;
+	rowbranch_is_repacking_concurrently = repacks_concurrently(statement->utilityStmt);
 	rowbranch_index_statement = index_statement_of(statement->utilityStmt);
 	settings_level = rowbranch_keep_event_triggers_from_the_storage(statement->utilityStmt);
 	if (context != PROCESS_UTILITY_SUBCOMMAND)
@@ -226,6 +233,7 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	{
 		rowbranch_recordings = recordings.outer;
 		truncate_restarts_identity = restarts_identity_in_the_caller;
+		rowbranch_is_repacking_concurrently = repacks_in_the_caller;
 		rowbranch_rewrite = rewrite_in_the_caller;
 		rowbranch_index_statement = index_statement_in_the_caller;
 		rowbranch_standing_in = standing_in_in_the_caller;
@@ -532,6 +540,38 @@ refuse_to_repack_while_checks_wait(RangeVar *table, const char *statement)
 
 	if (OidIsValid(table_oid) && pg_class_aclcheck(table_oid, GetUserId(), ACL_MAINTAIN) == ACLCHECK_OK)
 		rowbranch_refuse_while_checks_wait(table_oid, statement);
+}
+
+static bool
+repacks_concurrently(Node *utility)
+{
+	bool		is_concurrent = false;
+
+#if PG_VERSION_NUM >= 190000
+	if (!IsA(utility, RepackStmt) || ((RepackStmt *) utility)->relation == NULL)
+		return false;
+	foreach_node(DefElem, option, ((RepackStmt *) utility)->params)
+	{
+		if (strcmp(option->defname, "concurrently") == 0)
+			is_concurrent = defGetBoolean(option);
+	}
+#endif
+	return is_concurrent;
+}
+
+static void
+refuse_to_repack_the_storage(Node *utility)
+{
+#if PG_VERSION_NUM >= 190000
+	Oid			table_oid = RangeVarGetRelid(((RepackStmt *) utility)->relation->relation, NoLock, true);
+	char	   *schema = OidIsValid(table_oid) ? get_namespace_name(get_rel_namespace(table_oid)) : NULL;
+
+	if (schema != NULL && (strcmp(schema, "rowbranch") == 0 || strcmp(schema, "rowbranch_storage") == 0))
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("REPACK (CONCURRENTLY) cannot take \"%s\", which pg_rowbranch keeps", get_rel_name(table_oid)),
+				 errhint("Use REPACK without CONCURRENTLY.")));
+#endif
 }
 
 static void

@@ -80,7 +80,7 @@ check() {
   echo "$1: took $((SECONDS - started)) s"
 }
 for name in branch_writers branches_of_branches foreign_keys partitions conflict_targets ddl_beside_enable calls_beside_drop following_beside_ddl \
-  enabled_beside_ddl rows_in_key_order vacuum_beside_a_write vacuum_beside_a_read merge_sources prune many_databases subscriptions pg_upgrade single_user any_arguments; do
+  enabled_beside_ddl rows_in_key_order vacuum_beside_a_write vacuum_beside_a_read repack merge_sources prune many_databases subscriptions pg_upgrade single_user any_arguments; do
   if is_of_this_part; then check "$name"; fi
 done
 if is_of_this_part; then
