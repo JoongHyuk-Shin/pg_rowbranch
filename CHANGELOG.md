@@ -9,8 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - PostgreSQL 19. On a branch `INSERT ... ON CONFLICT DO SELECT` raises `0A000`, `COPY ... TO` of a partitioned table with an enabled partition raises `55000`, and a statement whose snapshot is older than a `REPACK (CONCURRENTLY)` of the table raises `40001`.
+- The Docker image comes with PostgreSQL 19 too.
 
 ## [0.2.1] - 2027-01-02
+
+### Added
+
+- A [Docker image](https://github.com/JoongHyuk-Shin/pg_rowbranch/blob/v0.2.1/README.md#docker) with PostgreSQL 18, for amd64 and arm64.
 
 ### Fixed
 

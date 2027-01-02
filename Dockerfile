@@ -1,4 +1,4 @@
-ARG PG_MAJOR=19
+ARG PG_MAJOR=18
 
 FROM postgres:$PG_MAJOR AS build
 RUN apt-get update \
