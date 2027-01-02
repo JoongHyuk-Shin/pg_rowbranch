@@ -18,6 +18,7 @@ How to see what a branch changed, which rows are in conflict, how to decide them
 - [Unique values in a merge](#unique-values-in-a-merge)
 - [Merges that are refused](#merges-that-are-refused)
 - [Finishing a review while others write](#finishing-a-review-while-others-write)
+- [Rules over several rows](#rules-over-several-rows)
 - [A branch that takes main every night](#a-branch-that-takes-main-every-night)
 - [Merging inside a larger transaction](#merging-inside-a-larger-transaction)
 
@@ -612,6 +613,23 @@ COMMIT;
 ```
 
 `LOCK TABLE` names every table that the branch changed. It waits for the transactions that have written there. Later writes, on every branch, wait for the `COMMIT`, and reads go on. An error undoes the whole round, unless a `SAVEPOINT` stands before the call.
+
+## Rules over several rows
+
+A merge compares row by row. Two branches that read the same rows and then change different ones have no conflict, and together they can break a rule that no constraint holds. With doctors `A` and `B` both on duty, where one of them has to be, one branch takes `A` off and the other takes `B` off. Each is right by itself, both merge, and nobody is on duty.
+
+Ask for the rule in the transaction of the merge:
+
+```sql
+BEGIN;
+LOCK TABLE oncall IN SHARE ROW EXCLUSIVE MODE;
+SELECT rowbranch.merge('w2');
+SELECT count(*) FROM oncall WHERE on_duty;
+```
+
+`COMMIT` where the answer is right. `ROLLBACK` takes the merge back otherwise. `LOCK TABLE` names every table that the rule reads, and keeps the other sessions from writing there between the question and the `COMMIT`.
+
+To see it earlier, call `merge_from('main')` in a session on the branch and ask there.
 
 ## A branch that takes main every night
 

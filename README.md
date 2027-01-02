@@ -43,6 +43,7 @@ What decides against it:
 - Rows have branches, the schema has none: an `ALTER TABLE` reaches every branch and tag. See [Schema changes and migrations](docs/schema-changes.md)
 - A sequence and a table that is not enabled are the same for every branch. See [What every branch shares](docs/reading-and-writing.md#what-every-branch-shares)
 - A merge compares values: two sides that each add 10 to one balance end with one 10, unless the column has the rule `'sum'`. See [Columns that add up](docs/merging.md#columns-that-add-up)
+- A merge looks for conflicts row by row: two branches that each change another row can together break a rule that no constraint holds. See [Rules over several rows](docs/merging.md#rules-over-several-rows)
 - A merge does not fire the table's triggers for the rows it carries over. See [Triggers and rules in merge, merge_from and resolve](docs/constraints-and-triggers.md#triggers-and-rules-in-merge-merge_from-and-resolve)
 - A tag cannot be written, and no branch can be made from one. See [Tags](docs/tags-and-history.md#tags)
 - A write of many rows takes longer than on a plain table, on `main` too, and a read of one row by its key on a branch takes about 0.1 milliseconds longer. A read of a branch that has changed most of a table can take many times as long as on a plain one. See [How fast it is](docs/performance.md)
