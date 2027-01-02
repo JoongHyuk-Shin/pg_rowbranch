@@ -727,6 +727,10 @@ find_trailing_record(Recording *recording, Relation source, HeapTuple source_tup
 	}
 	ExecClearTuple(candidate);
 	index_rescan(recording->lookup, NULL, recording->key_count, NULL, 0);
+#if PG_VERSION_NUM >= 190000
+	table_index_fetch_end(recording->lookup->xs_heapfetch);
+	recording->lookup->xs_heapfetch = table_index_fetch_begin(recording->history);
+#endif
 	MemoryContextSwitchTo(caller_context);
 	return newest_died_seq >= 0;
 }
