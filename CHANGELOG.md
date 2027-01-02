@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A statement on a branch that names a row by its key and compares or joins another column that has a BRIN index no longer ends the server.
 - The hint of the error that a database of 0.1 raises says that every branch has to be dropped before `disable`, a merged one too.
 
 ## [0.2.0] - 2027-01-02

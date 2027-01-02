@@ -274,6 +274,13 @@ UPDATE letter SET state = 'sent';
 RESET rowbranch.branch;
 CALL change_many_and('letter', $$SELECT sum((SELECT weight FROM letter p WHERE p.id = n AND state = 'sent')) FROM generate_series(1, 3000) n$$, 'night');
 
+\echo == a branch names a row by its key beside a column that has a BRIN index
+CREATE INDEX ON letter USING brin (weight);
+SET rowbranch.branch = 'night';
+SELECT l.id, n FROM letter l JOIN generate_series(0, 2) n ON l.weight = n WHERE l.id = 45;
+SELECT count(*) FROM letter WHERE id = 45 AND weight = 0;
+RESET rowbranch.branch;
+
 SET rowbranch.branch = 'night';
 UPDATE tally SET weight = 7;
 CREATE FUNCTION planned_inside() RETURNS integer IMMUTABLE LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT 3); END';

@@ -1012,6 +1012,7 @@ leave_the_statistics_out(PlannerInfo *root, RangeTblEntry *entry, AttrNumber att
 		return false;
 	if (strcmp(get_attname(entry->relid, attnum, false), "rb_layer") == 0)
 		return false;
+	found->statsTuple = NULL;
 	if (plans_for_a_call || names_one_key(root, rel, attnum))
 		found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);
 	found->freefunc = ReleaseSysCache;

@@ -2484,6 +2484,9 @@ LANGUAGE plpgsql AS' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; prin
     OLD='	if (plans_for_a_call || names_one_key(root, rel, attnum))
 		found->statsTuple = rowbranch_statistics_in_the_table(entry->relid, attnum);
 ' NEW='' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
+  statistics_left_out_without_clearing_them)
+    OLD='	found->statsTuple = NULL;
+	if (plans_for_a_call' NEW='	if (plans_for_a_call' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   rows_a_call_writes_taken_for_rows_it_reads)
     OLD='	RelOptInfo *rel = find_base_rel_noerr(root, index_of_entry(root, entry));' NEW='	RelOptInfo *rel = find_base_rel(root, index_of_entry(root, entry));' perl -0pi -e 's/\Q$ENV{OLD}\E/$places++; $ENV{NEW}/ge; print STDOUT $places + 0, "\n" if eof' src/routing.c ;;
   call_planned_with_the_rows_of_every_branch)
