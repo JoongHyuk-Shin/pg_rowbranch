@@ -10,6 +10,7 @@
 #include "catalog/pg_authid.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_constraint.h"
+#include "catalog/pg_subscription_rel.h"
 #include "commands/copy.h"
 #include "commands/copyfrom_internal.h"
 #include "commands/defrem.h"
@@ -103,6 +104,9 @@ static Tuplestorestate *read_rows(CopyFromState reader, Relation table, List *co
 static uint64 insert_rows(Relation table, Tuplestorestate *copied_rows);
 static bool holds_an_enabled_partition(Oid table_oid);
 static CopyStmt *copy_of_the_branch_read(CopyStmt *copy, Oid table_oid);
+#if PG_VERSION_NUM >= 190000
+static void keep_own_sequences_from_subscriptions(void);
+#endif
 
 void
 rowbranch_install_copy_routing(void)
@@ -122,6 +126,9 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 
 	bool		is_reset_of_the_branch = resets_the_branch(statement->utilityStmt);
 	bool		alters_a_table = IsA(statement->utilityStmt, AlterTableStmt);
+#if PG_VERSION_NUM >= 190000
+	bool		changes_a_subscription = IsA(statement->utilityStmt, CreateSubscriptionStmt) || IsA(statement->utilityStmt, AlterSubscriptionStmt);
+#endif
 	BranchLeft	left = {NULL};
 	RowbranchPartitionGainingKeys partition = {InvalidOid};
 	bool		restarts_identity_in_the_caller = truncate_restarts_identity;
@@ -228,6 +235,10 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 	PG_END_TRY();
 	if (settings_level > 0)
 		AtEOXact_GUC(true, settings_level);
+#if PG_VERSION_NUM >= 190000
+	if (changes_a_subscription)
+		keep_own_sequences_from_subscriptions();
+#endif
 	if (left.name != NULL)
 		return_to_the_branch(left);
 	if (is_reset_of_the_branch)
@@ -238,6 +249,23 @@ route_copy(PlannedStmt *statement, const char *query_string, bool read_only_tree
 		rowbranch_is_enabled_table(table_of_a_concurrent_index_statement))
 		rowbranch_bring_in_copies_behind_a_concurrent_statement(table_of_a_concurrent_index_statement);
 }
+
+#if PG_VERSION_NUM >= 190000
+static void
+keep_own_sequences_from_subscriptions(void)
+{
+	const char *const own_sequences[] = {"write_seq", "layer_seq"};
+	Oid			schema = get_namespace_oid("rowbranch", true);
+
+	for (int nth = 0; OidIsValid(schema) && nth < lengthof(own_sequences); nth++)
+	{
+		Oid			sequence = get_relname_relid(own_sequences[nth], schema);
+
+		if (OidIsValid(sequence))
+			RemoveSubscriptionRel(InvalidOid, sequence);
+	}
+}
+#endif
 
 void
 rowbranch_leave_the_branch_ahead_of_the_library(AlterTableStmt *alter)

@@ -54,6 +54,8 @@ Logical replication carries the rows of `main`. A `rowbranch.branch` that a data
 
 A publication `FOR ALL TABLES` publishes the extension's own tables too, under names of the publisher's database, and a subscriber stops with an error for them, with the extension or without it. Publish the tables or their schemas by name.
 
+A publication `FOR ALL SEQUENCES`, which PostgreSQL 19 adds, publishes the two sequences of schema `rowbranch` too. A subscription leaves them out on a server that preloads the library. In a database without the extension `CREATE SUBSCRIPTION` raises `3F000` for them.
+
 A copy of the whole database, as `pg_createsubscriber` makes one, has the same names. Where a superuser owns the subscription, it leaves the rows of these tables out and its branches are its own, until a table is enabled on the publisher or disabled on the subscriber.
 
 A published `TRUNCATE ... RESTART IDENTITY` of an enabled table restarts the sequence of the subscriber.

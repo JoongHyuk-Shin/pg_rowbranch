@@ -89,6 +89,19 @@ write_branch "$source" main "truncate t"
 applied "$target"
 expect "rows of main after a published TRUNCATE" "" "$(read_branch "$target" main)"
 let_go "$target" "$target"
+if [ "$(q "$source" -c 'show server_version_num')" -ge 190000 ]; then
+  for db in "$source" "$target"; do q "$db" -c "create sequence counted"; done
+  q "$source" -c "select setval('counted', 77)" -c "create publication numbers for all sequences" -c "select pg_create_logical_replication_slot('numbers', 'pgoutput')" > /dev/null
+  own_numbers() { q "$target" -c "select (select last_value from rowbranch.write_seq), (select last_value from rowbranch.layer_seq)"; }
+  numbers_before=$(own_numbers)
+  q "$target" -c "create subscription numbers connection '$connection' publication numbers with (create_slot = false)" 2> /dev/null
+  wait_for "$target" "select last_value = 77 from counted"
+  wait_for "$target" "select bool_and(srsubstate = 'r') from pg_subscription_rel"
+  q "$target" -c "alter subscription numbers refresh publication"
+  expect "sequences a subscription copies" counted "$(q "$target" -c "select string_agg(srrelid::regclass::text, ',' order by srrelid) from pg_subscription_rel")"
+  expect "numbers of the extension beside a subscription to all sequences" "$numbers_before" "$(own_numbers)"
+  let_go "$target" numbers
+fi
 expect "branch of a replication connection" main "$(psql -X -At "dbname=$source replication=database" -c "select rowbranch.session_branch()")"
 
 for db in "$copy" "$target" "$source"; do
